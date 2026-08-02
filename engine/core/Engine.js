@@ -17,7 +17,7 @@ import { GameObject } from './GameObject.js?v=128';
 import { Camera } from './Camera.js?v=111';
 import { DirectionalLight } from './DirectionalLight.js?v=110';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=109';
+import { PointLight } from './PointLight.js?v=110';
 import { SpotLight } from './SpotLight.js?v=110';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
@@ -2281,6 +2281,78 @@ export class Engine {
         }
     }
 
+    _updatePointLightShadowScheduling() {
+        const deltaTime = Math.max(0, Number(this.time?.deltaTime) || 0);
+        const gameObjects = Array.isArray(this.gameObjects) ? this.gameObjects : [];
+
+        for (let index = 0; index < gameObjects.length; index += 1) {
+            const gameObject = gameObjects[index];
+            if (!gameObject || gameObject.type !== 'PointLight') continue;
+
+            const light = gameObject.lightComponent;
+            const shadow = light?.shadow;
+            if (!light || !shadow) continue;
+
+            shadow.autoUpdate = false;
+            if (light.castShadow !== true || light.visible === false) continue;
+
+            if (gameObject.mesh && typeof gameObject.mesh.updateWorldMatrix === 'function') {
+                gameObject.mesh.updateWorldMatrix(true, false);
+            }
+
+            let state = gameObject._pointShadowScheduleState;
+            if (!state) {
+                state = {
+                    initialized: false,
+                    elapsed: 0,
+                    matrix: new Float64Array(16),
+                    distance: Number.NaN,
+                    resolution: Number.NaN,
+                    bias: Number.NaN,
+                    radius: Number.NaN
+                };
+                gameObject._pointShadowScheduleState = state;
+            }
+
+            let changed = !state.initialized;
+            const matrixElements = gameObject.mesh?.matrixWorld?.elements;
+            if (matrixElements && matrixElements.length >= 16) {
+                for (let elementIndex = 0; elementIndex < 16; elementIndex += 1) {
+                    const value = Number(matrixElements[elementIndex]) || 0;
+                    if (state.matrix[elementIndex] !== value) changed = true;
+                    state.matrix[elementIndex] = value;
+                }
+            }
+
+            const distance = Math.max(0, Number(light.distance) || 0);
+            const resolution = Math.max(1, Number(shadow.mapSize?.x) || 1);
+            const bias = Number(shadow.bias) || 0;
+            const radius = Math.max(0, Number(shadow.radius) || 0);
+            if (state.distance !== distance || state.resolution !== resolution || state.bias !== bias || state.radius !== radius) {
+                changed = true;
+            }
+            state.distance = distance;
+            state.resolution = resolution;
+            state.bias = bias;
+            state.radius = radius;
+            state.initialized = true;
+
+            const staticCache = gameObject.shadowStaticCache === true;
+            const updateFPS = Math.min(240, Math.max(1, Number(gameObject.shadowUpdateFPS) || 30));
+            const updateInterval = 1 / updateFPS;
+            state.elapsed += deltaTime;
+
+            const mapMissing = !shadow.map;
+            const intervalElapsed = !staticCache && state.elapsed + 1e-9 >= updateInterval;
+            if (mapMissing || changed || intervalElapsed) {
+                shadow.needsUpdate = true;
+                state.elapsed = intervalElapsed && updateInterval > 0
+                    ? state.elapsed % updateInterval
+                    : 0;
+            }
+        }
+    }
+
     update() {
         this.clearDebugLines();
         this.time.update();
@@ -2290,6 +2362,7 @@ export class Engine {
             this.globalUniforms.uTime.value = this.time.elapsedTime;
         }
         if (this.editorCamera) this.editorCamera.update(this.time.deltaTime);
+        this._updatePointLightShadowScheduling();
         if (this.directionalShadowOptimizer) this.directionalShadowOptimizer.update(this.camera);
         if (this.guiManager && this.guiManager.update) {
             this.guiManager.update();

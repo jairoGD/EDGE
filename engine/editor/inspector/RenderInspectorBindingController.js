@@ -370,6 +370,17 @@ export function createRenderInspectorBindingController(options = {}) {
             });
         }
 
+        const shadowUpdateFpsInput = document.getElementById('inspector-light-shadow-update-fps');
+        if (shadowUpdateFpsInput) {
+            shadowUpdateFpsInput.addEventListener('change', (event) => {
+                const value = parseInt(event.target.value, 10);
+                if (!Number.isFinite(value)) return;
+                obj.shadowUpdateFPS = Math.min(240, Math.max(1, value));
+                event.target.value = String(obj.shadowUpdateFPS);
+                markSceneDirty();
+            });
+        }
+
         const shadowDistanceInput = document.getElementById('inspector-light-shadow-distance');
         if (shadowDistanceInput) {
             shadowDistanceInput.addEventListener('input', (event) => {

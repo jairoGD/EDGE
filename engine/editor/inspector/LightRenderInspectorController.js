@@ -54,9 +54,17 @@ export function createLightRenderInspectorController(options = {}) {
                     { value: '2048', label: '2048' },
                     { value: '4096', label: '4096' }
                 ], obj.shadowResolution))}
+                ${obj.type === 'PointLight'
+                    ? ui.row('Update FPS', ui.input('inspector-light-shadow-update-fps', Number(obj.shadowUpdateFPS ?? 30).toFixed(0), 'number', 'step="1" min="1" max="240"'))
+                    : ''}
 
                 <div style="margin-top: 8px;">
-                    ${obj.type === 'DirectionalLight' ? ui.row('Static Cache', ui.checkbox('inspector-light-shadow-cache', obj.shadowStaticCache !== false)) : ''}
+                    ${obj.type === 'DirectionalLight' || obj.type === 'PointLight'
+                        ? ui.row('Static Cache', ui.checkbox(
+                            'inspector-light-shadow-cache',
+                            obj.type === 'DirectionalLight' ? obj.shadowStaticCache !== false : obj.shadowStaticCache === true
+                        ))
+                        : ''}
                     ${obj.type === 'DirectionalLight' ? ui.row('Caster Culling', ui.checkbox('inspector-light-shadow-cull', obj.shadowCasterCulling !== false)) : ''}
                     ${ui.row('Cast Shadows', ui.checkbox('inspector-light-shadow', obj.castShadow))}
                     ${ui.row('Enabled', ui.checkbox('inspector-light-enabled', obj.enabled))}
@@ -65,7 +73,9 @@ export function createLightRenderInspectorController(options = {}) {
                 <div style="font-size: 9px; color: #555; margin-top: 10px; font-style: italic;">
                     ${obj.type === 'DirectionalLight'
                         ? '* Directional lights affect the whole scene from their rotation. Shadows are off by default for extra lights.'
-                        : (obj.type === 'SpotLight' ? '* Cone indicates light range and angle.' : '* Sphere indicates light range.')}
+                        : (obj.type === 'SpotLight'
+                            ? '* Cone indicates light range and angle.'
+                            : '* Point shadows update at the configured FPS. Static Cache updates only when the light changes.')}
                 </div>
             </div>
         `;

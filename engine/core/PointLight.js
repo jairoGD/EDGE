@@ -28,6 +28,11 @@ export class PointLight extends SceneObject {
         this.lightComponent.shadow.camera.far = 500;
         this.lightComponent.shadow.bias = -0.0001;
         this.lightComponent.shadow.radius = 4;
+        this.lightComponent.shadow.autoUpdate = false;
+        this.lightComponent.shadow.needsUpdate = true;
+        this._shadowStaticCache = false;
+        this._shadowUpdateFPS = 30;
+        this._pointShadowScheduleState = null;
 
         this.mesh.add(this.lightComponent);
 
@@ -88,9 +93,9 @@ export class PointLight extends SceneObject {
     get scale() { return this.mesh.scale; }
     set scale(v) { if (v && v.isVector3) this.mesh.scale.copy(v); else if (v) this.mesh.scale.set(v.x || 1, v.y || 1, v.z || 1); }
 
-    setPosition(x, y, z) { this.mesh.position.set(x, y, z); }
-    setRotation(x, y, z) { this.mesh.rotation.set(x, y, z); }
-    setScale(x, y, z) { this.mesh.scale.set(x, y, z); }
+    setPosition(x, y, z) { this.mesh.position.set(x, y, z); this.invalidateShadow(); }
+    setRotation(x, y, z) { this.mesh.rotation.set(x, y, z); this.invalidateShadow(); }
+    setScale(x, y, z) { this.mesh.scale.set(x, y, z); this.invalidateShadow(); }
 
     addTag(tag) { if (!tag || this.tags.includes(tag)) return; this.tags.push(tag); }
     removeTag(tag) { const index = this.tags.indexOf(tag); if (index > -1) this.tags.splice(index, 1); }
@@ -115,21 +120,38 @@ export class PointLight extends SceneObject {
     get color() { return this.lightComponent.color.getHex(); }
     set color(hex) { this.lightComponent.color.setHex(hex); if (this.editorHelper) this.editorHelper.update(); }
     get distance() { return this.lightComponent.distance; }
-    set distance(v) { this.lightComponent.distance = v; if (this.editorHelper) this.editorHelper.update(); }
+    set distance(v) { this.lightComponent.distance = v; this.invalidateShadow(); if (this.editorHelper) this.editorHelper.update(); }
     get decay() { return this.lightComponent.decay; }
     set decay(v) { this.lightComponent.decay = v; }
     get enabled() { return this.lightComponent.visible; }
-    set enabled(v) { this.lightComponent.visible = v; }
+    set enabled(v) { this.lightComponent.visible = v; this.invalidateShadow(); }
     get castShadow() { return this.lightComponent.castShadow; }
-    set castShadow(v) { this.lightComponent.castShadow = v; }
+    set castShadow(v) { this.lightComponent.castShadow = v; this.invalidateShadow(); }
     get shadowBias() { return this.lightComponent.shadow.bias; }
-    set shadowBias(v) { this.lightComponent.shadow.bias = v; }
+    set shadowBias(v) { this.lightComponent.shadow.bias = v; this.invalidateShadow(); }
     get shadowRadius() { return this.lightComponent.shadow.radius; }
-    set shadowRadius(v) { this.lightComponent.shadow.radius = v; }
+    set shadowRadius(v) { this.lightComponent.shadow.radius = v; this.invalidateShadow(); }
     get shadowResolution() { return this.lightComponent.shadow.mapSize.width; }
     set shadowResolution(v) {
         this.lightComponent.shadow.mapSize.set(v, v);
         if (this.lightComponent.shadow.map) { this.lightComponent.shadow.map.dispose(); this.lightComponent.shadow.map = null; }
+        this.invalidateShadow();
+    }
+    get shadowStaticCache() { return this._shadowStaticCache; }
+    set shadowStaticCache(v) {
+        this._shadowStaticCache = v === true;
+        this.invalidateShadow();
+    }
+    get shadowUpdateFPS() { return this._shadowUpdateFPS; }
+    set shadowUpdateFPS(v) {
+        const parsed = Number(v);
+        this._shadowUpdateFPS = Number.isFinite(parsed) ? Math.min(240, Math.max(1, parsed)) : 30;
+        this.invalidateShadow();
+    }
+
+    invalidateShadow() {
+        if (this.lightComponent?.shadow) this.lightComponent.shadow.needsUpdate = true;
+        this._pointShadowScheduleState = null;
     }
 
     toJSON() {
@@ -149,6 +171,8 @@ export class PointLight extends SceneObject {
             shadowBias: this.shadowBias,
             shadowRadius: this.shadowRadius,
             shadowResolution: this.shadowResolution,
+            shadowStaticCache: this.shadowStaticCache,
+            shadowUpdateFPS: this.shadowUpdateFPS,
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
             scripts: this.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled, functionName: s.functionName || '', executionMode: s.executionMode || 'Start', state: s.state })),
             vars: this.vars.map(v => ({
@@ -215,6 +239,8 @@ export class PointLight extends SceneObject {
         if (data.shadowBias !== undefined) this.shadowBias = data.shadowBias;
         if (data.shadowRadius !== undefined) this.shadowRadius = data.shadowRadius;
         if (data.shadowResolution !== undefined) this.shadowResolution = data.shadowResolution;
+        if (data.shadowStaticCache !== undefined) this.shadowStaticCache = data.shadowStaticCache;
+        if (data.shadowUpdateFPS !== undefined) this.shadowUpdateFPS = data.shadowUpdateFPS;
         if (data.tags) this.tags = Array.isArray(data.tags) ? [...data.tags] : [];
         if (data.scripts) {
             this.scripts = data.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled !== undefined ? s.enabled : true, functionName: s.functionName || '', executionMode: s.executionMode || 'Start', instance: null, state: s.state || {}, _started: false }));
