@@ -1139,6 +1139,7 @@ export function createProjectImportController(options = {}) {
         }
 
         const originalTrackedPropertiesByNode = new Map();
+        const originalInterpolationByTrack = new Map();
         clip.tracks.forEach((track) => {
             const binding = extractAnimationTrackBinding(track?.name);
             const nodeName = String(binding.nodeName || '');
@@ -1147,6 +1148,16 @@ export function createProjectImportController(options = {}) {
             if (propertyName !== 'position' && propertyName !== 'quaternion' && propertyName !== 'scale') return;
             if (!originalTrackedPropertiesByNode.has(nodeName)) originalTrackedPropertiesByNode.set(nodeName, new Set());
             originalTrackedPropertiesByNode.get(nodeName).add(propertyName);
+            if (typeof track?.getInterpolation === 'function') {
+                try {
+                    const interpolation = track.getInterpolation();
+                    if (interpolation !== undefined && interpolation !== null) {
+                        originalInterpolationByTrack.set(`${nodeName}.${propertyName}`, interpolation);
+                    }
+                } catch (_error) {
+                    // Keep the track constructor default when interpolation is unavailable.
+                }
+            }
         });
 
         if (originalTrackedPropertiesByNode.size === 0) return clip;
@@ -1266,7 +1277,10 @@ export function createProjectImportController(options = {}) {
                     const originallyTracked = originalPropertySet?.has(propertyName);
                     const nearlyConstant = isNumericTrackNearlyConstant(values, stride, propertyName === 'quaternion' ? 1e-6 : 1e-5);
                     if (!originallyTracked && nearlyConstant) return;
-                    rebakedTracks.push(new TrackCtor(`${nodeName}.${propertyName}`, times, values));
+                    const interpolation = originalInterpolationByTrack.get(`${nodeName}.${propertyName}`);
+                    rebakedTracks.push(interpolation === undefined
+                        ? new TrackCtor(`${nodeName}.${propertyName}`, times, values)
+                        : new TrackCtor(`${nodeName}.${propertyName}`, times, values, interpolation));
                 };
 
                 if (propertySet.has('position')) addTrackIfNeeded('position', sample?.position, 3, THREERef.VectorKeyframeTrack);
