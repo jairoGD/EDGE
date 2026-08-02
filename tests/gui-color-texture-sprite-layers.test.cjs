@@ -195,4 +195,5 @@ test('GUI color texture layer editor exposes sprite sheet controls', () => {
     assert.match(editorSource, /spriteColumns/);
     assert.match(editorSource, /spriteRows/);
     assert.match(runtimeSource, /resolveInterfaceSpriteTextureUrl/);
+    assert.match(runtimeSource, /overflow: 'hidden'/);
 });

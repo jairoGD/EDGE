@@ -494,7 +494,8 @@ export class GUIManager {
             left: '0',
             top: '0',
             transform: 'none',
-            pointerEvents: 'auto'
+            pointerEvents: 'auto',
+            overflow: 'hidden'
         });
         this.root.appendChild(this.viewportFrame);
         this.applyInterfaceMipmapSetting(this.useInterfaceMipmaps);
