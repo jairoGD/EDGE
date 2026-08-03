@@ -5567,6 +5567,64 @@ export class GUIManager {
         return this.asset;
     }
 
+    async waitForRuntimeAssetsReady(options = {}) {
+        const timeoutMs = Math.max(250, Number(options.timeoutMs) || 10000);
+        const deadline = Date.now() + timeoutMs;
+        const transientPromiseMaps = [
+            this.textureDataUrlPromises,
+            this.textureImagePromises,
+            this.nineSliceTextureUrlPromises,
+            this.pixelatedTextureUrlPromises,
+            this.pixelatedSpriteSheetUrlPromises
+        ];
+
+        const waitUntilDeadline = async (promises) => {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0 || promises.length === 0) return;
+            let timeoutId = null;
+            await Promise.race([
+                Promise.allSettled(promises),
+                new Promise((resolve) => {
+                    timeoutId = setTimeout(resolve, remaining);
+                })
+            ]);
+            if (timeoutId !== null) clearTimeout(timeoutId);
+        };
+
+        let stablePasses = 0;
+        while (Date.now() < deadline && stablePasses < 2) {
+            const pendingPromises = transientPromiseMaps
+                .flatMap((promiseMap) => promiseMap instanceof Map ? Array.from(promiseMap.values()) : [])
+                .filter((value) => value && typeof value.then === 'function');
+            const fontPromises = this.widgetFontLoadPromises instanceof Map
+                ? Array.from(this.widgetFontLoadPromises.values()).filter((value) => value && typeof value.then === 'function')
+                : [];
+            await waitUntilDeadline([...pendingPromises, ...fontPromises]);
+
+            const images = this.viewportFrame && typeof this.viewportFrame.querySelectorAll === 'function'
+                ? Array.from(this.viewportFrame.querySelectorAll('img'))
+                : [];
+            const imagePromises = images
+                .filter((image) => image && image.complete !== true)
+                .map((image) => new Promise((resolve) => {
+                    const finish = () => resolve();
+                    image.addEventListener('load', finish, { once: true });
+                    image.addEventListener('error', finish, { once: true });
+                }));
+            await waitUntilDeadline(imagePromises);
+
+            const hasPending = transientPromiseMaps.some((promiseMap) => promiseMap instanceof Map && promiseMap.size > 0);
+            const hasIncompleteImages = images.some((image) => image && image.complete !== true);
+            stablePasses = !hasPending && !hasIncompleteImages ? stablePasses + 1 : 0;
+            await new Promise((resolve) => {
+                if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+                else setTimeout(resolve, 16);
+            });
+        }
+
+        return stablePasses >= 2;
+    }
+
     getPropertyBindingSourceKey(scope, sourceIdentity, variableName) {
         const safeScope = String(scope || '').trim().toLowerCase();
         const safeIdentity = String(sourceIdentity || '').trim().toLowerCase();

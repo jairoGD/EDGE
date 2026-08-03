@@ -29,7 +29,8 @@ import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
 import { LogicRunner } from './LogicRunner.js?v=237';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
-import { GUIManager } from './GUIManager.js?v=117';
+import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
+import { GUIManager } from './GUIManager.js?v=118';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,
@@ -326,6 +327,7 @@ export class Engine {
         this._expandPrefabsPromise = null; // Avoid concurrent prefab expansion runs
         this.logicRunner = new LogicRunner(this);
         this.preloader = new AssetPreloader(this);
+        this.runtimeLoadingScreen = new RuntimeLoadingScreen(this);
         this._activeCameraSwitchSerial = 0;
         this._activeCameraSwitchInfo = {
             serial: 0,
@@ -1161,6 +1163,11 @@ export class Engine {
 
 
     async start() {
+        const showRuntimeLoadingScreen = !this.isPlaying;
+        if (showRuntimeLoadingScreen && this.runtimeLoadingScreen) {
+            this.runtimeLoadingScreen.show();
+        }
+        try {
         if (this.runtimeConsoleBridge) this.runtimeConsoleBridge.activate();
         if (!this.isPlaying) {
             this._cancelSpawnPrefabWarmupTask();
@@ -1239,6 +1246,15 @@ export class Engine {
         this.updateLighting(); // Apply visibility changes
         this._syncEditorPointerLockState();
         this.loop.start();
+        if (showRuntimeLoadingScreen) {
+            await this._waitForRuntimeStartupReady();
+            await this.runtimeLoadingScreen?.waitForPaintFrames(2);
+            this.runtimeLoadingScreen?.hide();
+        }
+        } catch (error) {
+            this.runtimeLoadingScreen?.hide();
+            throw error;
+        }
     }
 
     async _ensureRuntimeGUIReadyForPlay() {
@@ -1249,6 +1265,90 @@ export class Engine {
             || ''
         ).trim();
         return this.guiManager.loadProjectGUI(runtimeProjectRoot);
+    }
+
+    _getRuntimeStartupPendingPromises() {
+        const pending = [];
+        const appendValues = (collection) => {
+            if (!collection) return;
+            const values = collection instanceof Map || collection instanceof Set
+                ? Array.from(collection.values())
+                : [];
+            values.forEach((value) => {
+                if (value && typeof value.then === 'function') pending.push(value);
+            });
+        };
+
+        appendValues(this.activeMeshOperations);
+        appendValues(this.pendingLoads);
+        appendValues(this.pendingMaterials);
+        appendValues(this.pendingProjectScriptLoads);
+        appendValues(this.pendingPrefabRuntimeReady);
+        appendValues(this.pendingPrefabRenderReady);
+        appendValues(this.preloader?.pendingRequests);
+        if (this._expandPrefabsPromise && typeof this._expandPrefabsPromise.then === 'function') {
+            pending.push(this._expandPrefabsPromise);
+        }
+        if (this._sceneBackgroundReadyPromise && typeof this._sceneBackgroundReadyPromise.then === 'function') {
+            pending.push(this._sceneBackgroundReadyPromise);
+        }
+        return Array.from(new Set(pending));
+    }
+
+    _hasRuntimeStartupWorkPending() {
+        const collectionHasItems = (collection) => !!(collection && Number(collection.size) > 0);
+        if (collectionHasItems(this.activeMeshOperations)) return true;
+        if (collectionHasItems(this.pendingLoads)) return true;
+        if (collectionHasItems(this.pendingMaterials)) return true;
+        if (collectionHasItems(this.pendingProjectScriptLoads)) return true;
+        if (collectionHasItems(this.pendingPrefabRuntimeReady)) return true;
+        if (collectionHasItems(this.pendingPrefabRenderReady)) return true;
+        if (collectionHasItems(this.preloader?.pendingRequests)) return true;
+        if ((this.gameObjects || []).some((gameObject) => gameObject?._isMeshLoading === true)) return true;
+
+        const scriptsLoading = (this.gameObjects || []).some((gameObject) => (
+            Array.isArray(gameObject?.scripts) && gameObject.scripts.some((script) => script?._loading === true)
+        ));
+        if (scriptsLoading) return true;
+
+        if (this.managedTextureAssetCache instanceof Map) {
+            for (const texture of this.managedTextureAssetCache.values()) {
+                if (!this._isManagedTextureReady(texture)) return true;
+            }
+        }
+        return false;
+    }
+
+    async _waitForRuntimeStartupReady(options = {}) {
+        const timeoutMs = Math.max(500, Number(options.timeoutMs) || 15000);
+        const deadline = Date.now() + timeoutMs;
+        let stableFrames = 0;
+
+        while (Date.now() < deadline && stableFrames < 2) {
+            const pendingPromises = this._getRuntimeStartupPendingPromises();
+            if (pendingPromises.length > 0) {
+                const remaining = Math.max(0, deadline - Date.now());
+                let timeoutId = null;
+                await Promise.race([
+                    Promise.allSettled(pendingPromises),
+                    new Promise((resolve) => {
+                        timeoutId = setTimeout(resolve, remaining);
+                    })
+                ]);
+                if (timeoutId !== null) clearTimeout(timeoutId);
+            }
+
+            if (this.guiManager && typeof this.guiManager.waitForRuntimeAssetsReady === 'function') {
+                await this.guiManager.waitForRuntimeAssetsReady({
+                    timeoutMs: Math.max(250, deadline - Date.now())
+                });
+            }
+
+            stableFrames = this._hasRuntimeStartupWorkPending() ? 0 : stableFrames + 1;
+            await this.runtimeLoadingScreen?.waitForPaintFrames(1);
+        }
+
+        return stableFrames >= 2;
     }
 
     _syncRuntimePhysicsStateBeforePlay() {
@@ -1303,6 +1403,7 @@ export class Engine {
     }
 
     startEditor() {
+        this.runtimeLoadingScreen?.hide();
         this.isPlaying = false;
         if (this.runtimeConsoleBridge) this.runtimeConsoleBridge.deactivate();
         this._syncEditorPointerLockState();
@@ -1514,6 +1615,7 @@ export class Engine {
 
     stop() {
         this._cancelSpawnPrefabWarmupTask();
+        this.runtimeLoadingScreen?.hide();
         this.isPlaying = false;
         this._resetRuntimeGlobalScopeForPlay();
         if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
@@ -4834,6 +4936,7 @@ export class Engine {
 
     applySceneBackgroundSettings() {
         if (!this.scene) return;
+        this._sceneBackgroundReadyPromise = Promise.resolve(true);
 
         if (!this.sceneBackground) {
             this.sceneBackground = {
@@ -4935,10 +5038,21 @@ export class Engine {
             this._configureManagedVideoElement(video, { autoplay: true, loop: true });
             video.src = requestUrl;
             this._sceneBackgroundVideo = video;
+            let backgroundReadyResolved = false;
+            let resolveBackgroundReady = null;
+            this._sceneBackgroundReadyPromise = new Promise((resolve) => {
+                resolveBackgroundReady = resolve;
+            });
+            const finishBackgroundReady = (ready) => {
+                if (backgroundReadyResolved) return;
+                backgroundReadyResolved = true;
+                resolveBackgroundReady?.(ready);
+            };
 
             video.onloadeddata = () => {
                 if (loadToken !== this._sceneBackgroundLoadToken || !this.sceneBackground || this.sceneBackground.mode !== 'panorama') {
                     this._disposeSceneBackgroundVideo(video);
+                    finishBackgroundReady(false);
                     return;
                 }
 
@@ -4964,6 +5078,7 @@ export class Engine {
                     previousTexture.dispose();
                 }
                 this._ensureManagedVideoPlayback(video, { autoplay: true, loop: true });
+                finishBackgroundReady(true);
             };
 
             video.onerror = (error) => {
@@ -4972,6 +5087,7 @@ export class Engine {
                 this._disposeSceneBackgroundTexture();
                 this.scene.background = new THREE.Color(sceneBackground.solidColor);
                 this._syncLayerEnvironmentUniforms();
+                finishBackgroundReady(false);
             };
 
             video.load();
@@ -4980,15 +5096,27 @@ export class Engine {
 
         const isHdrPanorama = this._isSceneBackgroundHdrPath(panoramaPath);
         const textureLoader = isHdrPanorama ? new RGBELoader() : new THREE.TextureLoader();
+        let backgroundReadyResolved = false;
+        let resolveBackgroundReady = null;
+        this._sceneBackgroundReadyPromise = new Promise((resolve) => {
+            resolveBackgroundReady = resolve;
+        });
+        const finishBackgroundReady = (ready) => {
+            if (backgroundReadyResolved) return;
+            backgroundReadyResolved = true;
+            resolveBackgroundReady?.(ready);
+        };
         textureLoader.load(
             requestUrl,
             (loadedTexture) => {
                 if (loadToken !== this._sceneBackgroundLoadToken) {
                     if (loadedTexture && typeof loadedTexture.dispose === 'function') loadedTexture.dispose();
+                    finishBackgroundReady(false);
                     return;
                 }
                 if (!this.sceneBackground || this.sceneBackground.mode !== 'panorama') {
                     if (loadedTexture && typeof loadedTexture.dispose === 'function') loadedTexture.dispose();
+                    finishBackgroundReady(false);
                     return;
                 }
 
@@ -5022,6 +5150,7 @@ export class Engine {
                     previousTexture.dispose();
                 }
                 this._disposeSceneBackgroundVideo(previousVideo);
+                finishBackgroundReady(true);
             },
             undefined,
             (error) => {
@@ -5030,6 +5159,7 @@ export class Engine {
                 this._disposeSceneBackgroundTexture();
                 this.scene.background = new THREE.Color(sceneBackground.solidColor);
                 this._syncLayerEnvironmentUniforms();
+                finishBackgroundReady(false);
             }
         );
     }
