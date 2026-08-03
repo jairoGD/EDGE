@@ -7513,6 +7513,7 @@ export class Engine {
         this.postProcessComposer.render();
     }
     render() {
+        if (this.isEditorMode && this._editorViewportVisible === false) return;
         if (window.isPilotingCamera && window.pilotCameraTarget) {
             const go = window.pilotCameraTarget;
             if (go && go.mesh) {

@@ -841,6 +841,7 @@ class GUIEditorPanelController {
         this.stageScrollbarStates = [];
         this.stageScrollbarSyncHandle = null;
         this.viewportResizeFrame = null;
+        this._panelActive = true;
         this.boundStagePointerMove = this.onGlobalPointerMove.bind(this);
         this.boundStagePointerUp = this.onGlobalPointerUp.bind(this);
         this.boundOutsidePointerDown = this.onDocumentPointerDown.bind(this);
@@ -871,12 +872,7 @@ class GUIEditorPanelController {
         this.resizeObserver.observe(this.stageViewport);
         this.applySidePaneLayout();
         this.loadCurrentProject();
-        if (typeof window !== 'undefined' && typeof window.setInterval === 'function') {
-            this.variableBindingPreviewTimer = window.setInterval(
-                () => this.refreshEditorPropertyBindingPreview(),
-                250
-            );
-        }
+        this.startVariableBindingPreviewTimer();
     }
 
     getHistory() {
@@ -1363,6 +1359,7 @@ class GUIEditorPanelController {
     }
 
     destroy() {
+        this._panelActive = false;
         this.hideContextMenu();
         this.hideButtonTexturePicker();
         this.hideColorLayerEditor();
@@ -1374,10 +1371,7 @@ class GUIEditorPanelController {
             clearTimeout(this.stageBackgroundClickSuppressTimer);
             this.stageBackgroundClickSuppressTimer = null;
         }
-        if (this.variableBindingPreviewTimer !== null) {
-            window.clearInterval(this.variableBindingPreviewTimer);
-            this.variableBindingPreviewTimer = null;
-        }
+        this.stopVariableBindingPreviewTimer();
         this.variableBindingPreviewSignatures.clear();
         document.removeEventListener('pointerdown', this.boundOutsidePointerDown, true);
         window.removeEventListener('pointermove', this.boundStagePointerMove);
@@ -1394,7 +1388,39 @@ class GUIEditorPanelController {
         }
     }
 
+    startVariableBindingPreviewTimer() {
+        if (!this._panelActive || this.variableBindingPreviewTimer !== null) return;
+        if (typeof window === 'undefined' || typeof window.setInterval !== 'function') return;
+        this.variableBindingPreviewTimer = window.setInterval(
+            () => this.refreshEditorPropertyBindingPreview(),
+            250
+        );
+    }
+
+    stopVariableBindingPreviewTimer() {
+        if (this.variableBindingPreviewTimer === null) return;
+        window.clearInterval(this.variableBindingPreviewTimer);
+        this.variableBindingPreviewTimer = null;
+    }
+
+    setPanelActive(isActive = true) {
+        const nextActive = isActive !== false;
+        if (this._panelActive === nextActive) return;
+        this._panelActive = nextActive;
+        if (!this._panelActive) {
+            this.stopColorLayerPreviewLoop();
+            this.stopVariableBindingPreviewTimer();
+            this.resizeObserver?.disconnect();
+            return;
+        }
+        this.resizeObserver?.observe(this.stageViewport);
+        this.startVariableBindingPreviewTimer();
+        this.syncColorLayerPreviewLoop();
+        this.scheduleViewportResize();
+    }
+
     startColorLayerPreviewLoop() {
+        if (!this._panelActive) return;
         if (this.colorLayerPreviewRaf !== null) return;
         if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
         this.colorLayerPreviewRaf = window.requestAnimationFrame(this.boundColorLayerPreviewTick);
@@ -1459,6 +1485,7 @@ class GUIEditorPanelController {
 
     onColorLayerPreviewTick(timestamp) {
         this.colorLayerPreviewRaf = null;
+        if (!this._panelActive) return;
         const editorPreviewAnimated = this.colorLayerEditorHasAnimatedPreview();
         if (
             !this.root?.isConnected
@@ -14343,6 +14370,8 @@ export function createGUIEditorPanel(panel) {
         panel.state.guiEditorController.destroy();
     }
     const controller = new GUIEditorPanelController(panel);
+    controller.root._panelSetVisible = (visible) => controller.setPanelActive(visible !== false);
+    controller.root._panelCleanup = () => controller.destroy();
     return controller.root;
 }
 

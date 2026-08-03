@@ -293,7 +293,7 @@ export class Panel {
                     this.element.style.height = Math.max(50, startHeight + dy) + 'px';
                 }
 
-                window.dispatchEvent(new Event('resize'));
+                this.manager.requestResizeNotification();
             };
 
             const onMouseUp = () => {
@@ -357,7 +357,7 @@ export class Panel {
                 const nextTop = Math.max(minTop, initialRect.top + dy);
                 this.element.style.left = nextLeft + 'px';
                 this.element.style.top = nextTop + 'px';
-                this.manager.updateDockOverlay(e.clientX, e.clientY, this);
+                this.manager.scheduleDockOverlayUpdate(e.clientX, e.clientY, this);
             }
         };
 
@@ -439,7 +439,13 @@ export class Panel {
             canvas.style.display = 'none';
         }
         this.content.innerHTML = '';
-        if (element) this.content.appendChild(element);
+        if (element) {
+            this.content.appendChild(element);
+            const isVisible = this.manager && typeof this.manager.isPanelEffectivelyVisible === 'function'
+                ? this.manager.isPanelEffectivelyVisible(this)
+                : true;
+            notifyPanelVisibility(this, isVisible);
+        }
     }
 
     onRemove() {
@@ -620,6 +626,7 @@ export class TabGroup {
     setActivePanel(panel) {
         if (!this.containsPanel(panel)) return;
         const previousPanel = this.activePanel;
+        if (previousPanel === panel && this.tabRecords.size === this.panels.length) return;
         this.activePanel = panel;
         this._syncPanelVisibility();
 
@@ -643,6 +650,8 @@ export class TabGroup {
     _syncPanelVisibility() {
         this.panels.forEach((entry) => {
             const isVisible = entry === this.activePanel;
+            if (entry._tabGroupVisible === isVisible) return;
+            entry._tabGroupVisible = isVisible;
             entry.element.style.display = isVisible ? 'flex' : 'none';
             notifyPanelVisibility(entry, isVisible);
         });
@@ -869,6 +878,7 @@ export class Split {
         handle.className = 'split-handle';
         handle.style.background = 'var(--editor-bg)';
         handle.style.zIndex = '10';
+        this.handle = handle;
 
         if (this.direction === 'horizontal') {
             handle.style.width = '4px';
@@ -922,8 +932,7 @@ export class Split {
                 }
                 this.updateRatio();
 
-                // Dispatch window resize for canvas
-                window.dispatchEvent(new Event('resize'));
+                this.manager.requestResizeNotification();
             };
 
             const stopDragging = () => {
@@ -961,6 +970,39 @@ export class LayoutManager {
         this.maximizedPanel = null;
         this.floatingZIndexCounter = FLOATING_PANEL_Z_INDEX_MIN - 1;
         this._persistLayoutTimeout = null;
+        this._resizeNotificationFrame = null;
+        this._dockOverlayFrame = null;
+        this._pendingDockOverlay = null;
+        this._dockOverlaySignature = '';
+    }
+
+    requestResizeNotification() {
+        if (this._resizeNotificationFrame !== null) return;
+        const run = () => {
+            this._resizeNotificationFrame = null;
+            window.dispatchEvent(new Event('resize'));
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            this._resizeNotificationFrame = requestAnimationFrame(run);
+        } else {
+            this._resizeNotificationFrame = setTimeout(run, 0);
+        }
+    }
+
+    scheduleDockOverlayUpdate(mx, my, sourcePanel) {
+        this._pendingDockOverlay = { mx, my, sourcePanel };
+        if (this._dockOverlayFrame !== null) return;
+        const run = () => {
+            this._dockOverlayFrame = null;
+            const pending = this._pendingDockOverlay;
+            this._pendingDockOverlay = null;
+            if (pending) this.updateDockOverlay(pending.mx, pending.my, pending.sourcePanel);
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            this._dockOverlayFrame = requestAnimationFrame(run);
+        } else {
+            this._dockOverlayFrame = setTimeout(run, 0);
+        }
     }
 
     schedulePersistLayout(delayMs = 120) {
@@ -1067,7 +1109,7 @@ export class LayoutManager {
             display: 'none',
             zIndex: '5000',
             pointerEvents: 'none',
-            transition: 'all 0.15s ease-out'
+            transition: 'opacity 0.1s ease-out, background-color 0.1s ease-out, border-color 0.1s ease-out'
         });
         document.body.appendChild(div);
         return div;
@@ -1163,7 +1205,7 @@ export class LayoutManager {
                 panel.resizeHandles.forEach(h => h.style.display = 'none');
                 this.maximizedPanel = panel;
             }
-            requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+            this.requestResizeNotification();
             return;
         }
 
@@ -1172,11 +1214,16 @@ export class LayoutManager {
             // RESTORE
             if (this._savedState) {
                 this._savedState.forEach((state, node) => {
-                    if (state.display !== undefined) node.element.style.display = state.display;
                     if (state.ratio !== undefined) {
                         node.ratio = state.ratio;
                         node.updateRatio();
-                        node.element.querySelectorAll(':scope > .split-handle').forEach(h => h.style.display = '');
+                    }
+                    if (state.sibling && state.siblingDisplay !== undefined) {
+                        state.sibling.element.style.display = state.siblingDisplay;
+                        this._notifySubtreeVisibility(state.sibling, true);
+                    }
+                    if (state.handle && state.handleDisplay !== undefined) {
+                        state.handle.style.display = state.handleDisplay;
                     }
                 });
                 this._savedState = null;
@@ -1191,12 +1238,21 @@ export class LayoutManager {
             let child = panel;
             let splitNode = panel.parent;
             while (splitNode instanceof Split) {
-                this._savedState.set(splitNode, { ratio: splitNode.ratio });
-                splitNode.element.querySelectorAll(':scope > .split-handle').forEach(h => h.style.display = 'none');
                 const targetInA = (splitNode.childA === child);
-                splitNode.ratio = targetInA ? 1.0 : 0.0;
+                const sibling = targetInA ? splitNode.childB : splitNode.childA;
+                const handle = splitNode.handle || null;
+                this._savedState.set(splitNode, {
+                    ratio: splitNode.ratio,
+                    sibling,
+                    siblingDisplay: sibling.element.style.display || '',
+                    handle,
+                    handleDisplay: handle ? (handle.style.display || '') : ''
+                });
+                sibling.element.style.display = 'none';
+                if (handle) handle.style.display = 'none';
+                splitNode.ratio = targetInA ? 1 : 0;
                 splitNode.updateRatio();
-                this._hideSubtree(targetInA ? splitNode.childB : splitNode.childA);
+                this._notifySubtreeVisibility(sibling, false);
                 child = splitNode;
                 splitNode = splitNode.parent;
             }
@@ -1206,21 +1262,34 @@ export class LayoutManager {
             this.maximizedPanel = panel;
         }
 
-        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+        this.requestResizeNotification();
+    }
+
+    isPanelEffectivelyVisible(panel) {
+        if (!panel || !panel.element || panel.element.style.display === 'none') return false;
+        let child = panel;
+        let parent = panel.parent;
+        while (parent) {
+            if (parent.element && parent.element.style.display === 'none') return false;
+            if (parent instanceof TabGroup && parent.activePanel !== child) return false;
+            child = parent;
+            parent = parent.parent;
+        }
+        return true;
     }
 
 
-    _hideSubtree(node) {
+    _notifySubtreeVisibility(node, isVisible) {
         if (!node) return;
-        if (!this._savedState.has(node)) {
-            this._savedState.set(node, { display: node.element.style.display || '' });
-        }
-        node.element.style.display = 'none';
-        if (node instanceof Split) {
-            this._hideSubtree(node.childA);
-            this._hideSubtree(node.childB);
+        if (node instanceof Panel) {
+            notifyPanelVisibility(node, isVisible);
+        } else if (node instanceof Split) {
+            this._notifySubtreeVisibility(node.childA, isVisible);
+            this._notifySubtreeVisibility(node.childB, isVisible);
         } else if (node instanceof TabGroup) {
-            node.panels.forEach((panel) => this._hideSubtree(panel));
+            node.panels.forEach((entry) => {
+                notifyPanelVisibility(entry, isVisible && entry === node.activePanel);
+            });
         }
     }
 
@@ -1354,7 +1423,7 @@ export class LayoutManager {
         if (window.updateWindowsMenu) window.updateWindowsMenu();
 
         // Trigger resize
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
         this.schedulePersistLayout();
     }
 
@@ -1385,7 +1454,7 @@ export class LayoutManager {
             this.rootElement.appendChild(this.root.element);
         }
 
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
         this.schedulePersistLayout();
     }
 
@@ -1422,7 +1491,7 @@ export class LayoutManager {
             const nextTop = Math.max(this.getFloatingMinTop(), event.clientY - Math.min(anchorOffsetY, 18));
             panel.element.style.left = nextLeft + 'px';
             panel.element.style.top = nextTop + 'px';
-            this.updateDockOverlay(event.clientX, event.clientY, panel);
+            this.scheduleDockOverlayUpdate(event.clientX, event.clientY, panel);
         };
 
         const onMouseUp = (event) => {
@@ -1476,7 +1545,7 @@ export class LayoutManager {
             tabGroup.addPanel(sourcePanel, { activate: true });
         }
 
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
         this.schedulePersistLayout();
     }
 
@@ -1509,7 +1578,7 @@ export class LayoutManager {
 
         tabGroup.addPanel(sourcePanel, { activate: true });
         this.bringPanelToFront(tabGroup);
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
         this.schedulePersistLayout();
     }
 
@@ -1538,7 +1607,7 @@ export class LayoutManager {
         this.refreshContent(newPanel);
 
         // Trigger resize
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
         this.schedulePersistLayout();
     }
 
@@ -1565,7 +1634,7 @@ export class LayoutManager {
         newPanel.makeFloating(x, y, w, h);
         this.refreshContent(newPanel);
 
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
         this.schedulePersistLayout();
     }
 
@@ -1578,7 +1647,7 @@ export class LayoutManager {
         // Make floating
         panel.makeFloating(x, y, w, h);
         // Ensure registry is kept (it is, unless we removed it)
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
         this.schedulePersistLayout();
     }
 
@@ -1617,7 +1686,7 @@ export class LayoutManager {
             this.rootElement.innerHTML = '';
             this.root = newSplit;
             this.rootElement.appendChild(this.root.element);
-            setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+            this.requestResizeNotification();
             this.schedulePersistLayout();
             return;
         }
@@ -1650,7 +1719,7 @@ export class LayoutManager {
             this.rootElement.appendChild(this.root.element);
         }
 
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
         this.schedulePersistLayout();
     }
 
@@ -1839,6 +1908,16 @@ export class LayoutManager {
                 ow *= zoneSize;
             }
 
+            const overlaySignature = [
+                Math.round(ox),
+                Math.round(oy),
+                Math.round(ow),
+                Math.round(oh),
+                zone,
+                isStrong ? 1 : 0
+            ].join(':');
+            if (this._dockOverlaySignature === overlaySignature) return;
+            this._dockOverlaySignature = overlaySignature;
             Object.assign(this.dockOverlay.style, {
                 display: 'block',
                 left: ox + 'px',
@@ -1935,7 +2014,7 @@ export class LayoutManager {
             }
         });
 
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+        this.requestResizeNotification();
     }
 
     _deserializeNode(data, parent) {
@@ -1981,6 +2060,14 @@ export class LayoutManager {
     }
 
     hideDockOverlay() {
+        this._pendingDockOverlay = null;
+        if (this._dockOverlayFrame !== null) {
+            if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._dockOverlayFrame);
+            else clearTimeout(this._dockOverlayFrame);
+            this._dockOverlayFrame = null;
+        }
+        this._dockOverlaySignature = '';
+        if (this.dockOverlay.style.display === 'none') return;
         this.dockOverlay.style.display = 'none';
     }
 

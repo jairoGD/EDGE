@@ -1,6 +1,6 @@
 // Panels.js
 import { LogicSystem } from '../logic/LogicSystem.js?v=141';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=124';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=125';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=6';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
 import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=7';
@@ -608,16 +608,33 @@ function createConsolePanel(panel) {
         renderEntries();
     });
 
-    const handleUpdate = () => renderEntries();
+    let panelVisible = true;
+    let renderPendingWhileHidden = false;
+    const handleUpdate = () => {
+        if (!panelVisible) {
+            renderPendingWhileHidden = true;
+            return;
+        }
+        renderEntries();
+    };
     window.addEventListener('editor-console-updated', handleUpdate);
     const bridgeRefreshTimer = window.setInterval(() => {
         ensureEditorConsoleBridge();
     }, 1000);
-    window.__renderEditorConsolePanel = renderEntries;
+    window.__renderEditorConsolePanel = handleUpdate;
+    container._panelSetVisible = (visible) => {
+        const nextVisible = visible !== false;
+        if (panelVisible === nextVisible) return;
+        panelVisible = nextVisible;
+        if (panelVisible && renderPendingWhileHidden) {
+            renderPendingWhileHidden = false;
+            renderEntries();
+        }
+    };
     container._panelCleanup = () => {
         window.removeEventListener('editor-console-updated', handleUpdate);
         window.clearInterval(bridgeRefreshTimer);
-        if (window.__renderEditorConsolePanel === renderEntries) {
+        if (window.__renderEditorConsolePanel === handleUpdate) {
             window.__renderEditorConsolePanel = null;
         }
     };
@@ -5562,6 +5579,12 @@ export function createPanelContent(type, panel) {
         container.id = 'panel-viewport-container'; // ID for identification
         container.classList.add('editor-panel-viewport');
         container.style.background = '#000';
+        container._panelSetVisible = (visible) => {
+            if (window.engineRef) window.engineRef._editorViewportVisible = visible !== false;
+        };
+        container._panelCleanup = () => {
+            if (window.engineRef) window.engineRef._editorViewportVisible = false;
+        };
 
         // For viewport, we need to grab the globally created canvas
         const canvas = document.querySelector('#gl-canvas');
