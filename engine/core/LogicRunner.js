@@ -6,7 +6,7 @@ import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=14';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=6';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
-import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
+import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=5';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=3';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=9';
@@ -7302,6 +7302,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (state._flowStateId !== activeState) {
             state._flowStateId = activeState;
             delete state.done;
+            delete state.lastSeenFrame;
             delete state.isOpen;
             delete state.nextIsA;
             delete state.andPulseFrames;

@@ -92,15 +92,24 @@ export class FlowNodeExecutionService {
     _handleDoOnce(node, runtime) {
         const state = runtime.getRuntimeFlowState(node);
         if (runtime.triggeredPort === 'reset') {
-            state.done = false;
+            delete state.lastSeenFrame;
             return { handled: true, stop: true };
         }
 
         const startClosed = !!runtime.resolveData(node, 'startClosed');
-        if (state.done === undefined) state.done = !!startClosed;
+        const currentFrameValue = Number(runtime.getCurrentFrame());
+        const currentFrame = Number.isSafeInteger(currentFrameValue) && currentFrameValue >= 0
+            ? currentFrameValue
+            : 0;
+        const previousFrameValue = Number(state.lastSeenFrame);
+        const previousFrame = Number.isSafeInteger(previousFrameValue)
+            ? previousFrameValue
+            : null;
+        const isFirstPulse = previousFrame === null;
+        const pulseContinues = previousFrame === currentFrame || previousFrame === currentFrame - 1;
 
-        if (!state.done) {
-            state.done = true;
+        state.lastSeenFrame = currentFrame;
+        if (!pulseContinues && !(isFirstPulse && startClosed)) {
             runtime.followExec('execOut');
         }
         return { handled: true, stop: true };

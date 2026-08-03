@@ -1727,7 +1727,7 @@ export class NodeRegistry {
             'EDGE-do-once': {
                 type: 'EDGE-do-once',
                 title: 'DO ONCE',
-                description: 'Lets the first pulse pass, then blocks until Reset is triggered.',
+                description: 'Lets one pulse pass per continuous pulse sequence, then rearms after the input stops.',
                 category: 'Flow',
                 color: '#27ae60',
                 inputs: [
