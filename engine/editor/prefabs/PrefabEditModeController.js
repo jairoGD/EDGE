@@ -217,9 +217,7 @@ export function createPrefabEditModeController(options = {}) {
                 const filename = path.split('/').pop();
 
                 // Ensure viewport panel is open
-                if (window.layoutMgr && !window.layoutMgr.hasPanelType('viewport')) {
-                    window.layoutMgr.openPanel('viewport');
-                }
+                if (window.layoutMgr) window.layoutMgr.openPanel('viewport');
 
                 // Show GLOBAL overlay
                 const overlay = document.getElementById('prefab-edit-overlay');

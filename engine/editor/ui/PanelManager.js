@@ -1618,10 +1618,41 @@ export class LayoutManager {
         return false;
     }
 
+    getPanelByType(type) {
+        const normalizedType = String(type || '').trim().toLowerCase();
+        if (!normalizedType) return null;
+        for (const panel of this.panels) {
+            if (String(panel?.type || '').trim().toLowerCase() === normalizedType) return panel;
+        }
+        return null;
+    }
+
+    revealPanel(panelOrType) {
+        const panel = panelOrType instanceof Panel
+            ? panelOrType
+            : this.getPanelByType(panelOrType);
+        if (!panel) return null;
+
+        if (this.maximizedPanel && !this._containsPanel(this.maximizedPanel, panel)) {
+            this.toggleMaximize(this.maximizedPanel);
+        }
+
+        const tabGroup = panel.parent instanceof TabGroup ? panel.parent : null;
+        if (tabGroup) tabGroup.setActivePanel(panel);
+
+        if (tabGroup?.isFloating) this.bringPanelToFront(tabGroup);
+        else if (panel.isFloating) this.bringPanelToFront(panel);
+
+        this.requestResizeNotification();
+        return panel;
+    }
+
     openPanel(type, options = {}) {
-        // Don't create if already exists
-        if (this.hasPanelType(type)) {
-            return;
+        const existingPanel = this.getPanelByType(type);
+        if (existingPanel) {
+            existingPanel.options = { ...(existingPanel.options || {}), ...(options || {}) };
+            existingPanel.refreshTitle();
+            return this.revealPanel(existingPanel);
         }
 
         const newPanel = new Panel(this, type, null, options);
@@ -1636,6 +1667,7 @@ export class LayoutManager {
 
         this.requestResizeNotification();
         this.schedulePersistLayout();
+        return newPanel;
     }
 
     floatPanel(panel, x, y, w, h) {

@@ -129,11 +129,7 @@ export function createMaterialInspectorUIController(options = {}) {
             } else {
                 existingPanel.options = existingPanel.options || {};
                 existingPanel.options.materialPath = materialPath;
-                if (existingPanel.isFloating && typeof layoutMgr.bringPanelToFront === 'function') {
-                    layoutMgr.bringPanelToFront(existingPanel);
-                } else if (existingPanel.parent && existingPanel.parent.isFloating && typeof layoutMgr.bringPanelToFront === 'function') {
-                    layoutMgr.bringPanelToFront(existingPanel.parent);
-                }
+                if (typeof layoutMgr.revealPanel === 'function') layoutMgr.revealPanel(existingPanel);
             }
             if (typeof window.refreshShaderEditorPanel === 'function') {
                 window.refreshShaderEditorPanel(materialPath);

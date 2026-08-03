@@ -14424,9 +14424,8 @@ window.uiRefreshProjectGUIViewport = function (markDirty = false) {
 
 window.uiOpenProjectGUIEditor = async function () {
     if (!window.layoutMgr) return;
-    if (!window.layoutMgr.hasPanelType('debug')) {
-        window.layoutMgr.openPanel('debug');
-    } else {
+    window.layoutMgr.openPanel('debug');
+    if (window.layoutMgr.hasPanelType('debug')) {
         const controller = getOpenGUIControllers()[0];
         if (controller) await controller.loadCurrentProject();
     }

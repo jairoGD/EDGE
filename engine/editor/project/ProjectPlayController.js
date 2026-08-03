@@ -16,6 +16,14 @@ export function createProjectPlayController(options = {}) {
     const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
     const getGameControllerData = () => (typeof options.getGameControllerData === 'function' ? options.getGameControllerData() : (windowRef.gcData || {}));
 
+    function revealEditorPanel(type) {
+        const layoutManager = windowRef.layoutMgr;
+        if (!layoutManager) return null;
+        if (typeof layoutManager.revealPanel === 'function') return layoutManager.revealPanel(type);
+        if (typeof layoutManager.openPanel === 'function') return layoutManager.openPanel(type);
+        return null;
+    }
+
     const showToast = (...args) => {
         if (typeof options.showToast === 'function') {
             options.showToast(...args);
@@ -130,6 +138,8 @@ export function createProjectPlayController(options = {}) {
             showToast('No project open!', 'error');
             return false;
         }
+
+        revealEditorPanel('viewport');
 
         const engine = getEngine();
         if (engine && engine.isPlaying) return true;

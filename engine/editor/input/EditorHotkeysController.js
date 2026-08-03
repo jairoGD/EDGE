@@ -654,8 +654,22 @@ export function createEditorHotkeysController(options = {}) {
         const playExternal = isViewportHotkeyActionTriggered(event, 'play_game_external', 'press');
         const playEmbedded = isViewportHotkeyActionTriggered(event, 'play_game_embedded', 'press');
         if (!playExternal && !playEmbedded) return false;
-        if (!isViewportPanelHovered()) return false;
 
+        if (playExternal) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (typeof windowRef.playGameExternal === 'function') {
+                windowRef.playGameExternal();
+                return true;
+            }
+            if (typeof windowRef.playGame === 'function') {
+                windowRef.playGame({ inEditor: false });
+                return true;
+            }
+            return false;
+        }
+
+        if (!isViewportPanelHovered()) return false;
         event.preventDefault();
         event.stopPropagation();
 
@@ -671,6 +685,14 @@ export function createEditorHotkeysController(options = {}) {
             return false;
         }
 
+        return false;
+    }
+
+    function handleGlobalExternalPlayHotkey(event) {
+        if (!event || event.repeat) return false;
+        if (!isViewportHotkeyActionTriggered(event, 'play_game_external', 'press')) return false;
+        event.preventDefault();
+        event.stopPropagation();
         if (typeof windowRef.playGameExternal === 'function') {
             windowRef.playGameExternal();
             return true;
@@ -900,6 +922,12 @@ export function createEditorHotkeysController(options = {}) {
 
     function handleKeyDownCapture(event) {
         if (!event) return;
+        if (handleGlobalExternalPlayHotkey(event)) {
+            if (typeof event.stopImmediatePropagation === 'function') {
+                event.stopImmediatePropagation();
+            }
+            return;
+        }
         if (handleAssetDuplicateHotkey(event)) {
             if (typeof event.stopImmediatePropagation === 'function') {
                 event.stopImmediatePropagation();
