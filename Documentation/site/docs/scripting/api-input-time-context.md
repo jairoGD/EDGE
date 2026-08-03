@@ -148,6 +148,23 @@ function update() {
 }
 ```
 
+### One execution per continuous pulse
+
+Use `doOnce()` when the source remains active for several frames, but its action should
+run only at the beginning of each activation:
+
+```js
+function update() {
+  if (Input.down('Interact') && doOnce('interact')) {
+    console.log('Runs once per key hold');
+  }
+}
+```
+
+While the key remains held, `doOnce('interact')` stays closed. After one or more frames
+without the call, pressing the key again starts a new pulse. This uses engine frame
+continuity and is independent of FPS. `resetDoOnce('interact')` rearms it immediately.
+
 ### Pause toggle using time scale
 
 ```js

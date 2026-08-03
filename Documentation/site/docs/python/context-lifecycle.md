@@ -124,9 +124,14 @@ These helpers are injected globally and may also be imported for autocomplete:
 
 ```python
 def update():
-    if doOnce("ready"):
-        sendMessage("player-ready")
+    if Input.down("Interact") and doOnce("interact"):
+        print("Runs once while the key is held")
 ```
+
+`doOnce()` works per continuous pulse. Calling the same key every frame keeps it closed.
+If the condition becomes false for at least one engine frame, the next pulse returns `True`
+again. It uses logical frames rather than elapsed milliseconds, so changes in FPS do not
+make the pulse unstable. Use `resetDoOnce("interact")` only when you need to rearm it manually.
 
 ## See Also
 

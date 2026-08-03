@@ -16,13 +16,16 @@ The event methods are polling helpers, intended for `update()`. They are true on
 
 ### `gui.widgetClicked(ref, state = 'click')`
 
-Returns `true` when the widget emits `state`. The default is `click`, so this remains the usual button/switch/slider activation check.
+Returns `true` when the widget emits `state`. The default is `click`. The `over` state is continuous and remains true while the cursor is over the enabled widget.
 
 ```js
 if (gui.widgetClicked('btn_confirm')) console.log('clicked');
 if (gui.widgetClicked('btn_confirm', 'hold')) console.log('holding');
 if (gui.widgetClicked('btn_confirm', 'released')) console.log('released');
+if (gui.widgetClicked('btn_confirm', 'over')) console.log('cursor over button');
 ```
+
+`gui.widgetClicked(ref, 'over')` is equivalent to `gui.isWidgetHovered(ref)`. Unlike `click` and `released`, it can remain true across multiple update frames.
 
 ### `gui.widgetReleased(ref)`
 
@@ -40,7 +43,7 @@ Return the current state of the widget. `isWidgetPressed()` is available for but
 
 Generic version for the same event states accepted by `widgetClicked`:
 
-- `click`, `hold`, `released`
+- `click`, `hold`, `released`, `over`
 - `focus`, `blur`, `input`, `change`
 - `submit`, `cancel`
 - `focus-changed`, `navigate`

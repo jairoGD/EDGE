@@ -552,6 +552,41 @@ test('Engine exposes script utility functions globally to compiled Python', asyn
     assert.equal(player.triggerCount, 1);
 });
 
+test('doOnce fires once per continuous logical-frame pulse', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine._scriptFlowFrame = 10;
+    const script = { path: 'scripts/Player.py', state: {} };
+
+    assert.equal(engine._scriptDoOnce(script, 'hold'), true);
+    assert.equal(engine._scriptDoOnce(script, 'hold'), false);
+
+    engine._scriptFlowFrame = 11;
+    assert.equal(engine._scriptDoOnce(script, 'hold'), false);
+
+    engine._scriptFlowFrame = 12;
+    engine._scriptFlowFrame = 13;
+    assert.equal(engine._scriptDoOnce(script, 'hold'), true);
+    assert.equal(engine._scriptDoOnce(script, 'hold'), false);
+});
+
+test('doOnce uses logical frames instead of elapsed time or frame duration', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const script = { path: 'scripts/Player.py', state: {} };
+
+    engine.time = { deltaTime: 1 / 1000, elapsedTime: 0 };
+    engine._scriptFlowFrame = 20;
+    assert.equal(engine._scriptDoOnce(script, 'stable'), true);
+
+    engine.time = { deltaTime: 2.5, elapsedTime: 2.5 };
+    engine._scriptFlowFrame = 21;
+    assert.equal(engine._scriptDoOnce(script, 'stable'), false);
+
+    engine._scriptFlowFrame = 23;
+    assert.equal(engine._scriptDoOnce(script, 'stable'), true);
+});
+
 test('Engine gives each keyless doOnce callsite a stable unique random float', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);

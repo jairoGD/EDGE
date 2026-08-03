@@ -100,33 +100,39 @@ export function createLogicScriptAttachmentController(options = {}) {
         markSceneDirty();
     }
 
-    function uiRemoveScript(uuid, path) {
+    function uiRemoveScript(uuid, path, scriptIndex = -1) {
         const engine = getEngine();
         const go = engine && engine.gameObjects ? engine.gameObjects.find((gameObject) => gameObject.uuid === uuid) : null;
         if (!go) return;
-        go.removeScript(path);
+        go.removeScript(path, Number(scriptIndex));
         refreshInspector();
         markSceneDirty();
     }
 
-    function uiToggleScript(uuid, path) {
+    function uiToggleScript(uuid, path, scriptIndex = -1) {
         const engine = getEngine();
         const go = engine && engine.gameObjects ? engine.gameObjects.find((gameObject) => gameObject.uuid === uuid) : null;
         if (!go || !Array.isArray(go.scripts)) return;
-        const script = go.scripts.find((entry) => entry.path === path);
+        const numericIndex = Number(scriptIndex);
+        const script = Number.isInteger(numericIndex) && numericIndex >= 0
+            ? go.scripts[numericIndex]
+            : go.scripts.find((entry) => entry.path === path);
         if (!script) return;
         script.enabled = !script.enabled;
         markSceneDirty();
     }
 
-    function updateScriptAttachment(uuid, path, patch = {}) {
+    function updateScriptAttachment(uuid, path, scriptIndex = -1, patch = {}) {
         const engine = getEngine();
         const gameObject = engine && Array.isArray(engine.gameObjects)
             ? engine.gameObjects.find((entry) => entry.uuid === uuid)
             : null;
         if (!gameObject || !Array.isArray(gameObject.scripts)) return false;
+        const numericIndex = Number(scriptIndex);
         const normalizedPath = normalizePath(path).toLowerCase();
-        const script = gameObject.scripts.find((entry) => normalizePath(entry && entry.path).toLowerCase() === normalizedPath);
+        const script = Number.isInteger(numericIndex) && numericIndex >= 0
+            ? gameObject.scripts[numericIndex]
+            : gameObject.scripts.find((entry) => normalizePath(entry && entry.path).toLowerCase() === normalizedPath);
         if (!script) return false;
 
         Object.assign(script, patch);
@@ -135,14 +141,14 @@ export function createLogicScriptAttachmentController(options = {}) {
         return true;
     }
 
-    function uiSetScriptFunction(uuid, path, functionName) {
-        return updateScriptAttachment(uuid, path, {
+    function uiSetScriptFunction(uuid, path, scriptIndex, functionName) {
+        return updateScriptAttachment(uuid, path, scriptIndex, {
             functionName: normalizeScriptFunctionName(functionName)
         });
     }
 
-    function uiSetScriptExecutionMode(uuid, path, executionMode) {
-        return updateScriptAttachment(uuid, path, {
+    function uiSetScriptExecutionMode(uuid, path, scriptIndex, executionMode) {
+        return updateScriptAttachment(uuid, path, scriptIndex, {
             executionMode: normalizeScriptExecutionMode(executionMode, false)
         });
     }

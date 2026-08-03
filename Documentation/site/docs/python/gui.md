@@ -8,7 +8,7 @@ from edge import gui
 
 Widget references may be an id, `logicName`, name, or a widget object returned by `gui.getWidget()`.
 
-## Click, Hold, and Release
+## Click, Hold, Release, and Hover
 
 `widgetClicked()` accepts an optional event state and is intended for polling in `update()`:
 
@@ -25,7 +25,12 @@ def update():
 
     if gui.widgetClicked("btn_confirm", "released"):
         gui.setWidgetText("status_text", "Released")
+
+    if gui.widgetClicked("btn_confirm", "over"):
+        gui.setWidgetText("status_text", "Cursor over button")
 ```
+
+`click` and `released` are one-frame events. `hold` is emitted continuously while pressed. `over` remains `True` every frame while the cursor is over the enabled widget, and is equivalent to `gui.isWidgetHovered(ref)`.
 
 Related helpers:
 
@@ -39,7 +44,7 @@ Related helpers:
 
 `gui.widgetEvent(ref, state)` accepts:
 
-- `click`, `hold`, `released`
+- `click`, `hold`, `released`, `over`
 - `focus`, `blur`, `input`, `change`
 - `submit`, `cancel`
 - `focus-changed`, `navigate`
@@ -52,7 +57,7 @@ def update():
         gui.setWidgetText("name_preview", value)
 ```
 
-Event polling returns `True` only for the relevant script frame. It does not repeatedly report one click across multiple frames.
+Event polling returns `True` only for the relevant script frame, except `over`, which represents the current hover state. It does not repeatedly report one click across multiple frames.
 
 ## Entire-Script GUI Callback
 

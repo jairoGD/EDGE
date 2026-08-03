@@ -13,12 +13,12 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=128';
-import { Camera } from './Camera.js?v=111';
-import { DirectionalLight } from './DirectionalLight.js?v=110';
+import { GameObject } from './GameObject.js?v=129';
+import { Camera } from './Camera.js?v=112';
+import { DirectionalLight } from './DirectionalLight.js?v=111';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=110';
-import { SpotLight } from './SpotLight.js?v=110';
+import { PointLight } from './PointLight.js?v=111';
+import { SpotLight } from './SpotLight.js?v=111';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
@@ -29,7 +29,7 @@ import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
 import { LogicRunner } from './LogicRunner.js?v=236';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
-import { GUIManager } from './GUIManager.js?v=114';
+import { GUIManager } from './GUIManager.js?v=117';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,
@@ -2354,6 +2354,10 @@ export class Engine {
     }
 
     update() {
+        const currentScriptFlowFrame = Number(this._scriptFlowFrame);
+        this._scriptFlowFrame = Number.isSafeInteger(currentScriptFlowFrame) && currentScriptFlowFrame < Number.MAX_SAFE_INTEGER
+            ? currentScriptFlowFrame + 1
+            : 1;
         this.clearDebugLines();
         this.time.update();
         this._ensureAudioListenerAttachment();
@@ -16530,11 +16534,12 @@ export class Engine {
         this.widgetLogicRuntimeByKey.clear();
     }
 
-    _buildWidgetLogicRuntimeKey(interfaceId, widgetId, scriptPath) {
+    _buildWidgetLogicRuntimeKey(interfaceId, widgetId, scriptPath, scriptIndex = 0) {
         const safeInterfaceId = String(interfaceId || '').trim().toLowerCase();
         const safeWidgetId = String(widgetId || '').trim().toLowerCase();
         const safePath = String(scriptPath || '').replace(/\\/g, '/').trim().toLowerCase();
-        return `${safeInterfaceId}::${safeWidgetId}::${safePath}`;
+        const safeIndex = Math.max(0, Number(scriptIndex) || 0);
+        return `${safeInterfaceId}::${safeWidgetId}::${safeIndex}::${safePath}`;
     }
 
     _bindWidgetLogicHostVariableAPI(host, widget) {
@@ -16632,11 +16637,11 @@ export class Engine {
                 const widgetId = String(widget.id || widget.logicName || widget.name || `widget_${widgetIndex}`).trim();
                 if (!widgetId) return;
                 const scripts = Array.isArray(widget.scripts) ? widget.scripts : [];
-                scripts.forEach((scriptEntry) => {
+                scripts.forEach((scriptEntry, scriptIndex) => {
                     if (!scriptEntry || typeof scriptEntry !== 'object') return;
                     const scriptPath = String(scriptEntry.path || '').replace(/\\/g, '/').trim();
                     if (!scriptPath) return;
-                    const key = this._buildWidgetLogicRuntimeKey(interfaceId, widgetId, scriptPath);
+                    const key = this._buildWidgetLogicRuntimeKey(interfaceId, widgetId, scriptPath, scriptIndex);
                     if (seenKeys.has(key)) return;
                     seenKeys.add(key);
                     descriptors.push({
@@ -18006,12 +18011,22 @@ export class Engine {
             delete flow.doOnce[safeKey];
             return false;
         }
-        if (!Object.prototype.hasOwnProperty.call(flow.doOnce, safeKey)) {
-            flow.doOnce[safeKey] = !!opts.startClosed;
-        }
-        if (flow.doOnce[safeKey]) return false;
-        flow.doOnce[safeKey] = true;
-        return true;
+
+        const currentFrameValue = Number(this._scriptFlowFrame);
+        const currentFrame = Number.isSafeInteger(currentFrameValue) && currentFrameValue >= 0
+            ? currentFrameValue
+            : 0;
+        const previousEntry = flow.doOnce[safeKey];
+        const previousFrameValue = previousEntry && typeof previousEntry === 'object'
+            ? Number(previousEntry.lastSeenFrame)
+            : Number.NaN;
+        const previousFrame = Number.isSafeInteger(previousFrameValue) ? previousFrameValue : null;
+        const isFirstCall = previousFrame === null;
+        const pulseContinues = previousFrame === currentFrame || previousFrame === currentFrame - 1;
+
+        flow.doOnce[safeKey] = { lastSeenFrame: currentFrame };
+        if (isFirstCall && opts.startClosed === true) return false;
+        return !pulseContinues;
     }
 
     _scriptResetDoOnce(script, key) {

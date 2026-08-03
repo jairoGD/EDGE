@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=46';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=47';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -24,7 +24,7 @@ import {
     normalizeWidgetPropertyBindings,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=49';
+} from '../../shared/GUIAsset.js?v=50';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -10502,7 +10502,6 @@ class GUIEditorPanelController {
     normalizeWidgetScriptEntriesForInspector(rawEntries) {
         if (!Array.isArray(rawEntries)) return [];
         const output = [];
-        const seen = new Set();
         rawEntries.forEach((entry) => {
             const source = entry && typeof entry === 'object' ? entry : {};
             const rawPath = typeof source.path === 'string' ? source.path.trim() : '';
@@ -10513,9 +10512,6 @@ class GUIEditorPanelController {
             if (!safePath) return;
             const extension = safePath.toLowerCase().split('.').pop();
             if (extension !== 'logic' && extension !== 'js' && extension !== 'py') return;
-            const key = safePath.toLowerCase();
-            if (seen.has(key)) return;
-            seen.add(key);
             output.push({
                 path: safePath,
                 enabled: source.enabled !== false,
@@ -10530,6 +10526,7 @@ class GUIEditorPanelController {
     getWidgetScriptEntriesByExtension(widget, extension) {
         const safeExt = String(extension || '').trim().toLowerCase().replace(/^\./, '');
         return this.normalizeWidgetScriptEntriesForInspector(widget?.scripts || [])
+            .map((entry, attachmentIndex) => ({ ...entry, attachmentIndex }))
             .filter((entry) => entry.path.toLowerCase().endsWith(`.${safeExt}`));
     }
 
@@ -10538,6 +10535,7 @@ class GUIEditorPanelController {
             .map((extension) => String(extension || '').trim().toLowerCase().replace(/^\./, ''))
             .filter(Boolean));
         return this.normalizeWidgetScriptEntriesForInspector(widget?.scripts || [])
+            .map((entry, attachmentIndex) => ({ ...entry, attachmentIndex }))
             .filter((entry) => allowed.has(entry.path.toLowerCase().split('.').pop()));
     }
 
@@ -10614,8 +10612,6 @@ class GUIEditorPanelController {
         if (extension !== 'logic' && extension !== 'js' && extension !== 'py') return false;
 
         const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
-        if (scripts.some((entry) => entry.path.toLowerCase() === normalizedPath.toLowerCase())) return false;
-
         scripts.push({
             path: normalizedPath,
             enabled: true,
@@ -10630,15 +10626,20 @@ class GUIEditorPanelController {
         return true;
     }
 
-    removeWidgetScriptAttachment(widgetId, scriptPath, historyLabel = 'GUI: Unlink Widget Script') {
+    removeWidgetScriptAttachment(widgetId, scriptPath, scriptIndex = -1, historyLabel = 'GUI: Unlink Widget Script') {
         const interfaceId = this.editor.selectedInterfaceId;
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
         if (!widget) return false;
 
         const targetPath = String(scriptPath || '').trim().replace(/\\/g, '/').toLowerCase();
         const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
-        const nextScripts = scripts.filter((entry) => entry.path.toLowerCase() !== targetPath);
-        if (nextScripts.length === scripts.length) return false;
+        const numericIndex = Number(scriptIndex);
+        const targetIndex = Number.isInteger(numericIndex) && numericIndex >= 0 && numericIndex < scripts.length
+            ? numericIndex
+            : scripts.findIndex((entry) => entry.path.toLowerCase() === targetPath);
+        if (targetIndex < 0) return false;
+        const nextScripts = scripts.slice();
+        nextScripts.splice(targetIndex, 1);
 
         this.recordEditorMutation(historyLabel, () => {
             this.editor.updateWidget(interfaceId, widgetId, { scripts: nextScripts });
@@ -10647,7 +10648,7 @@ class GUIEditorPanelController {
         return true;
     }
 
-    toggleWidgetScriptAttachment(widgetId, scriptPath, historyLabel = 'GUI: Toggle Widget Script') {
+    toggleWidgetScriptAttachment(widgetId, scriptPath, scriptIndex = -1, historyLabel = 'GUI: Toggle Widget Script') {
         const interfaceId = this.editor.selectedInterfaceId;
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
         if (!widget) return false;
@@ -10672,16 +10673,21 @@ class GUIEditorPanelController {
         return true;
     }
 
-    updateWidgetScriptAttachment(widgetId, scriptPath, patch = {}, historyLabel = 'GUI: Update Widget Script') {
+    updateWidgetScriptAttachment(widgetId, scriptPath, scriptIndex = -1, patch = {}, historyLabel = 'GUI: Update Widget Script') {
         const interfaceId = this.editor.selectedInterfaceId;
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
         if (!widget) return false;
 
         const targetPath = String(scriptPath || '').trim().replace(/\\/g, '/').toLowerCase();
         const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
+        const numericIndex = Number(scriptIndex);
+        const targetIndex = Number.isInteger(numericIndex) && numericIndex >= 0 && numericIndex < scripts.length
+            ? numericIndex
+            : scripts.findIndex((entry) => entry.path.toLowerCase() === targetPath);
+        if (targetIndex < 0) return false;
         let changed = false;
-        const nextScripts = scripts.map((entry) => {
-            if (entry.path.toLowerCase() !== targetPath) return entry;
+        const nextScripts = scripts.map((entry, entryIndex) => {
+            if (entryIndex !== targetIndex) return entry;
             changed = true;
             return { ...entry, ...patch };
         });
@@ -11662,7 +11668,7 @@ def update():
                 toggle.type = 'checkbox';
                 toggle.checked = entry.enabled !== false;
                 toggle.addEventListener('change', () => {
-                    this.toggleWidgetScriptAttachment(widget.id, entry.path, `GUI: Toggle Widget ${attachmentKind} Enabled`);
+                    this.toggleWidgetScriptAttachment(widget.id, entry.path, entry.attachmentIndex, `GUI: Toggle Widget ${attachmentKind} Enabled`);
                 });
                 row.appendChild(toggle);
 
@@ -11703,7 +11709,7 @@ def update():
                 }, 'Unlink');
                 unlinkButton.type = 'button';
                 unlinkButton.addEventListener('click', () => {
-                    this.removeWidgetScriptAttachment(widget.id, entry.path, `GUI: Unlink Widget ${attachmentKind}`);
+                    this.removeWidgetScriptAttachment(widget.id, entry.path, entry.attachmentIndex, `GUI: Unlink Widget ${attachmentKind}`);
                 });
                 row.appendChild(unlinkButton);
 
@@ -11768,6 +11774,7 @@ def update():
                         this.updateWidgetScriptAttachment(
                             widget.id,
                             entry.path,
+                            entry.attachmentIndex,
                             { functionName },
                             'GUI: Set Widget Script Function'
                         );
@@ -11776,6 +11783,7 @@ def update():
                         this.updateWidgetScriptAttachment(
                             widget.id,
                             entry.path,
+                            entry.attachmentIndex,
                             { executionMode: normalizeScriptExecutionMode(executionPicker.value, true) },
                             'GUI: Set Widget Script Execution Mode'
                         );

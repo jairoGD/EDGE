@@ -321,8 +321,7 @@ export class Camera extends SceneObject {
     // --- TRANSFORM ACCESSORS ---
     // --- SCRIPTING ---
     addScript(path, assetId = '') {
-        if (this.scripts.find(s => s.path === path)) return;
-        this.scripts.push({
+        const script = {
             path: path,
             assetId: assetId || '',
             enabled: true,
@@ -331,11 +330,15 @@ export class Camera extends SceneObject {
             instance: null,
             state: {},
             _started: false
-        });
+        };
+        this.scripts.push(script);
+        return script;
     }
 
-    removeScript(path) {
-        const index = this.scripts.findIndex(s => s.path === path);
+    removeScript(path, scriptIndex = -1) {
+        const index = Number.isInteger(scriptIndex) && scriptIndex >= 0 && scriptIndex < this.scripts.length
+            ? scriptIndex
+            : this.scripts.findIndex(s => s.path === path);
         if (index > -1) {
             const script = this.scripts[index];
             if (!script.functionName && script.instance && script.instance.onDestroy) {

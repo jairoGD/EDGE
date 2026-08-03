@@ -13,7 +13,7 @@ type EdgeActionPlaybackMode = 'Replace' | 'Overlay' | 'Additive';
 
 /** States emitted by GUI widgets and accepted by GUI event polling methods. */
 type EdgeGUIEventState =
-  | 'click' | 'hold' | 'released' | 'focus' | 'blur' | 'input' | 'change'
+  | 'click' | 'hold' | 'released' | 'over' | 'focus' | 'blur' | 'input' | 'change'
   | 'submit' | 'cancel' | 'focus-changed' | 'navigate' | 'widget-created' | 'widget-destroyed';
 
 /** Standard visual state names accepted by `gui.setWidgetStyleState()`. */
@@ -363,15 +363,22 @@ declare global {
   function lerp(start: EdgeVector3, end: EdgeVector3, amount: number): EdgeVector3;
 
   /**
-   * Returns true only once for a key until resetDoOnce() is called.
-   * Useful inside update() for one-shot code.
+   * Returns true once at the beginning of each continuous pulse.
+   * Calling it every frame keeps the key closed. If one or more engine frames pass
+   * without that key being called, the next call starts a new pulse and returns true.
+   * This is based on logical frames, not elapsed time, so FPS changes do not affect it.
+   *
+   * @example
+   * if (Input.down("Interact") && doOnce("interact")) {
+   *   console.log("Runs once per key hold");
+   * }
    */
   function DoOnce(key?: string | number, options?: EdgeDoOnceOptions): boolean;
 
-  /** Lowercase alias for DoOnce(). ex: if (DoOnce("intro")){console.log("runs once");}*/
+  /** Lowercase alias for DoOnce(). */
   function doOnce(key?: string | number, options?: EdgeDoOnceOptions): boolean;
 
-  /** Resets a DoOnce key. */
+  /** Immediately rearms one key, or every key when omitted. */
   function resetDoOnce(key?: string | number): boolean;
 
   /**
@@ -479,7 +486,11 @@ interface LogicAPI {
   /** Explicit alias for getOwner(), useful inside directly selected script functions. */
   getSelf(): EdgeGameObject | null;
 
-  /** Returns the currently active scene camera object, or null. */
+  /**
+   * Returns the currently active scene camera object, or null.
+   * @example
+   * const camera = logic.getActiveCamera();
+   */
   getActiveCamera(): EdgeGameObject | null;
 
   /** Finds one object by name, uuid, or object reference. */
@@ -488,19 +499,31 @@ interface LogicAPI {
   /** Returns all game objects in the current scene. */
   getObjects(): EdgeGameObject[];
 
-  /** Returns the first object with the given tag. */
+  /**
+   * Returns the first object with the given tag.
+   * @example
+   * const player = logic.getObjectByTag('player');
+   */
   getObjectByTag(tag: string): EdgeGameObject | null;
 
   /** Returns all objects with the given tag. */
   getObjectsByTag(tag: string): EdgeGameObject[];
 
-  /** Returns a Game Controller variable value, or fallback when it does not exist. */
+  /**
+   * Returns a Game Controller variable value, or fallback when it does not exist.
+   * @example
+   * const score = logic.getGlobalVariable('score', 0);
+   */
   getGlobalVariable(variableName: string, fallback?: any): any;
 
   /** Creates a runtime global variable. Omit variableType or use `Auto` to infer it from initialValue. */
   createGlobalVariable(variableName: string, initialValue?: any, variableType?: EdgeVariableType | 'Auto', options?: EdgeGlobalVariableOptions): boolean;
 
-  /** Updates an existing Game Controller variable, preserving its configured type. */
+  /**
+   * Updates an existing Game Controller variable, preserving its configured type.
+   * @example
+   * logic.setGlobalVariable('score', score + 10);
+   */
   setGlobalVariable(variableName: string, value: any): boolean;
 
   /** Returns true when the Game Controller defines the variable. */
@@ -600,7 +623,11 @@ interface LogicAPI {
   /** Returns all children. */
   getChildList(target: EdgeTargetRef): EdgeGameObject[];
 
-  /** Returns the distance between two objects or positions. */
+  /**
+   * Returns the distance between two objects or positions. Set is2D to true to ignore height.
+   * @example
+   * const distance = logic.getDistance(player, enemy);
+   */
   getDistance(a: EdgeTargetRef | EdgeVector3, b: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
 
   /** Returns an angle from one target to another. */
@@ -651,11 +678,15 @@ interface LogicAPI {
    * Plays a sound from the project's `sounds` folder.
    * Do not include `sounds/` in the recommended asset path.
    * @example
-   * logic.playSound('voice/fellatio1.mp3', null, { spatial: false, loop: true });
+   * logic.playSound('voice/attack.mp3', null, { spatial: false, loop: true });
    */
   playSound(soundPath: string, origin?: EdgeTargetRef | EdgeVector3 | null, options?: EdgeSoundOptions): any;
 
-  /** Spawns a prefab. */
+  /**
+   * Spawns a prefab from the project.
+   * @example
+   * const enemy = await logic.spawnPrefab('prefabs/enemy.prefab', { position: { x: 0, y: 0, z: 5 } });
+   */
   spawnPrefab(prefabPath: string, options?: EdgeSpawnPrefabOptions): EdgeGameObject | Promise<EdgeGameObject | null> | null;
 
   /** Saves the current game state. */
@@ -799,9 +830,13 @@ interface LogicAPI {
   setFocusScope(ref?: EdgeWidgetRef | null): any;
   getFocusScope(): EdgeWidget | null;
   isWidgetFocused(ref: EdgeWidgetRef): boolean;
-  /** Returns true during the script frame in which the widget emitted the requested state. */
+  /** Returns true during the requested event frame. The `over` state remains true while the cursor is over the widget. */
   widgetEvent(ref: EdgeWidgetRef, state?: EdgeGUIEventState): boolean;
-  /** Returns true during the script frame in which the widget emitted `state` (default: `click`). */
+  /**
+   * Polls `click`, `hold`, `released`, or `over` (default: `click`). `over` is continuous while hovered.
+   * @example
+   * if (gui.widgetClicked('btn_attack', 'click')) self.playAction('Player/attack', 1, false, 'Instant');
+   */
   widgetClicked(ref: EdgeWidgetRef, state?: EdgeGUIEventState): boolean;
   /** Returns true during the script frame in which the widget was released. */
   widgetReleased(ref: EdgeWidgetRef): boolean;
@@ -1190,7 +1225,11 @@ interface EdgeGameObject {
   isOnScreen(options?: EdgeOnScreenOptions): boolean;
   /** Alias for isOnScreen(). */
   onScreen(options?: EdgeOnScreenOptions): boolean;
-  /** Distance from this object to another object or world position. In 2D mode Y is ignored. */
+  /**
+   * Distance from this object to another object or world position. In 2D mode Y is ignored.
+   * @example
+   * const distance = self.getDistance(enemy);
+   */
   getDistance(targetOrPosition: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
   /** Facing angle in degrees from this object to another object. */
   getAngleBy(target: EdgeTargetRef, options?: Record<string, any>): number;
@@ -1211,7 +1250,8 @@ interface EdgeGameObject {
   clearParent(options?: EdgeParentOptions): boolean;
   /**
    * Rotates this object toward another object/name/world position.
-   * Example: `gameObject.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 })`.
+   * @example
+   * self.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 });
    */
   lookAt(targetOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
   /** Horizontal-plane-only look-at; changes yaw without pitching up/down. */
@@ -1231,10 +1271,20 @@ interface EdgeGameObject {
   getMeshVertex(meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getMeshIndices(meshReference?: EdgeMeshReference): number[];
   getMeshPolygon(meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
+  /**
+   * Shows or hides one model mesh by its exact mesh name, UUID, index, or mesh view.
+   * @example
+   * self.setMeshVisible('Helmet', false);
+   */
   setMeshVisible(meshReference?: EdgeMeshReference, visible?: boolean): boolean;
   setMeshVertex(meshReference: EdgeMeshReference, vertexIndex: number, value: Partial<EdgeVector3>, options?: Omit<EdgeMeshVertexWriteOptions, 'start'>): boolean;
   setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;
   replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
+  /**
+   * Plays an imported action. Interrupt modes are `Smooth`, `Responsive`, and `Instant`.
+   * @example
+   * self.playAction('Player/attack', 1, false, 'Instant');
+   */
   playAction(actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): any;
   stopAction(actionName?: string, fadeTime?: number): boolean;
   setActionSpeed(actionName?: string, speed?: number): boolean;
@@ -1664,10 +1714,10 @@ interface EdgeWidgetMessageResult {
 }
 
 interface EdgeDoOnceOptions {
-  /** If true, resets the key and returns false. */
+  /** If true, immediately rearms the key and returns false. */
   reset?: boolean;
 
-  /** If true, the key starts closed and will not fire until reset. */
+  /** If true, suppresses the first pulse. A later pulse can fire normally. */
   startClosed?: boolean;
 }
 

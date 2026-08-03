@@ -663,14 +663,10 @@ function normalizeWidgetScriptEntry(rawEntry = {}) {
 
 function normalizeWidgetScriptEntries(rawEntries) {
     if (!Array.isArray(rawEntries)) return [];
-    const seen = new Set();
     const output = [];
     rawEntries.forEach((entry) => {
         const normalized = normalizeWidgetScriptEntry(entry);
         if (!normalized) return;
-        const key = normalized.path.toLowerCase();
-        if (seen.has(key)) return;
-        seen.add(key);
         output.push(normalized);
     });
     return output;

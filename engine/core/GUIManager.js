@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=49';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=50';
 
 import {
     createWidget,
@@ -24,7 +24,7 @@ import {
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings
-} from '../shared/GUIAsset.js?v=49';
+} from '../shared/GUIAsset.js?v=50';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -5487,6 +5487,7 @@ export class GUIManager {
         const target = this.resolveWidgetHierarchyTarget(ref);
         const widgetId = String(target?.widget?.id || '').trim();
         const normalizedState = String(state || '').trim().toLowerCase();
+        if (normalizedState === 'over') return this.isWidgetHovered(ref);
         return !!(widgetId && normalizedState && this.widgetEventsById.get(widgetId)?.has(normalizedState));
     }
 
@@ -7392,6 +7393,13 @@ export class GUIManager {
         }
 
         if (typeof ref === 'object') {
+            const widgetHostId = ref._widgetId ?? ref._widget?.id;
+            if (widgetHostId != null) {
+                const hostIdKey = String(widgetHostId).trim();
+                if (hostIdKey && this.widgetRecordsById.has(hostIdKey)) {
+                    return this.widgetRecordsById.get(hostIdKey);
+                }
+            }
             if (ref.id != null) {
                 const idKey = String(ref.id).trim();
                 if (idKey && this.widgetRecordsById.has(idKey)) {
