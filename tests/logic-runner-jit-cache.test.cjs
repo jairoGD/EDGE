@@ -32,7 +32,7 @@ class Transform2DNodeExecutionService { constructor() {} }
 class SpawnStateNodeExecutionService { constructor() {} }
 class RaycastNodeExecutionService { constructor() {} }
 `;
-    const testSource = `${stubs}\n${source.replace(/^import[^\n]*\n/gm, '')}`;
+    const testSource = `${stubs}\n${source.replace(/^import[\s\S]*?;\s*/gm, '')}`;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(testSource)}`);
 }
 
@@ -55,6 +55,39 @@ test('LogicRunner caches graphs that require the interpreter', async () => {
     assert.equal(runner.compile(logicData, 'update', 'main'), null);
     assert.equal(runner.compile(logicData, 'update', 'main'), null);
     assert.equal(indexReads, 1);
+});
+
+test('LogicRunner ticks running Animation Curve nodes after update flow', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const runner = new LogicRunner({});
+    const curveNode = { id: 'curve', type: 'EDGE-animation-curve', data: {} };
+    const idleCurveNode = { id: 'idle', type: 'EDGE-animation-curve', data: {} };
+    const otherNode = { id: 'other', type: 'EDGE-print', data: {} };
+    runner.gameObject = {
+        _EDGE_node_data: new Map([
+            ['curve', { _animationCurveRunning: true }],
+            ['idle', { _animationCurveRunning: false }]
+        ])
+    };
+    const executed = [];
+    runner._executeNodeSafely = (node, logicData, index, skipFollow, triggeredPort) => {
+        executed.push({ node, logicData, index, skipFollow, triggeredPort });
+    };
+    const logicData = {};
+    const index = {
+        nodes: new Map([
+            ['curve', curveNode],
+            ['idle', idleCurveNode],
+            ['other', otherNode]
+        ])
+    };
+
+    runner._processRunningAnimationCurves(logicData, index);
+
+    assert.equal(executed.length, 1);
+    assert.equal(executed[0].node, curveNode);
+    assert.equal(executed[0].skipFollow, false);
+    assert.equal(executed[0].triggeredPort, null);
 });
 
 test('LogicRunner skips scene picking for mouse wheel sensors', async () => {

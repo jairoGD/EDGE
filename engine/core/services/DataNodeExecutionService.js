@@ -1100,6 +1100,7 @@ export class DataNodeExecutionService {
             state._animationCurveUsesExecPulse = false;
             state._animationCurveLastEvalTime = null;
             state._animationCurveLastPulseTime = null;
+            state._animationCurveLastOutFrame = null;
         }
 
         const lastEvalRaw = state._animationCurveLastEvalTime;
@@ -1200,7 +1201,18 @@ export class DataNodeExecutionService {
         data.progress = progress;
         data.finished = finished;
 
-        if (explicitPulse && !runtime.skipFollow && typeof runtime.followExec === 'function') {
+        const currentFrameRaw = typeof runtime.getCurrentFrame === 'function'
+            ? Number(runtime.getCurrentFrame())
+            : Number.NaN;
+        const currentFrame = Number.isFinite(currentFrameRaw)
+            ? Math.trunc(currentFrameRaw)
+            : `time:${elapsedTime}`;
+        const shouldPulseOut = state._animationCurveRunning || finished;
+        if (shouldPulseOut
+            && state._animationCurveLastOutFrame !== currentFrame
+            && !runtime.skipFollow
+            && typeof runtime.followExec === 'function') {
+            state._animationCurveLastOutFrame = currentFrame;
             runtime.followExec('execOut');
         }
         return { handled: true, stop: explicitPulse };

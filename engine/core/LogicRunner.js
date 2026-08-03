@@ -7,7 +7,7 @@ import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=6';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
-import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
+import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=5';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=3';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=9';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
@@ -4620,6 +4620,10 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             this._executeNodeSafely(node, logicData, index);
         });
 
+        if (eventType === 'update') {
+            this._processRunningAnimationCurves(logicData, index);
+        }
+
         return true;
     }
 
@@ -4879,6 +4883,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     )
             ),
             getRuntimeNodeState: (sourceNode) => this._getRuntimeFlowState(sourceNode, logicData),
+            getCurrentFrame: () => (
+                Number(this.context && this.context.executionFrame) || this.frameCounter
+            ),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index),
             toComparableNumber: (value) => this._toComparableNumber(value),
             toComparableString: (value) => this._toComparableString(value),
@@ -8259,6 +8266,22 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             this._emitLogicLinkTrace(link, 'exec');
             const targetNode = index.nodes.get(link.tNode);
             if (targetNode) this._executeNodeSafely(targetNode, logicData, index, false, link.tPort);
+        });
+    }
+
+    _processRunningAnimationCurves(logicData, index) {
+        const runtimeStates = this.gameObject && this.gameObject._EDGE_node_data;
+        if (!index || !index.nodes || !(runtimeStates instanceof Map)) return;
+
+        const runningCurves = [];
+        index.nodes.forEach((node) => {
+            if (!node || node.type !== 'EDGE-animation-curve') return;
+            const state = runtimeStates.get(node.id);
+            if (state && state._animationCurveRunning === true) runningCurves.push(node);
+        });
+
+        runningCurves.forEach((node) => {
+            this._executeNodeSafely(node, logicData, index, false, null);
         });
     }
 

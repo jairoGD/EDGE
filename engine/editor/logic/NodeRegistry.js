@@ -302,7 +302,7 @@ export class NodeRegistry {
                     }
                 ],
                 outputs: [
-                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'execOut', label: '', type: 'exec', description: 'Emits a positive pulse every frame while the curve animation is running.' },
                     { id: 'output', label: 'Value', type: 'float' },
                     { id: 'finished', label: 'Finished', type: 'boolean', description: 'True when a one-shot curve reaches the end. In Loop mode, true for one frame when a cycle wraps.' }
                 ]
