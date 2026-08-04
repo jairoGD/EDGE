@@ -707,8 +707,23 @@ export class DataNodeExecutionService {
     _handleConcatText(node, runtime) {
         const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
         const parts = [];
+        let targetMap = null;
+        if (typeof runtime.getTargetMap === 'function') {
+            targetMap = runtime.getTargetMap(node);
+        }
+
         for (let i = 0; i < n; i += 1) {
-            const value = runtime.resolveData(node, `dyn_${i}`);
+            const fieldId = `dyn_${i}`;
+            let value = runtime.resolveData(node, fieldId);
+
+            if (value === 0) {
+                const hasLink = targetMap && targetMap.has(fieldId);
+                const hasInline = node.data && node.data[fieldId] !== undefined;
+                if (!hasLink && !hasInline) {
+                    value = '';
+                }
+            }
+
             parts.push(value == null ? '' : String(value));
         }
         const data = this._ensureNodeData(node);
