@@ -14,7 +14,7 @@ import {
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=50';
+} from '../../shared/GUIAsset.js?v=54';
 import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=1';
 
 function normalizeProjectRoot(projectRoot) {

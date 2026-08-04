@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=50';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=54';
 
 import {
     createWidget,
@@ -7,6 +7,8 @@ import {
     sanitizeWidget,
     getWidgetColorTextureLayers,
     getWidgetColorTextureLayerStyle,
+    getRotatedColorLayerCoverMetrics,
+    getSpriteSilhouetteFilter,
     getGridLayoutChildLocalRects,
     normalizeGridLayoutSettings,
     normalizeVirtualGridLayoutSettings,
@@ -24,7 +26,7 @@ import {
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings
-} from '../shared/GUIAsset.js?v=50';
+} from '../shared/GUIAsset.js?v=54';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -2684,6 +2686,8 @@ export class GUIManager {
     canUseAnimatedGifColorLayer(texturePath, layer) {
         if (!this.isAnimatedGifTexturePath(texturePath)) return false;
         if (!layer || layer.nineSliceEnabled || layer.moveTexture || layer.animateTexture) return false;
+        if (Math.abs(Number(layer.positionX) || 0) > 0.0001 || Math.abs(Number(layer.positionY) || 0) > 0.0001) return false;
+        if (Math.abs(Number(layer.rotation) || 0) > 0.0001) return false;
         const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
         const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
         return Math.abs(scaleX - 1) <= 0.0001 && Math.abs(scaleY - 1) <= 0.0001;
@@ -2741,6 +2745,68 @@ export class GUIManager {
         });
     }
 
+    syncRotatedColorLayerHost(target, widget, bindingKey, resolveTexturePath, targetMetrics) {
+        if (!target) return false;
+        const hostKey = '__EDGERotatedColorLayerHost';
+        const layers = widget ? getWidgetColorTextureLayers(widget, bindingKey) : [];
+        let host = target[hostKey] || null;
+        if (!widget || layers.length === 0) {
+            if (host?.isConnected) host.remove();
+            target[hostKey] = null;
+            return false;
+        }
+        if (!host || !host.isConnected) {
+            host = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                overflow: 'hidden',
+                pointerEvents: 'none',
+                zIndex: '0',
+                isolation: 'isolate'
+            });
+            target[hostKey] = host;
+        } else {
+            host.innerHTML = '';
+        }
+        if (target.firstChild !== host) target.prepend(host);
+        if (!target.style.position) target.style.position = 'relative';
+        host.style.borderRadius = target.style?.borderRadius || '';
+        host.style.imageRendering = this.useInterfaceMipmaps ? 'auto' : 'pixelated';
+
+        let animated = false;
+        layers.forEach((layer, index) => {
+            const coverMetrics = getRotatedColorLayerCoverMetrics(targetMetrics, layer.rotation);
+            const layerWidget = {
+                ...widget,
+                colorTextureLayers: {
+                    ...(widget.colorTextureLayers || {}),
+                    [bindingKey]: [{ ...layer, opacity: 1, positionX: 0, positionY: 0, rotation: 0 }]
+                }
+            };
+            const layerStyle = getWidgetColorTextureLayerStyle(layerWidget, bindingKey, resolveTexturePath, coverMetrics);
+            if (!layerStyle) return;
+            animated = animated || layerStyle.animated;
+            host.appendChild(createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: coverMetrics.width > 0 ? `${coverMetrics.width}px` : '100%',
+                height: coverMetrics.height > 0 ? `${coverMetrics.height}px` : '100%',
+                pointerEvents: 'none',
+                opacity: String(clamp(Number(layer.opacity), 0, 1)),
+                mixBlendMode: String(layer.blendMode || 'normal'),
+                transformOrigin: '50% 50%',
+                transform: `translate(-50%, -50%) translate(${Number(layer.positionX) || 0}px, ${Number(layer.positionY) || 0}px) rotate(${Number(layer.rotation) || 0}deg)`,
+                backgroundImage: layerStyle.backgroundImage,
+                backgroundSize: layerStyle.backgroundSize,
+                backgroundPosition: layerStyle.backgroundPosition,
+                backgroundRepeat: layerStyle.backgroundRepeat,
+                zIndex: String(Math.max(1, layers.length - index))
+            }));
+        });
+        return animated;
+    }
+
     resolveInterfaceSpriteTextureUrl(texturePath, columns, rows, frameWidth, frameHeight) {
         if (this.isAnimatedGifTexturePath(texturePath)) {
             return this.getButtonSpriteTextureUrl(texturePath);
@@ -2766,6 +2832,53 @@ export class GUIManager {
             __colorLayerTimeSeconds: this.colorLayerAnimationTime
         };
         const sourceLayers = getWidgetColorTextureLayers(widget, bindingKey);
+        const resolveTexturePath = (texturePath, layer) => {
+            if (layer?.animateTexture) {
+                const columns = Math.max(1, Math.floor(Number(layer.spriteColumns) || 1));
+                const rows = Math.max(1, Math.floor(Number(layer.spriteRows) || 1));
+                return this.resolveInterfaceSpriteTextureUrl(
+                    texturePath,
+                    columns,
+                    rows,
+                    targetMetrics.width,
+                    targetMetrics.height
+                );
+            }
+            if (layer?.nineSliceEnabled) {
+                const renderedUrl = this.getNineSliceTextureUrl(texturePath, layer, targetMetrics);
+                if (renderedUrl) return renderedUrl;
+                this.ensureNineSliceTextureUrl(texturePath, layer, targetMetrics);
+            }
+            if (this.canRasterizeColorLayerForPixelatedUI(layer, targetMetrics)) {
+                const renderedUrl = this.getPixelatedTextureUrl(texturePath, targetMetrics);
+                if (renderedUrl) return { url: renderedUrl, targetFill: true };
+                this.ensurePixelatedTextureUrl(texturePath, targetMetrics);
+            }
+            return this.getButtonSpriteTextureUrl(texturePath);
+        };
+        const hasRotatedLayer = sourceLayers.some((layer) => Math.abs(Number(layer?.rotation) || 0) > 0.0001);
+        if (hasRotatedLayer) {
+            this.syncAnimatedGifColorLayerHost(target, []);
+            const animated = this.syncRotatedColorLayerHost(
+                target,
+                widgetWithTime,
+                bindingKey,
+                resolveTexturePath,
+                targetMetrics
+            );
+            if (target.__EDGERotatedColorLayerHost?.style) {
+                target.__EDGERotatedColorLayerHost.style.backgroundColor = safeFallback;
+            }
+            target.style.backgroundColor = 'transparent';
+            target.style.backgroundImage = 'none';
+            target.style.backgroundSize = '';
+            target.style.backgroundPosition = '';
+            target.style.backgroundRepeat = 'no-repeat';
+            target.style.backgroundBlendMode = 'normal';
+            if (animated && this.currentColorLayerRecord) this.animatedColorLayerRecords.add(this.currentColorLayerRecord);
+            return;
+        }
+        this.syncRotatedColorLayerHost(target, null, bindingKey, resolveTexturePath, targetMetrics);
         const animatedGifEntries = [];
         const filteredLayers = [];
         sourceLayers.forEach((layer) => {
@@ -2790,35 +2903,7 @@ export class GUIManager {
         const layerStyle = getWidgetColorTextureLayerStyle(
             styleWidget,
             bindingKey,
-            (texturePath, layer) => {
-                if (layer?.animateTexture) {
-                    const columns = Math.max(1, Math.floor(Number(layer.spriteColumns) || 1));
-                    const rows = Math.max(1, Math.floor(Number(layer.spriteRows) || 1));
-                    return this.resolveInterfaceSpriteTextureUrl(
-                        texturePath,
-                        columns,
-                        rows,
-                        targetMetrics.width,
-                        targetMetrics.height
-                    );
-                }
-                if (layer?.nineSliceEnabled) {
-                    const renderedUrl = this.getNineSliceTextureUrl(texturePath, layer, targetMetrics);
-                    if (renderedUrl) return renderedUrl;
-                    this.ensureNineSliceTextureUrl(texturePath, layer, targetMetrics);
-                }
-                if (this.canRasterizeColorLayerForPixelatedUI(layer, targetMetrics)) {
-                    const renderedUrl = this.getPixelatedTextureUrl(texturePath, targetMetrics);
-                    if (renderedUrl) {
-                        return {
-                            url: renderedUrl,
-                            targetFill: true
-                        };
-                    }
-                    this.ensurePixelatedTextureUrl(texturePath, targetMetrics);
-                }
-                return this.getButtonSpriteTextureUrl(texturePath);
-            },
+            resolveTexturePath,
             targetMetrics
         );
         if (!layerStyle) {
@@ -3974,6 +4059,27 @@ export class GUIManager {
 
     applySpriteWidgetStyles(record) {
         const { widget, contentElement } = record;
+        const spriteLayers = getWidgetColorTextureLayers(widget, 'spriteLayers');
+        if (spriteLayers.length > 0) {
+            this.animatedButtonRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            contentElement.textContent = '';
+            contentElement.style.display = 'block';
+            contentElement.style.padding = '0';
+            contentElement.style.margin = '0';
+            contentElement.style.cursor = 'none';
+            if (record.element?.style) record.element.style.overflow = 'visible';
+            contentElement.style.border = 'none';
+            contentElement.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+            contentElement.style.overflow = 'visible';
+            contentElement.style.transformOrigin = 'center center';
+            contentElement.style.transition = 'none';
+            contentElement.style.transform = `scale(${widget.flipX ? -1 : 1}, ${widget.flipY ? -1 : 1})`;
+            this.applyColorLayerBackground(contentElement, widget, 'spriteLayers', widget.backgroundColor || 'transparent');
+            contentElement.style.filter = getSpriteSilhouetteFilter(widget);
+            return;
+        }
         const state = this.resolveSpriteWidgetAnimations(widget);
         const activeAnimation = state.activeAnimation;
         const width = Math.max(1, Number(record.layoutRect?.width) || Number(widget.width) || 1);
@@ -3994,9 +4100,11 @@ export class GUIManager {
         contentElement.style.padding = '0';
         contentElement.style.margin = '0';
         contentElement.style.cursor = 'none';
+        if (record.element?.style) record.element.style.overflow = 'visible';
         applyElementTextColor(contentElement, widget.color || '#ffffff');
         contentElement.style.border = 'none';
         contentElement.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+        contentElement.style.overflow = 'visible';
         this.clearColorLayerBackground(contentElement, textureUrl ? 'transparent' : (widget.backgroundColor || 'transparent'));
         if (textureUrl) {
             const tintColor = String(widget.spriteTintColor || '').trim();
@@ -4058,6 +4166,7 @@ export class GUIManager {
         if (!useAnimatedGif) {
             contentElement.textContent = '';
         }
+        contentElement.style.filter = getSpriteSilhouetteFilter(widget);
 
         if (!record.spriteWidgetRuntime) {
             record.spriteWidgetRuntime = {

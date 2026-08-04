@@ -10,6 +10,9 @@ import {
     getWidgetAnchorPreset,
     getWidgetColorTextureLayers,
     getWidgetColorTextureLayerStyle,
+    getRotatedColorLayerCoverMetrics,
+    getSpriteSilhouetteFilter,
+    getWidgetResizeRectFromOpposite,
     getWidgetLocalRect as computeWidgetLocalRect,
     getWidgetOffsetXY,
     normalizeGridLayoutSettings,
@@ -24,7 +27,7 @@ import {
     normalizeWidgetPropertyBindings,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=50';
+} from '../../shared/GUIAsset.js?v=54';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -482,10 +485,13 @@ function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
     const parsedRgbColor = parseColorWithAlpha(source.rgbColor ?? source.solidColor ?? source.color, '#ffffff');
     const parsedScaleX = Number(source.scaleX);
     const parsedScaleY = Number(source.scaleY);
+    const parsedPositionX = Number(source.positionX ?? source.offsetX);
+    const parsedPositionY = Number(source.positionY ?? source.offsetY);
+    const parsedRotation = Number(source.rotation);
     const parsedOpacity = Number(source.opacity);
     const parsedMoveSpeedX = Number(source.moveSpeedX ?? source.speedX ?? source.velocityX);
     const parsedMoveSpeedY = Number(source.moveSpeedY ?? source.speedY ?? source.velocityY);
-    const parsedMoveRotation = Number(source.moveRotation ?? source.rotation);
+    const parsedMoveRotation = Number(source.moveRotation);
     const rawNineSliceBorders = Array.isArray(source.nineSliceBorders)
         ? source.nineSliceBorders
         : [
@@ -516,6 +522,9 @@ function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
         blendMode: normalizeColorTextureBlendMode(source.blendMode, 'normal'),
         scaleX: Number.isFinite(parsedScaleX) ? clamp(parsedScaleX, -64, 64) : 1,
         scaleY: Number.isFinite(parsedScaleY) ? clamp(parsedScaleY, -64, 64) : 1,
+        positionX: Number.isFinite(parsedPositionX) ? clamp(parsedPositionX, -4096, 4096) : 0,
+        positionY: Number.isFinite(parsedPositionY) ? clamp(parsedPositionY, -4096, 4096) : 0,
+        rotation: Number.isFinite(parsedRotation) ? clamp(parsedRotation, -360000, 360000) : 0,
         opacity: Number.isFinite(parsedOpacity) ? clamp(parsedOpacity, 0, 1) : 1,
         animateTexture: source.animateTexture === true || source.spriteSheetEnabled === true,
         spriteColumns,
@@ -3304,6 +3313,8 @@ class GUIEditorPanelController {
     canUseAnimatedGifColorLayer(texturePath, layer) {
         if (!this.isAnimatedGifTexturePath(texturePath)) return false;
         if (!layer || layer.nineSliceEnabled || layer.moveTexture || layer.animateTexture) return false;
+        if (Math.abs(Number(layer.positionX) || 0) > 0.0001 || Math.abs(Number(layer.positionY) || 0) > 0.0001) return false;
+        if (Math.abs(Number(layer.rotation) || 0) > 0.0001) return false;
         const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
         const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
         return Math.abs(scaleX - 1) <= 0.0001 && Math.abs(scaleY - 1) <= 0.0001;
@@ -3361,6 +3372,68 @@ class GUIEditorPanelController {
         });
     }
 
+    syncRotatedColorLayerHost(target, widget, bindingKey, resolveTexturePath, targetMetrics) {
+        if (!target) return false;
+        const hostKey = '__EDGEPreviewRotatedColorLayerHost';
+        const layers = widget ? getWidgetColorTextureLayers(widget, bindingKey) : [];
+        let host = target[hostKey] || null;
+        if (!widget || layers.length === 0) {
+            if (host?.isConnected) host.remove();
+            target[hostKey] = null;
+            return false;
+        }
+        if (!host || !host.isConnected) {
+            host = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                overflow: 'hidden',
+                pointerEvents: 'none',
+                zIndex: '0',
+                isolation: 'isolate'
+            });
+            target[hostKey] = host;
+        } else {
+            host.innerHTML = '';
+        }
+        if (target.firstChild !== host) target.prepend(host);
+        if (!target.style.position) target.style.position = 'relative';
+        host.style.borderRadius = target.style?.borderRadius || '';
+        host.style.imageRendering = this.isPreviewInterfaceMipmapsEnabled() ? 'auto' : 'pixelated';
+
+        let animated = false;
+        layers.forEach((layer, index) => {
+            const coverMetrics = getRotatedColorLayerCoverMetrics(targetMetrics, layer.rotation);
+            const layerWidget = {
+                ...widget,
+                colorTextureLayers: {
+                    ...(widget.colorTextureLayers || {}),
+                    [bindingKey]: [{ ...layer, opacity: 1, positionX: 0, positionY: 0, rotation: 0 }]
+                }
+            };
+            const layerStyle = getWidgetColorTextureLayerStyle(layerWidget, bindingKey, resolveTexturePath, coverMetrics);
+            if (!layerStyle) return;
+            animated = animated || layerStyle.animated;
+            host.appendChild(createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: coverMetrics.width > 0 ? `${coverMetrics.width}px` : '100%',
+                height: coverMetrics.height > 0 ? `${coverMetrics.height}px` : '100%',
+                pointerEvents: 'none',
+                opacity: String(clamp(Number(layer.opacity), 0, 1)),
+                mixBlendMode: String(layer.blendMode || 'normal'),
+                transformOrigin: '50% 50%',
+                transform: `translate(-50%, -50%) translate(${Number(layer.positionX) || 0}px, ${Number(layer.positionY) || 0}px) rotate(${Number(layer.rotation) || 0}deg)`,
+                backgroundImage: layerStyle.backgroundImage,
+                backgroundSize: layerStyle.backgroundSize,
+                backgroundPosition: layerStyle.backgroundPosition,
+                backgroundRepeat: layerStyle.backgroundRepeat,
+                zIndex: String(Math.max(1, layers.length - index))
+            }));
+        });
+        return animated;
+    }
+
     resolvePreviewSpriteTextureUrl(texturePath, columns, rows, frameWidth, frameHeight) {
         const normalizedPath = normalizeColorTextureLayerPath(texturePath);
         if (!normalizedPath) return '';
@@ -3384,6 +3457,54 @@ class GUIEditorPanelController {
             __colorLayerTimeSeconds: this.stageColorLayerAnimationTime
         };
         const sourceLayers = getWidgetColorTextureLayers(widget, bindingKey);
+        const resolveTexturePath = (texturePath, layer) => {
+            const normalizedPath = normalizeColorTextureLayerPath(texturePath);
+            if (layer?.animateTexture) {
+                const columns = Math.max(1, Math.floor(Number(layer.spriteColumns) || 1));
+                const rows = Math.max(1, Math.floor(Number(layer.spriteRows) || 1));
+                return this.resolvePreviewSpriteTextureUrl(
+                    normalizedPath,
+                    columns,
+                    rows,
+                    targetMetrics.width,
+                    targetMetrics.height
+                );
+            }
+            if (layer?.nineSliceEnabled) {
+                const renderedUrl = this.getNineSliceTextureUrl(normalizedPath, layer, targetMetrics);
+                if (renderedUrl) return renderedUrl;
+                this.ensureNineSliceTextureUrl(normalizedPath, layer, targetMetrics);
+            }
+            if (this.canRasterizeColorLayerForPixelatedPreview(layer, targetMetrics)) {
+                const renderedUrl = this.getPixelatedTextureUrl(normalizedPath, targetMetrics);
+                if (renderedUrl) return { url: renderedUrl, targetFill: true };
+                this.ensurePixelatedTextureUrl(normalizedPath, targetMetrics);
+            }
+            return this.buildAssetUrl(normalizedPath);
+        };
+        const hasRotatedLayer = sourceLayers.some((layer) => Math.abs(Number(layer?.rotation) || 0) > 0.0001);
+        if (hasRotatedLayer) {
+            this.syncAnimatedGifColorLayerHost(target, []);
+            const animated = this.syncRotatedColorLayerHost(
+                target,
+                widgetWithTime,
+                bindingKey,
+                resolveTexturePath,
+                targetMetrics
+            );
+            if (target.__EDGEPreviewRotatedColorLayerHost?.style) {
+                target.__EDGEPreviewRotatedColorLayerHost.style.backgroundColor = safeFallback;
+            }
+            target.style.backgroundColor = 'transparent';
+            target.style.backgroundImage = 'none';
+            target.style.backgroundSize = '';
+            target.style.backgroundPosition = '';
+            target.style.backgroundRepeat = 'no-repeat';
+            target.style.backgroundBlendMode = 'normal';
+            if (animated && options.trackAnimation !== false) this.stageHasAnimatedColorLayers = true;
+            return;
+        }
+        this.syncRotatedColorLayerHost(target, null, bindingKey, resolveTexturePath, targetMetrics);
         const animatedGifEntries = [];
         const filteredLayers = [];
         sourceLayers.forEach((layer) => {
@@ -3408,36 +3529,7 @@ class GUIEditorPanelController {
         const layerStyle = getWidgetColorTextureLayerStyle(
             styleWidget,
             bindingKey,
-            (texturePath, layer) => {
-                const normalizedPath = normalizeColorTextureLayerPath(texturePath);
-                if (layer?.animateTexture) {
-                    const columns = Math.max(1, Math.floor(Number(layer.spriteColumns) || 1));
-                    const rows = Math.max(1, Math.floor(Number(layer.spriteRows) || 1));
-                    return this.resolvePreviewSpriteTextureUrl(
-                        normalizedPath,
-                        columns,
-                        rows,
-                        targetMetrics.width,
-                        targetMetrics.height
-                    );
-                }
-                if (layer?.nineSliceEnabled) {
-                    const renderedUrl = this.getNineSliceTextureUrl(normalizedPath, layer, targetMetrics);
-                    if (renderedUrl) return renderedUrl;
-                    this.ensureNineSliceTextureUrl(normalizedPath, layer, targetMetrics);
-                }
-                if (this.canRasterizeColorLayerForPixelatedPreview(layer, targetMetrics)) {
-                    const renderedUrl = this.getPixelatedTextureUrl(normalizedPath, targetMetrics);
-                    if (renderedUrl) {
-                        return {
-                            url: renderedUrl,
-                            targetFill: true
-                        };
-                    }
-                    this.ensurePixelatedTextureUrl(normalizedPath, targetMetrics);
-                }
-                return this.buildAssetUrl(normalizedPath);
-            },
+            resolveTexturePath,
             targetMetrics
         );
         if (!layerStyle) {
@@ -4620,6 +4712,18 @@ class GUIEditorPanelController {
     }
 
     applySpriteWidgetPreviewStyle(wrapper, widget) {
+        const spriteLayers = this.getWidgetColorTextureLayers(widget, 'spriteLayers');
+        if (spriteLayers.length > 0) {
+            wrapper.style.display = 'block';
+            wrapper.style.padding = '0';
+            wrapper.style.overflow = 'visible';
+            wrapper.style.border = 'none';
+            wrapper.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+            wrapper.textContent = '';
+            this.applyColorLayerBackground(wrapper, widget, 'spriteLayers', widget.backgroundColor || 'transparent');
+            wrapper.style.filter = getSpriteSilhouetteFilter(widget);
+            return;
+        }
         const sheet = this.getSpriteWidgetSheet(widget);
         const width = Math.max(1, Number(widget.width) || 1);
         const height = Math.max(1, Number(widget.height) || 1);
@@ -4636,7 +4740,7 @@ class GUIEditorPanelController {
 
         wrapper.style.display = 'block';
         wrapper.style.padding = '0';
-        wrapper.style.overflow = 'hidden';
+        wrapper.style.overflow = 'visible';
         wrapper.style.border = 'none';
         wrapper.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
         this.clearColorLayerBackground(wrapper, textureUrl ? 'transparent' : '#ffffff');
@@ -4671,6 +4775,7 @@ class GUIEditorPanelController {
         if (!useAnimatedGif) {
             wrapper.textContent = '';
         }
+        wrapper.style.filter = getSpriteSilhouetteFilter(widget);
     }
 
     applyMaskPreviewTextureToElement(element, widget) {
@@ -6148,7 +6253,7 @@ class GUIEditorPanelController {
         if (supportsFontControls) this.ensureFontItemsLoadedForInspector();
 
         this.inspectorContent.appendChild(this.createInspectorTitle(formatWidgetTypeLabel(widget.type)));
-        const inspectorTabs = this.createWidgetInspectorTabs();
+        const inspectorTabs = this.createWidgetInspectorTabs(widget.type);
         const generalTab = inspectorTabs.panels.general;
         const appearanceTab = inspectorTabs.panels.appearance;
         const typeTab = inspectorTabs.panels.type;
@@ -6974,6 +7079,83 @@ class GUIEditorPanelController {
 
     renderSpriteWidgetInspector(widget, targetContainer = this.inspectorContent) {
         targetContainer.appendChild(this.createSpriteWidgetEditor(widget.id));
+    }
+
+    createSpriteLayerEditorConfig(widget) {
+        const config = this.createWidgetColorLayerEditorConfig(widget.id, 'spriteLayers', 'Sprite');
+        if (!config) return null;
+        const baseGetLayers = config.getLayers;
+        config.getLayers = () => {
+            const layers = baseGetLayers();
+            if (layers.length > 0 || !widget.texturePath) return layers;
+            const activeAnimation = this.getSpriteWidgetActiveAnimation(widget);
+            const columns = Math.max(1, Number(widget.spriteSheetColumns) || 1);
+            const rows = Math.max(1, Number(widget.spriteSheetRows) || 1);
+            return [sanitizeColorTextureLayerForEditor({
+                texturePath: widget.texturePath,
+                blendMode: 'normal',
+                animateTexture: !!widget.animateTexture,
+                spriteColumns: columns,
+                spriteRows: rows,
+                spritePlayback: activeAnimation?.loop === false ? 'fixed' : 'loop',
+                spriteFps: activeAnimation?.fps || 8,
+                spriteFrame: Math.max(0, (activeAnimation?.startFrame || 1) - 1),
+                spriteStartFrame: Math.max(0, (activeAnimation?.startFrame || 1) - 1),
+                spriteEndFrame: Math.max(0, (activeAnimation?.endFrame || columns * rows) - 1)
+            }, 0)];
+        };
+        return config;
+    }
+
+    commitSpriteAppearancePatch(widgetId, label, patch) {
+        this.recordEditorMutation(`GUI: Sprite ${label}`, () => {
+            this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, patch);
+        });
+        this.renderStage();
+    }
+
+    appendSpriteVisualControls(widget, body) {
+        const layersBlock = this.createInspectorSubgroup('Composite', { marginBottom: '7px' });
+        const layerConfig = this.createSpriteLayerEditorConfig(widget);
+        const layerField = this.createColorField('Base Color', widget.backgroundColor || 'transparent', (value) => {
+            this.commitSpriteAppearancePatch(widget.id, 'Base Color', { backgroundColor: value });
+        }, layerConfig ? { layerEditor: layerConfig } : {});
+        layersBlock.body.appendChild(this.compactifyField(layerField, { marginBottom: '0px' }));
+        body.appendChild(layersBlock.container);
+
+        const outlineBlock = this.createInspectorSubgroup('Silhouette Outline', { marginBottom: '7px' });
+        outlineBlock.body.appendChild(this.compactifyField(this.createColorField(
+            'Color',
+            widget.spriteOutlineColor || '#000000',
+            (value) => this.commitSpriteAppearancePatch(widget.id, 'Outline Color', { spriteOutlineColor: value })
+        ), { marginBottom: '6px' }));
+        outlineBlock.body.appendChild(this.compactifyField(this.createNumberField('Width', widget.spriteOutlineWidth || 0, (value) => {
+            this.commitSpriteAppearancePatch(widget.id, 'Outline Width', { spriteOutlineWidth: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+        body.appendChild(outlineBlock.container);
+
+        const shadowBlock = this.createInspectorSubgroup('Silhouette Shadow', { marginBottom: '7px' });
+        shadowBlock.body.appendChild(this.compactifyField(this.createColorField(
+            'Color',
+            widget.spriteShadowColor || 'rgba(0, 0, 0, 0)',
+            (value) => this.commitSpriteAppearancePatch(widget.id, 'Shadow Color', { spriteShadowColor: value })
+        ), { marginBottom: '6px' }));
+        const shadowMetrics = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            gap: '6px'
+        });
+        shadowMetrics.appendChild(this.compactifyField(this.createNumberField('X', widget.spriteShadowX || 0, (value) => {
+            this.commitSpriteAppearancePatch(widget.id, 'Shadow X', { spriteShadowX: value });
+        }).wrapper, { marginBottom: '0px' }));
+        shadowMetrics.appendChild(this.compactifyField(this.createNumberField('Y', widget.spriteShadowY ?? 4, (value) => {
+            this.commitSpriteAppearancePatch(widget.id, 'Shadow Y', { spriteShadowY: value });
+        }).wrapper, { marginBottom: '0px' }));
+        shadowMetrics.appendChild(this.compactifyField(this.createNumberField('Blur', widget.spriteShadowBlur ?? 8, (value) => {
+            this.commitSpriteAppearancePatch(widget.id, 'Shadow Blur', { spriteShadowBlur: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+        shadowBlock.body.appendChild(shadowMetrics);
+        body.appendChild(shadowBlock.container);
     }
 
     createScrollbarStyleInspectorBlock(widget, commitPatch, historyLabelPrefix = 'Panel') {
@@ -7812,9 +7994,10 @@ class GUIEditorPanelController {
         const activeAnimationIndex = this.getSpriteWidgetActiveAnimationIndex(widget, animations);
         const selectedAnimation = activeAnimationIndex >= 0 ? animations[activeAnimationIndex] : null;
 
-        const section = this.createInspectorSectionCard('Appearance', 'widget-sprite-settings');
+        const section = this.createInspectorSectionCard('Sprite', 'widget-sprite-settings');
         const group = section.section;
         const groupBody = section.body;
+        this.appendSpriteVisualControls(widget, groupBody);
 
         const updateSpriteWidget = (label, patch, rerenderInspector = false) => {
             this.recordEditorMutation(label, () => {
@@ -7849,6 +8032,11 @@ class GUIEditorPanelController {
             this.renderStage();
             if (rerenderInspector) this.renderInspector();
         };
+
+        const spriteLayers = this.getWidgetColorTextureLayers(widget, 'spriteLayers');
+        if (spriteLayers.length > 0) {
+            return group;
+        }
 
         const setupBlock = this.createInspectorSubgroup('Texture And Playback', { marginBottom: animateTexture ? '7px' : '0' });
         setupBlock.body.appendChild(this.compactifyField(this.createCompactTexturePickerField('Texture', sheet.texturePath, (value) => {
@@ -9308,33 +9496,78 @@ class GUIEditorPanelController {
 
             if (isRgbLayer) return;
 
-            const scaleRow = createElement('div', {
+            const transformGrid = createElement('div', {
                 display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '8px'
+                gridTemplateColumns: '64px minmax(0, 1fr) minmax(0, 1fr)',
+                gap: '3px 6px',
+                alignItems: 'center',
+                marginBottom: '8px'
             });
+            const addTransformInput = (rowLabel, axis, property, value, step, fallback, column) => {
+                if (column === 1) {
+                    transformGrid.appendChild(createElement('div', {
+                        color: 'var(--editor-text-muted)',
+                        fontSize: '11px',
+                        whiteSpace: 'nowrap'
+                    }, rowLabel));
+                }
+                const control = createElement('div', {
+                    display: 'grid',
+                    gridTemplateColumns: '18px minmax(0, 1fr)',
+                    alignItems: 'center',
+                    minWidth: '0',
+                    border: '1px solid var(--editor-border)',
+                    borderRadius: '3px',
+                    overflow: 'hidden',
+                    background: 'var(--editor-input-bg)'
+                });
+                const axisLabel = createElement('span', {
+                    color: 'var(--editor-text-muted)',
+                    fontSize: '10px',
+                    textAlign: 'center',
+                    userSelect: 'none'
+                }, axis);
+                const input = createElement('input', {
+                    width: '100%',
+                    minWidth: '0',
+                    height: '22px',
+                    padding: '2px 4px',
+                    border: '0',
+                    borderLeft: '1px solid var(--editor-border)',
+                    borderRadius: '0',
+                    outline: 'none',
+                    background: 'transparent',
+                    color: 'var(--editor-text)',
+                    fontSize: '11px'
+                });
+                input.type = 'number';
+                input.step = String(step);
+                input.value = String(Number.isFinite(Number(value)) ? Number(value) : fallback);
+                input.addEventListener('change', () => {
+                    const numeric = Number(input.value);
+                    mutateLayer(selectedIndex, { [property]: Number.isFinite(numeric) ? numeric : fallback });
+                });
+                control.appendChild(axisLabel);
+                control.appendChild(input);
+                this.attachWidgetPropertyBinding(control, {
+                    widgetId: state.widgetId,
+                    targetKind: 'texture-layer',
+                    targetPath: property,
+                    textureBindingKey: state.bindingKey,
+                    textureLayerIndex: selectedIndex,
+                    label: `${rowLabel} ${axis}`
+                });
+                transformGrid.appendChild(control);
+                return input;
+            };
 
-            const scaleXInput = createElement('input');
-            this.applyInspectorInputChrome(scaleXInput);
-            scaleXInput.type = 'number';
-            scaleXInput.step = '0.01';
-            scaleXInput.value = String(Number(selected.scaleX) || 1);
-            scaleXInput.addEventListener('change', () => {
-                mutateLayer(selectedIndex, { scaleX: Number(scaleXInput.value) || 1 });
-            });
-
-            const scaleYInput = createElement('input');
-            this.applyInspectorInputChrome(scaleYInput);
-            scaleYInput.type = 'number';
-            scaleYInput.step = '0.01';
-            scaleYInput.value = String(Number(selected.scaleY) || 1);
-            scaleYInput.addEventListener('change', () => {
-                mutateLayer(selectedIndex, { scaleY: Number(scaleYInput.value) || 1 });
-            });
-
-            scaleRow.appendChild(createDetailsField('Scale X', scaleXInput, 'scaleX'));
-            scaleRow.appendChild(createDetailsField('Scale Y', scaleYInput, 'scaleY'));
-            detailsPane.appendChild(scaleRow);
+            addTransformInput('Position', 'X', 'positionX', selected.positionX, 0.1, 0, 1);
+            addTransformInput('Position', 'Y', 'positionY', selected.positionY, 0.1, 0, 2);
+            addTransformInput('Rotation', 'Z', 'rotation', selected.rotation, 0.1, 0, 1);
+            transformGrid.appendChild(createElement('div'));
+            addTransformInput('Scale', 'X', 'scaleX', selected.scaleX, 0.01, 1, 1);
+            addTransformInput('Scale', 'Y', 'scaleY', selected.scaleY, 0.01, 1, 2);
+            detailsPane.appendChild(transformGrid);
 
             const animateTextureToggleWrap = createElement('label', {
                 display: 'flex',
@@ -9703,6 +9936,9 @@ class GUIEditorPanelController {
                 blendMode: 'normal',
                 scaleX: 1,
                 scaleY: 1,
+                positionX: 0,
+                positionY: 0,
+                rotation: 0,
                 opacity: 1,
                 animateTexture: false,
                 spriteColumns: 1,
@@ -10423,7 +10659,11 @@ class GUIEditorPanelController {
         return WIDGET_INSPECTOR_TABS.some((entry) => entry.key === raw) ? raw : fallback;
     }
 
-    createWidgetInspectorTabs() {
+    createWidgetInspectorTabs(widgetType = '') {
+        const widgetTypeLabel = formatWidgetTypeLabel(widgetType) || 'Type';
+        const tabEntries = WIDGET_INSPECTOR_TABS.map((entry) => (
+            entry.key === 'type' ? { ...entry, label: widgetTypeLabel } : entry
+        ));
         const root = createElement('div', {
             display: 'flex',
             flexDirection: 'column',
@@ -10432,7 +10672,7 @@ class GUIEditorPanelController {
 
         const tabRow = createElement('div', {
             display: 'grid',
-            gridTemplateColumns: `repeat(${WIDGET_INSPECTOR_TABS.length}, minmax(0, 1fr))`,
+            gridTemplateColumns: `repeat(${tabEntries.length}, minmax(0, 1fr))`,
             gap: '6px',
             marginTop: '6px'
         });
@@ -10449,7 +10689,7 @@ class GUIEditorPanelController {
         const panels = {};
 
         const applyActiveTab = () => {
-            WIDGET_INSPECTOR_TABS.forEach((entry) => {
+            tabEntries.forEach((entry) => {
                 const isActive = entry.key === activeTab;
                 const button = buttons.get(entry.key);
                 const panel = panels[entry.key];
@@ -10463,7 +10703,7 @@ class GUIEditorPanelController {
             });
         };
 
-        WIDGET_INSPECTOR_TABS.forEach((entry) => {
+        tabEntries.forEach((entry) => {
             const button = createElement('button', {
                 padding: '6px 8px',
                 borderRadius: '4px',
@@ -14127,8 +14367,6 @@ def update():
             const height = Math.max(1, Number(this.widgetDrag.startHeight) || 1);
             const startX = Number(this.widgetDrag.startX) || 0;
             const startY = Number(this.widgetDrag.startY) || 0;
-            const startRight = startX + width;
-            const startBottom = startY + height;
             const centerX = startX + width * 0.5;
             const centerY = startY + height * 0.5;
             const adjustX = handle.includes('e') || handle.includes('w');
@@ -14175,12 +14413,22 @@ def update():
             let nextX = startX;
             let nextY = startY;
             if (resizeFromOpposite) {
-                if (adjustX) {
-                    nextX = draggedEast ? startX : (startRight - nextWidth);
-                }
-                if (adjustY) {
-                    nextY = draggedSouth ? startY : (startBottom - nextHeight);
-                }
+                const resizedRect = getWidgetResizeRectFromOpposite({
+                    startX,
+                    startY,
+                    startWidth: width,
+                    startHeight: height,
+                    nextWidth,
+                    nextHeight,
+                    pivotX: this.widgetDrag.startPivotX,
+                    pivotY: this.widgetDrag.startPivotY,
+                    rotation: this.widgetDrag.startRotation,
+                    scaleX: baseScaleX,
+                    scaleY: baseScaleY,
+                    handle
+                });
+                nextX = resizedRect.x;
+                nextY = resizedRect.y;
             } else {
                 if (adjustX) {
                     nextX = centerX - nextWidth * 0.5;

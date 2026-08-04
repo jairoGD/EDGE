@@ -52,6 +52,35 @@ test('GUI color texture layers normalize sprite sheet playback settings', async 
     assert.equal(layers[0].spriteEndFrame, 2);
 });
 
+test('GUI color texture layers normalize position and rotation independently from movement', async () => {
+    const { getWidgetColorTextureLayers } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const layers = getWidgetColorTextureLayers({
+        colorTextureLayers: {
+            backgroundColor: [createSpriteLayer({
+                positionX: 18.5,
+                positionY: -7,
+                rotation: 45,
+                moveRotation: 90
+            })]
+        }
+    }, 'backgroundColor');
+
+    assert.equal(layers[0].positionX, 18.5);
+    assert.equal(layers[0].positionY, -7);
+    assert.equal(layers[0].rotation, 45);
+    assert.equal(layers[0].moveRotation, 90);
+});
+
+test('GUI rotated texture layers expand to cover non-square widgets', async () => {
+    const { getRotatedColorLayerCoverMetrics } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const quarterTurn = getRotatedColorLayerCoverMetrics({ width: 100, height: 300 }, 90);
+    const diagonalTurn = getRotatedColorLayerCoverMetrics({ width: 100, height: 300 }, 45);
+
+    assert.ok(Math.abs(quarterTurn.width - 300) < 0.0001);
+    assert.ok(Math.abs(quarterTurn.height - 100) < 0.0001);
+    assert.ok(diagonalTurn.width > 282 && diagonalTurn.height > 282);
+});
+
 test('GUI color texture sprite layers crop a fixed zero-based frame', async () => {
     const { getWidgetColorTextureLayerStyle } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
     const style = getWidgetColorTextureLayerStyle({
@@ -66,6 +95,17 @@ test('GUI color texture sprite layers crop a fixed zero-based frame', async () =
     assert.equal(style.backgroundRepeat, 'no-repeat');
     assert.equal(style.backgroundBlendMode, 'color-dodge');
     assert.equal(style.animated, false);
+});
+
+test('GUI color texture sprite layers include the configured position offset', async () => {
+    const { getWidgetColorTextureLayerStyle } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const style = getWidgetColorTextureLayerStyle({
+        colorTextureLayers: {
+            backgroundColor: [createSpriteLayer({ positionX: 12, positionY: -4 })]
+        }
+    }, 'backgroundColor', (texturePath) => texturePath, { width: 100, height: 50 });
+
+    assert.equal(style.backgroundPosition, '-88.000px -54.000px');
 });
 
 test('GUI color texture sprite layers advance loop playback by FPS', async () => {
@@ -178,6 +218,8 @@ test('GUI color texture layer editor exposes sprite sheet controls', () => {
     );
 
     assert.match(editorSource, /Animate texture/);
+    assert.match(editorSource, /addTransformInput\('Position', 'X', 'positionX'/);
+    assert.match(editorSource, /addTransformInput\('Rotation', 'Z', 'rotation'/);
     assert.match(editorSource, /Loop playback/);
     assert.match(editorSource, /Animation FPS/);
     assert.match(editorSource, /Frame Index/);

@@ -975,10 +975,13 @@ function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
         : 'texture';
     const parsedScaleX = Number(source.scaleX);
     const parsedScaleY = Number(source.scaleY);
+    const parsedPositionX = Number(source.positionX ?? source.offsetX);
+    const parsedPositionY = Number(source.positionY ?? source.offsetY);
+    const parsedRotation = Number(source.rotation);
     const parsedOpacity = Number(source.opacity);
     const parsedMoveSpeedX = Number(source.moveSpeedX ?? source.speedX ?? source.velocityX);
     const parsedMoveSpeedY = Number(source.moveSpeedY ?? source.speedY ?? source.velocityY);
-    const parsedMoveRotation = Number(source.moveRotation ?? source.rotation);
+    const parsedMoveRotation = Number(source.moveRotation);
     const rawNineSliceBorders = Array.isArray(source.nineSliceBorders)
         ? source.nineSliceBorders
         : [
@@ -1014,6 +1017,9 @@ function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
         blendMode: normalizeColorTextureBlendMode(source.blendMode, 'normal'),
         scaleX: Number.isFinite(parsedScaleX) ? clampNumber(parsedScaleX, 1, -64, 64) : 1,
         scaleY: Number.isFinite(parsedScaleY) ? clampNumber(parsedScaleY, 1, -64, 64) : 1,
+        positionX: Number.isFinite(parsedPositionX) ? clampNumber(parsedPositionX, 0, -4096, 4096) : 0,
+        positionY: Number.isFinite(parsedPositionY) ? clampNumber(parsedPositionY, 0, -4096, 4096) : 0,
+        rotation: Number.isFinite(parsedRotation) ? clampNumber(parsedRotation, 0, -360000, 360000) : 0,
         opacity: Number.isFinite(parsedOpacity) ? clampNumber(parsedOpacity, 1, 0, 1) : 1,
         animateTexture: normalizeBoolean(source.animateTexture ?? source.spriteSheetEnabled, false),
         spriteColumns,
@@ -1066,6 +1072,79 @@ export function getWidgetColorTextureLayers(widget = {}, bindingKey = '') {
     const map = normalizeColorTextureLayersMap(widget?.colorTextureLayers);
     const layers = map[safeBindingKey];
     return Array.isArray(layers) ? layers : [];
+}
+
+export function getSpriteSilhouetteFilter(widget = {}) {
+    const outlineWidth = Math.max(0, clampNumber(widget?.spriteOutlineWidth, 0, 0, 64));
+    const outlineColor = normalizeColor(widget?.spriteOutlineColor, '#000000');
+    const shadowColor = normalizeColor(widget?.spriteShadowColor, 'rgba(0, 0, 0, 0)');
+    const shadowX = clampNumber(widget?.spriteShadowX, 0, -2048, 2048);
+    const shadowY = clampNumber(widget?.spriteShadowY, 0, -2048, 2048);
+    const shadowBlur = Math.max(0, clampNumber(widget?.spriteShadowBlur, 0, 0, 4096));
+    const filters = [];
+
+    if (outlineWidth > 0) {
+        const diagonal = Math.max(0.5, outlineWidth * 0.7071);
+        [
+            [outlineWidth, 0], [-outlineWidth, 0], [0, outlineWidth], [0, -outlineWidth],
+            [diagonal, diagonal], [-diagonal, diagonal], [diagonal, -diagonal], [-diagonal, -diagonal]
+        ].forEach(([offsetX, offsetY]) => {
+            filters.push(`drop-shadow(${offsetX}px ${offsetY}px 0 ${outlineColor})`);
+        });
+    }
+
+    if (!/^(transparent|rgba?\([^)]*,\s*0(?:\.0+)?\s*\)|#[0-9a-f]{6}00)$/i.test(shadowColor.trim())) {
+        filters.push(`drop-shadow(${shadowX}px ${shadowY}px ${shadowBlur}px ${shadowColor})`);
+    }
+
+    return filters.length > 0 ? filters.join(' ') : 'none';
+}
+
+export function getWidgetResizeRectFromOpposite(options = {}) {
+    const startX = Number(options.startX) || 0;
+    const startY = Number(options.startY) || 0;
+    const startWidth = Math.max(1, Number(options.startWidth) || 1);
+    const startHeight = Math.max(1, Number(options.startHeight) || 1);
+    const nextWidth = Math.max(1, Number(options.nextWidth) || 1);
+    const nextHeight = Math.max(1, Number(options.nextHeight) || 1);
+    const pivotX = clampNumber(options.pivotX, 0.5, 0, 1);
+    const pivotY = clampNumber(options.pivotY, 0.5, 0, 1);
+    const scaleX = Math.max(0.01, Number(options.scaleX) || 1);
+    const scaleY = Math.max(0.01, Number(options.scaleY) || 1);
+    const rotation = (Number(options.rotation) || 0) * (Math.PI / 180);
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const handle = String(options.handle || '').trim().toLowerCase();
+    const adjustX = handle.includes('e') || handle.includes('w');
+    const adjustY = handle.includes('n') || handle.includes('s');
+    const oppositeX = adjustX ? (handle.includes('e') ? 0 : 1) : 0.5;
+    const oppositeY = adjustY ? (handle.includes('s') ? 0 : 1) : 0.5;
+
+    const transformVector = (localX, localY) => ({
+        x: localX * scaleX * cos - localY * scaleY * sin,
+        y: localX * scaleX * sin + localY * scaleY * cos
+    });
+    const startPivotWorldX = startX + startWidth * pivotX;
+    const startPivotWorldY = startY + startHeight * pivotY;
+    const startOppositeOffset = transformVector(
+        (oppositeX - pivotX) * startWidth,
+        (oppositeY - pivotY) * startHeight
+    );
+    const fixedOppositeWorldX = startPivotWorldX + startOppositeOffset.x;
+    const fixedOppositeWorldY = startPivotWorldY + startOppositeOffset.y;
+    const nextOppositeOffset = transformVector(
+        (oppositeX - pivotX) * nextWidth,
+        (oppositeY - pivotY) * nextHeight
+    );
+    const nextPivotWorldX = fixedOppositeWorldX - nextOppositeOffset.x;
+    const nextPivotWorldY = fixedOppositeWorldY - nextOppositeOffset.y;
+
+    return {
+        x: nextPivotWorldX - nextWidth * pivotX,
+        y: nextPivotWorldY - nextHeight * pivotY,
+        width: nextWidth,
+        height: nextHeight
+    };
 }
 
 const WIDGET_PROPERTY_BINDING_SCOPES = new Set(['global', 'widget', 'object']);
@@ -1170,6 +1249,8 @@ const WIDGET_BINDING_NUMBER_PATHS = new Set([
     'rotation',
     'scalex',
     'scaley',
+    'positionx',
+    'positiony',
     'opacity',
     'value',
     'minvalue',
@@ -1279,6 +1360,19 @@ export function isWidgetPropertyBindingVariableCompatible(widget = {}, binding =
     return false;
 }
 
+export function getRotatedColorLayerCoverMetrics(targetMetrics = null, rotationDegrees = 0) {
+    const width = Math.max(0, Number(targetMetrics?.width) || 0);
+    const height = Math.max(0, Number(targetMetrics?.height) || 0);
+    if (width <= 0 || height <= 0) return { width, height };
+    const angle = (Number(rotationDegrees) || 0) * (Math.PI / 180);
+    const absCos = Math.abs(Math.cos(angle));
+    const absSin = Math.abs(Math.sin(angle));
+    return {
+        width: Math.max(1, (width * absCos) + (height * absSin)),
+        height: Math.max(1, (width * absSin) + (height * absCos))
+    };
+}
+
 export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', resolveTexturePath = null, targetMetrics = null) {
     const layers = getWidgetColorTextureLayers(widget, bindingKey);
     if (layers.length === 0) return null;
@@ -1364,6 +1458,8 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
 
         const scaleX = Math.max(0.01, Math.abs(clampNumber(layer?.scaleX, 1, -64, 64)));
         const scaleY = Math.max(0.01, Math.abs(clampNumber(layer?.scaleY, 1, -64, 64)));
+        const positionX = clampNumber(layer?.positionX, 0, -4096, 4096);
+        const positionY = clampNumber(layer?.positionY, 0, -4096, 4096);
         const animateTexture = normalizeBoolean(layer?.animateTexture, false);
         const spriteColumns = Math.max(1, clampInteger(layer?.spriteColumns, 1, 1, 1024));
         const spriteRows = Math.max(1, clampInteger(layer?.spriteRows, 1, 1, 1024));
@@ -1417,20 +1513,28 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
                 const frameHeight = targetHeight * scaleY;
                 const sheetWidth = spriteColumns * frameWidth;
                 const sheetHeight = spriteRows * frameHeight;
-                const positionX = ((targetWidth - frameWidth) * 0.5) - (frameX * frameWidth);
-                const positionY = ((targetHeight - frameHeight) * 0.5) - (frameY * frameHeight);
+                const framePositionX = ((targetWidth - frameWidth) * 0.5) - (frameX * frameWidth) + positionX;
+                const framePositionY = ((targetHeight - frameHeight) * 0.5) - (frameY * frameHeight) + positionY;
                 sizeParts.push(`${sheetWidth.toFixed(3)}px ${sheetHeight.toFixed(3)}px`);
-                positionParts.push(`${positionX.toFixed(3)}px ${positionY.toFixed(3)}px`);
+                positionParts.push(`${framePositionX.toFixed(3)}px ${framePositionY.toFixed(3)}px`);
             } else {
                 sizeParts.push(`${(spriteColumns * scaleX * 100).toFixed(3)}% ${(spriteRows * scaleY * 100).toFixed(3)}%`);
-                const positionX = spriteColumns > 1 ? (frameX / (spriteColumns - 1)) * 100 : 50;
-                const positionY = spriteRows > 1 ? (frameY / (spriteRows - 1)) * 100 : 50;
-                positionParts.push(`${positionX.toFixed(3)}% ${positionY.toFixed(3)}%`);
+                const framePositionX = spriteColumns > 1 ? (frameX / (spriteColumns - 1)) * 100 : 50;
+                const framePositionY = spriteRows > 1 ? (frameY / (spriteRows - 1)) * 100 : 50;
+                positionParts.push(`calc(${framePositionX.toFixed(3)}% + ${positionX.toFixed(3)}px) calc(${framePositionY.toFixed(3)}% + ${positionY.toFixed(3)}px)`);
             }
             repeatParts.push('no-repeat');
         } else {
             sizeParts.push(useTargetFillImage ? '100% 100%' : `${(scaleX * 100).toFixed(3)}% ${(scaleY * 100).toFixed(3)}%`);
-            positionParts.push(useTargetFillImage ? 'center center' : (moveTexture ? `${offsetX.toFixed(3)}px ${offsetY.toFixed(3)}px` : 'center center'));
+            const totalOffsetX = positionX + offsetX;
+            const totalOffsetY = positionY + offsetY;
+            if (Math.abs(totalOffsetX) <= 0.0001 && Math.abs(totalOffsetY) <= 0.0001) {
+                positionParts.push('center center');
+            } else if (!useTargetFillImage && moveTexture) {
+                positionParts.push(`${totalOffsetX.toFixed(3)}px ${totalOffsetY.toFixed(3)}px`);
+            } else {
+                positionParts.push(`calc(50% + ${positionX.toFixed(3)}px) calc(50% + ${positionY.toFixed(3)}px)`);
+            }
             repeatParts.push(useTargetFillImage ? 'no-repeat' : 'repeat');
         }
         blendParts.push(blendMode);
@@ -1803,7 +1907,13 @@ function getWidgetDefaults(type) {
             spriteSheetColumns: 1,
             spriteSheetRows: 1,
             spriteAnimations: [],
-            activeAnimationIndex: -1
+            activeAnimationIndex: -1,
+            spriteOutlineColor: '#000000',
+            spriteOutlineWidth: 0,
+            spriteShadowColor: 'rgba(0, 0, 0, 0)',
+            spriteShadowX: 0,
+            spriteShadowY: 4,
+            spriteShadowBlur: 8
         };
     }
     if (type === 'mask') {
@@ -2379,6 +2489,14 @@ export function sanitizeWidget(raw = {}) {
         sanitized.spriteSheetRows = rows;
         sanitized.spriteAnimations = spriteAnimations;
         sanitized.activeAnimationIndex = spriteAnimations.length > 0 ? requestedAnimationIndex : -1;
+        if (type === 'sprite') {
+            sanitized.spriteOutlineColor = normalizeColor(raw.spriteOutlineColor, defaults.spriteOutlineColor);
+            sanitized.spriteOutlineWidth = clampNumber(raw.spriteOutlineWidth, defaults.spriteOutlineWidth, 0, 64);
+            sanitized.spriteShadowColor = normalizeColor(raw.spriteShadowColor, defaults.spriteShadowColor);
+            sanitized.spriteShadowX = clampNumber(raw.spriteShadowX, defaults.spriteShadowX, -2048, 2048);
+            sanitized.spriteShadowY = clampNumber(raw.spriteShadowY, defaults.spriteShadowY, -2048, 2048);
+            sanitized.spriteShadowBlur = clampNumber(raw.spriteShadowBlur, defaults.spriteShadowBlur, 0, 4096);
+        }
     } else if (type === 'grid-layout' || type === 'virtual-grid-layout') {
         const gridSettings = normalizeGridLayoutSettings(raw, defaults);
         const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
@@ -2882,6 +3000,12 @@ export function createWidget(type = 'panel', overrides = {}) {
         spriteSheetRows: overrides.spriteSheetRows ?? defaults.spriteSheetRows,
         spriteAnimations: overrides.spriteAnimations ?? defaults.spriteAnimations,
         activeAnimationIndex: overrides.activeAnimationIndex ?? defaults.activeAnimationIndex,
+        spriteOutlineColor: overrides.spriteOutlineColor ?? defaults.spriteOutlineColor,
+        spriteOutlineWidth: overrides.spriteOutlineWidth ?? defaults.spriteOutlineWidth,
+        spriteShadowColor: overrides.spriteShadowColor ?? defaults.spriteShadowColor,
+        spriteShadowX: overrides.spriteShadowX ?? defaults.spriteShadowX,
+        spriteShadowY: overrides.spriteShadowY ?? defaults.spriteShadowY,
+        spriteShadowBlur: overrides.spriteShadowBlur ?? defaults.spriteShadowBlur,
         gridConstraint: overrides.gridConstraint ?? defaults.gridConstraint,
         gridConstraintCount: overrides.gridConstraintCount ?? defaults.gridConstraintCount,
         gridStartAxis: overrides.gridStartAxis ?? defaults.gridStartAxis,
