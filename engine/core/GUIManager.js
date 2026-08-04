@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=54';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=55';
 
 import {
     createWidget,
@@ -18,6 +18,7 @@ import {
     getWidgetLocalRectFromOffsetXY,
     getWidgetOffsetXY,
     normalizeGUIScaleMode,
+    getGUIResponsiveLayoutSpace,
     normalizeWidgetAnchor,
     normalizeWidgetPivot,
     normalizeProgressBarFillMode,
@@ -26,7 +27,7 @@ import {
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings
-} from '../shared/GUIAsset.js?v=54';
+} from '../shared/GUIAsset.js?v=55';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -944,7 +945,7 @@ export class GUIManager {
     }
 
     getViewportScaleMode() {
-        return normalizeGUIScaleMode(this.asset?.metadata?.viewportScaleMode, 'constant-pixel-size');
+        return normalizeGUIScaleMode(this.asset?.metadata?.viewportScaleMode, 'scale-with-screen');
     }
 
     getRuntimeContainerRect() {
@@ -993,15 +994,18 @@ export class GUIManager {
         if (viewportScaleMode === 'scale-with-screen') {
             const referenceWidth = Math.max(1, Number(viewport?.width) || runtimeWidth || 1);
             const referenceHeight = Math.max(1, Number(viewport?.height) || runtimeHeight || 1);
-            const uniformScale = Math.max(0.0001, Math.min(runtimeWidth / referenceWidth, runtimeHeight / referenceHeight));
-            const layoutWidth = Math.max(1, runtimeWidth / uniformScale);
-            const layoutHeight = Math.max(1, runtimeHeight / uniformScale);
+            const responsiveSpace = getGUIResponsiveLayoutSpace(
+                runtimeWidth,
+                runtimeHeight,
+                referenceWidth,
+                referenceHeight
+            );
             return {
                 runtimeRect,
-                layoutWidth,
-                layoutHeight,
-                scaleX: uniformScale,
-                scaleY: uniformScale,
+                layoutWidth: responsiveSpace.layoutWidth,
+                layoutHeight: responsiveSpace.layoutHeight,
+                scaleX: responsiveSpace.scaleX,
+                scaleY: responsiveSpace.scaleY,
                 frameLeft: Number(runtimeRect?.left) || 0,
                 frameTop: Number(runtimeRect?.top) || 0,
                 contentOffsetX: 0,

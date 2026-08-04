@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=47';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=48';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -27,7 +27,7 @@ import {
     normalizeWidgetPropertyBindings,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=54';
+} from '../../shared/GUIAsset.js?v=55';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -6224,7 +6224,7 @@ class GUIEditorPanelController {
             fontSize: '11px',
             lineHeight: '1.45',
             marginTop: '2px'
-        }, `Reference viewport: ${projectViewport.width}x${projectViewport.height}. Constant Pixel Size keeps widget size fixed; Scale With Screen scales the whole GUI uniformly from this reference.`));
+        }, `Reference viewport: ${projectViewport.width}x${projectViewport.height}. Scale With Screen resizes widgets uniformly and keeps each anchored edge or corner fixed.`));
         this.inspectorContent.appendChild(projectSection.section);
         this.inspectorContent.appendChild(this.createInspectorTitle('Interface'));
         this.inspectorContent.appendChild(this.createTextField('Name', guiInterface.name, (value) => {

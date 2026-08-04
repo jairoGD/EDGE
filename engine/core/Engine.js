@@ -30,7 +30,7 @@ import { Text3D } from './Text3D.js?v=7';
 import { LogicRunner } from './LogicRunner.js?v=238';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=121';
+import { GUIManager } from './GUIManager.js?v=122';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,

@@ -6,7 +6,7 @@ import {
 export const PROJECT_GUI_FILENAME = '.project.gui';
 export const PROJECT_GUI_LABEL = 'Project GUI';
 export const GUI_ASSET_TYPE = 'EDGEProjectGUI';
-export const GUI_ASSET_VERSION = 1;
+export const GUI_ASSET_VERSION = 2;
 
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
@@ -177,14 +177,31 @@ export function normalizeWidgetMargin(margin, fallback = DEFAULT_WIDGET_MARGIN) 
     return normalizeVec(margin, 4, safeFallback, (entry, index) => clampNumber(entry, safeFallback[index]));
 }
 
-export function normalizeGUIScaleMode(value, fallback = 'constant-pixel-size') {
+export function normalizeGUIScaleMode(value, fallback = 'scale-with-screen') {
     const fallbackValue = GUI_SCALE_MODES.has(String(fallback || '').trim().toLowerCase())
         ? String(fallback).trim().toLowerCase()
-        : 'constant-pixel-size';
+        : 'scale-with-screen';
     const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
     if (raw === 'screen' || raw === 'scale' || raw === 'scale-with-screen') return 'scale-with-screen';
     if (raw === 'constant' || raw === 'constant-pixel' || raw === 'constant-pixel-size') return 'constant-pixel-size';
     return GUI_SCALE_MODES.has(raw) ? raw : fallbackValue;
+}
+
+export function getGUIResponsiveLayoutSpace(runtimeWidth, runtimeHeight, referenceWidth, referenceHeight) {
+    const safeRuntimeWidth = Math.max(1, Number(runtimeWidth) || 1);
+    const safeRuntimeHeight = Math.max(1, Number(runtimeHeight) || 1);
+    const safeReferenceWidth = Math.max(1, Number(referenceWidth) || safeRuntimeWidth);
+    const safeReferenceHeight = Math.max(1, Number(referenceHeight) || safeRuntimeHeight);
+    const uniformScale = Math.max(
+        0.0001,
+        Math.min(safeRuntimeWidth / safeReferenceWidth, safeRuntimeHeight / safeReferenceHeight)
+    );
+    return {
+        layoutWidth: Math.max(1, safeRuntimeWidth / uniformScale),
+        layoutHeight: Math.max(1, safeRuntimeHeight / uniformScale),
+        scaleX: uniformScale,
+        scaleY: uniformScale
+    };
 }
 
 function normalizeGridLayoutConstraint(value, fallback = 'fixed-columns') {
@@ -3194,7 +3211,7 @@ export function createDefaultGUIAsset(viewportWidth = DEFAULT_VIEWPORT_WIDTH, vi
             version: GUI_ASSET_VERSION,
             viewportWidth: clampNumber(viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1),
             viewportHeight: clampNumber(viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1),
-            viewportScaleMode: 'constant-pixel-size',
+            viewportScaleMode: 'scale-with-screen',
             outliner: sanitizeOutlinerState(),
             widgetTemplates: []
         },
@@ -3208,7 +3225,11 @@ export function sanitizeGUIAsset(raw) {
         : {};
     const viewportWidth = clampNumber(metadata.viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1);
     const viewportHeight = clampNumber(metadata.viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1);
-    const viewportScaleMode = normalizeGUIScaleMode(metadata.viewportScaleMode, 'constant-pixel-size');
+    const sourceVersion = Math.max(1, Math.floor(Number(metadata.version) || 1));
+    const requestedViewportScaleMode = normalizeGUIScaleMode(metadata.viewportScaleMode, 'scale-with-screen');
+    const viewportScaleMode = sourceVersion < 2 && requestedViewportScaleMode === 'constant-pixel-size'
+        ? 'scale-with-screen'
+        : requestedViewportScaleMode;
     const inputInterfaces = Array.isArray(raw?.interfaces) ? raw.interfaces : [];
     const interfaces = inputInterfaces.length > 0
         ? inputInterfaces.map((guiInterface, index) => sanitizeInterface(guiInterface, index))

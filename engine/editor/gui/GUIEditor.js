@@ -14,7 +14,7 @@ import {
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=54';
+} from '../../shared/GUIAsset.js?v=55';
 import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=1';
 
 function normalizeProjectRoot(projectRoot) {
@@ -216,11 +216,11 @@ export class ProjectGUIEditor {
     }
 
     getViewportScaleMode() {
-        return normalizeGUIScaleMode(this.asset?.metadata?.viewportScaleMode, 'constant-pixel-size');
+        return normalizeGUIScaleMode(this.asset?.metadata?.viewportScaleMode, 'scale-with-screen');
     }
 
     setViewportScaleMode(mode, markDirty = true) {
-        const nextMode = normalizeGUIScaleMode(mode, 'constant-pixel-size');
+        const nextMode = normalizeGUIScaleMode(mode, 'scale-with-screen');
         if (!this.asset.metadata || typeof this.asset.metadata !== 'object') {
             this.asset.metadata = {};
         }
