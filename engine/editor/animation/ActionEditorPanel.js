@@ -3,15 +3,15 @@ import {
     estimateActionFrameRate,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=4';
-import { ActionTimelineView } from './ActionTimelineView.js?v=11';
+} from './ActionClipModel.js?v=5';
+import { ActionTimelineView } from './ActionTimelineView.js?v=14';
 import {
     applyActionTargetPreview,
     buildActionTargetChannels,
     captureActionTargetState,
     restoreActionTargetState,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=4';
+} from './ActionTargetBinding.js?v=5';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=49';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -72,6 +72,7 @@ function ensureStyles() {
         .action-timeline-tree-row:nth-child(even) { background:rgba(255,255,255,.018); }
         .action-timeline-tree-row:hover { background:#2b2f36; }
         .action-timeline-tree-row.is-target { color:#fff; font-weight:700; background:#24272d; }
+        .action-timeline-tree-row.is-summary { color:#f4b44c; font-weight:700; background:#25221c; }
         .action-timeline-tree-row.is-active-channel { color:#fff; background:rgba(86,139,216,.22); }
         .action-timeline-disclosure { width:11px; flex:0 0 11px; color:#aeb4bf; text-align:center; }
         .action-timeline-channel-toggle { width:13px; height:13px; flex:0 0 13px; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid #69717e; border-radius:3px; background:#15171b; color:#fff; font:10px/1 Arial,sans-serif; }
@@ -83,6 +84,7 @@ function ensureStyles() {
         .action-timeline-ruler { display:block; width:100%; height:28px; min-height:28px; cursor:crosshair; }
         .action-timeline-canvas-scroll { flex:1; min-width:0; min-height:0; overflow:auto; }
         .action-timeline-canvas { display:block; cursor:crosshair; touch-action:none; }
+        .action-timeline-canvas.is-panning { cursor:grabbing; }
     `;
     document.head.appendChild(style);
 }
@@ -1137,6 +1139,9 @@ export function createActionEditorPanelContent(panel) {
             closeToolbarMenus();
             closeTargetPicker();
             setTargetEyedropActive(false);
+        } else if (event.altKey && !command && key === 'a') {
+            consumeShortcut();
+            togglePlayback();
         } else if (command && key === 's') {
             consumeShortcut();
             saveAction();

@@ -257,7 +257,7 @@ export class GuiNodeExecutionService {
         const data = this._ensureNodeData(node);
         const target = this._resolveWidgetVariableTarget(node, runtime);
         const varName = String(runtime.resolveData(node, 'varName') || '').trim();
-        const inputValue = runtime.resolveData(node, 'value');
+        let inputValue = runtime.resolveData(node, 'value');
         const operation = runtime.resolveData(node, 'operation') || 'Assign';
         const createMissingRaw = runtime.resolveData(node, 'createMissing');
         const createMissing = createMissingRaw === true
@@ -267,7 +267,7 @@ export class GuiNodeExecutionService {
         data.success = false;
         data.found = false;
         data.created = false;
-        data.value = undefined;
+        data.result = undefined;
         data.type = '';
 
         if (!target.widget || !target.mutable || !varName) {
@@ -298,9 +298,25 @@ export class GuiNodeExecutionService {
             return { handled: true, stop: true };
         }
 
+        const normalizedVariableType = this._normalizeWidgetVariableType(variable.type, runtime);
+        const usesLiteralValue = !this._hasInputLink(runtime, node, 'value');
+        if (
+            usesLiteralValue
+            && (normalizedVariableType === 'Float' || normalizedVariableType === 'Int')
+            && typeof inputValue === 'string'
+            && inputValue.trim()
+        ) {
+            const numericValue = Number(inputValue);
+            if (Number.isFinite(numericValue)) inputValue = numericValue;
+        }
+
         if (typeof runtime.applyLogicVariableOperation === 'function') {
             runtime.applyLogicVariableOperation(variable, inputValue, operation, {
                 nodeLabel: 'SET WIDGET VAR',
+                scope: 'object',
+                varName,
+                variable,
+                target: target.widget,
                 objectName: String(target.widget.logicName || target.widget.name || target.widget.id || '')
             });
         } else {
@@ -308,7 +324,7 @@ export class GuiNodeExecutionService {
         }
 
         data.success = true;
-        data.value = variable.value;
+        data.result = variable.value;
         data.type = String(variable.type || '');
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -889,12 +905,12 @@ export class GuiNodeExecutionService {
             };
         }
         const data = this._ensureNodeData(node);
-        data.axis = {
+        data.axisValue = {
             x: Math.max(-1, Math.min(1, Number(value?.x) || 0)),
             y: Math.max(-1, Math.min(1, Number(value?.y) || 0))
         };
-        data.x = data.axis.x;
-        data.y = data.axis.y;
+        data.x = data.axisValue.x;
+        data.y = data.axisValue.y;
         return { handled: true, stop: false };
     }
 
@@ -950,7 +966,7 @@ export class GuiNodeExecutionService {
     _handlePopUiContext(node, runtime) {
         const edge = this._getEdgeApi();
         const data = this._ensureNodeData(node);
-        data.context = edge && typeof edge.popUiContext === 'function'
+        data.poppedContext = edge && typeof edge.popUiContext === 'function'
             ? edge.popUiContext(runtime.resolveData(node, 'context') || '')
             : '';
         runtime.followExec('execOut');
@@ -1231,7 +1247,7 @@ export class GuiNodeExecutionService {
         const data = this._ensureNodeData(node);
 
         if (action === 'GET CURRENT FRAME') {
-            data.frame = edge ? edge.getSpriteWidgetCurrentFrame(widgetRef, animationName) : 0;
+            data.resultFrame = edge ? edge.getSpriteWidgetCurrentFrame(widgetRef, animationName) : 0;
             return { handled: true, stop: true };
         }
 
@@ -1252,8 +1268,8 @@ export class GuiNodeExecutionService {
             const startFrame = Math.max(1, Math.floor(Number(runtime.resolveData(node, 'startFrame')) || 1));
             const endFrame = Math.max(1, Math.floor(Number(runtime.resolveData(node, 'endFrame')) || 1));
             if (edge) edge.setSpriteWidgetFrameRange(widgetRef, animationName, startFrame, endFrame);
-            data.startFrame = startFrame;
-            data.endFrame = Math.max(startFrame, endFrame);
+            data.resultStartFrame = startFrame;
+            data.resultEndFrame = Math.max(startFrame, endFrame);
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }
@@ -1261,7 +1277,7 @@ export class GuiNodeExecutionService {
         if (action === 'ANIMATION FPS') {
             const fps = Math.max(0.1, Number(runtime.resolveData(node, 'fps')) || 0.1);
             if (edge) edge.setSpriteWidgetAnimationFps(widgetRef, animationName, fps);
-            data.fps = fps;
+            data.resultFps = fps;
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }
@@ -1290,7 +1306,7 @@ export class GuiNodeExecutionService {
                     resetElapsed: true
                 });
             }
-            data.frame = edge ? edge.getSpriteWidgetCurrentFrame(widgetRef, animationName) : frame;
+            data.resultFrame = edge ? edge.getSpriteWidgetCurrentFrame(widgetRef, animationName) : frame;
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }
@@ -1328,7 +1344,7 @@ export class GuiNodeExecutionService {
         const data = this._ensureNodeData(node);
 
         if (action === 'GET PERCENT') {
-            data.percent = edge ? edge.getProgressBarWidgetPercent(widgetRef) : 0;
+            data.resultPercent = edge ? edge.getProgressBarWidgetPercent(widgetRef) : 0;
             return { handled: true, stop: true };
         }
 
@@ -1376,7 +1392,7 @@ export class GuiNodeExecutionService {
         const data = this._ensureNodeData(node);
 
         if (action === 'GET VALUE') {
-            data.value = edge ? !!edge.getSwitchWidgetValue(widgetRef) : false;
+            data.resultValue = edge ? !!edge.getSwitchWidgetValue(widgetRef) : false;
             return { handled: true, stop: true };
         }
 
@@ -1404,7 +1420,7 @@ export class GuiNodeExecutionService {
         const data = this._ensureNodeData(node);
 
         if (action === 'GET PERCENT') {
-            data.percent = edge ? edge.getSliderWidgetPercent(widgetRef) : 0;
+            data.resultPercent = edge ? edge.getSliderWidgetPercent(widgetRef) : 0;
             return { handled: true, stop: true };
         }
 

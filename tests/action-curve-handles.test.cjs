@@ -1,0 +1,70 @@
+const assert = require('node:assert/strict');
+const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+function makeCurvedTrack() {
+    return {
+        name: '.position',
+        type: 'number',
+        interpolation: 2302,
+        times: [0, 1],
+        values: [0, 1],
+        edgeBezierHandles: [
+            { in: [null], out: [{ time: 1 / 3, value: 1 }] },
+            { in: [{ time: -1 / 3, value: 0 }], out: [null] }
+        ]
+    };
+}
+
+test('Action curve handles sample free cubic Bezier values', async () => {
+    const { hasActionCurveHandles, sampleActionCurveSegment } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const track = makeCurvedTrack();
+
+    assert.equal(hasActionCurveHandles(track), true);
+    assert.ok(sampleActionCurveSegment(track, 0, 1, 0.5, 0) > 0.8);
+});
+
+test('Action curve handles install matching runtime interpolants', async () => {
+    const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    class Interpolant {
+        constructor(parameterPositions, sampleValues, valueSize, resultBuffer) {
+            this.parameterPositions = parameterPositions;
+            this.sampleValues = sampleValues;
+            this.valueSize = valueSize;
+            this.resultBuffer = resultBuffer || new Float32Array(valueSize);
+        }
+    }
+    const runtimeTrack = {
+        times: new Float32Array([0, 1]),
+        values: new Float32Array([0, 1]),
+        getValueSize: () => 1
+    };
+    const sourceTrack = makeCurvedTrack();
+    applyActionCurveHandlesToClip({ Interpolant }, { tracks: [runtimeTrack] }, { tracks: [sourceTrack] });
+    const interpolant = runtimeTrack.createInterpolant();
+
+    assert.ok(interpolant.interpolate_(1, 0, 0.5, 1)[0] > 0.8);
+});
+
+test('Action curve runtime ignores stored handles outside Smooth mode', async () => {
+    const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const runtimeTrack = {
+        times: new Float32Array([0, 1]),
+        values: new Float32Array([0, 1]),
+        getValueSize: () => 1
+    };
+    const sourceTrack = { ...makeCurvedTrack(), interpolation: 2301 };
+    applyActionCurveHandlesToClip({ Interpolant: class {} }, { tracks: [runtimeTrack] }, { tracks: [sourceTrack] });
+
+    assert.equal(runtimeTrack.createInterpolant, undefined);
+});
+
+test('All runtime action loading paths install free curve handles', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const root = path.resolve(__dirname, '..');
+    ['engine/core/GameObject.js', 'engine/core/AssetPreloader.js', 'engine/core/Engine.js'].forEach((file) => {
+        const source = fs.readFileSync(path.join(root, file), 'utf8');
+        assert.match(source, /applyActionCurveHandlesToClip/);
+    });
+});

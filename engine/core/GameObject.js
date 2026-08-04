@@ -8,6 +8,7 @@ import {
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
 } from './BonePhysicsRuntime.js?v=1';
+import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 
 export class GameObject extends SceneObject {
     constructor(name = 'GameObject', uuid = null) {
@@ -562,7 +563,7 @@ export class GameObject extends SceneObject {
                     const actRes = await fetch(`/fs/read?path=${encodeURIComponent(actionPath)}`);
                     if (actRes.ok) {
                         const json = await actRes.json();
-                        const clip = THREE.AnimationClip.parse(json);
+                        const clip = applyActionCurveHandlesToClip(THREE, THREE.AnimationClip.parse(json), json);
                         clip.name = resolvedName;
 
                         // Re-check mixer right before binding (in case it swapped during await)

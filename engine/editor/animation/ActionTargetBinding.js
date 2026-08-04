@@ -1,4 +1,8 @@
-import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=4';
+import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=5';
+import {
+    hasActionCurveHandles,
+    sampleActionCurveSegment
+} from '../../shared/ActionCurveHandles.js?v=1';
 
 const OBJECT_PROPERTIES = Object.freeze([
     { property: 'position', label: 'Position', type: 'vector' },
@@ -368,6 +372,11 @@ export function sampleActionTrack(track, time = 0) {
     const startValues = readTrackKey(track, lowerIndex, stride);
     const endValues = readTrackKey(track, upperIndex, stride);
     if (type === 'quaternion' && stride === 4) return slerpQuaternion(startValues, endValues, alpha);
+    if (interpolation === 'smooth' && hasActionCurveHandles(track)) {
+        return Array.from({ length: stride }, (_entry, componentIndex) => (
+            sampleActionCurveSegment(track, lowerIndex, upperIndex, sampleTime, componentIndex)
+        ));
+    }
     if (interpolation === 'smooth') return sampleSmoothTrack(track, lowerIndex, upperIndex, sampleTime, stride);
     return Array.from({ length: stride }, (_entry, componentIndex) => {
         const startValue = finiteNumber(startValues[componentIndex]);

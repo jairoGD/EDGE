@@ -119,8 +119,7 @@ export class ObjectStateNodeExecutionService {
             const data = this._ensureNodeData(node);
 
             data.created = false;
-            data.value = 0;
-            data.output = 0;
+            data.result = 0;
 
             if (!target) {
                 runtime.emitLogicDiagnostic('warn', 'logic.target.unresolved', {
@@ -148,8 +147,7 @@ export class ObjectStateNodeExecutionService {
             }
 
             const outputValue = variable ? variable.value : 0;
-            data.value = outputValue;
-            data.output = outputValue;
+            data.result = outputValue;
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }

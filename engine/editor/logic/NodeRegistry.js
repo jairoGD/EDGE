@@ -1795,7 +1795,7 @@ export class NodeRegistry {
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
                     { id: 'created', label: 'Created', type: 'boolean' },
-                    { id: 'value', label: 'Value', type: 'object' }
+                    { id: 'result', label: 'Value', type: 'object' }
                 ]
             },
             'EDGE-flip-flop': {
@@ -2854,7 +2854,7 @@ export class NodeRegistry {
                     { id: 'success', label: 'Success', type: 'boolean' },
                     { id: 'found', label: 'Found', type: 'boolean' },
                     { id: 'created', label: 'Created', type: 'boolean' },
-                    { id: 'value', label: 'Value', type: 'any' },
+                    { id: 'result', label: 'Value', type: 'any' },
                     { id: 'type', label: 'Type', type: 'string' }
                 ]
             },
@@ -3722,7 +3722,7 @@ export class NodeRegistry {
                     { id: 'down', label: 'Down', type: 'string', inline: true, defaultValue: 'down' }
                 ],
                 outputs: [
-                    { id: 'axis', label: 'Axis', type: 'vec2' },
+                    { id: 'axisValue', label: 'Axis', type: 'vec2' },
                     { id: 'x', label: 'X', type: 'float' },
                     { id: 'y', label: 'Y', type: 'float' }
                 ]
@@ -3796,7 +3796,7 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
-                    { id: 'context', label: 'Context', type: 'string' }
+                    { id: 'poppedContext', label: 'Context', type: 'string' }
                 ]
             },
             'EDGE-get-active-ui-context': {
@@ -4090,10 +4090,10 @@ export class NodeRegistry {
                             values: ['SET ANIMATION', 'SET SPRITE', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
                         }
                     },
-                    { id: 'startFrame', label: 'Start', type: 'int', visibleFor: { field: 'action', values: ['FRAME RANGE'] } },
-                    { id: 'endFrame', label: 'End', type: 'int', visibleFor: { field: 'action', values: ['FRAME RANGE'] } },
-                    { id: 'fps', label: 'FPS', type: 'float', visibleFor: { field: 'action', values: ['ANIMATION FPS'] } },
-                    { id: 'frame', label: 'Frame', type: 'int', visibleFor: { field: 'action', values: ['GET CURRENT FRAME', 'SET FRAME'] } }
+                    { id: 'resultStartFrame', label: 'Start', type: 'int', visibleFor: { field: 'action', values: ['FRAME RANGE'] } },
+                    { id: 'resultEndFrame', label: 'End', type: 'int', visibleFor: { field: 'action', values: ['FRAME RANGE'] } },
+                    { id: 'resultFps', label: 'FPS', type: 'float', visibleFor: { field: 'action', values: ['ANIMATION FPS'] } },
+                    { id: 'resultFrame', label: 'Frame', type: 'int', visibleFor: { field: 'action', values: ['GET CURRENT FRAME', 'SET FRAME'] } }
                 ]
             },
             'EDGE-gui-progress-bar': {
@@ -4166,7 +4166,7 @@ export class NodeRegistry {
                         }
                     },
                     {
-                        id: 'percent',
+                        id: 'resultPercent',
                         label: 'Percent',
                         type: 'float',
                         visibleFor: { field: 'action', values: ['GET PERCENT'] }
@@ -4219,7 +4219,7 @@ export class NodeRegistry {
                         visibleFor: { field: 'action', values: ['SET VALUE'] }
                     },
                     {
-                        id: 'value',
+                        id: 'resultValue',
                         label: 'Value',
                         type: 'boolean',
                         visibleFor: { field: 'action', values: ['GET VALUE'] }
@@ -4270,7 +4270,7 @@ export class NodeRegistry {
                         visibleFor: { field: 'action', values: ['SET PERCENT'] }
                     },
                     {
-                        id: 'percent',
+                        id: 'resultPercent',
                         label: 'Percent',
                         type: 'float',
                         visibleFor: { field: 'action', values: ['GET PERCENT'] }

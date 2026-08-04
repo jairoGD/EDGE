@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=110';
+import { NodeRegistry } from './NodeRegistry.js?v=111';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=49';
 
@@ -131,8 +131,10 @@ export class LogicSystem {
         if (this._panelActive === nextActive) return;
         this._panelActive = nextActive;
         if (this._panelActive) {
+            this._enableLogicWireTraceBridgeFlag();
             this.startLoop();
         } else {
+            this._disableLogicWireTraceBridgeFlag();
             this.stopLoop();
         }
     }
@@ -2948,6 +2950,16 @@ export class LogicSystem {
         this._stateDebugAutoSwitchEnabled = enabled !== false;
         if (typeof window !== 'undefined') {
             window.__logicStateDebugAutoSwitchEnabled = this._stateDebugAutoSwitchEnabled;
+        }
+    }
+
+    _disableLogicWireTraceBridgeFlag() {
+        if (typeof window === 'undefined') return;
+        window.__EDGELogicWireTraceEnabled = false;
+        try {
+            if (window.localStorage) window.localStorage.removeItem('EDGE_logic_wire_trace_heartbeat');
+        } catch (_error) {
+            // Ignore storage failures.
         }
     }
 

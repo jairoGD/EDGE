@@ -108,8 +108,17 @@ The two tabs show the same action data in different forms:
 
 - `Dope Sheet` is best for timing, selecting, and moving keyframes.
 - `Graph Editor` displays animated values as curves, making interpolation and value changes easier to inspect.
+- The `Summary` channel at the top of the Dope Sheet combines keyframes from every channel. Selecting a summary key selects every keyframe stored at that time.
 
 Channel groups for objects and bones are collapsible. Keyframe selection is shared between both views.
+
+### Graph Editor Navigation
+
+- Scroll the mouse wheel over the graph to zoom the timeline horizontally. The visible left edge remains fixed, so the graph expands from the beginning of the visible timeline instead of following the mouse cursor.
+- Hold the middle mouse button and drag left or right to pan through time.
+- Hold the middle mouse button and drag up or down to move the value view freely and inspect curves outside the automatic framing.
+- Hold `Ctrl/Cmd` and scroll to expand or compress the timeline vertically. In the Dope Sheet this changes channel height; in the Graph Editor it changes the vertical curve scale.
+- Selecting a different channel restores automatic vertical framing for the newly displayed curves.
 
 ## Edit Keys
 
@@ -125,6 +134,7 @@ Common shortcuts are also supported:
 | Action | Shortcut |
 | --- | --- |
 | Insert key | `I` |
+| Play or pause | `Alt + A` |
 | Copy | `Ctrl/Cmd + C` |
 | Paste at playhead | `Ctrl/Cmd + V` |
 | Delete selected keys | `Delete` or `Backspace` |
@@ -144,6 +154,17 @@ Select one or more channels and use `Interpolation`:
 - `Smooth`: uses a smooth curve between numeric or vector keys.
 
 Boolean and string channels use constant interpolation. Quaternion rotation supports constant or linear interpolation.
+
+### Free Smooth Handles
+
+In the `Graph Editor`, select a keyframe on a channel using `Smooth` interpolation. The key displays independent incoming and outgoing handles:
+
+- Drag either handle horizontally to control how quickly the curve approaches or leaves the key.
+- Drag it vertically to control the tangent value and curve shape.
+- Incoming and outgoing handles are free and do not force each other to remain aligned.
+- End keys display only the handle that affects an existing segment.
+
+Custom handles are stored inside the `.action` track, support Undo/Redo, follow their key when it is moved, and are used by both editor preview and runtime playback. Tracks without custom handles keep their normal Smooth behavior.
 
 When a GLB provides interpolation metadata, imported `.action` tracks preserve it, including Blender `Constant` animation exported as glTF `STEP`. A source animation that was baked with a key on every frame remains dense after import; use cleanup only when those consecutive values are actually repeated.
 

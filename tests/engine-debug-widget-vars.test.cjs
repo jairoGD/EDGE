@@ -103,6 +103,39 @@ test('Engine debug info overlay never captures pointer input', async () => {
     assert.doesNotMatch(source, /fpsEl\.style\.pointerEvents\s*=\s*['"]auto['"]/);
 });
 
+test('Engine debug stats avoid normalizing variables that are not displayed', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.globalLogicHost = {
+        vars: [
+            { name: 'hidden', type: 'Float', value: 1, debugEnabled: false },
+            { name: 'visible', type: 'Float', value: 2, debugEnabled: true }
+        ]
+    };
+    engine.gameObjects = [];
+    engine.guiManager = { asset: { interfaces: [] } };
+    let normalizeCalls = 0;
+    const normalize = engine._normalizeLogicVariableDescriptor.bind(engine);
+    engine._normalizeLogicVariableDescriptor = (variable) => {
+        normalizeCalls += 1;
+        return normalize(variable);
+    };
+
+    const rows = engine._collectDebugStatsVariableRows();
+
+    assert.equal(normalizeCalls, 1);
+    assert.deepEqual(rows.map((row) => row.name), ['visible']);
+});
+
+test('Engine debug stats panel refresh is throttled and keeps grow-only dimensions', async () => {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8');
+
+    assert.match(source, /querySelectorAll\(['"]\[data-edge-debug-value\]['"]\)/);
+    assert.match(source, /element\.textContent\s*!==\s*nextValue/);
+    assert.match(source, /_debugStatsPanelMinWidth\s*=\s*Math\.max/);
+    assert.match(source, /_debugStatsPanelMinHeight\s*=\s*Math\.max/);
+});
+
 test('scene unlit override is reapplied after a shader graph replaces the material pipeline', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);

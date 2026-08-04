@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const root = path.resolve(__dirname, '..');
 
@@ -10,13 +11,7 @@ function read(relativePath) {
 }
 
 async function loadActionTimelineModule() {
-    const clipSource = read('engine/editor/animation/ActionClipModel.js');
-    const clipUrl = `data:text/javascript;base64,${Buffer.from(clipSource).toString('base64')}`;
-    const timelineSource = read('engine/editor/animation/ActionTimelineView.js').replace(
-        /from\s+['"]\.\/ActionClipModel\.js[^'"]*['"]/,
-        `from '${clipUrl}'`
-    );
-    return import(`data:text/javascript;base64,${Buffer.from(timelineSource).toString('base64')}`);
+    return loadEsmModuleFromRepo('engine/editor/animation/ActionTimelineView.js');
 }
 
 test('Action Editor is registered as a panel with a dedicated factory', () => {
@@ -60,6 +55,48 @@ test('Action Editor supports playhead scrubbing, snapping, arrows, and channel s
     assert.match(timeline, /channelSearch/);
     assert.match(panel, /previewBoundTargetAtTime\(time\)/);
     assert.match(panel, /applyActionTargetPreview/);
+});
+
+test('Action Graph Editor supports wheel zoom from the left edge and free middle-button pan', () => {
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+
+    assert.match(timeline, /if \(this\.mode !== 'graph' \|\| !allowHorizontalZoom\) return;/);
+    assert.match(timeline, /const leftEdgeTime = this\.canvasScroll\.scrollLeft \/ oldPixelsPerSecond;/);
+    assert.match(timeline, /leftEdgeTime \* this\.pixelsPerSecond/);
+    assert.match(timeline, /event\.button === 1/);
+    assert.match(timeline, /kind: 'graph-pan'/);
+    assert.match(timeline, /this\.drag\.startScrollLeft - deltaX/);
+    assert.match(timeline, /const valueOffset = \(deltaY \/ viewportHeight\) \* this\.drag\.rangeSpan;/);
+    assert.match(timeline, /this\.graphRangeManual = true;/);
+});
+
+test('Action Editor supports vertical timeline zoom and a Dope Sheet summary channel', async () => {
+    const timelineSource = read('engine/editor/animation/ActionTimelineView.js');
+    assert.match(timelineSource, /event\.ctrlKey \|\| event\.metaKey/);
+    assert.match(timelineSource, /this\.rowHeight = clamp\(this\.rowHeight \* zoomFactor, 14, 64\)/);
+    assert.match(timelineSource, /kind: 'summary'/);
+    assert.match(timelineSource, /_getSummaryKeyGroups\(\)/);
+
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = {
+        document: {
+            tracks: [
+                { times: [0, 1], values: [0, 1] },
+                { times: [0, 0.5, 1], values: [2, 3, 4] }
+            ]
+        }
+    };
+    const groups = view._getSummaryKeyGroups();
+    assert.deepEqual(groups.map((group) => group.time), [0, 0.5, 1]);
+    assert.equal(groups[0].refs.length, 2);
+    assert.equal(groups[2].refs.length, 2);
+});
+
+test('Action Editor toggles playback with Alt+A', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /event\.altKey && !command && key === 'a'/);
+    assert.match(panel, /togglePlayback\(\)/);
 });
 
 test('Action Editor playhead can move beyond the final keyframe', async () => {
@@ -259,4 +296,14 @@ test('Action Editor eyedropper binds selections from the 3D View and GUI Editor'
     assert.match(panel, /closest\('#panel-viewport-container'\)/);
     assert.match(panel, /document\.addEventListener\('click', onTargetEyedropDocumentClick, true\)/);
     assert.match(panel, /setBoundTarget\(targetKey\)/);
+});
+
+test('Action Graph Editor draws and edits free Smooth handles', () => {
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+
+    assert.match(timeline, /getActionCurveControlPoint/);
+    assert.match(timeline, /_findGraphHandleHit\(point\)/);
+    assert.match(timeline, /kind: 'handle'/);
+    assert.match(timeline, /this\.model\.setCurveHandle/);
+    assert.match(timeline, /context\.lineTo\(handleX, handleY\)/);
 });

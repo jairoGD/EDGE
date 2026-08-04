@@ -118,6 +118,23 @@ test('ActionClipModel treats bool and string tracks as constant-only', async () 
     assert.equal(model.setInterpolation([2], 'linear'), false);
 });
 
+test('ActionClipModel persists free Bezier handles with keyframe edits', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+    const ref = { trackIndex: 0, keyIndex: 1, componentIndex: 0 };
+
+    model.beginTransaction();
+    model.previewTransaction((clip) => model.setCurveHandle(ref, 'out', { time: 0.2, value: 3 }, clip));
+    assert.equal(model.commitTransaction(), true);
+    assert.deepEqual(model.document.tracks[0].edgeBezierHandles[1].out[0], { time: 0.2, value: 3 });
+
+    model.beginTransaction();
+    model.previewTransaction((clip) => model.moveKeys([ref], 0.25, { fps: 60, snap: true }, clip));
+    model.commitTransaction();
+    assert.deepEqual(model.document.tracks[0].edgeBezierHandles[1].out[0], { time: 0.2, value: 3 });
+    assert.match(model.serialize(), /"edgeBezierHandles"/);
+});
+
 test('ActionClipModel exposes virtual target channels without changing the action', async () => {
     const { buildActionHierarchy } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const clip = { name: 'Empty', duration: 0, tracks: [] };

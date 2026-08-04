@@ -57,6 +57,51 @@ test('LogicRunner caches graphs that require the interpreter', async () => {
     assert.equal(indexReads, 1);
 });
 
+test('LogicRunner enables wire tracing only for an active editor subscription', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const previousWindow = global.window;
+    global.window = {
+        __EDGELogicWireTraceEnabled: false,
+        localStorage: { getItem: () => null }
+    };
+
+    try {
+        const runner = new LogicRunner({ isEditorMode: true });
+        assert.equal(runner._isLogicWireTraceEnabled(), false);
+        global.window.__EDGELogicWireTraceEnabled = true;
+        assert.equal(runner._isLogicWireTraceEnabled(), true);
+    } finally {
+        if (previousWindow === undefined) delete global.window;
+        else global.window = previousWindow;
+    }
+});
+
+test('LogicRunner directly dispatches hot interpreted nodes to their owning service', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const runner = new LogicRunner({});
+    const calls = [];
+    const serviceMethods = [
+        '_executeInputNode', '_executeEventNode', '_executeFlowNode', '_executeDataNode',
+        '_executeObjectQueryNode', '_executeObjectStateNode', '_executeGuiNode'
+    ];
+    serviceMethods.forEach((methodName) => {
+        runner[methodName] = () => {
+            calls.push(methodName);
+            return { handled: true, stop: false };
+        };
+    });
+    const index = {};
+
+    runner.executeNode({ type: 'EDGE-compare' }, {}, index);
+    assert.deepEqual(calls.splice(0), ['_executeDataNode']);
+
+    runner.executeNode({ type: 'EDGE-set-widget-var' }, {}, index);
+    assert.deepEqual(calls.splice(0), ['_executeGuiNode']);
+
+    runner.executeNode({ type: 'EDGE-set-var' }, {}, index);
+    assert.deepEqual(calls.splice(0), ['_executeObjectStateNode']);
+});
+
 test('LogicRunner ticks running Animation Curve nodes after update flow', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const runner = new LogicRunner({});

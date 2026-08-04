@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 
 export class AssetPreloader {
     constructor(engine) {
@@ -26,7 +27,7 @@ export class AssetPreloader {
                         cacheKey: actionPath,
                         parser: async (res) => {
                             const json = await res.json();
-                            const clip = THREE.AnimationClip.parse(json);
+                            const clip = applyActionCurveHandlesToClip(THREE, THREE.AnimationClip.parse(json), json);
                             clip.name = actionName;
                             return clip;
                         }

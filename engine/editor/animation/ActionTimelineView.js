@@ -3,11 +3,16 @@ import {
     getTrackComponents,
     getTrackInterpolation,
     getTrackStride
-} from './ActionClipModel.js?v=4';
+} from './ActionClipModel.js?v=5';
+import {
+    getActionCurveControlPoint,
+    hasActionCurveHandles
+} from '../../shared/ActionCurveHandles.js?v=1';
 
 const ROW_HEIGHT = 24;
 const RULER_HEIGHT = 28;
 const KEY_HIT_RADIUS = 8;
+const HANDLE_HIT_RADIUS = 7;
 const GRAPH_COLORS = ['#ff6b6b', '#67d47b', '#62a8ff', '#d78cff', '#f7c45c', '#52d4d8'];
 
 function clamp(value, minimum, maximum) {
@@ -52,6 +57,7 @@ export class ActionTimelineView {
         this.currentTime = 0;
         this.timelineExtent = Math.max(0, Number(model.document?.duration) || 0);
         this.pixelsPerSecond = 180;
+        this.rowHeight = ROW_HEIGHT;
         this.expandedTargets = new Set();
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
@@ -62,6 +68,7 @@ export class ActionTimelineView {
         this.drag = null;
         this.resizeRenderFrame = null;
         this.graphRange = { minimum: -1, maximum: 1, scale: 1 };
+        this.graphRangeManual = false;
         this.onSelectionChange = options.onSelectionChange || (() => {});
         this.onChange = options.onChange || (() => {});
         this.onCurrentTimeChange = options.onCurrentTimeChange || (() => {});
@@ -126,15 +133,11 @@ export class ActionTimelineView {
         this.canvas.addEventListener('pointermove', (event) => this._onPointerMove(event));
         this.canvas.addEventListener('pointerup', (event) => this._onPointerUp(event));
         this.canvas.addEventListener('pointercancel', () => this._cancelDrag());
-        this.canvas.addEventListener('wheel', (event) => {
-            if (!event.ctrlKey && !event.metaKey) return;
-            event.preventDefault();
-            const oldPixelsPerSecond = this.pixelsPerSecond;
-            const pointerTime = (this.canvasScroll.scrollLeft + event.offsetX) / oldPixelsPerSecond;
-            this.pixelsPerSecond = clamp(oldPixelsPerSecond * (event.deltaY < 0 ? 1.15 : 0.87), 35, 900);
-            this.render();
-            this.canvasScroll.scrollLeft = Math.max(0, pointerTime * this.pixelsPerSecond - event.offsetX);
-        }, { passive: false });
+        this.canvas.addEventListener('auxclick', (event) => {
+            if (this.mode === 'graph' && event.button === 1) event.preventDefault();
+        });
+        this.canvas.addEventListener('wheel', (event) => this._onTimelineWheel(event, true), { passive: false });
+        this.treeScroll.addEventListener('wheel', (event) => this._onTimelineWheel(event, false), { passive: false });
 
         if (typeof ResizeObserver === 'function') {
             this.resizeObserver = new ResizeObserver(() => {
@@ -158,6 +161,7 @@ export class ActionTimelineView {
         this.expandedTargets = new Set(hierarchy[0] ? [hierarchy[0].id] : []);
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
+        this.graphRangeManual = false;
         const firstTrack = hierarchy[0]?.tracks?.[0];
         if (firstTrack) {
             firstTrack.components.forEach((component) => this.activeChannels.add(channelKey(
@@ -187,7 +191,9 @@ export class ActionTimelineView {
     }
 
     setMode(mode) {
-        this.mode = mode === 'graph' ? 'graph' : 'dope';
+        const nextMode = mode === 'graph' ? 'graph' : 'dope';
+        if (nextMode !== this.mode && nextMode === 'graph') this.graphRangeManual = false;
+        this.mode = nextMode;
         this.treeScroll.scrollTop = 0;
         this.canvasScroll.scrollTop = 0;
         this.render();
@@ -220,6 +226,42 @@ export class ActionTimelineView {
         const frames = Number(frameDelta) || 0;
         if (!frames) return;
         this.setCurrentTime(this.currentTime + frames / this.fps);
+    }
+
+    _onTimelineWheel(event, allowHorizontalZoom) {
+        if (event.ctrlKey || event.metaKey) {
+            event.preventDefault();
+            const zoomFactor = Math.exp(-event.deltaY * 0.0015);
+            if (this.mode === 'graph') {
+                const center = (this.graphRange.minimum + this.graphRange.maximum) / 2;
+                const currentSpan = Math.max(1e-6, this.graphRange.maximum - this.graphRange.minimum);
+                const nextSpan = clamp(currentSpan / zoomFactor, 1e-5, 1e9);
+                this.graphRangeManual = true;
+                this.graphRange = {
+                    minimum: center - nextSpan / 2,
+                    maximum: center + nextSpan / 2,
+                    scale: this.canvas.height / nextSpan
+                };
+                this.renderCanvas();
+                return;
+            }
+
+            const topRow = this.canvasScroll.scrollTop / Math.max(1, this.rowHeight);
+            this.rowHeight = clamp(this.rowHeight * zoomFactor, 14, 64);
+            this.render();
+            this.canvasScroll.scrollTop = topRow * this.rowHeight;
+            this.treeScroll.scrollTop = this.canvasScroll.scrollTop;
+            return;
+        }
+        if (this.mode !== 'graph' || !allowHorizontalZoom) return;
+        event.preventDefault();
+        const oldPixelsPerSecond = this.pixelsPerSecond;
+        const leftEdgeTime = this.canvasScroll.scrollLeft / oldPixelsPerSecond;
+        const zoomFactor = Math.exp(-event.deltaY * 0.0015);
+        this.pixelsPerSecond = clamp(oldPixelsPerSecond * zoomFactor, 35, 1200);
+        this.renderCanvas();
+        this.canvasScroll.scrollLeft = Math.max(0, leftEdgeTime * this.pixelsPerSecond);
+        this._drawRuler();
     }
 
     frameSelection() {
@@ -290,10 +332,12 @@ export class ActionTimelineView {
         if (!additive) {
             this.activeChannels.clear();
             selection.keys.forEach((key) => this.activeChannels.add(key));
+            this.graphRangeManual = false;
             return true;
         }
         if (selection.checked) selection.keys.forEach((key) => this.activeChannels.delete(key));
         else selection.keys.forEach((key) => this.activeChannels.add(key));
+        this.graphRangeManual = false;
         return true;
     }
 
@@ -303,10 +347,12 @@ export class ActionTimelineView {
         if (!additive) {
             this.activeChannels.clear();
             this.activeChannels.add(key);
+            this.graphRangeManual = false;
             return true;
         }
         if (this.activeChannels.has(key)) this.activeChannels.delete(key);
         else this.activeChannels.add(key);
+        this.graphRangeManual = false;
         return true;
     }
 
@@ -319,6 +365,9 @@ export class ActionTimelineView {
     _buildRows() {
         this.rows = [];
         this.channelRowsByKey = new Map();
+        if (this.mode === 'dope') {
+            this.rows.push({ kind: 'summary', id: 'action-summary', label: 'Summary', depth: 0 });
+        }
         const search = this.channelSearch;
         const availableChannels = Array.isArray(this.availableChannels) ? this.availableChannels : [];
         const availableByName = new Map(availableChannels.map((channel) => [channel.name, channel]));
@@ -375,11 +424,11 @@ export class ActionTimelineView {
 
     _renderTree() {
         this.treeRows.replaceChildren();
-        this.treeRows.style.height = `${Math.max(this.rows.length * ROW_HEIGHT, this.treeScroll.clientHeight)}px`;
+        this.treeRows.style.height = `${Math.max(this.rows.length * this.rowHeight, this.treeScroll.clientHeight)}px`;
         this.rows.forEach((row) => {
             const element = createElement('button', `action-timeline-tree-row is-${row.kind}`);
             element.type = 'button';
-            element.style.height = `${ROW_HEIGHT}px`;
+            element.style.height = `${this.rowHeight}px`;
             element.style.paddingLeft = `${8 + row.depth * 16}px`;
             element.dataset.rowId = row.id;
 
@@ -465,7 +514,7 @@ export class ActionTimelineView {
         const minimumWidth = Math.max(1, this.canvasScroll.clientWidth - 2);
         const width = Math.max(minimumWidth, Math.ceil(duration * this.pixelsPerSecond));
         const height = this.mode === 'dope'
-            ? Math.max(this.rows.length * ROW_HEIGHT, this.canvasScroll.clientHeight - 2, ROW_HEIGHT)
+            ? Math.max(this.rows.length * this.rowHeight, this.canvasScroll.clientHeight - 2, this.rowHeight)
             : Math.max(this.canvasScroll.clientHeight - 2, 360);
         if (this.canvas.width !== width) this.canvas.width = width;
         if (this.canvas.height !== height) this.canvas.height = height;
@@ -542,16 +591,24 @@ export class ActionTimelineView {
         this._drawBackground(context, width, height);
         const selected = new Set((this.model.selection || []).map(selectionKey));
         this.rows.forEach((row, rowIndex) => {
-            const y = rowIndex * ROW_HEIGHT;
+            const y = rowIndex * this.rowHeight;
             if (rowIndex % 2) {
                 context.fillStyle = 'rgba(255,255,255,0.018)';
-                context.fillRect(0, y, width, ROW_HEIGHT);
+                context.fillRect(0, y, width, this.rowHeight);
             }
             context.strokeStyle = '#292c32';
             context.beginPath();
-            context.moveTo(0, y + ROW_HEIGHT - 0.5);
-            context.lineTo(width, y + ROW_HEIGHT - 0.5);
+            context.moveTo(0, y + this.rowHeight - 0.5);
+            context.lineTo(width, y + this.rowHeight - 0.5);
             context.stroke();
+            if (row.kind === 'summary') {
+                const centerY = y + this.rowHeight / 2;
+                this._getSummaryKeyGroups().forEach((group) => {
+                    const groupSelected = group.refs.some((ref) => selected.has(selectionKey(ref)));
+                    this._drawDiamond(context, group.time * this.pixelsPerSecond, centerY, 5, groupSelected ? '#ffffff' : '#f4b44c');
+                });
+                return;
+            }
             if (row.kind !== 'track' && row.kind !== 'component') return;
             const track = this.model.document.tracks[row.trackIndex];
             if (!track) return;
@@ -561,7 +618,7 @@ export class ActionTimelineView {
                 const isSelected = selected.has(selectionKey(ref))
                     || selected.has(selectionKey({ ...ref, componentIndex: null }));
                 const x = time * this.pixelsPerSecond;
-                const centerY = y + ROW_HEIGHT / 2;
+                const centerY = y + this.rowHeight / 2;
                 const radius = row.kind === 'track' ? 5 : 3.5;
                 context.save();
                 context.translate(x, centerY);
@@ -575,6 +632,30 @@ export class ActionTimelineView {
             });
         });
         this._drawPlayhead(context, height);
+    }
+
+    _drawDiamond(context, x, y, radius, fillStyle) {
+        context.save();
+        context.translate(x, y);
+        context.rotate(Math.PI / 4);
+        context.fillStyle = fillStyle;
+        context.fillRect(-radius, -radius, radius * 2, radius * 2);
+        context.restore();
+    }
+
+    _getSummaryKeyGroups() {
+        const groupsByTime = new Map();
+        (this.model.document?.tracks || []).forEach((track, trackIndex) => {
+            (track.times || []).forEach((time, keyIndex) => {
+                const numericTime = Number(time);
+                if (!Number.isFinite(numericTime)) return;
+                const token = numericTime.toFixed(9);
+                const group = groupsByTime.get(token) || { time: numericTime, refs: [] };
+                group.refs.push({ trackIndex, keyIndex, componentIndex: null });
+                groupsByTime.set(token, group);
+            });
+        });
+        return Array.from(groupsByTime.values()).sort((left, right) => left.time - right.time);
     }
 
     _getGraphChannels() {
@@ -597,6 +678,9 @@ export class ActionTimelineView {
             track.times.forEach((_time, keyIndex) => {
                 const value = Number(track.values[keyIndex * stride + componentIndex]);
                 if (Number.isFinite(value)) values.push(value);
+                if (!hasActionCurveHandles(track)) return;
+                if (keyIndex > 0) values.push(getActionCurveControlPoint(track, keyIndex, componentIndex, 'in').value);
+                if (keyIndex < track.times.length - 1) values.push(getActionCurveControlPoint(track, keyIndex, componentIndex, 'out').value);
             });
         });
         if (!values.length) return { minimum: -1, maximum: 1, scale: this.canvas.height / 2 };
@@ -630,7 +714,7 @@ export class ActionTimelineView {
         const height = this.canvas.height;
         this._drawBackground(context, width, height);
         const channels = this._getGraphChannels();
-        this.graphRange = this._calculateGraphRange(channels);
+        if (!this.graphRangeManual) this.graphRange = this._calculateGraphRange(channels);
 
         context.font = '10px ui-monospace, SFMono-Regular, Consolas, monospace';
         context.textBaseline = 'top';
@@ -669,13 +753,48 @@ export class ActionTimelineView {
                     context.lineTo(point.x, previous.y);
                     context.lineTo(point.x, point.y);
                 } else if (interpolation === 'smooth') {
-                    const controlWidth = (point.x - previous.x) / 3;
-                    context.bezierCurveTo(previous.x + controlWidth, previous.y, point.x - controlWidth, point.y, point.x, point.y);
+                    const controlA = getActionCurveControlPoint(channel.track, index - 1, channel.componentIndex, 'out');
+                    const controlB = getActionCurveControlPoint(channel.track, index, channel.componentIndex, 'in');
+                    context.bezierCurveTo(
+                        controlA.time * this.pixelsPerSecond,
+                        this._valueToY(controlA.value),
+                        controlB.time * this.pixelsPerSecond,
+                        this._valueToY(controlB.value),
+                        point.x,
+                        point.y
+                    );
                 } else {
                     context.lineTo(point.x, point.y);
                 }
             }
             context.stroke();
+
+            if (interpolation === 'smooth') {
+                points.forEach((point) => {
+                    const ref = { trackIndex: channel.trackIndex, keyIndex: point.keyIndex, componentIndex: channel.componentIndex };
+                    if (!selected.has(selectionKey(ref))) return;
+                    ['in', 'out'].forEach((direction) => {
+                        const visible = direction === 'in' ? point.keyIndex > 0 : point.keyIndex < points.length - 1;
+                        if (!visible) return;
+                        const control = getActionCurveControlPoint(channel.track, point.keyIndex, channel.componentIndex, direction);
+                        const handleX = control.time * this.pixelsPerSecond;
+                        const handleY = this._valueToY(control.value);
+                        context.strokeStyle = '#f7c45c';
+                        context.lineWidth = 1;
+                        context.beginPath();
+                        context.moveTo(point.x, point.y);
+                        context.lineTo(handleX, handleY);
+                        context.stroke();
+                        context.beginPath();
+                        context.arc(handleX, handleY, 4, 0, Math.PI * 2);
+                        context.fillStyle = '#17191d';
+                        context.fill();
+                        context.strokeStyle = '#f7c45c';
+                        context.lineWidth = 1.5;
+                        context.stroke();
+                    });
+                });
+            }
 
             points.forEach((point) => {
                 const ref = { trackIndex: channel.trackIndex, keyIndex: point.keyIndex, componentIndex: channel.componentIndex };
@@ -711,8 +830,18 @@ export class ActionTimelineView {
     }
 
     _findDopeHit(point) {
-        const rowIndex = Math.floor(point.y / ROW_HEIGHT);
+        const rowIndex = Math.floor(point.y / this.rowHeight);
         const row = this.rows[rowIndex];
+        if (row?.kind === 'summary') {
+            let bestGroup = null;
+            this._getSummaryKeyGroups().forEach((group) => {
+                const distance = Math.abs(point.x - group.time * this.pixelsPerSecond);
+                if (distance <= KEY_HIT_RADIUS && (!bestGroup || distance < bestGroup.distance)) {
+                    bestGroup = { distance, refs: group.refs };
+                }
+            });
+            return bestGroup ? { summaryRefs: bestGroup.refs } : null;
+        }
         if (!row || (row.kind !== 'track' && row.kind !== 'component')) return null;
         const track = this.model.document.tracks[row.trackIndex];
         if (!track) return null;
@@ -750,9 +879,64 @@ export class ActionTimelineView {
         return best?.ref || null;
     }
 
+    _findGraphHandleHit(point) {
+        let best = null;
+        const selected = new Set((this.model.selection || []).map(selectionKey));
+        this._getGraphChannels().forEach((channel) => {
+            if (getTrackInterpolation(channel.track) !== 'smooth') return;
+            channel.track.times.forEach((_time, keyIndex) => {
+                const ref = { trackIndex: channel.trackIndex, keyIndex, componentIndex: channel.componentIndex };
+                if (!selected.has(selectionKey(ref))) return;
+                ['in', 'out'].forEach((direction) => {
+                    const visible = direction === 'in' ? keyIndex > 0 : keyIndex < channel.track.times.length - 1;
+                    if (!visible) return;
+                    const control = getActionCurveControlPoint(channel.track, keyIndex, channel.componentIndex, direction);
+                    const distance = Math.hypot(
+                        point.x - control.time * this.pixelsPerSecond,
+                        point.y - this._valueToY(control.value)
+                    );
+                    if (distance <= HANDLE_HIT_RADIUS && (!best || distance < best.distance)) {
+                        best = { distance, ref, direction };
+                    }
+                });
+            });
+        });
+        return best;
+    }
+
     _onPointerDown(event) {
+        if (this.mode === 'graph' && event.button === 1) {
+            const rangeSpan = Math.max(1e-6, this.graphRange.maximum - this.graphRange.minimum);
+            this.drag = {
+                kind: 'graph-pan',
+                pointerId: event.pointerId,
+                startClientX: event.clientX,
+                startClientY: event.clientY,
+                startScrollLeft: this.canvasScroll.scrollLeft,
+                startRange: { ...this.graphRange },
+                rangeSpan
+            };
+            this.canvas.classList.add('is-panning');
+            this.canvas.setPointerCapture(event.pointerId);
+            event.preventDefault();
+            return;
+        }
         if (event.button !== 0) return;
         const point = this._eventCanvasPoint(event);
+        const handleHit = this.mode === 'graph' ? this._findGraphHandleHit(point) : null;
+        if (handleHit) {
+            this.model.beginTransaction();
+            this.drag = {
+                kind: 'handle',
+                pointerId: event.pointerId,
+                ref: { ...handleHit.ref },
+                direction: handleHit.direction,
+                moved: false
+            };
+            this.canvas.setPointerCapture(event.pointerId);
+            event.preventDefault();
+            return;
+        }
         const hit = this.mode === 'graph' ? this._findGraphHit(point) : this._findDopeHit(point);
         if (!hit) {
             this.model.setSelection([]);
@@ -762,15 +946,16 @@ export class ActionTimelineView {
         }
 
         const currentSelection = this.model.selection || [];
-        const hitKey = selectionKey(hit);
-        const isSelected = currentSelection.some((ref) => selectionKey(ref) === hitKey);
+        const hitRefs = Array.isArray(hit.summaryRefs) ? hit.summaryRefs : [hit];
+        const hitKeys = new Set(hitRefs.map(selectionKey));
+        const isSelected = hitRefs.every((ref) => currentSelection.some((currentRef) => selectionKey(currentRef) === selectionKey(ref)));
         if (event.shiftKey || event.ctrlKey || event.metaKey) {
             const next = isSelected
-                ? currentSelection.filter((ref) => selectionKey(ref) !== hitKey)
-                : [...currentSelection, hit];
+                ? currentSelection.filter((ref) => !hitKeys.has(selectionKey(ref)))
+                : [...currentSelection, ...hitRefs.filter((ref) => !currentSelection.some((currentRef) => selectionKey(currentRef) === selectionKey(ref)))];
             this.model.setSelection(next);
         } else if (!isSelected) {
-            this.model.setSelection([hit]);
+            this.model.setSelection(hitRefs);
         }
         this.onSelectionChange(this.model.selection);
         if (!this.model.selection.length) {
@@ -793,13 +978,66 @@ export class ActionTimelineView {
 
     _onPointerMove(event) {
         if (!this.drag || this.drag.pointerId !== event.pointerId) return;
-        if (this.drag.kind === 'scrub') {
-            const point = this._eventCanvasPoint(event);
-            this.setCurrentTime(point.x / this.pixelsPerSecond);
+        if (this.drag.kind === 'graph-pan') {
+            const deltaX = event.clientX - this.drag.startClientX;
+            const deltaY = event.clientY - this.drag.startClientY;
+            const desiredScrollLeft = Math.max(0, this.drag.startScrollLeft - deltaX);
+            const viewportWidth = Math.max(1, this.canvasScroll.clientWidth);
+            const requiredDuration = (desiredScrollLeft + viewportWidth) / this.pixelsPerSecond;
+            if (requiredDuration > this.timelineExtent) {
+                this.timelineExtent = requiredDuration;
+                this.renderCanvas();
+            }
+            this.canvasScroll.scrollLeft = desiredScrollLeft;
+
+            const viewportHeight = Math.max(1, this.canvas.getBoundingClientRect().height);
+            const valueOffset = (deltaY / viewportHeight) * this.drag.rangeSpan;
+            const minimum = this.drag.startRange.minimum + valueOffset;
+            const maximum = this.drag.startRange.maximum + valueOffset;
+            this.graphRangeManual = true;
+            this.graphRange = {
+                minimum,
+                maximum,
+                scale: this.canvas.height / Math.max(1e-6, maximum - minimum)
+            };
+            this.renderCanvas();
             event.preventDefault();
             return;
         }
         const point = this._eventCanvasPoint(event);
+        if (this.drag.kind === 'scrub') {
+            this.setCurrentTime(point.x / this.pixelsPerSecond);
+            event.preventDefault();
+            return;
+        }
+        if (this.drag.kind === 'handle') {
+            const sourceTrack = this.model.transaction?.before?.tracks?.[this.drag.ref.trackIndex];
+            if (!sourceTrack) return;
+            const keyIndex = this.drag.ref.keyIndex;
+            const componentIndex = this.drag.ref.componentIndex;
+            const stride = getTrackStride(sourceTrack);
+            const keyTime = Number(sourceTrack.times[keyIndex]) || 0;
+            const keyValue = Number(sourceTrack.values[keyIndex * stride + componentIndex]) || 0;
+            const minimumTime = this.drag.direction === 'in'
+                ? Number(sourceTrack.times[keyIndex - 1] ?? keyTime)
+                : keyTime;
+            const maximumTime = this.drag.direction === 'in'
+                ? keyTime
+                : Number(sourceTrack.times[keyIndex + 1] ?? keyTime);
+            const handleTime = clamp(point.x / this.pixelsPerSecond, minimumTime, maximumTime);
+            const handleValue = this._yToValue(point.y);
+            this.drag.moved = true;
+            this.model.previewTransaction((clip) => {
+                this.model.setCurveHandle(this.drag.ref, this.drag.direction, {
+                    time: handleTime - keyTime,
+                    value: handleValue - keyValue
+                }, clip);
+            });
+            this.render();
+            this.onCurrentTimeChange(this.currentTime);
+            event.preventDefault();
+            return;
+        }
         const deltaX = point.x - this.drag.startPoint.x;
         const deltaY = point.y - this.drag.startPoint.y;
         if (!this.drag.moved && Math.hypot(deltaX, deltaY) < 2) return;
@@ -823,6 +1061,13 @@ export class ActionTimelineView {
 
     _onPointerUp(event) {
         if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+        if (this.drag.kind === 'graph-pan') {
+            this.drag = null;
+            this.canvas.classList.remove('is-panning');
+            if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
+            event.preventDefault();
+            return;
+        }
         if (this.drag.kind === 'scrub') {
             const captureElement = this.drag.captureElement;
             this.drag = null;
@@ -840,8 +1085,9 @@ export class ActionTimelineView {
 
     _cancelDrag() {
         if (!this.drag) return;
-        if (this.drag.kind === 'keys') this.model.cancelTransaction();
+        if (this.drag.kind === 'keys' || this.drag.kind === 'handle') this.model.cancelTransaction();
         this.drag = null;
+        this.canvas.classList.remove('is-panning');
         this.render();
     }
 

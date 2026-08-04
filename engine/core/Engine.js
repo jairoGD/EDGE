@@ -13,7 +13,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=129';
+import { GameObject } from './GameObject.js?v=130';
 import { Camera } from './Camera.js?v=112';
 import { DirectionalLight } from './DirectionalLight.js?v=111';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -27,8 +27,9 @@ import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=238';
-import { AssetPreloader } from './AssetPreloader.js?v=4';
+import { LogicRunner } from './LogicRunner.js?v=244';
+import { AssetPreloader } from './AssetPreloader.js?v=5';
+import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
 import { GUIManager } from './GUIManager.js?v=123';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
@@ -569,6 +570,8 @@ export class Engine {
         this._lastFpsUpdate = 0;
         this._framesSinceUpdate = 0;
         this._cachedStatsPanelMainHtml = '';
+        this._debugStatsPanelMinWidth = 0;
+        this._debugStatsPanelMinHeight = 0;
 
         this.stats = {
             physics: 0,
@@ -2522,26 +2525,57 @@ export class Engine {
                 fpsEl.style.pointerEvents = 'none';
                 fpsEl.style.boxSizing = 'border-box';
                 const debugRows = this._collectDebugStatsVariableRows();
-                const debugRowsHtml = debugRows
-                    .map((entry) => (
+                if (!shouldRefreshMainStats) {
+                    const valueElements = fpsEl.querySelectorAll('[data-edge-debug-value]');
+                    if (valueElements.length === debugRows.length) {
+                        valueElements.forEach((element, index) => {
+                            const nextValue = this._wrapDebugStatsText(debugRows[index]?.value);
+                            if (element.textContent !== nextValue) element.textContent = nextValue;
+                        });
+                    } else {
+                        this._lastFpsUpdate = 0;
+                    }
+                } else {
+                    const debugRowsHtml = debugRows
+                    .map((entry, index) => (
                         `<div style="grid-column: span 2; min-width:0; white-space:normal; overflow-wrap:anywhere; word-break:break-word;">` +
                         `<span style="color:#9fd6ff;">${this._escapeDebugStatsHtml(entry.owner)}:</span> ` +
-                        `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(this._wrapDebugStatsText(entry.value))}</span>` +
+                        `<span>${this._escapeDebugStatsHtml(entry.name)} = </span>` +
+                        `<span data-edge-debug-value="${index}">${this._escapeDebugStatsHtml(this._wrapDebugStatsText(entry.value))}</span>` +
                         `</div>`
                     ))
                     .join('');
-                const debugSectionHtml = debugRowsHtml
+                    const debugSectionHtml = debugRowsHtml
                     ? `
                         <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; color: rgba(255,255,255,0.85); font-size: 11px; font-weight: bold;">Vars</div>
                         ${debugRowsHtml}
                     `
                     : '';
-                fpsEl.innerHTML = `
+                    fpsEl.innerHTML = `
                     <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 4px; min-width: 0;">
                         ${this._cachedStatsPanelMainHtml}
                         ${debugSectionHtml}
                     </div>
                 `;
+
+                    const panelRect = fpsEl.getBoundingClientRect();
+                    const viewportWidth = Math.max(0, Number(window.innerWidth) || 0);
+                    const viewportHeight = Math.max(0, Number(window.innerHeight) || 0);
+                    const measuredWidth = Math.ceil(panelRect.width);
+                    const measuredHeight = Math.ceil(panelRect.height);
+                    const widthLimit = viewportWidth > 20 ? viewportWidth - 20 : measuredWidth;
+                    const heightLimit = viewportHeight > 20 ? viewportHeight - 20 : measuredHeight;
+                    this._debugStatsPanelMinWidth = Math.max(
+                        Number(this._debugStatsPanelMinWidth) || 0,
+                        Math.min(measuredWidth, widthLimit)
+                    );
+                    this._debugStatsPanelMinHeight = Math.max(
+                        Number(this._debugStatsPanelMinHeight) || 0,
+                        Math.min(measuredHeight, heightLimit)
+                    );
+                    fpsEl.style.minWidth = `${Math.max(160, this._debugStatsPanelMinWidth)}px`;
+                    fpsEl.style.minHeight = `${this._debugStatsPanelMinHeight}px`;
+                }
             }
         }
 
@@ -11323,7 +11357,10 @@ export class Engine {
                                 await Promise.all(actionFiles.map(async (file) => {
                                     try {
                                         const actRes = await fetch(`/fs/read?path=${encodeURIComponent(file.path)}`);
-                                        if (actRes.ok) clips.push(THREE.AnimationClip.parse(await actRes.json()));
+                                        if (actRes.ok) {
+                                            const actionData = await actRes.json();
+                                            clips.push(applyActionCurveHandlesToClip(THREE, THREE.AnimationClip.parse(actionData), actionData));
+                                        }
                                     } catch (e) { }
                                 }));
                                 if (clips.length > 0) model.animations = clips;
@@ -17252,9 +17289,10 @@ export class Engine {
         const pushRows = (ownerName, variables) => {
             if (!Array.isArray(variables)) return;
             variables.forEach((variable) => {
+                if (!variable || variable.debugEnabled !== true) return;
                 const normalized = this._normalizeLogicVariableDescriptor(variable);
                 const varName = String(normalized.name || '').trim();
-                if (!varName || !normalized.debugEnabled) return;
+                if (!varName) return;
                 rows.push({
                     owner: String(ownerName || 'Object').trim() || 'Object',
                     name: varName,

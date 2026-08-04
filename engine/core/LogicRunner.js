@@ -3,13 +3,13 @@ import { TargetResolverService } from './services/TargetResolverService.js?v=5';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
-import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=14';
+import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=17';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=6';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=5';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=3';
-import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=9';
+import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=10';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
@@ -168,6 +168,27 @@ const TARGET_CONTEXT_NODE_TYPES = new Set([
     'EDGE-get-object-var',
     'EDGE-set-object-var',
     'EDGE-new-var'
+]);
+const FAST_FLOW_NODE_TYPES = new Set([
+    'EDGE-branch',
+    'EDGE-do-once',
+    'EDGE-sequence'
+]);
+const FAST_DATA_NODE_TYPES = new Set([
+    'EDGE-compare',
+    'EDGE-const-float',
+    'EDGE-const-boolean'
+]);
+const FAST_GUI_NODE_TYPES = new Set([
+    'EDGE-get-widget-var',
+    'EDGE-set-widget-var'
+]);
+const FAST_OBJECT_QUERY_NODE_TYPES = new Set([
+    'EDGE-get-var'
+]);
+const FAST_OBJECT_STATE_NODE_TYPES = new Set([
+    'EDGE-new-var',
+    'EDGE-set-var'
 ]);
 
 export class LogicRunner {
@@ -561,7 +582,6 @@ export class LogicRunner {
     }
 
     _isLogicWireTraceEnabled() {
-        if (this.engine && this.engine.isEditorMode) return true;
         if (typeof window === 'undefined') return false;
         if (window.__EDGELogicWireTraceEnabled === true) return true;
         if (Number(this._logicTraceSubscriptionExpiryMs) > Date.now()) return true;
@@ -3550,8 +3570,7 @@ export class LogicRunner {
                 str += `  resultVarValue_${nid} = existingVar_${nid} ? existingVar_${nid}.value : 0;\n`;
                 str += `}\n`;
                 str += `node_${nid}_data["created"] = createdVar_${nid};\n`;
-                str += `node_${nid}_data["value"] = resultVarValue_${nid};\n`;
-                str += `node_${nid}_data["output"] = resultVarValue_${nid};\n`;
+                str += `node_${nid}_data["result"] = resultVarValue_${nid};\n`;
             }
 
             if (node.type === 'EDGE-set-global-var') {
@@ -8125,6 +8144,27 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (node.type === 'EDGE-start' || node.type === 'EDGE-update') {
             this._followExec(node, 'execOut', logicData, index);
             return;
+        }
+
+        if (FAST_FLOW_NODE_TYPES.has(node.type)) {
+            const result = this._executeFlowNode(node, logicData, index, skipFollow, triggeredPort);
+            if (result && result.handled) return;
+        }
+        if (FAST_DATA_NODE_TYPES.has(node.type)) {
+            const result = this._executeDataNode(node, logicData, index, skipFollow, triggeredPort);
+            if (result && result.handled) return;
+        }
+        if (FAST_GUI_NODE_TYPES.has(node.type)) {
+            const result = this._executeGuiNode(node, logicData, index, skipFollow);
+            if (result && result.handled) return;
+        }
+        if (FAST_OBJECT_QUERY_NODE_TYPES.has(node.type)) {
+            const result = this._executeObjectQueryNode(node, logicData, index);
+            if (result && result.handled) return;
+        }
+        if (FAST_OBJECT_STATE_NODE_TYPES.has(node.type)) {
+            const result = this._executeObjectStateNode(node, logicData, index);
+            if (result && result.handled) return;
         }
 
         const inputExecutionResult = this._executeInputNode(node, logicData, index, skipFollow);

@@ -72,7 +72,8 @@ function createWidgetVariableRuntime(overrides = {}) {
             if (type === 'Int') return Number.isFinite(numberValue) ? Math.trunc(numberValue) : 0;
             return Number.isFinite(numberValue) ? numberValue : 0;
         },
-        applyLogicVariableOperation(variable, value, operation = 'Assign') {
+        applyLogicVariableOperation(variable, value, operation = 'Assign', options = {}) {
+            this.lastVariableOperationOptions = options;
             const mode = String(operation || 'Assign').trim().toLowerCase();
             if (mode === 'add') {
                 const currentValue = this.coerceLogicVariableValue(variable.type, variable.value);
@@ -362,7 +363,7 @@ test('Widget variable nodes read, update, and create widget vars', async () => {
 
     const setNode = {
         type: 'EDGE-set-widget-var',
-        data: { widgetId: 'inventorySlot', varName: 'count', operation: 'Add', value: 3 }
+        data: { widgetId: 'inventorySlot', varName: 'count', operation: 'Add', value: '3' }
     };
     const setRuntime = createWidgetVariableRuntime();
     service.handleNode(setNode, setRuntime);
@@ -370,8 +371,12 @@ test('Widget variable nodes read, update, and create widget vars', async () => {
     assert.equal(setNode.data.success, true);
     assert.equal(setNode.data.found, true);
     assert.equal(setNode.data.created, false);
-    assert.equal(setNode.data.value, 5);
+    assert.equal(setNode.data.value, '3');
+    assert.equal(setNode.data.result, 5);
     assert.deepEqual(setRuntime.followed, ['execOut']);
+    assert.equal(setRuntime.lastVariableOperationOptions.target, widget);
+    assert.equal(setRuntime.lastVariableOperationOptions.varName, 'count');
+    assert.equal(setRuntime.lastVariableOperationOptions.scope, 'object');
 
     const createNode = {
         type: 'EDGE-set-widget-var',
@@ -400,4 +405,21 @@ test('Widget variable nodes read, update, and create widget vars', async () => {
     assert.equal(missingNode.data.value, 'empty');
     assert.equal(missingNode.data.found, false);
     assert.equal(missingNode.data.type, '');
+});
+
+test('GUI and variable nodes keep input and output port IDs unique', async () => {
+    const { NodeRegistry } = await loadEsmModuleFromRepo('engine/editor/logic/NodeRegistry.js');
+    const registry = new NodeRegistry();
+    const configs = registry.configs || {};
+    const conflicts = [];
+
+    for (const config of Object.values(configs)) {
+        if (!config || !['GUI', 'Variables'].includes(config.category)) continue;
+        const inputIds = new Set((config.inputs || []).map((port) => port.id));
+        for (const output of config.outputs || []) {
+            if (inputIds.has(output.id)) conflicts.push(`${config.type}:${output.id}`);
+        }
+    }
+
+    assert.deepEqual(conflicts, []);
 });

@@ -1,9 +1,9 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=142';
+import { LogicSystem } from '../logic/LogicSystem.js?v=144';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=134';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=6';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
-import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=19';
+import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=22';
 import {
     editorConsoleEntryMatchesFilter,
     getEditorConsoleAutoClearOnPlay,
@@ -94,7 +94,7 @@ function emitLogicTraceSubscription() {
     const channel = ensureEditorConsoleBridge();
     if (!channel) return;
     const logicSystem = window.logicSystemInstance;
-    if (!logicSystem || !logicSystem.currentPath) return;
+    if (!logicSystem || logicSystem._panelActive === false || !logicSystem.currentPath) return;
     try {
         channel.postMessage({
             type: 'logic-trace-subscription',

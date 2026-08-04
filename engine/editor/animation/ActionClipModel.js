@@ -1,3 +1,5 @@
+import { normalizeActionCurveHandle } from '../../shared/ActionCurveHandles.js?v=1';
+
 const INTERPOLATION_DISCRETE = 2300;
 const INTERPOLATION_LINEAR = 2301;
 const INTERPOLATION_SMOOTH = 2302;
@@ -37,6 +39,19 @@ function normalizeTrack(track) {
     normalized.times = normalized.times.slice(0, keyCount);
     normalized.values = normalized.values.slice(0, keyCount * stride);
     sortTrackKeys(normalized);
+    if (Array.isArray(normalized.edgeBezierHandles)) {
+        normalized.edgeBezierHandles = Array.from({ length: keyCount }, (_entry, keyIndex) => {
+            const source = normalized.edgeBezierHandles[keyIndex];
+            const normalizeDirection = (direction) => Array.from(
+                { length: stride },
+                (_component, componentIndex) => normalizeActionCurveHandle(source?.[direction]?.[componentIndex])
+            );
+            return { in: normalizeDirection('in'), out: normalizeDirection('out') };
+        });
+        if (!normalized.edgeBezierHandles.some((entry) => entry.in.some(Boolean) || entry.out.some(Boolean))) {
+            delete normalized.edgeBezierHandles;
+        }
+    }
     return normalized;
 }
 
@@ -218,11 +233,15 @@ function sortTrackKeys(track) {
     const entries = track.times.map((time, index) => ({
         time: finiteNumber(time),
         values: track.values.slice(index * stride, (index + 1) * stride),
+        handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[index] : undefined,
         order: index
     }));
     entries.sort((left, right) => left.time - right.time || left.order - right.order);
     track.times = entries.map((entry) => entry.time);
     track.values = entries.flatMap((entry) => entry.values);
+    if (Array.isArray(track.edgeBezierHandles)) {
+        track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+    }
 }
 
 function areTrackKeyValuesEqual(track, leftKeyIndex, rightKeyIndex, tolerance = 1e-6) {
@@ -417,11 +436,20 @@ export class ActionClipModel {
                         }
                     });
                 }
-                return { time: nextTime, values, selected, originalIndex: keyIndex };
+                return {
+                    time: nextTime,
+                    values,
+                    handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[keyIndex] : undefined,
+                    selected,
+                    originalIndex: keyIndex
+                };
             });
             entries.sort((left, right) => left.time - right.time || left.originalIndex - right.originalIndex);
             track.times = entries.map((entry) => entry.time);
             track.values = entries.flatMap((entry) => entry.values);
+            if (Array.isArray(track.edgeBezierHandles)) {
+                track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+            }
             entries.forEach((entry, keyIndex) => {
                 if (!entry.selected) return;
                 const matchingRefs = trackRefs.filter((ref) => ref.keyIndex === entry.originalIndex);
@@ -434,6 +462,34 @@ export class ActionClipModel {
         });
         updateClipDurationAfterEdit(clip);
         return normalizeKeyRefs(nextSelection);
+    }
+
+    setCurveHandle(ref, direction, offset, clip = this.document) {
+        if (!clip || (direction !== 'in' && direction !== 'out')) return false;
+        const trackIndex = Math.trunc(finiteNumber(ref?.trackIndex, -1));
+        const keyIndex = Math.trunc(finiteNumber(ref?.keyIndex, -1));
+        const componentIndex = Math.trunc(finiteNumber(ref?.componentIndex, -1));
+        const track = clip.tracks?.[trackIndex];
+        if (!track || keyIndex < 0 || keyIndex >= track.times.length) return false;
+        const stride = getTrackStride(track);
+        if (componentIndex < 0 || componentIndex >= stride) return false;
+        const handle = normalizeActionCurveHandle(offset);
+        if (!handle) return false;
+        if (!Array.isArray(track.edgeBezierHandles)) {
+            track.edgeBezierHandles = Array.from({ length: track.times.length }, () => null);
+        }
+        while (track.edgeBezierHandles.length < track.times.length) track.edgeBezierHandles.push(null);
+        const entry = track.edgeBezierHandles[keyIndex] || {
+            in: Array.from({ length: stride }, () => null),
+            out: Array.from({ length: stride }, () => null)
+        };
+        if (!Array.isArray(entry.in)) entry.in = Array.from({ length: stride }, () => null);
+        if (!Array.isArray(entry.out)) entry.out = Array.from({ length: stride }, () => null);
+        while (entry.in.length < stride) entry.in.push(null);
+        while (entry.out.length < stride) entry.out.push(null);
+        entry[direction][componentIndex] = handle;
+        track.edgeBezierHandles[keyIndex] = entry;
+        return true;
     }
 
     deleteKeys(refs = this.selection) {
@@ -450,10 +506,12 @@ export class ActionClipModel {
                 const stride = getTrackStride(track);
                 const remainingTimes = [];
                 const remainingValues = [];
+                const remainingHandles = [];
                 track.times.forEach((time, keyIndex) => {
                     if (removed.has(keyIndex)) return;
                     remainingTimes.push(time);
                     remainingValues.push(...track.values.slice(keyIndex * stride, (keyIndex + 1) * stride));
+                    if (Array.isArray(track.edgeBezierHandles)) remainingHandles.push(track.edgeBezierHandles[keyIndex] || null);
                 });
                 if (!remainingTimes.length) {
                     clip.tracks.splice(trackIndex, 1);
@@ -461,6 +519,7 @@ export class ActionClipModel {
                 }
                 track.times = remainingTimes;
                 track.values = remainingValues;
+                if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles = remainingHandles;
             });
             clip.duration = calculateActionDuration(clip);
         });
@@ -484,6 +543,9 @@ export class ActionClipModel {
                 const stride = getTrackStride(track);
                 const remainingTimes = [track.times[0]];
                 const remainingValues = track.values.slice(0, stride);
+                const remainingHandles = Array.isArray(track.edgeBezierHandles)
+                    ? [track.edgeBezierHandles[0] || null]
+                    : null;
                 let previousKeptIndex = 0;
 
                 for (let keyIndex = 1; keyIndex < track.times.length; keyIndex += 1) {
@@ -493,11 +555,13 @@ export class ActionClipModel {
                     }
                     remainingTimes.push(track.times[keyIndex]);
                     remainingValues.push(...track.values.slice(keyIndex * stride, (keyIndex + 1) * stride));
+                    if (remainingHandles) remainingHandles.push(track.edgeBezierHandles[keyIndex] || null);
                     previousKeptIndex = keyIndex;
                 }
 
                 track.times = remainingTimes;
                 track.values = remainingValues;
+                if (remainingHandles) track.edgeBezierHandles = remainingHandles;
             });
             clip.duration = calculateActionDuration(clip);
         });
@@ -520,7 +584,8 @@ export class ActionClipModel {
                 trackType: track.type,
                 interpolation: track.interpolation,
                 time: track.times[ref.keyIndex],
-                values: track.values.slice(ref.keyIndex * stride, (ref.keyIndex + 1) * stride)
+                values: track.values.slice(ref.keyIndex * stride, (ref.keyIndex + 1) * stride),
+                handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[ref.keyIndex] || null : null
             });
         });
         if (!entries.length) return null;
@@ -551,6 +616,12 @@ export class ActionClipModel {
                 const nextTime = Math.max(MIN_KEY_TIME, finiteNumber(atTime) + finiteNumber(entry.offset));
                 track.times.push(nextTime);
                 track.values.push(...entry.values);
+                if (entry.handles || Array.isArray(track.edgeBezierHandles)) {
+                    if (!Array.isArray(track.edgeBezierHandles)) {
+                        track.edgeBezierHandles = Array.from({ length: track.times.length - 1 }, () => null);
+                    }
+                    track.edgeBezierHandles.push(entry.handles || null);
+                }
                 sortTrackKeys(track);
                 const keyIndex = track.times.findIndex((time) => Math.abs(time - nextTime) <= TIME_EPSILON);
                 pastedRefs.push({ trackIndex, keyIndex, componentIndex: null });
@@ -587,6 +658,7 @@ export class ActionClipModel {
                 } else {
                     track.times.push(nextTime);
                     track.values.push(...entry.values);
+                    if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles.push(null);
                     sortTrackKeys(track);
                 }
             });
