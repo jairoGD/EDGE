@@ -17,6 +17,22 @@ const FLOATING_PANEL_DEFAULT_SIZES = Object.freeze({
 });
 const FLOATING_PANEL_Z_INDEX_MIN = 6000;
 const FLOATING_PANEL_Z_INDEX_MAX = 9400;
+export const PANEL_DEFAULT_OPEN_PLACEMENTS = Object.freeze({
+    actioneditor: Object.freeze({
+        tabTarget: 'files',
+        fallbacks: Object.freeze([
+            Object.freeze({ mode: 'workspace', direction: 'vertical', zone: 'workspace-bottom' })
+        ])
+    }),
+    debug: Object.freeze({
+        tabTarget: 'viewport',
+        fallbacks: Object.freeze([
+            Object.freeze({ mode: 'dock', targetType: 'outliner', direction: 'horizontal', zone: 'right' }),
+            Object.freeze({ mode: 'dock', targetType: 'inspector', direction: 'horizontal', zone: 'left' }),
+            Object.freeze({ mode: 'workspace', direction: 'horizontal', zone: 'workspace-right' })
+        ])
+    })
+});
 const PANEL_ICON_NAMES = Object.freeze({
     viewport: '3dviewport',
     outliner: 'outliner',
@@ -1647,6 +1663,50 @@ export class LayoutManager {
         return panel;
     }
 
+    getDefaultOpenPlacement(type, options = {}) {
+        if (options?.defaultPlacement === false) return null;
+        if (options?.defaultPlacement && typeof options.defaultPlacement === 'object') {
+            return options.defaultPlacement;
+        }
+        const normalizedType = String(type || '').trim().toLowerCase();
+        return PANEL_DEFAULT_OPEN_PLACEMENTS[normalizedType] || null;
+    }
+
+    placePanelByDefault(panel, type, options = {}) {
+        if (!panel || !panel.isFloating) return false;
+        const placement = this.getDefaultOpenPlacement(type, options);
+        if (!placement) return false;
+
+        const tabTarget = placement.tabTarget ? this.getPanelByType(placement.tabTarget) : null;
+        if (tabTarget && tabTarget !== panel) {
+            const tabTargetNode = tabTarget.parent instanceof TabGroup ? tabTarget.parent : tabTarget;
+            this.dockPanel(panel, tabTargetNode, 'horizontal', 'tab');
+            return true;
+        }
+
+        const fallbacks = Array.isArray(placement.fallbacks) ? placement.fallbacks : [];
+        for (const fallback of fallbacks) {
+            if (!fallback || typeof fallback !== 'object') continue;
+            if (fallback.mode === 'dock') {
+                const target = this.getPanelByType(fallback.targetType);
+                if (!target || target === panel) continue;
+                const targetNode = target.parent instanceof TabGroup ? target.parent : target;
+                this.dockPanel(panel, targetNode, fallback.direction || 'horizontal', fallback.zone || 'right');
+                return true;
+            }
+            if (fallback.mode === 'workspace' && this.root) {
+                this.dockPanel(
+                    panel,
+                    this.root,
+                    fallback.direction || 'vertical',
+                    fallback.zone || 'workspace-bottom'
+                );
+                return true;
+            }
+        }
+        return false;
+    }
+
     openPanel(type, options = {}) {
         const existingPanel = this.getPanelByType(type);
         if (existingPanel) {
@@ -1664,6 +1724,7 @@ export class LayoutManager {
 
         newPanel.makeFloating(x, y, w, h);
         this.refreshContent(newPanel);
+        this.placePanelByDefault(newPanel, type, options);
 
         this.requestResizeNotification();
         this.schedulePersistLayout();

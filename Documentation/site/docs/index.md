@@ -13,6 +13,7 @@ This site is modular and page-based, so each topic can evolve independently with
 
 - [Editor Overview and Workflow](/editor/overview)
 - [Logic Editor Concepts](/editor/logic-editor)
+- [Action Editor](/editor/action-editor)
 - [GUI Editor Overview](/editor/gui-editor-overview)
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
 - [GUI Components and States](/editor/gui-components-and-states)

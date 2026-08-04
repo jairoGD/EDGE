@@ -3,7 +3,7 @@ import {
     getTrackComponents,
     getTrackInterpolation,
     getTrackStride
-} from './ActionClipModel.js?v=2';
+} from './ActionClipModel.js?v=4';
 
 const ROW_HEIGHT = 24;
 const RULER_HEIGHT = 28;
@@ -25,8 +25,10 @@ function selectionKey(ref) {
     return `${ref.trackIndex}:${ref.keyIndex}:${ref.componentIndex ?? '*'}`;
 }
 
-function channelKey(trackIndex, componentIndex) {
-    return `${trackIndex}:${componentIndex}`;
+function channelKey(trackIndex, componentIndex, channelName = '') {
+    return trackIndex >= 0
+        ? `track:${trackIndex}:${componentIndex}`
+        : `virtual:${encodeURIComponent(channelName)}:${componentIndex}`;
 }
 
 function niceTimeStep(pixelsPerSecond) {
@@ -48,11 +50,14 @@ export class ActionTimelineView {
         this.fps = Math.max(1, Number(options.fps) || 60);
         this.snap = options.snap !== false;
         this.currentTime = 0;
+        this.timelineExtent = Math.max(0, Number(model.document?.duration) || 0);
         this.pixelsPerSecond = 180;
         this.expandedTargets = new Set();
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
         this.channelSearch = '';
+        this.availableChannels = Array.isArray(options.availableChannels) ? options.availableChannels.slice() : [];
+        this.channelRowsByKey = new Map();
         this.rows = [];
         this.drag = null;
         this.resizeRenderFrame = null;
@@ -60,6 +65,7 @@ export class ActionTimelineView {
         this.onSelectionChange = options.onSelectionChange || (() => {});
         this.onChange = options.onChange || (() => {});
         this.onCurrentTimeChange = options.onCurrentTimeChange || (() => {});
+        this.onScrubStart = options.onScrubStart || (() => {});
         this._build();
         this.resetHierarchyState();
         this.render();
@@ -148,14 +154,36 @@ export class ActionTimelineView {
     }
 
     resetHierarchyState() {
-        const hierarchy = buildActionHierarchy(this.model.document);
+        const hierarchy = buildActionHierarchy(this.model.document, this.availableChannels);
         this.expandedTargets = new Set(hierarchy[0] ? [hierarchy[0].id] : []);
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
         const firstTrack = hierarchy[0]?.tracks?.[0];
         if (firstTrack) {
-            firstTrack.components.forEach((component) => this.activeChannels.add(channelKey(component.trackIndex, component.componentIndex)));
+            firstTrack.components.forEach((component) => this.activeChannels.add(channelKey(
+                component.trackIndex,
+                component.componentIndex,
+                component.channelName || firstTrack.channel?.name || ''
+            )));
         }
+    }
+
+    setAvailableChannels(channels = []) {
+        const activeTokens = this._captureActiveChannelTokens();
+        this.availableChannels = Array.isArray(channels) ? channels.slice() : [];
+        this.resetHierarchyState();
+        if (activeTokens.length) {
+            this._buildRows();
+            const restoredChannels = new Set();
+            this.channelRowsByKey.forEach((row, key) => {
+                if (activeTokens.some((token) => (
+                    token.name === row.channelDefinition?.name
+                    && token.componentIndex === row.componentIndex
+                ))) restoredChannels.add(key);
+            });
+            if (restoredChannels.size) this.activeChannels = restoredChannels;
+        }
+        this.render();
     }
 
     setMode(mode) {
@@ -180,9 +208,10 @@ export class ActionTimelineView {
         return this.snap ? Math.round(value * this.fps) / this.fps : value;
     }
 
-    setCurrentTime(time) {
-        const duration = Math.max(0, Number(this.model.document?.duration) || 0);
-        this.currentTime = clamp(this._snapTime(time), 0, duration);
+    setCurrentTime(time, options = {}) {
+        const nextTime = options.snap === false ? (Number(time) || 0) : this._snapTime(time);
+        this.currentTime = Math.max(0, nextTime);
+        this.timelineExtent = Math.max(this.timelineExtent, this.currentTime);
         this.renderCanvas();
         this.onCurrentTimeChange(this.currentTime);
     }
@@ -206,9 +235,79 @@ export class ActionTimelineView {
     getSelectedTrackIndices() {
         const selectedTracks = new Set((this.model.selection || []).map((ref) => ref.trackIndex));
         if (!selectedTracks.size) {
-            this.activeChannels.forEach((key) => selectedTracks.add(Number(key.split(':')[0])));
+            this.activeChannels.forEach((key) => {
+                const row = this.channelRowsByKey.get(key);
+                if (row && row.trackIndex >= 0) selectedTracks.add(row.trackIndex);
+            });
         }
-        return Array.from(selectedTracks).filter(Number.isFinite);
+        return Array.from(selectedTracks).filter((value) => Number.isFinite(value) && value >= 0);
+    }
+
+    getActiveChannelDefinitions() {
+        const definitionsByName = new Map();
+        this.activeChannels.forEach((key) => {
+            const row = this.channelRowsByKey.get(key);
+            const definition = row?.channelDefinition;
+            if (definition?.name) definitionsByName.set(definition.name, definition);
+        });
+        return Array.from(definitionsByName.values());
+    }
+
+    _captureActiveChannelTokens() {
+        const tokens = [];
+        this.activeChannels.forEach((key) => {
+            const row = this.channelRowsByKey.get(key);
+            const name = row?.channelDefinition?.name;
+            if (!name || !Number.isFinite(Number(row.componentIndex))) return;
+            tokens.push({ name, componentIndex: Number(row.componentIndex) });
+        });
+        return tokens;
+    }
+
+    _getTrackChannelKeys(row) {
+        if (!row?.track?.components) return [];
+        return row.track.components.map((component) => channelKey(
+            component.trackIndex,
+            component.componentIndex,
+            component.channelName || row.channelDefinition?.name || ''
+        ));
+    }
+
+    _getTrackChannelSelection(row) {
+        const keys = this._getTrackChannelKeys(row);
+        const selectedCount = keys.reduce((count, key) => count + (this.activeChannels.has(key) ? 1 : 0), 0);
+        return {
+            keys,
+            selectedCount,
+            checked: keys.length > 0 && selectedCount === keys.length,
+            partial: selectedCount > 0 && selectedCount < keys.length
+        };
+    }
+
+    _selectTrackChannels(row, additive = false) {
+        const selection = this._getTrackChannelSelection(row);
+        if (!selection.keys.length) return false;
+        if (!additive) {
+            this.activeChannels.clear();
+            selection.keys.forEach((key) => this.activeChannels.add(key));
+            return true;
+        }
+        if (selection.checked) selection.keys.forEach((key) => this.activeChannels.delete(key));
+        else selection.keys.forEach((key) => this.activeChannels.add(key));
+        return true;
+    }
+
+    _selectComponentChannel(row, additive = false) {
+        const key = row?.channelKey;
+        if (!key) return false;
+        if (!additive) {
+            this.activeChannels.clear();
+            this.activeChannels.add(key);
+            return true;
+        }
+        if (this.activeChannels.has(key)) this.activeChannels.delete(key);
+        else this.activeChannels.add(key);
+        return true;
     }
 
     render() {
@@ -219,11 +318,14 @@ export class ActionTimelineView {
 
     _buildRows() {
         this.rows = [];
+        this.channelRowsByKey = new Map();
         const search = this.channelSearch;
-        buildActionHierarchy(this.model.document).forEach((target) => {
+        const availableChannels = Array.isArray(this.availableChannels) ? this.availableChannels : [];
+        const availableByName = new Map(availableChannels.map((channel) => [channel.name, channel]));
+        buildActionHierarchy(this.model.document, availableChannels).forEach((target) => {
             const targetMatches = !!search && target.name.toLowerCase().includes(search);
             const visibleTracks = !search ? target.tracks : target.tracks.filter((track) => {
-                const sourceName = String(this.model.document?.tracks?.[track.trackIndex]?.name || '').toLowerCase();
+                const sourceName = String(track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '').toLowerCase();
                 return targetMatches
                     || track.name.toLowerCase().includes(search)
                     || sourceName.includes(search)
@@ -233,23 +335,39 @@ export class ActionTimelineView {
             this.rows.push({ kind: 'target', id: target.id, label: target.name, depth: 0, target });
             if (!this.expandedTargets.has(target.id)) return;
             visibleTracks.forEach((track) => {
-                this.rows.push({ kind: 'track', id: track.id, label: track.name, depth: 1, trackIndex: track.trackIndex, track });
-                const sourceName = String(this.model.document?.tracks?.[track.trackIndex]?.name || '').toLowerCase();
+                const channelName = track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '';
+                const channelDefinition = track.channel || availableByName.get(channelName) || null;
+                this.rows.push({ kind: 'track', id: track.id, label: track.name, depth: 1, trackIndex: track.trackIndex, track, channelDefinition });
+                track.components.forEach((component) => {
+                    const key = channelKey(component.trackIndex, component.componentIndex, component.channelName || channelName);
+                    this.channelRowsByKey.set(key, {
+                        trackIndex: component.trackIndex,
+                        componentIndex: component.componentIndex,
+                        channelKey: key,
+                        channelDefinition
+                    });
+                });
+                const sourceName = String(channelName).toLowerCase();
                 const trackMatches = !!search && (targetMatches || track.name.toLowerCase().includes(search) || sourceName.includes(search));
                 const matchingComponents = search && !trackMatches
                     ? track.components.filter((component) => component.name.toLowerCase().includes(search))
                     : track.components;
                 if (!this.expandedTracks.has(track.id)) return;
                 matchingComponents.forEach((component) => {
-                    this.rows.push({
+                    const key = channelKey(component.trackIndex, component.componentIndex, component.channelName || channelName);
+                    const row = {
                         kind: 'component',
                         id: component.id,
                         label: component.name,
                         depth: 2,
                         trackIndex: component.trackIndex,
                         componentIndex: component.componentIndex,
-                        component
-                    });
+                        component,
+                        channelKey: key,
+                        channelDefinition
+                    };
+                    this.rows.push(row);
+                    this.channelRowsByKey.set(key, row);
                 });
             });
         });
@@ -272,23 +390,41 @@ export class ActionTimelineView {
                 const disclosure = createElement('span', 'action-timeline-disclosure', expanded ? '\u25BE' : '\u25B8');
                 element.appendChild(disclosure);
             } else {
-                element.appendChild(createElement('span', 'action-timeline-channel-dot'));
+                const spacer = createElement('span', 'action-timeline-disclosure');
+                spacer.setAttribute('aria-hidden', 'true');
+                element.appendChild(spacer);
+            }
+
+            if (row.kind === 'track' || row.kind === 'component') {
+                const selection = row.kind === 'track'
+                    ? this._getTrackChannelSelection(row)
+                    : {
+                        checked: this.activeChannels.has(row.channelKey),
+                        partial: false,
+                        selectedCount: this.activeChannels.has(row.channelKey) ? 1 : 0
+                    };
+                const toggle = createElement(
+                    'span',
+                    `action-timeline-channel-toggle${selection.checked ? ' is-checked' : ''}${selection.partial ? ' is-partial' : ''}`,
+                    selection.checked ? '✓' : (selection.partial ? '−' : '')
+                );
+                toggle.setAttribute('aria-hidden', 'true');
+                element.appendChild(toggle);
+                element.classList.toggle('is-active-channel', selection.selectedCount > 0);
+                element.setAttribute('aria-pressed', String(selection.selectedCount > 0));
+                element.title = 'Click to use only this channel. Shift-click to add or remove it from the keying set.';
             }
 
             const label = createElement('span', 'action-timeline-row-label', row.label);
             label.title = row.kind === 'track'
-                ? this.model.document.tracks[row.trackIndex]?.name || row.label
+                ? row.channelDefinition?.name || this.model.document.tracks[row.trackIndex]?.name || row.label
                 : row.label;
             element.appendChild(label);
 
-            if (row.kind === 'track') {
+            if (row.kind === 'track' && row.trackIndex >= 0) {
                 const interpolation = getTrackInterpolation(this.model.document.tracks[row.trackIndex]);
                 const badge = createElement('span', 'action-timeline-interpolation-badge', interpolation === 'constant' ? 'STEP' : (interpolation === 'smooth' ? 'SMOOTH' : 'LINEAR'));
                 element.appendChild(badge);
-            }
-
-            if (row.kind === 'component' && this.activeChannels.has(channelKey(row.trackIndex, row.componentIndex))) {
-                element.classList.add('is-active-channel');
             }
 
             element.addEventListener('click', (event) => {
@@ -305,17 +441,13 @@ export class ActionTimelineView {
                     return;
                 }
                 if (row.kind === 'track') {
-                    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) this.activeChannels.clear();
-                    row.track.components.forEach((component) => this.activeChannels.add(channelKey(component.trackIndex, component.componentIndex)));
+                    this._selectTrackChannels(row, event.shiftKey || event.ctrlKey || event.metaKey);
                     this.onSelectionChange(this.model.selection);
                     this.render();
                     return;
                 }
                 if (row.kind === 'component') {
-                    const key = channelKey(row.trackIndex, row.componentIndex);
-                    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) this.activeChannels.clear();
-                    if (this.activeChannels.has(key) && (event.ctrlKey || event.metaKey)) this.activeChannels.delete(key);
-                    else this.activeChannels.add(key);
+                    this._selectComponentChannel(row, event.shiftKey || event.ctrlKey || event.metaKey);
                     this.onSelectionChange(this.model.selection);
                     this.render();
                 }
@@ -326,9 +458,12 @@ export class ActionTimelineView {
 
     renderCanvas() {
         if (!this.model.document) return;
-        const duration = Math.max(Number(this.model.document.duration) || 0, 1 / this.fps);
+        const clipDuration = Math.max(0, Number(this.model.document.duration) || 0);
+        this.timelineExtent = Math.max(this.timelineExtent, clipDuration, this.currentTime);
+        const trailingDuration = Math.max(2, 120 / this.fps);
+        const duration = Math.max(this.timelineExtent + trailingDuration, 1 / this.fps);
         const minimumWidth = Math.max(1, this.canvasScroll.clientWidth - 2);
-        const width = Math.max(minimumWidth, Math.ceil(duration * this.pixelsPerSecond + 90));
+        const width = Math.max(minimumWidth, Math.ceil(duration * this.pixelsPerSecond));
         const height = this.mode === 'dope'
             ? Math.max(this.rows.length * ROW_HEIGHT, this.canvasScroll.clientHeight - 2, ROW_HEIGHT)
             : Math.max(this.canvasScroll.clientHeight - 2, 360);
@@ -445,9 +580,9 @@ export class ActionTimelineView {
     _getGraphChannels() {
         const channels = [];
         this.activeChannels.forEach((key) => {
-            const [trackIndexText, componentIndexText] = key.split(':');
-            const trackIndex = Number(trackIndexText);
-            const componentIndex = Number(componentIndexText);
+            const row = this.channelRowsByKey.get(key);
+            const trackIndex = Number(row?.trackIndex);
+            const componentIndex = Number(row?.componentIndex);
             const track = this.model.document.tracks[trackIndex];
             if (!track || componentIndex < 0 || componentIndex >= getTrackStride(track)) return;
             channels.push({ trackIndex, componentIndex, track, name: getTrackComponents(track)[componentIndex] });
@@ -711,6 +846,7 @@ export class ActionTimelineView {
     }
 
     _startScrub(event, time, captureElement) {
+        this.onScrubStart();
         this.setCurrentTime(time);
         this.drag = {
             kind: 'scrub',

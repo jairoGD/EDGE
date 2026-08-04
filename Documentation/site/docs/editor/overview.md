@@ -18,6 +18,7 @@ Main panels:
 - **Outliner**: scene hierarchy (what exists in the current scene, including parent/child relationships).
 - **Inspector**: settings for the selected object, scene, or asset.
 - **Logic Editor**: node/state logic for behaviors.
+- **Action Editor**: creates and edits `.action` animation clips for objects, armatures, and GUI widgets.
 - **Game Controller**: project-wide runtime setup (start scene, input mappings, resolution, rendering toggles, global variables).
 
 ## Run and Stop the Game While Editing
@@ -148,5 +149,6 @@ This is why you should always define at least one scene camera and set the scene
 
 - [3D View Navigation and UI](/editor/3d-view-navigation)
 - [Logic Editor Concepts](/editor/logic-editor)
+- [Action Editor](/editor/action-editor)
 - [GUI Editor Overview](/editor/gui-editor-overview)
 - [Assets: Import Pipeline](/assets/import-pipeline)

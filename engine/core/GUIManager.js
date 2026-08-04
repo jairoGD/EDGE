@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=55';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=56';
 
 import {
     createWidget,
@@ -27,7 +27,7 @@ import {
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings
-} from '../shared/GUIAsset.js?v=55';
+} from '../shared/GUIAsset.js?v=56';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -6013,7 +6013,9 @@ export class GUIManager {
     renderWidget(guiInterface, widget, containerWidth, containerHeight, forcedLocalRect = null, inheritedPointerInteractive = true) {
         const layoutRect = forcedLocalRect || getWidgetLocalRect(widget, containerWidth, containerHeight);
         const siblingZIndex = this.getWidgetSiblingZIndex(guiInterface, widget);
-        const acceptsPointer = !!(inheritedPointerInteractive && this.isWidgetPointerInteractive(widget));
+        const isEmptyWidget = widget.type === 'empty';
+        const acceptsPointer = !!(!isEmptyWidget && inheritedPointerInteractive && this.isWidgetPointerInteractive(widget));
+        const childPointerInteractive = isEmptyWidget ? inheritedPointerInteractive : acceptsPointer;
         const wrapper = createElement('div', {
             position: 'absolute',
             left: `${layoutRect.x}px`,
@@ -6522,7 +6524,7 @@ export class GUIManager {
             const virtualIndex = isVirtualGridLayout ? ((virtualState?.startIndex || 0) + slotIndex) : -1;
             if (isVirtualGridLayout && (!virtualState || virtualIndex >= virtualState.itemCount)) return;
             const forcedChildRect = childLayoutById ? childLayoutById.get(child.id) || null : null;
-            const childElement = this.renderWidget(guiInterface, child, layoutRect.width, layoutRect.height, forcedChildRect, acceptsPointer);
+            const childElement = this.renderWidget(guiInterface, child, layoutRect.width, layoutRect.height, forcedChildRect, childPointerInteractive);
             if (isVirtualGridLayout) {
                 childElement.dataset.virtualGridId = widget.id;
                 childElement.dataset.virtualSlotIndex = String(slotIndex);
@@ -6664,6 +6666,22 @@ export class GUIManager {
             contentElement.style.transition = 'none';
             contentElement.style.transform = 'scale(1)';
             this.applyPanelScrollbarBehavior(record);
+            return;
+        }
+
+        if (widget.type === 'empty') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            element.style.background = 'transparent';
+            element.style.backgroundImage = 'none';
+            element.style.border = 'none';
+            element.style.boxShadow = 'none';
+            element.style.filter = 'none';
+            element.style.pointerEvents = 'none';
+            contentElement.style.display = 'none';
+            contentElement.style.pointerEvents = 'none';
             return;
         }
 

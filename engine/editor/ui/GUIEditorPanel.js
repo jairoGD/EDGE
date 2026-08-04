@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=48';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=49';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -27,7 +27,7 @@ import {
     normalizeWidgetPropertyBindings,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=55';
+} from '../../shared/GUIAsset.js?v=56';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -37,8 +37,9 @@ import {
 } from '../../shared/ScriptAttachment.js?v=1';
 
 const GUI_EDITOR_VERSION = 'v75';
-const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
+const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
+    empty: 'engine/editor/ui/icons/group.svg',
     button: 'engine/editor/ui/icons/button.svg',
     label: 'engine/editor/ui/icons/label.svg',
     panel: 'engine/editor/ui/icons/panel.svg',
@@ -4301,6 +4302,33 @@ class GUIEditorPanelController {
             : 'none';
     }
 
+    previewActionTargetWidget(interfaceId, widget, properties = []) {
+        if (!this._panelActive || !interfaceId || !widget) return false;
+        const propertySet = new Set((properties || []).map((property) => String(property || '')));
+        const wrapper = this.widgetElementMap.get(widget.id) || null;
+        const requiresFullRender = !wrapper
+            || ['visible', 'enabled', 'value', 'checked'].some((property) => propertySet.has(property))
+            || ((widget.type === 'panel' || widget.type === 'grid-layout' || widget.type === 'virtual-grid-layout')
+                && (propertySet.has('width') || propertySet.has('height')));
+        if (requiresFullRender) {
+            this.renderStage();
+            return true;
+        }
+        const localRect = this.getWidgetLocalRect(interfaceId, widget) || {
+            x: Number(widget.x) || 0,
+            y: Number(widget.y) || 0,
+            width: Math.max(1, Number(widget.width) || 1),
+            height: Math.max(1, Number(widget.height) || 1)
+        };
+        wrapper.style.left = `${localRect.x}px`;
+        wrapper.style.top = `${localRect.y}px`;
+        wrapper.style.width = `${localRect.width}px`;
+        wrapper.style.height = `${localRect.height}px`;
+        wrapper.style.opacity = String(Number.isFinite(Number(widget.opacity)) ? Number(widget.opacity) : 1);
+        this.applyWidgetTransformPreview(wrapper, widget);
+        return true;
+    }
+
     getWidgetSiblingZIndex(interfaceId, widget) {
         if (!interfaceId || !widget) return 1;
         const parentId = widget.parentId || null;
@@ -4933,6 +4961,18 @@ class GUIEditorPanelController {
     }
 
     applyEditorWidgetVisual(wrapper, widget, tabPageChildren = null) {
+        if (widget.type === 'empty') {
+            wrapper.textContent = '';
+            wrapper.style.display = 'block';
+            wrapper.style.padding = '0';
+            wrapper.style.overflow = 'visible';
+            wrapper.style.backgroundColor = 'rgba(112, 154, 214, 0.035)';
+            wrapper.style.backgroundImage = 'linear-gradient(45deg, transparent calc(50% - 0.5px), rgba(112, 154, 214, 0.28) 50%, transparent calc(50% + 0.5px)), linear-gradient(-45deg, transparent calc(50% - 0.5px), rgba(112, 154, 214, 0.28) 50%, transparent calc(50% + 0.5px))';
+            wrapper.style.border = '1px dashed rgba(132, 178, 238, 0.8)';
+            wrapper.style.borderRadius = '0';
+            wrapper.style.boxShadow = 'none';
+            return;
+        }
         if (widget.type === 'panel' || widget.type === 'grid-layout' || widget.type === 'virtual-grid-layout') {
             wrapper.textContent = '';
             this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor);
@@ -6665,6 +6705,14 @@ class GUIEditorPanelController {
             this.renderWidgetLogicInspector(widget, logicTab);
             this.ensureWidgetInspectorTabHasContent(appearanceTab, 'No appearance settings for this widget type.');
             this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
+            return;
+        }
+
+        if (widget.type === 'empty') {
+            this.renderWidgetLogicInspector(widget, logicTab);
+            this.ensureWidgetInspectorTabHasContent(appearanceTab, 'Empty widgets have no appearance.');
+            this.ensureWidgetInspectorTabHasContent(typeTab, 'Empty widgets have no type-specific settings.');
             this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
             return;
         }
@@ -13465,7 +13513,10 @@ def update():
         const isBackMost = siblingIndex <= 0;
         const isFrontMost = siblingIndex < 0 || siblingIndex >= siblings.length - 1;
         const items = [
-            ...this.getAddWidgetMenuItems(interfaceId, widgetId),
+            {
+                label: 'Add Widget',
+                action: () => this.openAddWidgetMenu(clientX + 184, clientY, interfaceId, widgetId)
+            },
             { type: 'separator' },
             {
                 label: 'Copy Widget (Ctrl+C)',
@@ -13829,6 +13880,7 @@ def update():
 
     getNewWidgetPosition(type, parentId) {
         const defaults = {
+            empty: { width: 200, height: 120 },
             button: { width: 180, height: 48 },
             label: { width: 240, height: 42 },
             panel: { width: 320, height: 180 },

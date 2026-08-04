@@ -135,6 +135,61 @@ export function createProjectAssetCreationController(options = {}) {
         }
     }
 
+    async function uiAddAction(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return false;
+        }
+
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Action Name:', 'NewAction')
+            : null;
+        if (!name) return false;
+
+        const filename = name.toLowerCase().endsWith('.action') ? name : name + '.action';
+        const parentPath = targetDir || (projectRoot.replace(/\\/g, '/') + '/actions');
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
+        const defaultAction = {
+            name: filename.slice(0, -'.action'.length),
+            duration: 0,
+            tracks: [],
+            uuid: THREERef.MathUtils.generateUUID(),
+            blendMode: 2500,
+            userData: '{}'
+        };
+
+        try {
+            const response = await windowRef.fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: fullPath,
+                    content: JSON.stringify(defaultAction)
+                })
+            });
+            if (!response.ok) {
+                alertUser('Failed to create action file: ' + await response.text());
+                return false;
+            }
+
+            showToast('Action file created: ' + filename, 'success');
+            loadDirectory(parentPath);
+            if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+                windowRef.layoutMgr.openPanel('actioneditor', { fixedTitle: 'Action Editor' });
+            }
+            if (typeof windowRef.uiActionEditorLoad === 'function') {
+                windowRef.uiActionEditorLoad(fullPath);
+            }
+            return true;
+        } catch (error) {
+            console.error('Error creating action:', error);
+            alertUser('Error creating action: ' + error.message);
+            return false;
+        }
+    }
+
     async function uiAddScriptAsset(targetDir) {
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
@@ -368,6 +423,7 @@ def update():
     const controller = {
         uiAddLogic,
         uiAddMaterial,
+        uiAddAction,
         uiAddScriptAsset,
         uiAddPythonScriptAsset,
         uiAddDatabase,
@@ -375,6 +431,7 @@ def update():
         installGlobals() {
             windowRef.uiAddLogic = uiAddLogic;
             windowRef.uiAddMaterial = uiAddMaterial;
+            windowRef.uiAddAction = uiAddAction;
             windowRef.uiAddScriptAsset = uiAddScriptAsset;
             windowRef.uiAddPythonScriptAsset = uiAddPythonScriptAsset;
             windowRef.uiAddDatabase = uiAddDatabase;

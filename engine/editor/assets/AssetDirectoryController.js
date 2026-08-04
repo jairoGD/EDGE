@@ -1486,6 +1486,10 @@ export function createAssetDirectoryController(options = {}) {
                 label: 'New Logic',
                 action: `window.uiAddLogic && window.uiAddLogic('${escapedTargetPath}')`
             },
+            actions: {
+                label: 'New Action',
+                action: `window.uiAddAction && window.uiAddAction('${escapedTargetPath}')`
+            },
             scripts: {
                 label: 'New Script',
                 action: `window.uiAddScriptAsset && window.uiAddScriptAsset('${escapedTargetPath}')`
@@ -1539,6 +1543,8 @@ export function createAssetDirectoryController(options = {}) {
             menuItems.push({ label: 'New Scene', action: () => windowRef.uiAddScene && windowRef.uiAddScene(targetPath) });
         } else if (normalizedCategory === 'logics') {
             menuItems.push({ label: 'New Logic', action: () => windowRef.uiAddLogic && windowRef.uiAddLogic(targetPath) });
+        } else if (normalizedCategory === 'actions') {
+            menuItems.push({ label: 'New Action', action: () => windowRef.uiAddAction && windowRef.uiAddAction(targetPath) });
         } else if (normalizedCategory === 'scripts') {
             menuItems.push({ label: 'New JavaScript', action: () => windowRef.uiAddScriptAsset && windowRef.uiAddScriptAsset(targetPath) });
             menuItems.push({ label: 'New Python Script', action: () => windowRef.uiAddPythonScriptAsset && windowRef.uiAddPythonScriptAsset(targetPath) });
@@ -1575,7 +1581,7 @@ export function createAssetDirectoryController(options = {}) {
         const label = getProjectAssetCategoryLabel(normalizedCategory);
         const configs = {
             logics: { message: 'No logics here yet.', hint: 'Create a logic file or add a subfolder to organize your graphs.' },
-            actions: { message: 'No actions here yet.', hint: 'Import or move action assets into this library.' },
+            actions: { message: 'No actions here yet.', hint: 'Create, import, or move action assets into this library.' },
             materials: { message: 'No materials here yet.', hint: 'Create a material or organize this library with folders.' },
             models: { message: 'No models here yet.', hint: 'Import models into this library to see them here.' },
             others: { message: 'Nothing stored here yet.', hint: 'This library is for uncategorized project assets like databases and dialogue files.' },

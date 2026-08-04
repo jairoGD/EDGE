@@ -11,7 +11,7 @@ export const GUI_ASSET_VERSION = 2;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
-const WIDGET_TYPES = new Set(['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown']);
+const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
 const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
@@ -1832,6 +1832,24 @@ function normalizeTabsList(rawTabs, fallbackTabs = DEFAULT_TABS) {
 }
 
 function getWidgetDefaults(type) {
+    if (type === 'empty') {
+        return {
+            width: 200,
+            height: 120,
+            text: '',
+            color: 'transparent',
+            backgroundColor: 'transparent',
+            borderColor: 'transparent',
+            borderWidth: 0,
+            radius: 0,
+            fontSize: 16,
+            fontWeight: 400,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1
+        };
+    }
     if (type === 'button') {
         const normalState = createDefaultButtonVisualState();
         const overState = {
@@ -2307,7 +2325,7 @@ export function sanitizeWidget(raw = {}) {
         text: normalizeString(raw.text, defaults.text),
         visible: normalizeBoolean(raw.visible, true),
         enabled: normalizeBoolean(raw.enabled, true),
-        interactive: normalizeBoolean(raw.interactive, true),
+        interactive: type === 'empty' ? false : normalizeBoolean(raw.interactive, true),
         xray: normalizeBoolean(raw.xray ?? raw.xRay ?? raw.mouseXray ?? raw.mousePassthrough, false),
         lockChildrenSelection: normalizeBoolean(
             raw.lockChildrenSelection ?? raw.childrenSelectionLocked ?? raw.groupSelectionLocked,
@@ -2967,7 +2985,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         text: overrides.text ?? defaults.text,
         visible: overrides.visible ?? true,
         enabled: overrides.enabled ?? true,
-        interactive: overrides.interactive ?? true,
+        interactive: normalizedType === 'empty' ? false : (overrides.interactive ?? true),
         xray: overrides.xray ?? overrides.xRay ?? overrides.mouseXray ?? overrides.mousePassthrough ?? false,
         lockChildrenSelection: overrides.lockChildrenSelection ?? overrides.childrenSelectionLocked ?? overrides.groupSelectionLocked ?? false,
         logicName: overrides.logicName || '',

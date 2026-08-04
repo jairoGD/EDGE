@@ -117,3 +117,55 @@ test('ActionClipModel treats bool and string tracks as constant-only', async () 
     assert.deepEqual(getSupportedTrackInterpolations(boolTrack), ['constant']);
     assert.equal(model.setInterpolation([2], 'linear'), false);
 });
+
+test('ActionClipModel exposes virtual target channels without changing the action', async () => {
+    const { buildActionHierarchy } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const clip = { name: 'Empty', duration: 0, tracks: [] };
+    const hierarchy = buildActionHierarchy(clip, [{
+        name: '.position',
+        label: 'Position',
+        type: 'vector',
+        targetLabel: 'Cube'
+    }]);
+
+    assert.equal(clip.tracks.length, 0);
+    assert.equal(hierarchy[0].name, 'Cube');
+    assert.equal(hierarchy[0].tracks[0].virtual, true);
+    assert.deepEqual(hierarchy[0].tracks[0].components.map((entry) => entry.name), ['X', 'Y', 'Z']);
+});
+
+test('ActionClipModel groups stored and virtual channels under the bound target', async () => {
+    const { buildActionHierarchy } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const clip = {
+        name: 'Cube Action',
+        duration: 0,
+        tracks: [{ name: '.position', type: 'vector', times: [0], values: [0, 0, 0] }]
+    };
+    const channels = [
+        { name: '.position', label: 'Position', type: 'vector', targetLabel: 'Cube' },
+        { name: '.scale', label: 'Scale', type: 'vector', targetLabel: 'Cube' }
+    ];
+    const hierarchy = buildActionHierarchy(clip, channels);
+
+    assert.equal(hierarchy.length, 1);
+    assert.equal(hierarchy[0].name, 'Cube');
+    assert.deepEqual(hierarchy[0].tracks.map((track) => track.name), ['Position', 'Scale']);
+});
+
+test('ActionClipModel inserts and replaces sampled target keyframes transactionally', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({ name: 'Object Action', duration: 0, tracks: [] });
+
+    assert.equal(model.insertKeyframes([{ name: '.position', type: 'vector', values: [1, 2, 3] }], 0.5), true);
+    assert.deepEqual(model.document.tracks[0], {
+        name: '.position',
+        type: 'vector',
+        times: [0.5],
+        values: [1, 2, 3]
+    });
+    assert.equal(model.insertKeyframes([{ name: '.position', type: 'vector', values: [4, 5, 6] }], 0.5), true);
+    assert.deepEqual(model.document.tracks[0].times, [0.5]);
+    assert.deepEqual(model.document.tracks[0].values, [4, 5, 6]);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.document.tracks[0].values, [1, 2, 3]);
+});

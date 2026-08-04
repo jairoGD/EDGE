@@ -80,5 +80,6 @@ Use `Instant` for hard gameplay priority (parry, hit-stop recovery). Use `Smooth
 
 ## See Also
 
+- [Action Editor](/editor/action-editor)
 - [Animation Nodes](/nodes/animation)
 - [Animation API Reference](/scripting/api-animation)

@@ -103,15 +103,18 @@ export function parseTrackBinding(trackName) {
     };
 }
 
-export function buildActionHierarchy(clip) {
+export function buildActionHierarchy(clip, availableChannels = []) {
     const targets = [];
     const targetMap = new Map();
+    const availableByName = new Map((availableChannels || []).map((channel) => [channel?.name, channel]));
     (clip?.tracks || []).forEach((track, trackIndex) => {
         const binding = parseTrackBinding(track.name);
-        let target = targetMap.get(binding.target);
+        const channel = availableByName.get(track.name) || null;
+        const targetName = channel?.targetLabel || binding.target;
+        let target = targetMap.get(targetName);
         if (!target) {
-            target = { id: `target:${binding.target}`, name: binding.target, tracks: [] };
-            targetMap.set(binding.target, target);
+            target = { id: `target:${targetName}`, name: targetName, tracks: [] };
+            targetMap.set(targetName, target);
             targets.push(target);
         }
         target.tracks.push({
@@ -119,10 +122,44 @@ export function buildActionHierarchy(clip) {
             trackIndex,
             name: binding.propertyLabel,
             binding,
+            channel,
             components: getTrackComponents(track).map((name, componentIndex) => ({
                 id: `component:${trackIndex}:${componentIndex}`,
                 trackIndex,
                 componentIndex,
+                name
+            }))
+        });
+    });
+    const existingNames = new Set((clip?.tracks || []).map((track) => String(track.name || '')));
+    (availableChannels || []).forEach((channel, channelIndex) => {
+        if (!channel?.name || existingNames.has(channel.name)) return;
+        const binding = parseTrackBinding(channel.name);
+        const targetName = channel.targetLabel || binding.target;
+        let target = targetMap.get(targetName);
+        if (!target) {
+            target = { id: `target:${targetName}`, name: targetName, tracks: [] };
+            targetMap.set(targetName, target);
+            targets.push(target);
+        }
+        const virtualTrack = {
+            name: channel.name,
+            type: channel.type || 'number',
+            times: [],
+            values: []
+        };
+        target.tracks.push({
+            id: `virtual-track:${channelIndex}:${channel.name}`,
+            trackIndex: -1,
+            virtual: true,
+            channel,
+            name: channel.label || binding.propertyLabel,
+            binding,
+            components: getTrackComponents(virtualTrack).map((name, componentIndex) => ({
+                id: `virtual-component:${channelIndex}:${componentIndex}`,
+                trackIndex: -1,
+                componentIndex,
+                channelName: channel.name,
                 name
             }))
         });
@@ -522,6 +559,39 @@ export class ActionClipModel {
         });
         if (changed) this.selection = normalizeKeyRefs(pastedRefs);
         return changed;
+    }
+
+    insertKeyframes(entries, atTime = 0) {
+        const normalizedEntries = (entries || []).filter((entry) => (
+            entry && typeof entry.name === 'string' && entry.name.trim() && Array.isArray(entry.values) && entry.values.length > 0
+        ));
+        if (!normalizedEntries.length || !this.document) return false;
+        const nextTime = Math.max(MIN_KEY_TIME, finiteNumber(atTime));
+        return this.mutate((clip) => {
+            normalizedEntries.forEach((entry) => {
+                let track = clip.tracks.find((candidate) => candidate.name === entry.name);
+                if (!track) {
+                    track = {
+                        name: entry.name,
+                        type: String(entry.type || 'number').toLowerCase(),
+                        times: [],
+                        values: []
+                    };
+                    clip.tracks.push(track);
+                }
+                const stride = getTrackStride(track);
+                if (entry.values.length !== stride) return;
+                const existingIndex = track.times.findIndex((time) => Math.abs(Number(time) - nextTime) <= TIME_EPSILON);
+                if (existingIndex >= 0) {
+                    track.values.splice(existingIndex * stride, stride, ...entry.values);
+                } else {
+                    track.times.push(nextTime);
+                    track.values.push(...entry.values);
+                    sortTrackKeys(track);
+                }
+            });
+            updateClipDurationAfterEdit(clip);
+        });
     }
 
     setInterpolation(trackIndices, mode) {

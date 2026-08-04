@@ -22,6 +22,7 @@ export default defineConfig({
           { text: 'Overview and Workflow', link: '/editor/overview' },
           { text: '3D View Navigation and UI', link: '/editor/3d-view-navigation' },
           { text: 'Logic Editor Concepts', link: '/editor/logic-editor' },
+          { text: 'Action Editor', link: '/editor/action-editor' },
           { text: 'GUI Editor Overview', link: '/editor/gui-editor-overview' },
           { text: 'GUI Editor Workflow', link: '/editor/gui-editor-workflow' },
           { text: 'GUI Components and States', link: '/editor/gui-components-and-states' },

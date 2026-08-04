@@ -1,0 +1,412 @@
+import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=4';
+
+const OBJECT_PROPERTIES = Object.freeze([
+    { property: 'position', label: 'Position', type: 'vector' },
+    { property: 'quaternion', label: 'Rotation', type: 'quaternion' },
+    { property: 'scale', label: 'Scale', type: 'vector' },
+    { property: 'visible', label: 'Visible', type: 'bool' }
+]);
+
+const WIDGET_PROPERTIES = Object.freeze([
+    { property: 'x', label: 'Position X', type: 'number' },
+    { property: 'y', label: 'Position Y', type: 'number' },
+    { property: 'width', label: 'Width', type: 'number' },
+    { property: 'height', label: 'Height', type: 'number' },
+    { property: 'rotation', label: 'Rotation', type: 'number' },
+    { property: 'scaleX', label: 'Scale X', type: 'number' },
+    { property: 'scaleY', label: 'Scale Y', type: 'number' },
+    { property: 'opacity', label: 'Opacity', type: 'number' },
+    { property: 'visible', label: 'Visible', type: 'bool' },
+    { property: 'enabled', label: 'Enabled', type: 'bool' }
+]);
+
+function normalizeName(value) {
+    return String(value || '').trim();
+}
+
+function finiteNumber(value, fallback = 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function resolveReference(reference) {
+    return typeof reference === 'function' ? reference() : reference;
+}
+
+function trackProperty(trackName) {
+    const name = normalizeName(trackName);
+    const separator = name.lastIndexOf('.');
+    return separator >= 0 ? name.slice(separator + 1) : name;
+}
+
+function trackTarget(trackName) {
+    const name = normalizeName(trackName);
+    const separator = name.lastIndexOf('.');
+    return separator > 0 ? name.slice(0, separator).replace(/^\./, '') : '';
+}
+
+function valueArray(source, property, type) {
+    const value = source?.[property];
+    if (type === 'vector') return [finiteNumber(value?.x), finiteNumber(value?.y), finiteNumber(value?.z)];
+    if (type === 'quaternion') return [finiteNumber(value?.x), finiteNumber(value?.y), finiteNumber(value?.z), finiteNumber(value?.w, 1)];
+    if (type === 'bool') return [value !== false];
+    return [finiteNumber(value)];
+}
+
+function writeValue(source, property, type, values) {
+    if (!source || !property || !Array.isArray(values) || values.length === 0) return false;
+    if (type === 'vector' || type === 'quaternion') {
+        const componentCount = type === 'quaternion' ? 4 : 3;
+        const nextValues = Array.from({ length: componentCount }, (_entry, index) => (
+            finiteNumber(values[index], type === 'quaternion' && index === 3 ? 1 : 0)
+        ));
+        const target = source[property];
+        if (target && typeof target.set === 'function') target.set(...nextValues);
+        else {
+            source[property] = {
+                x: nextValues[0],
+                y: nextValues[1],
+                z: nextValues[2],
+                ...(type === 'quaternion' ? { w: nextValues[3] } : {})
+            };
+        }
+        if (type === 'quaternion' && typeof source[property]?.normalize === 'function') source[property].normalize();
+    } else if (type === 'bool' || type === 'boolean') {
+        source[property] = values[0] === true || values[0] === 1;
+    } else {
+        source[property] = finiteNumber(values[0]);
+    }
+    return true;
+}
+
+function makeChannel(name, label, type, sourceReference, property, targetLabel, updateRoot = sourceReference) {
+    return {
+        name,
+        label,
+        type,
+        property,
+        targetLabel,
+        updateRoot,
+        read: () => valueArray(resolveReference(sourceReference), property, type),
+        write: (values) => writeValue(resolveReference(sourceReference), property, type, values)
+    };
+}
+
+function readWidgetLayoutValue(descriptor, resolveWidget, property, type) {
+    const widget = resolveWidget();
+    const guiEditor = descriptor?.guiEditor;
+    if (guiEditor && (property === 'x' || property === 'y') && typeof guiEditor.getWidgetOffset === 'function') {
+        const offset = guiEditor.getWidgetOffset(descriptor.interfaceId, widget?.id);
+        if (offset) return [finiteNumber(offset[property])];
+    }
+    if (guiEditor && (property === 'width' || property === 'height') && typeof guiEditor.getWidgetLocalLayout === 'function') {
+        const layout = guiEditor.getWidgetLocalLayout(descriptor.interfaceId, widget?.id);
+        if (layout?.localRect) return [finiteNumber(layout.localRect[property], 1)];
+    }
+    return valueArray(widget, property, type);
+}
+
+function writeWidgetLayoutValue(descriptor, resolveWidget, property, type, values) {
+    const widget = resolveWidget();
+    if (!widget) return false;
+    const guiEditor = descriptor?.guiEditor;
+    const value = finiteNumber(values?.[0]);
+    if (guiEditor && (property === 'x' || property === 'y')
+        && typeof guiEditor.getWidgetOffset === 'function'
+        && typeof guiEditor.setWidgetOffset === 'function') {
+        const offset = guiEditor.getWidgetOffset(descriptor.interfaceId, widget.id) || {
+            x: finiteNumber(widget.x),
+            y: finiteNumber(widget.y)
+        };
+        return !!guiEditor.setWidgetOffset(
+            descriptor.interfaceId,
+            widget.id,
+            property === 'x' ? value : offset.x,
+            property === 'y' ? value : offset.y
+        );
+    }
+    if (guiEditor && (property === 'width' || property === 'height')
+        && typeof guiEditor.getWidgetLocalLayout === 'function'
+        && typeof guiEditor.setWidgetSizeKeepingOffset === 'function') {
+        const layout = guiEditor.getWidgetLocalLayout(descriptor.interfaceId, widget.id);
+        const width = property === 'width' ? value : finiteNumber(layout?.localRect?.width ?? widget.width, 1);
+        const height = property === 'height' ? value : finiteNumber(layout?.localRect?.height ?? widget.height, 1);
+        return !!guiEditor.setWidgetSizeKeepingOffset(descriptor.interfaceId, widget.id, width, height);
+    }
+    return writeValue(widget, property, type, values);
+}
+
+function makeWidgetChannel(name, definition, descriptor, resolveWidget) {
+    return {
+        name,
+        label: definition.label,
+        type: definition.type,
+        property: definition.property,
+        targetLabel: descriptor.label || 'Widget',
+        updateRoot: null,
+        read: () => readWidgetLayoutValue(descriptor, resolveWidget, definition.property, definition.type),
+        write: (values) => writeWidgetLayoutValue(descriptor, resolveWidget, definition.property, definition.type, values)
+    };
+}
+
+function collectObjectNodes(root) {
+    const nodes = [];
+    if (!root) return nodes;
+    if (typeof root.traverse === 'function') root.traverse((node) => nodes.push(node));
+    else {
+        const visit = (node) => {
+            if (!node) return;
+            nodes.push(node);
+            (Array.isArray(node.children) ? node.children : []).forEach(visit);
+        };
+        visit(root);
+    }
+    return nodes;
+}
+
+function resolveObjectTrackSource(descriptor, trackName) {
+    const root = descriptor?.object?.mesh || descriptor?.object || null;
+    if (!root) return null;
+    const targetName = trackTarget(trackName);
+    const property = trackProperty(trackName);
+    const propertyDefinition = OBJECT_PROPERTIES.find((entry) => entry.property === property);
+    if (!propertyDefinition) return null;
+    if (!targetName || targetName.toLowerCase() === 'object') {
+        return { source: root, definition: propertyDefinition, targetLabel: normalizeName(descriptor.label) || 'Object' };
+    }
+    const boneMatch = targetName.match(/(?:^|\.)bones\[([^\]]+)\]$/i);
+    const requestedName = boneMatch ? boneMatch[1] : targetName;
+    const nodes = collectObjectNodes(root);
+    const matched = nodes.find((node) => normalizeName(node?.name) === requestedName);
+    if (matched) return { source: matched, definition: propertyDefinition, targetLabel: requestedName };
+    return null;
+}
+
+function buildObjectChannels(descriptor, clip) {
+    const root = descriptor?.object?.mesh || descriptor?.object || null;
+    if (!root) return [];
+    const channels = [];
+    const usedNames = new Set();
+    const sourceKeys = new Set();
+    const addExact = (name, definition, source, targetLabel) => {
+        if (usedNames.has(name)) return;
+        usedNames.add(name);
+        const sourceKey = `${source?.uuid || source?.name || targetLabel}:${definition.property}`;
+        sourceKeys.add(sourceKey);
+        channels.push(makeChannel(name, definition.label, definition.type, source, definition.property, targetLabel, root));
+    };
+    const addGenerated = (name, definition, source, targetLabel) => {
+        const sourceKey = `${source?.uuid || source?.name || targetLabel}:${definition.property}`;
+        if (usedNames.has(name) || sourceKeys.has(sourceKey)) return;
+        addExact(name, definition, source, targetLabel);
+    };
+    (clip?.tracks || []).forEach((track) => {
+        const resolved = resolveObjectTrackSource(descriptor, track.name);
+        if (resolved) addExact(track.name, resolved.definition, resolved.source, resolved.targetLabel);
+    });
+    OBJECT_PROPERTIES.forEach((definition) => addGenerated(
+        `.${definition.property}`,
+        definition,
+        root,
+        normalizeName(descriptor.label) || 'Object'
+    ));
+    collectObjectNodes(root)
+        .filter((node) => node?.isBone === true || String(node?.type || '') === 'Bone')
+        .forEach((bone) => {
+            const boneName = normalizeName(bone.name);
+            if (!boneName) return;
+            OBJECT_PROPERTIES.slice(0, 3).forEach((definition) => addGenerated(
+                `${boneName}.${definition.property}`,
+                definition,
+                bone,
+                boneName
+            ));
+        });
+    return channels;
+}
+
+function buildWidgetChannels(descriptor, clip) {
+    const widgetId = descriptor?.widgetId || descriptor?.widget?.id || '';
+    const resolveWidget = () => {
+        if (descriptor?.guiEditor && typeof descriptor.guiEditor.getWidgetById === 'function') {
+            return descriptor.guiEditor.getWidgetById(descriptor.interfaceId, widgetId) || null;
+        }
+        return descriptor?.widget || null;
+    };
+    const widget = resolveWidget();
+    if (!widget) return [];
+    const properties = WIDGET_PROPERTIES.slice();
+    if ('value' in widget) properties.push({ property: 'value', label: 'Value', type: 'number' });
+    if ('checked' in widget) properties.push({ property: 'checked', label: 'Checked', type: 'bool' });
+    const allowed = new Map(properties.map((entry) => [entry.property.toLowerCase(), entry]));
+    const channels = [];
+    const usedNames = new Set();
+    const usedProperties = new Set();
+    (clip?.tracks || []).forEach((track) => {
+        const definition = allowed.get(trackProperty(track.name).toLowerCase());
+        if (!definition || usedNames.has(track.name)) return;
+        usedNames.add(track.name);
+        usedProperties.add(definition.property);
+        channels.push(makeWidgetChannel(track.name, definition, descriptor, resolveWidget));
+    });
+    properties.forEach((definition) => {
+        if (usedProperties.has(definition.property)) return;
+        usedProperties.add(definition.property);
+        channels.push(makeWidgetChannel(`.${definition.property}`, definition, descriptor, resolveWidget));
+    });
+    return channels;
+}
+
+export function buildActionTargetChannels(descriptor, clip = null) {
+    if (descriptor?.kind === 'widget') return buildWidgetChannels(descriptor, clip);
+    if (descriptor?.kind === 'object') return buildObjectChannels(descriptor, clip);
+    return [];
+}
+
+export function validateActionTargetCompatibility(clip, descriptor) {
+    const tracks = Array.isArray(clip?.tracks) ? clip.tracks : [];
+    if (!tracks.length) return { compatible: true, missingTracks: [] };
+    const channels = buildActionTargetChannels(descriptor, clip);
+    const names = new Set(channels.map((channel) => channel.name));
+    const missingTracks = tracks.map((track) => track.name).filter((name) => !names.has(name));
+    return { compatible: missingTracks.length === 0, missingTracks };
+}
+
+function readTrackKey(track, keyIndex, stride) {
+    const offset = keyIndex * stride;
+    const values = track?.values || [];
+    return Array.from({ length: stride }, (_entry, componentIndex) => values[offset + componentIndex]);
+}
+
+function normalizeQuaternion(values) {
+    const length = Math.hypot(...values);
+    if (length <= 1e-8) return [0, 0, 0, 1];
+    return values.map((value) => value / length);
+}
+
+function slerpQuaternion(start, end, alpha) {
+    const left = normalizeQuaternion(start.slice(0, 4).map((value, index) => finiteNumber(value, index === 3 ? 1 : 0)));
+    let right = normalizeQuaternion(end.slice(0, 4).map((value, index) => finiteNumber(value, index === 3 ? 1 : 0)));
+    let cosine = left.reduce((sum, value, index) => sum + value * right[index], 0);
+    if (cosine < 0) {
+        cosine = -cosine;
+        right = right.map((value) => -value);
+    }
+    if (cosine > 0.9995) {
+        return normalizeQuaternion(left.map((value, index) => value + (right[index] - value) * alpha));
+    }
+    const angle = Math.acos(Math.max(-1, Math.min(1, cosine)));
+    const sine = Math.sin(angle);
+    const leftWeight = Math.sin((1 - alpha) * angle) / sine;
+    const rightWeight = Math.sin(alpha * angle) / sine;
+    return left.map((value, index) => value * leftWeight + right[index] * rightWeight);
+}
+
+function sampleSmoothTrack(track, lowerIndex, upperIndex, time, stride) {
+    const times = track.times;
+    const startTime = finiteNumber(times[lowerIndex]);
+    const endTime = finiteNumber(times[upperIndex]);
+    let previousIndex = lowerIndex - 1;
+    let nextIndex = upperIndex + 1;
+    let previousTime = times[previousIndex];
+    let nextTime = times[nextIndex];
+    if (previousTime === undefined) {
+        previousIndex = upperIndex;
+        previousTime = endTime;
+    }
+    if (nextTime === undefined) {
+        nextIndex = lowerIndex;
+        nextTime = startTime;
+    }
+    const halfDuration = (endTime - startTime) * 0.5;
+    const previousWeight = halfDuration / (startTime - finiteNumber(previousTime));
+    const nextWeight = halfDuration / (finiteNumber(nextTime) - endTime);
+    const alpha = (time - startTime) / Math.max(1e-8, endTime - startTime);
+    const alphaSquared = alpha * alpha;
+    const alphaCubed = alphaSquared * alpha;
+    const previousFactor = -previousWeight * alphaCubed + 2 * previousWeight * alphaSquared - previousWeight * alpha;
+    const startFactor = (1 + previousWeight) * alphaCubed + (-1.5 - 2 * previousWeight) * alphaSquared + (-0.5 + previousWeight) * alpha + 1;
+    const endFactor = (-1 - nextWeight) * alphaCubed + (1.5 + nextWeight) * alphaSquared + 0.5 * alpha;
+    const nextFactor = nextWeight * alphaCubed - nextWeight * alphaSquared;
+    const previousValues = readTrackKey(track, previousIndex, stride);
+    const startValues = readTrackKey(track, lowerIndex, stride);
+    const endValues = readTrackKey(track, upperIndex, stride);
+    const nextValues = readTrackKey(track, nextIndex, stride);
+    return Array.from({ length: stride }, (_entry, componentIndex) => (
+        previousFactor * finiteNumber(previousValues[componentIndex])
+        + startFactor * finiteNumber(startValues[componentIndex])
+        + endFactor * finiteNumber(endValues[componentIndex])
+        + nextFactor * finiteNumber(nextValues[componentIndex])
+    ));
+}
+
+export function sampleActionTrack(track, time = 0) {
+    const times = track?.times || [];
+    const stride = getTrackStride(track);
+    if (!times.length || stride < 1) return [];
+    const sampleTime = finiteNumber(time);
+    if (times.length === 1 || sampleTime <= finiteNumber(times[0])) return readTrackKey(track, 0, stride);
+    const finalIndex = times.length - 1;
+    if (sampleTime >= finiteNumber(times[finalIndex])) return readTrackKey(track, finalIndex, stride);
+    let searchStart = 1;
+    let searchEnd = finalIndex;
+    while (searchStart <= searchEnd) {
+        const middleIndex = Math.floor((searchStart + searchEnd) / 2);
+        if (finiteNumber(times[middleIndex]) <= sampleTime) searchStart = middleIndex + 1;
+        else searchEnd = middleIndex - 1;
+    }
+    const upperIndex = searchStart;
+    const lowerIndex = Math.max(0, upperIndex - 1);
+    const type = String(track?.type || '').toLowerCase();
+    const interpolation = getTrackInterpolation(track);
+    if (interpolation === 'constant' || type === 'bool' || type === 'boolean' || type === 'string') {
+        return readTrackKey(track, lowerIndex, stride);
+    }
+    const startTime = finiteNumber(times[lowerIndex]);
+    const endTime = finiteNumber(times[upperIndex]);
+    const alpha = Math.max(0, Math.min(1, (sampleTime - startTime) / Math.max(1e-8, endTime - startTime)));
+    const startValues = readTrackKey(track, lowerIndex, stride);
+    const endValues = readTrackKey(track, upperIndex, stride);
+    if (type === 'quaternion' && stride === 4) return slerpQuaternion(startValues, endValues, alpha);
+    if (interpolation === 'smooth') return sampleSmoothTrack(track, lowerIndex, upperIndex, sampleTime, stride);
+    return Array.from({ length: stride }, (_entry, componentIndex) => {
+        const startValue = finiteNumber(startValues[componentIndex]);
+        return startValue + (finiteNumber(endValues[componentIndex]) - startValue) * alpha;
+    });
+}
+
+export function applyActionTargetPreview(clip, channels, time = 0) {
+    const channelsByName = new Map((channels || []).map((channel) => [channel.name, channel]));
+    const appliedChannels = [];
+    const updateRoots = new Set();
+    (clip?.tracks || []).forEach((track) => {
+        const channel = channelsByName.get(track?.name);
+        if (!channel || typeof channel.write !== 'function') return;
+        const values = sampleActionTrack(track, time);
+        if (!values.length || channel.write(values) !== true) return;
+        appliedChannels.push(channel);
+        const updateRoot = resolveReference(channel.updateRoot);
+        if (updateRoot) updateRoots.add(updateRoot);
+    });
+    updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+    return appliedChannels;
+}
+
+export function captureActionTargetState(channels) {
+    return (channels || [])
+        .filter((channel) => channel && typeof channel.read === 'function' && typeof channel.write === 'function')
+        .map((channel) => ({ channel, values: channel.read().slice() }));
+}
+
+export function restoreActionTargetState(snapshot) {
+    let restoredCount = 0;
+    const updateRoots = new Set();
+    (snapshot || []).forEach((entry) => {
+        if (entry?.channel?.write?.(entry.values) !== true) return;
+        restoredCount += 1;
+        const updateRoot = resolveReference(entry.channel.updateRoot);
+        if (updateRoot) updateRoots.add(updateRoot);
+    });
+    updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+    return restoredCount;
+}
