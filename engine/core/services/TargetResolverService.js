@@ -107,6 +107,7 @@ export class TargetResolverService {
     }
 
     resolveTarget(targetName, options = {}) {
+        const capability = String(options.capability || options.requiredCapability || '').trim().toLowerCase();
         const fallbackTarget = Object.prototype.hasOwnProperty.call(options, 'fallbackTarget')
             ? options.fallbackTarget
             : null;
@@ -139,6 +140,12 @@ export class TargetResolverService {
             if (!trimmed) return fallbackTarget;
             if (trimmed === selfToken) return selfTarget;
             if (trimmed === cameraToken) return cameraTargetFactory();
+            const widget = capability === 'animation'
+                ? this.engine?.guiManager?.resolveWidgetInAsset?.(trimmed)
+                : null;
+            if (widget && typeof this.engine?.guiManager?.createWidgetRef === 'function') {
+                return this.engine.guiManager.createWidgetRef(widget);
+            }
             const found = (typeof this.engine.getGameObjectByUUID === 'function' ? this.engine.getGameObjectByUUID(trimmed) : null)
                 || (typeof this.engine.getGameObjectByName === 'function' ? this.engine.getGameObjectByName(trimmed) : null);
             return found || fallbackTarget;
@@ -146,7 +153,7 @@ export class TargetResolverService {
 
         if (typeof targetName === 'object') {
             if (!targetName) return fallbackTarget;
-            const capability = String(options.capability || options.requiredCapability || '').trim().toLowerCase();
+            if (targetName.__EDGEGUIWidgetRef === true) return targetName;
             const wantsDirectTransform = capability === 'transform' || capability === 'object3d';
             if (targetName.isBone) return targetName;
             if (wantsDirectTransform && (targetName.isObject3D || typeof targetName.getWorldPosition === 'function')) {

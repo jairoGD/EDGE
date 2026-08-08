@@ -28,6 +28,10 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings
 } from '../shared/GUIAsset.js?v=56';
+import {
+    hasActionCurveHandles,
+    getActionCurveControlPoint
+} from '../shared/ActionCurveHandles.js?v=1';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -320,6 +324,162 @@ function clampInt(value, min, max, fallback = min) {
     return Math.floor(clamp(numeric, min, max));
 }
 
+function getActionTrackStride(track) {
+    const keyCount = Number(track?.times?.length) || 0;
+    const valueCount = Number(track?.values?.length) || 0;
+    if (keyCount > 0 && valueCount >= keyCount && valueCount % keyCount === 0) {
+        return Math.max(1, Math.floor(valueCount / keyCount));
+    }
+    return String(track?.type || '').toLowerCase() === 'quaternion' ? 4 : 1;
+}
+
+function getActionTrackInterpolation(track) {
+    const type = String(track?.type || '').toLowerCase();
+    const interpolation = Number.isFinite(Number(track?.interpolation))
+        ? Number(track.interpolation)
+        : Number(track?.getInterpolation?.());
+    if (type === 'bool' || type === 'boolean' || type === 'string' || interpolation === 2300) return 'constant';
+    return interpolation === 2302 ? 'smooth' : 'linear';
+}
+
+function getActionTrackProperty(trackName) {
+    const name = String(trackName || '').trim();
+    const separator = name.lastIndexOf('.');
+    return (separator >= 0 ? name.slice(separator + 1) : name).trim();
+}
+
+const WIDGET_ACTION_PROPERTY_ALIASES = Object.freeze({
+    x: 'x',
+    'position x': 'x',
+    y: 'y',
+    'position y': 'y',
+    width: 'width',
+    height: 'height',
+    rotation: 'rotation',
+    scalex: 'scalex',
+    'scale x': 'scalex',
+    scaley: 'scaley',
+    'scale y': 'scaley',
+    opacity: 'opacity',
+    value: 'value',
+    checked: 'checked',
+    visible: 'visible',
+    enabled: 'enabled'
+});
+
+function cubicWidgetActionValue(start, controlA, controlB, end, alpha) {
+    const inverse = 1 - alpha;
+    return (inverse * inverse * inverse * start)
+        + (3 * inverse * inverse * alpha * controlA)
+        + (3 * inverse * alpha * alpha * controlB)
+        + (alpha * alpha * alpha * end);
+}
+
+function compileWidgetActionTrack(track) {
+    const times = track?.times || [];
+    const values = track?.values || [];
+    if (!times.length || !values.length) return null;
+    const property = WIDGET_ACTION_PROPERTY_ALIASES[getActionTrackProperty(track?.name).toLowerCase()] || '';
+    if (!property) return null;
+    const stride = getActionTrackStride(track);
+    const interpolation = getActionTrackInterpolation(track);
+    let minimumValue = Infinity;
+    let maximumValue = -Infinity;
+    for (let index = 0; index < times.length; index += 1) {
+        const value = Number(values[index * stride]);
+        if (!Number.isFinite(value)) continue;
+        minimumValue = Math.min(minimumValue, value);
+        maximumValue = Math.max(maximumValue, value);
+    }
+    let curveSegments = null;
+    if (interpolation === 'smooth' && hasActionCurveHandles(track)) {
+        curveSegments = Array.from({ length: Math.max(0, times.length - 1) }, (_entry, index) => {
+            const controlA = getActionCurveControlPoint(track, index, 0, 'out');
+            const controlB = getActionCurveControlPoint(track, index + 1, 0, 'in');
+            minimumValue = Math.min(minimumValue, Number(controlA.value) || 0, Number(controlB.value) || 0);
+            maximumValue = Math.max(maximumValue, Number(controlA.value) || 0, Number(controlB.value) || 0);
+            return {
+                timeA: Number(controlA.time) || 0,
+                valueA: Number(controlA.value) || 0,
+                timeB: Number(controlB.time) || 0,
+                valueB: Number(controlB.value) || 0
+            };
+        });
+    }
+    return {
+        track,
+        property,
+        times,
+        values,
+        stride,
+        interpolation,
+        curveSegments,
+        minimumValue: Number.isFinite(minimumValue) ? minimumValue : 0,
+        maximumValue: Number.isFinite(maximumValue) ? maximumValue : 0,
+        cursor: 0,
+        lastTime: Number.NEGATIVE_INFINITY
+    };
+}
+
+function sampleCompiledWidgetActionTrack(runtime, time = 0) {
+    const times = runtime?.times || [];
+    const values = runtime?.values || [];
+    if (!times.length || !values.length) return 0;
+    const stride = runtime.stride || 1;
+    const sampleTime = Number.isFinite(Number(time)) ? Number(time) : 0;
+    const lastIndex = times.length - 1;
+    if (lastIndex <= 0 || sampleTime <= Number(times[0])) {
+        runtime.cursor = 0;
+        runtime.lastTime = sampleTime;
+        return Number(values[0]) || 0;
+    }
+    if (sampleTime >= Number(times[lastIndex])) {
+        runtime.cursor = Math.max(0, lastIndex - 1);
+        runtime.lastTime = sampleTime;
+        return Number(values[lastIndex * stride]) || 0;
+    }
+
+    let lowerIndex = Math.max(0, Math.min(lastIndex - 1, Number(runtime.cursor) || 0));
+    if (sampleTime >= runtime.lastTime) {
+        while (lowerIndex < lastIndex - 1 && sampleTime >= Number(times[lowerIndex + 1])) lowerIndex += 1;
+    } else if (sampleTime < Number(times[lowerIndex]) || sampleTime >= Number(times[lowerIndex + 1])) {
+        let searchStart = 1;
+        let searchEnd = lastIndex;
+        while (searchStart <= searchEnd) {
+            const middleIndex = Math.floor((searchStart + searchEnd) * 0.5);
+            if (Number(times[middleIndex]) <= sampleTime) searchStart = middleIndex + 1;
+            else searchEnd = middleIndex - 1;
+        }
+        lowerIndex = Math.max(0, searchStart - 1);
+    }
+    runtime.cursor = lowerIndex;
+    runtime.lastTime = sampleTime;
+
+    const upperIndex = lowerIndex + 1;
+    const startTime = Number(times[lowerIndex]) || 0;
+    const endTime = Number(times[upperIndex]) || startTime;
+    const startValue = Number(values[lowerIndex * stride]) || 0;
+    const endValue = Number(values[upperIndex * stride]) || 0;
+    if (runtime.interpolation === 'constant') return startValue;
+
+    const alpha = clamp((sampleTime - startTime) / Math.max(1e-8, endTime - startTime), 0, 1);
+    const curve = runtime.curveSegments?.[lowerIndex] || null;
+    if (runtime.interpolation === 'smooth' && curve) {
+        let low = 0;
+        let high = 1;
+        let curveAlpha = alpha;
+        for (let iteration = 0; iteration < 14; iteration += 1) {
+            curveAlpha = (low + high) * 0.5;
+            const curveTime = cubicWidgetActionValue(startTime, curve.timeA, curve.timeB, endTime, curveAlpha);
+            if (curveTime < sampleTime) low = curveAlpha;
+            else high = curveAlpha;
+        }
+        return cubicWidgetActionValue(startValue, curve.valueA, curve.valueB, endValue, curveAlpha);
+    }
+    const finalAlpha = runtime.interpolation === 'smooth' ? alpha * alpha * (3 - 2 * alpha) : alpha;
+    return startValue + (endValue - startValue) * finalAlpha;
+}
+
 const GUI_WIDGET_VALUE_TYPES = Object.freeze({
     POSITION_X: 'position x',
     POSITION_Y: 'position y',
@@ -447,6 +607,8 @@ export class GUIManager {
         this.lastWidgetEventById = new Map();
         this.lastWidgetEvent = null;
         this.widgetAnimations = new Map();
+        this.widgetActionPlayers = new Map();
+        this.widgetActionLoads = new Map();
         this.propertyBindingsBySourceKey = new Map();
 
         this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
@@ -3389,10 +3551,17 @@ export class GUIManager {
         const { element, widget } = record;
         const transformState = this.getWidgetTransformState(widget);
         element.style.transformOrigin = `${(transformState.pivotX * 100).toFixed(3)}% ${(transformState.pivotY * 100).toFixed(3)}%`;
-        const hasScale = Math.abs(transformState.scaleX - 1) > 0.0001 || Math.abs(transformState.scaleY - 1) > 0.0001;
+        const translateX = Number(record.widgetActionTranslateX) || 0;
+        const translateY = Number(record.widgetActionTranslateY) || 0;
+        const actionSizeScaleX = Math.max(0.0001, Number(record.widgetActionSizeScaleX) || 1);
+        const actionSizeScaleY = Math.max(0.0001, Number(record.widgetActionSizeScaleY) || 1);
+        const finalScaleX = transformState.scaleX * actionSizeScaleX;
+        const finalScaleY = transformState.scaleY * actionSizeScaleY;
+        const hasTranslation = Math.abs(translateX) > 0.0001 || Math.abs(translateY) > 0.0001;
+        const hasScale = Math.abs(finalScaleX - 1) > 0.0001 || Math.abs(finalScaleY - 1) > 0.0001;
         const hasRotation = Math.abs(transformState.rotation) > 0.0001;
-        element.style.transform = (hasScale || hasRotation)
-            ? `rotate(${transformState.rotation}deg) scale(${transformState.scaleX}, ${transformState.scaleY})`
+        element.style.transform = (hasTranslation || hasScale || hasRotation)
+            ? `translate3d(${translateX}px, ${translateY}px, 0) rotate(${transformState.rotation}deg) scale(${finalScaleX}, ${finalScaleY})`
             : 'none';
     }
 
@@ -4370,6 +4539,9 @@ export class GUIManager {
 
     applySliderWidgetStyles(record) {
         const { widget, contentElement, layoutRect } = record;
+        record.rangeFillElement = null;
+        record.rangeHandleElement = null;
+        record.rangeCircularFillElement = null;
         const rangeState = this.getWidgetRangePercent(widget, 0, 1, 0.5);
         widget.minValue = rangeState.minValue;
         widget.maxValue = rangeState.maxValue;
@@ -4441,10 +4613,15 @@ export class GUIManager {
 
         contentElement.appendChild(fill);
         contentElement.appendChild(handle);
+        record.rangeFillElement = fill;
+        record.rangeHandleElement = handle;
     }
 
     applyProgressBarWidgetStyles(record) {
         const { widget, contentElement, layoutRect } = record;
+        record.rangeFillElement = null;
+        record.rangeHandleElement = null;
+        record.rangeCircularFillElement = null;
         const rangeState = this.getWidgetRangePercent(widget, 0, 1, 0.65);
         widget.minValue = rangeState.minValue;
         widget.maxValue = rangeState.maxValue;
@@ -4520,6 +4697,7 @@ export class GUIManager {
 
             contentElement.appendChild(trackCircle);
             contentElement.appendChild(fillCircle);
+            record.rangeCircularFillElement = fillCircle;
             return;
         }
 
@@ -4536,6 +4714,7 @@ export class GUIManager {
         });
         this.applyColorLayerBackground(fill, widget, 'fillColor', fillColor);
         contentElement.appendChild(fill);
+        record.rangeFillElement = fill;
     }
 
     applyTextInputWidgetStyles(record) {
@@ -5544,6 +5723,7 @@ export class GUIManager {
         this.updateSpriteWidgetAnimations(dt);
         this.updateButtonDefaultScaleAnimations(dt);
         this.updateColorLayerAnimations(dt);
+        this.updateWidgetActionPlayers(dt);
         this.updateWidgetRuntimeAnimations(dt);
     }
 
@@ -6601,10 +6781,14 @@ export class GUIManager {
                 }
             }
 
-            element.style.left = `${layoutRect.x}px`;
-            element.style.top = `${layoutRect.y}px`;
-            element.style.width = `${layoutRect.width}px`;
-            element.style.height = `${layoutRect.height}px`;
+            const hasActionBaseX = typeof record.widgetActionBaseX === 'number' && Number.isFinite(record.widgetActionBaseX);
+            const hasActionBaseY = typeof record.widgetActionBaseY === 'number' && Number.isFinite(record.widgetActionBaseY);
+            const hasActionBaseWidth = typeof record.widgetActionBaseWidth === 'number' && Number.isFinite(record.widgetActionBaseWidth);
+            const hasActionBaseHeight = typeof record.widgetActionBaseHeight === 'number' && Number.isFinite(record.widgetActionBaseHeight);
+            element.style.left = `${hasActionBaseX ? record.widgetActionBaseX : layoutRect.x}px`;
+            element.style.top = `${hasActionBaseY ? record.widgetActionBaseY : layoutRect.y}px`;
+            element.style.width = `${hasActionBaseWidth ? record.widgetActionBaseWidth : layoutRect.width}px`;
+            element.style.height = `${hasActionBaseHeight ? record.widgetActionBaseHeight : layoutRect.height}px`;
             element.style.opacity = String(widget.opacity ?? 1);
             const acceptsPointer = !!(record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(widget));
             element.style.pointerEvents = acceptsPointer ? 'auto' : 'none';
@@ -7174,6 +7358,11 @@ export class GUIManager {
         widgetRef.getTextureLayer = (propertyPath = 'backgroundColor', layerIndex = 0) => (
             this.createWidgetTextureLayerCollectionRef(widgetRef, propertyPath).get(layerIndex)
         );
+        widgetRef.playAction = (actionName, speed = 1, loop = true, interruptMode = 'Smooth') => (
+            this.playWidgetAction(widgetRef, actionName, speed, loop, interruptMode)
+        );
+        widgetRef.getActionStatus = (actionName = '') => this.getWidgetActionStatus(widgetRef, actionName);
+        widgetRef.stopAction = (actionName = '') => this.stopWidgetAction(widgetRef, actionName);
         return widgetRef;
     }
 
@@ -8325,6 +8514,548 @@ export class GUIManager {
             target.record.contentElement.style.backgroundBlendMode = target.widget.spriteTintColor ? 'multiply' : '';
         }
         return true;
+    }
+
+    getWidgetActionPlayerKey(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget?.id) return '';
+        const guiInterface = this.getInterfaceContainingWidget(target.widget);
+        return `${guiInterface?.id || ''}:${target.widget.id}`;
+    }
+
+    normalizeWidgetActionName(actionName = '') {
+        return String(actionName || '')
+            .trim()
+            .replace(/\\/g, '/')
+            .replace(/^actions\//i, '')
+            .replace(/\.action$/i, '');
+    }
+
+    getWidgetActionPath(actionName = '') {
+        const normalizedName = this.normalizeWidgetActionName(actionName);
+        return normalizedName ? `actions/${normalizedName}.action` : '';
+    }
+
+    getWidgetActionClip(actionName = '') {
+        const path = this.getWidgetActionPath(actionName);
+        if (!path) return null;
+        const absolutePath = typeof this.engine?.absolutizePath === 'function'
+            ? this.engine.absolutizePath(path)
+            : path;
+        return this.engine?.assetPreloader?.getAsset?.(absolutePath)
+            || this.engine?.assetPreloader?.getAsset?.(path)
+            || null;
+    }
+
+    loadWidgetActionClip(actionName = '') {
+        const path = this.getWidgetActionPath(actionName);
+        if (!path) return Promise.resolve(null);
+        const cached = this.getWidgetActionClip(actionName);
+        if (cached) return Promise.resolve(cached);
+        if (this.widgetActionLoads.has(path)) return this.widgetActionLoads.get(path);
+
+        const absolutePath = typeof this.engine?.absolutizePath === 'function'
+            ? this.engine.absolutizePath(path)
+            : path;
+        const request = fetch(`/fs/read?path=${encodeURIComponent(absolutePath)}`)
+            .then((response) => (response.ok ? response.json() : null))
+            .then((clip) => {
+                if (clip && Array.isArray(clip.tracks)) {
+                    this.engine?.assetPreloader?.cache?.set?.(absolutePath, clip);
+                    return clip;
+                }
+                return null;
+            })
+            .catch(() => null)
+            .finally(() => this.widgetActionLoads.delete(path));
+        this.widgetActionLoads.set(path, request);
+        return request;
+    }
+
+    getWidgetActionDuration(clip) {
+        const declaredDuration = Number(clip?.duration);
+        if (Number.isFinite(declaredDuration) && declaredDuration > 0) return declaredDuration;
+        return (clip?.tracks || []).reduce((duration, track) => {
+            const times = track?.times || [];
+            return Math.max(duration, Number(times[times.length - 1]) || 0);
+        }, 0);
+    }
+
+    getWidgetActionFrameRate(clip) {
+        let smallestStep = Infinity;
+        (clip?.tracks || []).forEach((track) => {
+            const times = track?.times || [];
+            for (let index = 1; index < times.length; index += 1) {
+                const step = Number(times[index]) - Number(times[index - 1]);
+                if (Number.isFinite(step) && step > 1e-5) smallestStep = Math.min(smallestStep, step);
+            }
+        });
+        return Number.isFinite(smallestStep) ? clamp(Math.round(1 / smallestStep), 1, 240) : 60;
+    }
+
+    createWidgetActionPlayer(ref, actionName, clip, speed = 1, loop = true) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const key = this.getWidgetActionPlayerKey(ref);
+        if (!target?.widget || !key || !clip) return null;
+        const previousPlayer = this.widgetActionPlayers.get(key);
+        const duration = this.getWidgetActionDuration(clip);
+        const numericSpeed = Number(speed);
+        const finalSpeed = Number.isFinite(numericSpeed) && numericSpeed !== 0 ? numericSpeed : 1;
+        const compiledTracks = (clip.tracks || []).map(compileWidgetActionTrack).filter(Boolean);
+        const canCompositeSize = target.widget.type === 'sprite'
+            && this.getDirectWidgetChildrenFromAsset(target.widget).length === 0
+            && compiledTracks.some((track) => track.property === 'width' || track.property === 'height');
+        const compositeWidth = compiledTracks.reduce((maximum, track) => (
+            track.property === 'width' ? Math.max(maximum, track.maximumValue) : maximum
+        ), Math.max(1, Number(target.widget.width) || 1));
+        const compositeHeight = compiledTracks.reduce((maximum, track) => (
+            track.property === 'height' ? Math.max(maximum, track.maximumValue) : maximum
+        ), Math.max(1, Number(target.widget.height) || 1));
+        const player = {
+            key,
+            widgetId: target.widget.id,
+            widget: target.widget,
+            runtimeTarget: { record: target.record || null, widget: target.widget },
+            actionName: this.normalizeWidgetActionName(actionName),
+            clip,
+            compiledTracks,
+            compositeSize: canCompositeSize,
+            compositeWidth: Math.max(1, compositeWidth),
+            compositeHeight: Math.max(1, compositeHeight),
+            duration,
+            frameRate: this.getWidgetActionFrameRate(clip),
+            speed: finalSpeed,
+            loop: loop !== false,
+            time: finalSpeed < 0 ? duration : 0,
+            renderInterval: 1 / 60,
+            renderAccumulator: 0,
+            playing: true,
+            finished: false,
+            finishedVersion: 0,
+            loopVersion: 0,
+            baseState: previousPlayer?.baseState || this.captureWidgetActionBaseState(target.widget)
+        };
+        this.widgetActionPlayers.set(key, player);
+        this.applyWidgetActionPlayer(player, target);
+        return player;
+    }
+
+    playWidgetAction(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const normalizedName = this.normalizeWidgetActionName(actionName);
+        const key = this.getWidgetActionPlayerKey(ref);
+        if (!target?.widget || !normalizedName || !key) return false;
+        const current = this.widgetActionPlayers.get(key);
+        const cachedClip = this.getWidgetActionClip(normalizedName);
+        if (!cachedClip) {
+            this.loadWidgetActionClip(normalizedName).then((clip) => {
+                if (!clip) return;
+                const active = this.widgetActionPlayers.get(key);
+                if (!active || active.actionName !== normalizedName || active.pending !== true) return;
+                this.createWidgetActionPlayer(ref, normalizedName, clip, speed, loop);
+            });
+            this.widgetActionPlayers.set(key, {
+                key,
+                widgetId: target.widget.id,
+                actionName: normalizedName,
+                pending: true,
+                speed,
+                loop: loop !== false,
+                time: 0,
+                playing: true,
+                finished: false,
+                finishedVersion: 0,
+                loopVersion: 0
+            });
+            return true;
+        }
+
+        if (!current || current.actionName !== normalizedName || current.pending) {
+            return !!this.createWidgetActionPlayer(ref, normalizedName, cachedClip, speed, loop);
+        }
+        current.speed = Number.isFinite(Number(speed)) && Number(speed) !== 0 ? Number(speed) : 1;
+        current.loop = loop !== false;
+        if (current.finished && !current.loop) {
+            current.time = current.speed < 0 ? current.duration : 0;
+            current.finished = false;
+            current.playing = true;
+        }
+        return true;
+    }
+
+    captureWidgetActionBaseState(widget) {
+        if (!widget) return null;
+        return {
+            x: Number(widget.x) || 0,
+            y: Number(widget.y) || 0,
+            width: Math.max(1, Number(widget.width) || 1),
+            height: Math.max(1, Number(widget.height) || 1),
+            rotation: Number(widget.rotation) || 0,
+            scaleX: Math.max(0.01, Number(widget.scaleX) || 1),
+            scaleY: Math.max(0.01, Number(widget.scaleY) || 1),
+            opacity: Number.isFinite(Number(widget.opacity)) ? Number(widget.opacity) : 1,
+            visible: widget.visible !== false,
+            enabled: widget.enabled !== false,
+            value: Number(widget.value) || 0,
+            checked: !!widget.checked,
+            margin: Array.isArray(widget.margin) ? widget.margin.slice() : null
+        };
+    }
+
+    restoreWidgetActionBaseState(widget, state) {
+        if (!widget || !state) return false;
+        Object.assign(widget, {
+            x: state.x,
+            y: state.y,
+            width: state.width,
+            height: state.height,
+            rotation: state.rotation,
+            scaleX: state.scaleX,
+            scaleY: state.scaleY,
+            opacity: state.opacity,
+            visible: state.visible,
+            enabled: state.enabled,
+            value: state.value,
+            checked: state.checked
+        });
+        if (Array.isArray(state.margin)) widget.margin = state.margin.slice();
+        return true;
+    }
+
+    clearWidgetActionPlayers(options = {}) {
+        const restore = options.restore !== false;
+        let restored = false;
+        this.widgetActionPlayers.forEach((player) => {
+            const record = player?.renderRecord;
+            if (!record) return;
+            record.widgetActionTranslateX = 0;
+            record.widgetActionTranslateY = 0;
+            record.widgetActionSizeScaleX = 1;
+            record.widgetActionSizeScaleY = 1;
+            delete record.widgetActionBaseX;
+            delete record.widgetActionBaseY;
+            delete record.widgetActionBaseWidth;
+            delete record.widgetActionBaseHeight;
+            if (record.element?.style) {
+                record.element.style.willChange = '';
+                this.applyWidgetElementTransform(record);
+            }
+        });
+        if (restore) {
+            this.widgetActionPlayers.forEach((player) => {
+                const widget = this.resolveWidgetInAsset(player?.widgetId);
+                if (this.restoreWidgetActionBaseState(widget, player?.baseState)) restored = true;
+            });
+        }
+        this.widgetActionPlayers.clear();
+        this.widgetActionLoads.clear();
+        if (restored && options.render !== false) this.render();
+        return restored;
+    }
+
+    stopWidgetAction(ref, actionName = '') {
+        const key = this.getWidgetActionPlayerKey(ref);
+        const player = key ? this.widgetActionPlayers.get(key) : null;
+        if (!player) return false;
+        const normalizedName = this.normalizeWidgetActionName(actionName);
+        if (normalizedName && normalizedName !== player.actionName) return false;
+        player.playing = false;
+        player.finished = true;
+        player.finishedVersion += 1;
+        return true;
+    }
+
+    getWidgetActionStatus(ref, actionName = '') {
+        const key = this.getWidgetActionPlayerKey(ref);
+        const player = key ? this.widgetActionPlayers.get(key) : null;
+        const normalizedName = this.normalizeWidgetActionName(actionName);
+        if (!player || (normalizedName && player.actionName !== normalizedName)) {
+            return { currentFrame: 0, finished: false, finishedVersion: 0, loopVersion: 0 };
+        }
+        const fps = Number(player.frameRate) || this.getWidgetActionFrameRate(player.clip);
+        return {
+            currentFrame: Math.max(0, Math.floor((Number(player.time) || 0) * fps)),
+            finished: !!player.finished,
+            finishedVersion: Number(player.finishedVersion) || 0,
+            loopVersion: Number(player.loopVersion) || 0
+        };
+    }
+
+    applyWidgetActionRangeValue(record) {
+        if (!record?.widget) return false;
+        const rangeState = this.getWidgetRangePercent(record.widget, 0, 1, Number(record.widget.value) || 0);
+        const percentText = `${(rangeState.percent * 100).toFixed(4)}%`;
+        if (record.widget.type === 'slider' && record.rangeFillElement && record.rangeHandleElement) {
+            record.rangeFillElement.style.width = percentText;
+            record.rangeHandleElement.style.left = percentText;
+            return true;
+        }
+        if (record.widget.type !== 'progress-bar') return false;
+        if (record.rangeFillElement) {
+            record.rangeFillElement.style.width = percentText;
+            return true;
+        }
+        if (record.rangeCircularFillElement) {
+            const sweepDegrees = clamp(rangeState.percent, 0, 1) * 360;
+            const maskGradient = `conic-gradient(from -90deg, #000 0deg ${sweepDegrees.toFixed(3)}deg, transparent ${sweepDegrees.toFixed(3)}deg 360deg)`;
+            record.rangeCircularFillElement.style.webkitMaskImage = maskGradient;
+            record.rangeCircularFillElement.style.maskImage = maskGradient;
+            return true;
+        }
+        return false;
+    }
+
+    applyWidgetActionPlayer(player, target = null) {
+        const resolvedTarget = target || this.resolveWidgetHierarchyTarget(player?.widgetId);
+        if (!player?.clip || !resolvedTarget?.widget) return false;
+        const widget = resolvedTarget.widget;
+        const record = resolvedTarget.record;
+        const containerWidth = record ? Math.max(1, Number(record.containerWidth) || 1) : 1;
+        const containerHeight = record ? Math.max(1, Number(record.containerHeight) || 1) : 1;
+
+        if (record && (
+            player.renderRecord !== record
+            || player.renderContainerWidth !== containerWidth
+            || player.renderContainerHeight !== containerHeight
+        )) {
+            const runtimeLayout = this.getWidgetRuntimeLayout(record);
+            const logicalRect = runtimeLayout?.localRect || { x: 0, y: 0, width: 1, height: 1 };
+            const pivot = normalizeWidgetPivot(widget.pivot, [0, 0]);
+            const physicalWidth = player.compositeSize
+                ? Math.max(1, Number(player.compositeWidth) || logicalRect.width)
+                : logicalRect.width;
+            const physicalHeight = player.compositeSize
+                ? Math.max(1, Number(player.compositeHeight) || logicalRect.height)
+                : logicalRect.height;
+            const logicalPivotX = logicalRect.x + logicalRect.width * pivot[0];
+            const logicalPivotY = logicalRect.y + logicalRect.height * pivot[1];
+            player.renderRecord = record;
+            player.renderContainerWidth = containerWidth;
+            player.renderContainerHeight = containerHeight;
+            player.renderBaseline = {
+                x: logicalPivotX - physicalWidth * pivot[0],
+                y: logicalPivotY - physicalHeight * pivot[1],
+                width: physicalWidth,
+                height: physicalHeight,
+                pivotX: logicalPivotX,
+                pivotY: logicalPivotY
+            };
+            record.widgetActionTranslateX = 0;
+            record.widgetActionTranslateY = 0;
+            record.widgetActionSizeScaleX = player.compositeSize ? logicalRect.width / physicalWidth : 1;
+            record.widgetActionSizeScaleY = player.compositeSize ? logicalRect.height / physicalHeight : 1;
+            record.widgetActionBaseX = player.renderBaseline.x;
+            record.widgetActionBaseY = player.renderBaseline.y;
+            record.widgetActionBaseWidth = physicalWidth;
+            record.widgetActionBaseHeight = physicalHeight;
+            player.renderNeedsInitialTransform = true;
+            if (record.element?.style) {
+                record.element.style.left = `${player.renderBaseline.x}px`;
+                record.element.style.top = `${player.renderBaseline.y}px`;
+                record.element.style.width = `${physicalWidth}px`;
+                record.element.style.height = `${physicalHeight}px`;
+                record.element.style.willChange = 'transform, opacity';
+            }
+        }
+
+        let positionDirty = false;
+        let sizeDirty = false;
+        let transformDirty = player.renderNeedsInitialTransform === true;
+        player.renderNeedsInitialTransform = false;
+        let opacityDirty = false;
+        let visibilityDirty = false;
+        let valueDirty = false;
+        let visualStateDirty = false;
+        const compiledTracks = player.compiledTracks || (player.compiledTracks = (player.clip.tracks || [])
+            .map(compileWidgetActionTrack)
+            .filter(Boolean));
+
+        for (const runtime of compiledTracks) {
+            const sampledValue = sampleCompiledWidgetActionTrack(runtime, player.time);
+            const property = runtime.property;
+            if (property === 'x') {
+                const nextValue = Number(sampledValue) || 0;
+                if (Math.abs((Number(widget.x) || 0) - nextValue) > 0.000001) {
+                    widget.x = nextValue;
+                    positionDirty = true;
+                }
+            } else if (property === 'y') {
+                const nextValue = Number(sampledValue) || 0;
+                if (Math.abs((Number(widget.y) || 0) - nextValue) > 0.000001) {
+                    widget.y = nextValue;
+                    positionDirty = true;
+                }
+            } else if (property === 'width') {
+                const nextValue = Math.max(1, Number(sampledValue) || 1);
+                if (Math.abs((Number(widget.width) || 1) - nextValue) > 0.000001) {
+                    widget.width = nextValue;
+                    sizeDirty = true;
+                }
+            } else if (property === 'height') {
+                const nextValue = Math.max(1, Number(sampledValue) || 1);
+                if (Math.abs((Number(widget.height) || 1) - nextValue) > 0.000001) {
+                    widget.height = nextValue;
+                    sizeDirty = true;
+                }
+            } else if (property === 'rotation') {
+                const nextValue = Number(sampledValue) || 0;
+                if (Math.abs((Number(widget.rotation) || 0) - nextValue) > 0.000001) {
+                    widget.rotation = nextValue;
+                    transformDirty = true;
+                }
+            } else if (property === 'scalex') {
+                const nextValue = Math.max(0.01, Number(sampledValue) || 0.01);
+                if (Math.abs((Number(widget.scaleX) || 1) - nextValue) > 0.000001) {
+                    widget.scaleX = nextValue;
+                    transformDirty = true;
+                }
+            } else if (property === 'scaley') {
+                const nextValue = Math.max(0.01, Number(sampledValue) || 0.01);
+                if (Math.abs((Number(widget.scaleY) || 1) - nextValue) > 0.000001) {
+                    widget.scaleY = nextValue;
+                    transformDirty = true;
+                }
+            } else if (property === 'opacity') {
+                const nextValue = clamp(Number(sampledValue) || 0, 0, 1);
+                if (Math.abs((Number(widget.opacity) || 0) - nextValue) > 0.000001) {
+                    widget.opacity = nextValue;
+                    opacityDirty = true;
+                }
+            } else if (property === 'value') {
+                const nextValue = Number(sampledValue) || 0;
+                if (Math.abs((Number(widget.value) || 0) - nextValue) > 0.000001) {
+                    widget.value = nextValue;
+                    valueDirty = true;
+                }
+            } else if (property === 'checked') {
+                const nextValue = sampledValue === true || Number(sampledValue) > 0.5;
+                if (!!widget.checked !== nextValue) {
+                    widget.checked = nextValue;
+                    visualStateDirty = true;
+                }
+            } else if (property === 'visible') {
+                const nextValue = sampledValue === true || Number(sampledValue) > 0.5;
+                if ((widget.visible !== false) !== nextValue) {
+                    widget.visible = nextValue;
+                    visibilityDirty = true;
+                }
+            } else if (property === 'enabled') {
+                const nextValue = sampledValue === true || Number(sampledValue) > 0.5;
+                if ((widget.enabled !== false) !== nextValue) {
+                    widget.enabled = nextValue;
+                    visualStateDirty = true;
+                }
+            }
+        }
+
+        if (!record) {
+            if (visibilityDirty && widget.visible !== false) this.render();
+            return true;
+        }
+
+        let localRect = record.layoutRect;
+        if (positionDirty || sizeDirty) {
+            localRect = getWidgetLocalRectFromOffsetXY(
+                widget,
+                containerWidth,
+                containerHeight,
+                Number(widget.x) || 0,
+                Number(widget.y) || 0,
+                Math.max(1, Number(widget.width) || 1),
+                Math.max(1, Number(widget.height) || 1)
+            );
+            widget.margin = getWidgetAnchorOffsets(
+                normalizeWidgetAnchor(widget.anchor),
+                localRect.x,
+                localRect.y,
+                localRect.width,
+                localRect.height,
+                containerWidth,
+                containerHeight
+            );
+            record.layoutRect = localRect;
+            const baseline = player.renderBaseline || localRect;
+            if (player.compositeSize) {
+                const pivot = normalizeWidgetPivot(widget.pivot, [0, 0]);
+                record.widgetActionSizeScaleX = localRect.width / Math.max(1, Number(baseline.width) || localRect.width);
+                record.widgetActionSizeScaleY = localRect.height / Math.max(1, Number(baseline.height) || localRect.height);
+                record.widgetActionTranslateX = (localRect.x + localRect.width * pivot[0]) - (Number(baseline.pivotX) || 0);
+                record.widgetActionTranslateY = (localRect.y + localRect.height * pivot[1]) - (Number(baseline.pivotY) || 0);
+            } else {
+                record.widgetActionSizeScaleX = 1;
+                record.widgetActionSizeScaleY = 1;
+                record.widgetActionTranslateX = localRect.x - baseline.x;
+                record.widgetActionTranslateY = localRect.y - baseline.y;
+            }
+            transformDirty = true;
+            if (sizeDirty && !player.compositeSize) {
+                const widthText = `${localRect.width}px`;
+                const heightText = `${localRect.height}px`;
+                if (record.element.style.width !== widthText) record.element.style.width = widthText;
+                if (record.element.style.height !== heightText) record.element.style.height = heightText;
+            }
+        }
+        if (opacityDirty) record.element.style.opacity = String(widget.opacity);
+        if (visibilityDirty) record.element.style.display = widget.visible !== false ? '' : 'none';
+        if (transformDirty) this.applyWidgetElementTransform(record);
+        if (valueDirty && !this.applyWidgetActionRangeValue(record)) visualStateDirty = true;
+        if (visualStateDirty) {
+            this.applyWidgetStyles(record);
+        }
+        return true;
+    }
+
+    updateWidgetActionPlayers(deltaTime = 0) {
+        if (!this.engine?.isPlaying || !this.widgetActionPlayers?.size) return;
+        const dt = Math.max(0, Number(deltaTime) || 0);
+        this.widgetActionPlayers.forEach((player, key) => {
+            if (!player || player.pending || !player.playing) return;
+            player.renderAccumulator = Math.min(
+                Math.max(1 / 60, Number(player.renderInterval) || 0),
+                (Number(player.renderAccumulator) || 0) + dt
+            );
+            const record = this.resolveWidgetRecord(player.widgetId);
+            const widget = record?.widget || player.widget || null;
+            if (!widget || !player.clip) {
+                this.widgetActionPlayers.delete(key);
+                return;
+            }
+            player.widget = widget;
+            const target = player.runtimeTarget || (player.runtimeTarget = { record: null, widget });
+            target.record = record || null;
+            target.widget = widget;
+            const duration = Math.max(0, Number(player.duration) || 0);
+            if (duration <= 0) {
+                if (target.record) this.applyWidgetActionPlayer(player, target);
+                player.playing = false;
+                player.finished = true;
+                player.finishedVersion += 1;
+                return;
+            }
+            let nextTime = (Number(player.time) || 0) + dt * (Number(player.speed) || 1);
+            if (player.loop) {
+                if (nextTime >= duration) {
+                    const completedLoops = Math.max(1, Math.floor(nextTime / duration));
+                    nextTime %= duration;
+                    player.loopVersion += completedLoops;
+                } else if (nextTime < 0) {
+                    const completedLoops = Math.max(1, Math.ceil(-nextTime / duration));
+                    nextTime += completedLoops * duration;
+                    player.loopVersion += completedLoops;
+                }
+            } else if (nextTime >= duration || nextTime <= 0 && Number(player.speed) < 0) {
+                nextTime = Number(player.speed) < 0 ? 0 : duration;
+                player.playing = false;
+                player.finished = true;
+                player.finishedVersion += 1;
+            }
+            player.time = nextTime;
+            const renderInterval = Math.max(1 / 240, Number(player.renderInterval) || (1 / 60));
+            if (target.record && (!player.playing || player.renderAccumulator >= renderInterval)) {
+                player.renderAccumulator %= renderInterval;
+                this.applyWidgetActionPlayer(player, target);
+            }
+        });
     }
 
     animateWidgetRuntime(ref, options = {}) {

@@ -329,7 +329,7 @@ export class NodeRegistry {
                 color: '#d35400',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'targetName', label: 'Object / Widget', type: 'object', description: 'Game Object or GUI Widget that receives the action.' },
                     { id: 'actionName', label: 'Action', type: 'string', inline: true, placeholder: 'player/run' },
                     { id: 'speed', label: 'Speed', type: 'float', inline: true, defaultValue: 1.0, min: -10, max: 10, step: 0.1 },
                     { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true },

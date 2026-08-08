@@ -27,11 +27,11 @@ import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=244';
+import { LogicRunner } from './LogicRunner.js?v=245';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=123';
+import { GUIManager } from './GUIManager.js?v=127';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,
@@ -1175,6 +1175,9 @@ export class Engine {
         if (!this.isPlaying) {
             this._cancelSpawnPrefabWarmupTask();
             this._resetRuntimeGlobalScopeForPlay();
+            if (this.guiManager && typeof this.guiManager.clearWidgetActionPlayers === 'function') {
+                this.guiManager.clearWidgetActionPlayers({ restore: true, render: false });
+            }
             if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
                 this.prefabSpawnUsageCount.clear();
             }
@@ -1635,6 +1638,9 @@ export class Engine {
             }
         });
         this._clearWidgetLogicRuntime();
+        if (this.guiManager && typeof this.guiManager.clearWidgetActionPlayers === 'function') {
+            this.guiManager.clearWidgetActionPlayers({ restore: true, render: true });
+        }
         this.updateLighting(); // Restore editor visuals
         if (this.guiManager && this.guiManager.update) {
             this.guiManager.update();

@@ -98,7 +98,28 @@ export class ActionPlaybackService {
 
     getPlayActionStatus(target, actionName, nodeData = null) {
         const fallback = { currentFrame: 0, finished: false };
-        if (!target || !target.mesh) return fallback;
+        if (!target) return fallback;
+
+        if (target.__EDGEGUIWidgetRef === true && typeof target.getActionStatus === 'function') {
+            const status = target.getActionStatus(actionName) || fallback;
+            if (nodeData) {
+                const currentSelectionKey = this._normalizeActionName(actionName);
+                const previousSelectionKey = this._normalizeActionName(nodeData._EDGEPlayActionSelectionKey);
+                if (currentSelectionKey !== previousSelectionKey) {
+                    nodeData._EDGEPlayActionSelectionKey = currentSelectionKey;
+                    nodeData._EDGEPlayActionSeenLoopVersion = Number(status.loopVersion) || 0;
+                    nodeData._EDGEPlayActionSeenFinishedVersion = Number(status.finishedVersion) || 0;
+                }
+            }
+            const loopPulse = this._consumeActionVersionPulse(nodeData, 'Loop', status.loopVersion, true);
+            const finishedPulse = this._consumeActionVersionPulse(nodeData, 'Finished', status.finishedVersion, true);
+            return {
+                currentFrame: Number(status.currentFrame) || 0,
+                finished: nodeData ? (!!finishedPulse || !!loopPulse) : !!status.finished
+            };
+        }
+
+        if (!target.mesh) return fallback;
 
         const resolvedName = actionName == null ? '' : String(actionName).trim();
         let action = null;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { TargetResolverService } from './services/TargetResolverService.js?v=5';
-import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
+import { TargetResolverService } from './services/TargetResolverService.js?v=6';
+import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=3';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=17';
