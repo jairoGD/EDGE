@@ -6,6 +6,119 @@ const LOGIC_VARIABLE_TYPES = Object.freeze([
     'Array', 'Object', 'JSON', 'Any', 'Dictionary'
 ]);
 
+const SELF_FALLBACK_INPUTS = Object.freeze({
+    'EDGE-near': ['source'],
+    'EDGE-on-action-finished': ['targetName'],
+    'EDGE-on-variable-changed': ['target'],
+    'EDGE-apply-movement': ['targetName'],
+    'EDGE-move-to': ['target'],
+    'EDGE-rotate': ['targetName'],
+    'EDGE-set-position': ['target'],
+    'EDGE-set-rotation': ['target'],
+    'EDGE-set-scale': ['target'],
+    'EDGE-is-ground': ['target'],
+    'EDGE-set-velocity': ['targetName'],
+    'EDGE-jump': ['target'],
+    'EDGE-set-angular-velocity': ['targetName'],
+    'EDGE-apply-impulse': ['targetName'],
+    'EDGE-add-force': ['targetName'],
+    'EDGE-play-action': ['targetName'],
+    'EDGE-stop-action': ['targetName'],
+    'EDGE-set-action-speed': ['targetName'],
+    'EDGE-set-action-loop': ['targetName'],
+    'EDGE-set-action-playback': ['targetName'],
+    'EDGE-get-current-action': ['targetName'],
+    'EDGE-play-sound': ['origin'],
+    'EDGE-character-controller': ['target'],
+    'EDGE-3rd-person-camera': ['target', 'player'],
+    'EDGE-get-parent': ['child'],
+    'EDGE-get-axis-vector': ['target'],
+    'EDGE-set-visibility': ['target'],
+    'EDGE-set-active': ['target'],
+    'EDGE-destroy-object': ['target'],
+    'EDGE-set-dynamics': ['target'],
+    'EDGE-set-value': ['target'],
+    'EDGE-set-parent': ['target'],
+    'EDGE-clear-parent': ['target'],
+    'EDGE-look-at': ['target'],
+    'EDGE-face-target': ['target'],
+    'EDGE-get-value': ['target'],
+    'EDGE-set-material': ['target'],
+    'EDGE-set-color': ['target'],
+    'EDGE-get-color': ['target'],
+    'EDGE-3d-text': ['target'],
+    'EDGE-get-bone': ['target'],
+    'EDGE-check-tag': ['target'],
+    'EDGE-get-name': ['target'],
+    'EDGE-get-visibility': ['target'],
+    'EDGE-get-child': ['target'],
+    'EDGE-get-child-at': ['target'],
+    'EDGE-get-child-count': ['target'],
+    'EDGE-get-child-list': ['target'],
+    'EDGE-get-distance': ['a', 'b'],
+    'EDGE-get-angle-by': ['reference', 'target'],
+    'EDGE-replace-mesh': ['target'],
+    'EDGE-is-moving': ['target'],
+    'EDGE-raycast': ['target'],
+    'EDGE-motion-sensor': ['target'],
+    'EDGE-mouse-look': ['target'],
+    'EDGE-get-screen-position': ['target'],
+    'EDGE-on-screen': ['target'],
+    'EDGE-new-var': ['target'],
+    'EDGE-get-var': ['target'],
+    'EDGE-set-var': ['target'],
+    'EDGE-get-object-var': ['target'],
+    'EDGE-set-object-var': ['target'],
+    'EDGE-run-logic': ['target'],
+    'EDGE-run-script': ['target'],
+    'EDGE-get-widget-var': ['widget'],
+    'EDGE-set-widget-var': ['widget'],
+    'EDGE-get-widget-parent': ['widget'],
+    'EDGE-get-widget-children': ['widget'],
+    'EDGE-get-widget-child-list': ['widget'],
+    'EDGE-clone-widget': ['widget'],
+    'EDGE-destroy-widget': ['widget'],
+    'EDGE-clear-widget-children': ['widget'],
+    'EDGE-set-widget-parent': ['widget'],
+    'EDGE-get-widget-sibling-index': ['widget'],
+    'EDGE-set-widget-sibling-index': ['widget'],
+    'EDGE-set-grid-layout-settings': ['widget'],
+    'EDGE-set-widget-data': ['widget'],
+    'EDGE-get-widget-data': ['widget'],
+    'EDGE-clear-widget-data': ['widget'],
+    'EDGE-get-widget-rect': ['widget'],
+    'EDGE-get-widget-screen-rect': ['widget'],
+    'EDGE-scroll-widget-to-child': ['widget'],
+    'EDGE-scroll-widget-by': ['widget'],
+    'EDGE-get-widget-scroll': ['widget'],
+    'EDGE-set-widget-scroll': ['widget'],
+    'EDGE-get-visible-child-range': ['widget'],
+    'EDGE-bind-widget-field': ['widget'],
+    'EDGE-apply-data-to-widget': ['widget'],
+    'EDGE-set-widget-style-state': ['widget'],
+    'EDGE-set-widget-color': ['widget'],
+    'EDGE-set-widget-opacity': ['widget'],
+    'EDGE-set-widget-sprite-tint': ['widget'],
+    'EDGE-set-widget-class': ['widget'],
+    'EDGE-animate-widget': ['widget'],
+    'EDGE-set-focused-widget': ['widget'],
+    'EDGE-set-default-focus': ['widget'],
+    'EDGE-set-focus-navigation': ['widget'],
+    'EDGE-is-widget-focused': ['widget'],
+    'EDGE-get-widget-value': ['widget'],
+    'EDGE-get-widget-text': ['widget'],
+    'EDGE-set-widget-text': ['widget'],
+    'EDGE-set-widget-value': ['widget'],
+    'EDGE-set-widget-visible': ['widget'],
+    'EDGE-set-widget-enabled': ['widget'],
+    'EDGE-gui-sprite': ['widget'],
+    'EDGE-gui-progress-bar': ['widget'],
+    'EDGE-gui-switch': ['widget'],
+    'EDGE-gui-slider': ['widget'],
+    'EDGE-gui-grid-layout': ['widget'],
+    'EDGE-gui-world-position': ['widget']
+});
+
 export class NodeRegistry {
     constructor(logicSystem) {
         this.logicSystem = logicSystem;
@@ -329,7 +442,7 @@ export class NodeRegistry {
                 color: '#d35400',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object / Widget', type: 'object', description: 'Game Object or GUI Widget that receives the action.' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Game Object or GUI Widget that receives the action.' },
                     { id: 'actionName', label: 'Action', type: 'string', inline: true, placeholder: 'player/run' },
                     { id: 'speed', label: 'Speed', type: 'float', inline: true, defaultValue: 1.0, min: -10, max: 10, step: 0.1 },
                     { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true },
@@ -4762,7 +4875,20 @@ export class NodeRegistry {
                 config.color = DEFAULT_EVENT_NODE_COLOR;
             }
         });
+        this._applySelfFallbackMetadata(this.configs);
         this._normalizeExecLabelMap(this.configs);
+    }
+
+    _applySelfFallbackMetadata(configMap) {
+        if (!configMap || typeof configMap !== 'object') return;
+        Object.entries(SELF_FALLBACK_INPUTS).forEach(([nodeType, portIds]) => {
+            const config = configMap[nodeType];
+            if (!config || !Array.isArray(config.inputs)) return;
+            const fallbackPorts = new Set(portIds);
+            config.inputs.forEach((port) => {
+                if (port && fallbackPorts.has(port.id)) port.selfFallback = true;
+            });
+        });
     }
 
     _normalizeExecPortLabels(config) {
@@ -4791,6 +4917,7 @@ export class NodeRegistry {
 
     setCustomConfigs(configs = {}) {
         this.customConfigs = (configs && typeof configs === 'object') ? { ...configs } : {};
+        this._applySelfFallbackMetadata(this.customConfigs);
         this._normalizeExecLabelMap(this.customConfigs);
     }
 

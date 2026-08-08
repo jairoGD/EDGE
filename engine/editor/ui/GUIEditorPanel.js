@@ -10970,9 +10970,14 @@ class GUIEditorPanelController {
 
         const targetPath = String(scriptPath || '').trim().replace(/\\/g, '/').toLowerCase();
         const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
+        const numericIndex = Number(scriptIndex);
+        const targetIndex = Number.isInteger(numericIndex) && numericIndex >= 0 && numericIndex < scripts.length
+            ? numericIndex
+            : scripts.findIndex((entry) => entry.path.toLowerCase() === targetPath);
+        if (targetIndex < 0) return false;
         let changed = false;
-        const nextScripts = scripts.map((entry) => {
-            if (entry.path.toLowerCase() !== targetPath) return entry;
+        const nextScripts = scripts.map((entry, entryIndex) => {
+            if (entryIndex !== targetIndex) return entry;
             changed = true;
             return {
                 ...entry,

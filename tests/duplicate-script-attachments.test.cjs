@@ -43,6 +43,8 @@ test('widget editor and runtime address repeated attachments by slot index', asy
     assert.doesNotMatch(panelSource, /scripts\.some\(\(entry\).*normalizedPath/);
     assert.match(panelSource, /attachmentIndex/);
     assert.match(panelSource, /updateWidgetScriptAttachment\(widgetId, scriptPath, scriptIndex = -1/);
+    assert.match(panelSource, /toggleWidgetScriptAttachment\(widgetId, scriptPath, scriptIndex = -1/);
+    assert.match(panelSource, /if \(entryIndex !== targetIndex\) return entry/);
     assert.match(engineSource, /_buildWidgetLogicRuntimeKey\(interfaceId, widgetId, scriptPath, scriptIndex = 0\)/);
     assert.match(engineSource, /scripts\.forEach\(\(scriptEntry, scriptIndex\)/);
 });

@@ -184,7 +184,7 @@ export function createLogicInspectorController(options = {}) {
                     <div id="inspector-logics-list" style="display: flex; flex-direction: column; gap: 4px;">
                         ${logics.length > 0 ? logics.map(({ script, scriptIndex }) => `
                             <div style="display: flex; align-items: center; background: var(--editor-bg-elevated); padding: 4px 6px; border:1px solid var(--editor-border); border-radius: 3px;">
-                                ${editorUI.checkbox('', script.enabled)}
+                                <input type="checkbox" ${script.enabled ? 'checked' : ''} class="ins-checkbox" onchange="uiToggleScript('${obj.uuid}', '${script.path.replace(/'/g, "\\'")}', ${scriptIndex})">
                                 <span style="font-size: 11px; color: #bbb; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 6px;" title="${script.path}">
                                     ${script.path.split('/').pop()}
                                 </span>
@@ -215,7 +215,7 @@ export function createLogicInspectorController(options = {}) {
                     <div id="inspector-scripts-list" style="display: flex; flex-direction: column; gap: 4px;">
                         ${scripts.length > 0 ? scripts.map(({ script, scriptIndex }) => `
                             <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px; background:var(--editor-bg-elevated); padding:5px 6px; border:1px solid var(--editor-border); border-radius:3px;">
-                                ${editorUI.checkbox('', script.enabled)}
+                                <input type="checkbox" ${script.enabled ? 'checked' : ''} class="ins-checkbox" onchange="uiToggleScript('${obj.uuid}', '${script.path.replace(/'/g, "\\'")}', ${scriptIndex})">
                                 <span style="font-size: 11px; color: #bbb; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 6px;" title="${script.path}">
                                     ${script.path.split('/').pop()}${script.path.toLowerCase().endsWith('.py') ? ' · Python' : ''}
                                 </span>

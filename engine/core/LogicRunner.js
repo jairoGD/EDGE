@@ -957,17 +957,44 @@ export class LogicRunner {
         return normalized === 'float' || normalized === 'int' || normalized === 'number' || normalized === 'integer';
     }
 
+    _coerceLogicVariableOperationInput(typeName, inputValue, operation = 'Assign') {
+        const normalizedType = this._normalizeLogicVariableTypeName(typeName).toLowerCase();
+        const normalizedOperation = this._normalizeLogicVariableMutationOperation(operation);
+
+        if (this._isLogicNumericVariableType(normalizedType)) {
+            if (typeof inputValue === 'number') return inputValue;
+            if (typeof inputValue === 'bigint') return Number(inputValue);
+            if (typeof inputValue === 'boolean') return inputValue ? 1 : 0;
+            if (typeof inputValue === 'string' && inputValue.trim()) {
+                const numericValue = Number(inputValue);
+                if (Number.isFinite(numericValue)) return numericValue;
+            }
+            return inputValue;
+        }
+
+        if (normalizedType === 'string' && normalizedOperation === 'add') {
+            return inputValue == null ? '' : String(inputValue);
+        }
+
+        return inputValue;
+    }
+
     _applyLogicVariableOperation(variable, inputValue, operation = 'Assign', options = {}) {
         if (!variable || typeof variable !== 'object') return false;
         const normalizedOperation = this._normalizeLogicVariableMutationOperation(operation);
         const normalizedVarType = this._normalizeLogicVariableTypeName(variable.type);
         const normalizedVarTypeLower = normalizedVarType.toLowerCase();
+        const operationInput = this._coerceLogicVariableOperationInput(
+            normalizedVarType,
+            inputValue,
+            normalizedOperation
+        );
 
         const emitMismatch = () => {
             this._emitLogicDiagnostic('warn', 'logic.variable.operationTypeMismatch', {
                 operation: String(normalizedOperation || 'assign'),
                 variableType: normalizedVarType,
-                valueType: this._getLogicValueType(inputValue)
+                valueType: this._getLogicValueType(operationInput)
             }, {
                 nodeLabel: options && options.nodeLabel ? String(options.nodeLabel) : '',
                 objectName: options && options.objectName ? String(options.objectName) : ''
@@ -1002,7 +1029,7 @@ export class LogicRunner {
         };
 
         if (normalizedOperation === 'assign') {
-            variable.value = this._coerceLogicVariableValue(variable.type, inputValue);
+            variable.value = this._coerceLogicVariableValue(variable.type, operationInput);
             return finishMutation(true, 'assign');
         }
 
@@ -1018,19 +1045,15 @@ export class LogicRunner {
 
         if (normalizedOperation === 'add') {
             if (normalizedVarTypeLower === 'string') {
-                if (typeof inputValue !== 'string') {
-                    emitMismatch();
-                    return false;
-                }
                 const currentString = this._coerceLogicVariableValue('String', variable.value);
-                variable.value = this._coerceLogicVariableValue(variable.type, currentString + inputValue);
+                variable.value = this._coerceLogicVariableValue(variable.type, currentString + operationInput);
                 return finishMutation(true, 'update');
             }
             if (!this._isLogicNumericVariableType(normalizedVarType)) {
                 emitMismatch();
                 return false;
             }
-            if (typeof inputValue !== 'number' || !Number.isFinite(inputValue)) {
+            if (typeof operationInput !== 'number' || !Number.isFinite(operationInput)) {
                 emitMismatch();
                 return false;
             }
@@ -1039,7 +1062,7 @@ export class LogicRunner {
                 emitMismatch();
                 return false;
             }
-            variable.value = this._coerceLogicVariableValue(variable.type, currentNumber + inputValue);
+            variable.value = this._coerceLogicVariableValue(variable.type, currentNumber + operationInput);
             return finishMutation(true, 'update');
         }
 
@@ -1048,7 +1071,7 @@ export class LogicRunner {
                 emitMismatch();
                 return false;
             }
-            if (typeof inputValue !== 'number' || !Number.isFinite(inputValue)) {
+            if (typeof operationInput !== 'number' || !Number.isFinite(operationInput)) {
                 emitMismatch();
                 return false;
             }
@@ -1058,13 +1081,13 @@ export class LogicRunner {
                 return false;
             }
             const nextNumber = normalizedOperation === 'subtract'
-                ? (currentNumber - inputValue)
-                : (currentNumber * inputValue);
+                ? (currentNumber - operationInput)
+                : (currentNumber * operationInput);
             variable.value = this._coerceLogicVariableValue(variable.type, nextNumber);
             return finishMutation(true, 'update');
         }
 
-        variable.value = this._coerceLogicVariableValue(variable.type, inputValue);
+        variable.value = this._coerceLogicVariableValue(variable.type, operationInput);
         return finishMutation(true, 'assign');
     }
 

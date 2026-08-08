@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=112';
+import { NodeRegistry } from './NodeRegistry.js?v=114';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=49';
 
@@ -801,7 +801,29 @@ export class LogicSystem {
         return best;
     }
 
-    _updateDraggedNodeFrameMembership() {
+    _findTargetFrameAtPoint(x, y, excludedFrameIds = null) {
+        const pointX = Number(x);
+        const pointY = Number(y);
+        if (!Number.isFinite(pointX) || !Number.isFinite(pointY)) return null;
+
+        const excluded = excludedFrameIds instanceof Set ? excludedFrameIds : new Set();
+        let best = null;
+        let bestArea = Infinity;
+        this.nodes.forEach((frameNode) => {
+            if (!this._isFrameNode(frameNode)) return;
+            if (excluded.has(String(frameNode.id))) return;
+            const frameBounds = this._getNodeBounds(frameNode);
+            if (!this._containsPoint(frameBounds, pointX, pointY, 0)) return;
+            const frameArea = frameBounds.width * frameBounds.height;
+            if (frameArea < bestArea) {
+                best = frameNode;
+                bestArea = frameArea;
+            }
+        });
+        return best;
+    }
+
+    _updateDraggedNodeFrameMembership(dropPoint = null) {
         if (!this.isDragging || !Array.isArray(this.draggedNodes)) return false;
         if (!this._manualDraggedNodeIds || this._manualDraggedNodeIds.size === 0) return false;
 
@@ -812,9 +834,16 @@ export class LogicSystem {
             !this._isFrameNode(node) &&
             this._manualDraggedNodeIds.has(String(node.id))
         ));
-        const groupTargetFrame = manuallyDraggedNodes.length > 1
-            ? this._findTargetFrameForNodeSet(manuallyDraggedNodes)
+        const manuallyDraggedFrameIds = new Set(this.draggedNodes
+            .filter((node) => node && this._isFrameNode(node) && this._manualDraggedNodeIds.has(String(node.id)))
+            .map((node) => String(node.id)));
+        const hasDropPoint = Number.isFinite(Number(dropPoint?.x)) && Number.isFinite(Number(dropPoint?.y));
+        const pointerTargetFrame = hasDropPoint
+            ? this._findTargetFrameAtPoint(dropPoint.x, dropPoint.y, manuallyDraggedFrameIds)
             : null;
+        const groupTargetFrame = hasDropPoint
+            ? pointerTargetFrame
+            : (manuallyDraggedNodes.length > 1 ? this._findTargetFrameForNodeSet(manuallyDraggedNodes) : null);
         const groupTargetParentId = groupTargetFrame ? String(groupTargetFrame.id) : null;
 
         this.draggedNodes.forEach((node) => {
@@ -822,7 +851,9 @@ export class LogicSystem {
             if (!this._manualDraggedNodeIds.has(String(node.id))) return;
 
             const currentParentId = this._getFrameParentId(node);
-            const targetFrame = groupTargetFrame || this._findTargetFrameForNode(node);
+            const targetFrame = hasDropPoint
+                ? pointerTargetFrame
+                : (groupTargetFrame || this._findTargetFrameForNode(node));
             const targetParentId = targetFrame ? String(targetFrame.id) : null;
 
             if (currentParentId !== targetParentId) {
@@ -2281,7 +2312,10 @@ export class LogicSystem {
                     const dy = Math.abs((Number(node.y) || 0) - (Number(node.startY) || 0));
                     return dx > 0.0001 || dy > 0.0001;
                 });
-                if (moved) this._updateDraggedNodeFrameMembership();
+                if (moved) {
+                    const dropPoint = this.getRelativePos(e.clientX, e.clientY);
+                    this._updateDraggedNodeFrameMembership(dropPoint);
+                }
                 if (moved && this.dragHistorySnapshot) {
                     this._pushHistorySnapshot('Logic: Move Nodes', this.dragHistorySnapshot);
                 }
@@ -6921,7 +6955,7 @@ const LogicUI = {
                 (port.type === 'exec' && (!port.label || String(port.label).trim() === ''))
                     ? (normalizedId === 'execin' ? 'In' : (normalizedId === 'execout' ? 'Out' : fallbackLabel))
                     : fallbackLabel;
-            const label = this.createLabel(displayLabel, port.description);
+            const label = this.createLabel(displayLabel, port.description, port.selfFallback);
             if (isOutput) {
                 container.style.justifyContent = "flex-end";
                 container.style.paddingRight = "4px";
@@ -6995,15 +7029,35 @@ const LogicUI = {
         return { transient: false, valid: true, value };
     },
 
-    createLabel(text, desc) {
+    createLabel(text, desc, selfFallback = false) {
         const span = document.createElement("span");
-        span.textContent = text;
         if (desc) span.title = desc;
         span.style.color = "#aaa";
         span.style.fontSize = "12px";
         span.style.fontWeight = "bold";
         span.style.userSelect = "none";
         span.style.whiteSpace = "nowrap";
+        span.style.display = "inline-flex";
+        span.style.alignItems = "center";
+        span.style.gap = "4px";
+
+        const labelText = document.createElement("span");
+        labelText.textContent = text;
+        span.appendChild(labelText);
+
+        if (selfFallback) {
+            const selfIcon = document.createElement("img");
+            selfIcon.src = "engine/editor/ui/icons/self.svg";
+            selfIcon.alt = "Self";
+            selfIcon.title = "If no target is defined, the logic owner (self) is used.";
+            selfIcon.style.width = "12px";
+            selfIcon.style.height = "12px";
+            selfIcon.style.flex = "0 0 12px";
+            selfIcon.style.opacity = "0.78";
+            selfIcon.style.filter = "invert(1)";
+            selfIcon.style.pointerEvents = "auto";
+            span.appendChild(selfIcon);
+        }
         return span;
     },
 
@@ -7220,7 +7274,7 @@ const LogicUI = {
         headerRow.style.justifyContent = "space-between";
         headerRow.style.gap = "6px";
         if (!port.hideLabel) {
-            const headerLabel = this.createLabel(port.label || port.id, port.description);
+            const headerLabel = this.createLabel(port.label || port.id, port.description, port.selfFallback);
             headerLabel.style.flex = "1 1 auto";
             headerLabel.style.minWidth = "0";
             headerLabel.style.overflow = "hidden";

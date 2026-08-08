@@ -74,6 +74,27 @@ test('LogicRunner creates and clones dictionary global variables', async () => {
     assert.notEqual(globalVars[0].value, source);
 });
 
+test('LogicRunner converts typed text fields before variable operations', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const globalVars = [
+        { name: 'speed', type: 'Float', value: 0.5 },
+        { name: 'count', type: 'Int', value: 5 },
+        { name: 'label', type: 'String', value: 'Score: ' }
+    ];
+    const runner = new LogicRunner({
+        _getCurrentGlobalLogicVariables() {
+            return globalVars;
+        }
+    });
+
+    assert.equal(runner._setGlobalVariableValue('speed', '0.1', 'Add'), true);
+    assert.equal(globalVars[0].value, 0.6);
+    assert.equal(runner._applyLogicVariableOperation(globalVars[1], '2', 'Multiply'), true);
+    assert.equal(globalVars[1].value, 10);
+    assert.equal(runner._applyLogicVariableOperation(globalVars[2], 25, 'Add'), true);
+    assert.equal(globalVars[2].value, 'Score: 25');
+});
+
 test('LogicRunner preserves extended global variable types and coerces colors', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const runner = new LogicRunner({});

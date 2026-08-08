@@ -307,6 +307,8 @@ test('object and widget inspectors expose function and execution pickers for Jav
     ]);
 
     assert.match(objectInspector, /go-script-function-picker/);
+    assert.match(objectInspector, /onchange="uiToggleScript\('\$\{obj\.uuid\}', '\$\{script\.path\.replace/);
+    assert.match(objectInspector, /\$\{scriptIndex\}\)"/);
     assert.match(objectInspector, /SCRIPT_EXECUTION_MODES\.START/);
     assert.match(objectInspector, /SCRIPT_EXECUTION_MODES\.UPDATE/);
     assert.match(widgetInspector, /SCRIPT_EXECUTION_MODES\.ON_CLICK/);
