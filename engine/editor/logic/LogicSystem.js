@@ -489,12 +489,6 @@ export class LogicSystem {
         return 220;
     }
 
-    _getNodeWidth(node) {
-        if (this._isFrameNode(node)) return this._getFrameWidth(node);
-        if (this._isRerouteNode(node)) return 32;
-        return 180;
-    }
-
     _getNodeHeight(node) {
         if (this._isFrameNode(node)) return this._getFrameHeight(node);
         if (this._isRerouteNode(node)) return 32;
@@ -3386,6 +3380,8 @@ export class LogicSystem {
     }
 
     _getNodeWidth(node = null, config = null) {
+        if (this._isFrameNode(node)) return this._getFrameWidth(node);
+        if (this._isRerouteNode(node)) return 32;
         const sourceConfig = config || (node ? (this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type)) : null);
         const width = Number(sourceConfig && sourceConfig.width);
         return Number.isFinite(width) && width >= 180 ? width : 180;
