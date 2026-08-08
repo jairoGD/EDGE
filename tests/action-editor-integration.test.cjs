@@ -264,7 +264,8 @@ test('Action Editor keeps animated widget values in the live widget state', () =
 test('Action Editor provides Play and Loop timeline playback', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
-    assert.match(panel, /createButton\('Play', 'Play the action from the current frame'\)/);
+    assert.match(panel, /createButton\('Play', 'Play the action from the current frame \(Alt\+A\)'\)/);
+    assert.match(panel, /Stop action playback \(Alt\+A\)/);
     assert.match(panel, /loopLabel\.append\(loopInput, 'Loop'\)/);
     assert.match(panel, /loopInput\.checked = true/);
     assert.match(panel, /window\.requestAnimationFrame\(playbackTick\)/);

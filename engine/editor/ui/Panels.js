@@ -3,7 +3,7 @@ import { LogicSystem } from '../logic/LogicSystem.js?v=145';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=134';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=6';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
-import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=22';
+import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=23';
 import {
     editorConsoleEntryMatchesFilter,
     getEditorConsoleAutoClearOnPlay,

@@ -16,6 +16,10 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
             calls.push(['getWidgetVariable', ref, variableName, fallback]);
             return 69;
         },
+        playAction(ref, actionName, speed, loop, interruptMode, blendIn, blendOut, influence, mode) {
+            calls.push(['playAction', ref, actionName, speed, loop, interruptMode, blendIn, blendOut, influence, mode]);
+            return true;
+        },
         System: {
             sendWidgetMessage(widget, messageName, content, options) {
                 calls.push(['sendWidgetMessage', widget, messageName, content, options]);
@@ -28,11 +32,13 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
     assert.equal(gui.widgetClicked('btn_pause', 'hold'), true);
     assert.equal(gui.setWidgetText('status', 'Paused'), true);
     assert.equal(gui.getWidgetVariable('btn_pause', 'newVar', 0), 69);
+    assert.equal(gui.playAction('score3', 'scoreAction', 1, true, 'Instant'), true);
     assert.deepEqual(gui.sendWidgetMessage('btn_pause', 'PauseChanged', { open: true }), { success: true, count: 1, payloads: [] });
     assert.deepEqual(calls, [
         ['widgetClicked', 'btn_pause', 'hold'],
         ['setWidgetText', 'status', 'Paused'],
         ['getWidgetVariable', 'btn_pause', 'newVar', 0],
+        ['playAction', 'score3', 'scoreAction', 1, true, 'Instant', undefined, undefined, undefined, undefined],
         ['sendWidgetMessage', 'btn_pause', 'PauseChanged', { open: true }, {}]
     ]);
 });

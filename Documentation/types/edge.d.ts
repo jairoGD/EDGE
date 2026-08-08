@@ -720,6 +720,12 @@ interface LogicAPI {
   setInterfaceVisible(ref: EdgeInterfaceRef, visible: boolean): boolean;
   /** Gets a GUI widget by id, name, or widget reference. */
   getWidget(ref: EdgeWidgetRef): EdgeWidget | null;
+  /**
+   * Plays a .action on a widget. The arguments match EdgeGameObject.playAction().
+   * @example
+   * gui.playAction('score3', 'scoreAction', 1, true, 'Instant');
+   */
+  playAction(ref: EdgeWidgetRef, actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): boolean;
   /** Lists widgets in one interface, or every interface when interfaceRef is omitted. */
   getWidgetList(interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): EdgeWidget[];
   /** Counts widgets using the same filters as getWidgetList(). */
@@ -940,7 +946,7 @@ interface LogicAPI {
  */
 type GuiAPI = Pick<LogicAPI,
   | 'getInterface' | 'getInterfaceList' | 'getInterfaceCount' | 'isInterfaceVisible' | 'setInterfaceVisible'
-  | 'getWidget' | 'getWidgetList' | 'getWidgetCount' | 'getWidgetByIndex' | 'getWidgetByName' | 'getWidgetsByType' | 'getWidgetType' | 'isWidgetType'
+  | 'getWidget' | 'getWidgetList' | 'getWidgetCount' | 'getWidgetByIndex' | 'getWidgetByName' | 'getWidgetsByType' | 'getWidgetType' | 'isWidgetType' | 'playAction'
   | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
@@ -1564,6 +1570,12 @@ interface EdgeWidget {
   setAppearance(propertyPath: string, value: any): boolean;
   getTextureLayers(propertyPath?: string): EdgeWidgetTextureLayerCollection;
   getTextureLayer(propertyPath?: string, layerIndex?: number): EdgeWidgetTextureLayer | null;
+  /**
+   * Plays a .action on this widget using the same call shape as game objects.
+   * @example
+   * gui.getWidget('score3')?.playAction('scoreAction', 1, true, 'Instant');
+   */
+  playAction(actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): boolean;
   [key: string]: any;
 }
 

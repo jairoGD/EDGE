@@ -5,7 +5,7 @@ import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
 import { CharacterAPI } from './CharacterAPI.js?v=6';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { GuiAPI } from './GuiAPI.js?v=4';
+import { GuiAPI } from './GuiAPI.js?v=5';
 
 export class LogicAPI {
     constructor(engine) {
@@ -432,6 +432,12 @@ export class LogicAPI {
 
     getWidget(ref) {
         return this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null;
+    }
+
+    playAction(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1, playbackMode = 'Replace') {
+        return this.engine.guiManager
+            ? this.engine.guiManager.playWidgetAction(ref, actionName, speed, loop, interruptMode, blendIn, blendOut, influence, playbackMode)
+            : false;
     }
 
     getInterface(ref) {

@@ -7358,8 +7358,8 @@ export class GUIManager {
         widgetRef.getTextureLayer = (propertyPath = 'backgroundColor', layerIndex = 0) => (
             this.createWidgetTextureLayerCollectionRef(widgetRef, propertyPath).get(layerIndex)
         );
-        widgetRef.playAction = (actionName, speed = 1, loop = true, interruptMode = 'Smooth') => (
-            this.playWidgetAction(widgetRef, actionName, speed, loop, interruptMode)
+        widgetRef.playAction = (actionName, speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1, playbackMode = 'Replace') => (
+            this.playWidgetAction(widgetRef, actionName, speed, loop, interruptMode, blendIn, blendOut, influence, playbackMode)
         );
         widgetRef.getActionStatus = (actionName = '') => this.getWidgetActionStatus(widgetRef, actionName);
         widgetRef.stopAction = (actionName = '') => this.stopWidgetAction(widgetRef, actionName);
@@ -8640,7 +8640,7 @@ export class GUIManager {
         return player;
     }
 
-    playWidgetAction(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth') {
+    playWidgetAction(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1, playbackMode = 'Replace') {
         const target = this.resolveWidgetHierarchyTarget(ref);
         const normalizedName = this.normalizeWidgetActionName(actionName);
         const key = this.getWidgetActionPlayerKey(ref);

@@ -258,7 +258,7 @@ export function createActionEditorPanelContent(panel) {
     [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton].forEach((item) => editMenu.addItem(item));
     const cleanRepeatedButton = createButton('Clean Repeated', 'Remove consecutive duplicate keyframes from selected channels');
     const insertKeyButton = createButton('Insert Key', 'Insert or replace a keyframe from the selected target channels (I)');
-    const playButton = createButton('Play', 'Play the action from the current frame');
+    const playButton = createButton('Play', 'Play the action from the current frame (Alt+A)');
     const loopLabel = document.createElement('label');
     loopLabel.className = 'action-editor-field';
     const loopInput = document.createElement('input');
@@ -782,7 +782,7 @@ export function createActionEditorPanelContent(panel) {
 
     function updatePlaybackControls() {
         playButton.textContent = isPlaying ? 'Stop' : 'Play';
-        playButton.title = isPlaying ? 'Stop action playback' : 'Play the action from the current frame';
+        playButton.title = isPlaying ? 'Stop action playback (Alt+A)' : 'Play the action from the current frame (Alt+A)';
         playButton.classList.toggle('is-active', isPlaying);
     }
 
