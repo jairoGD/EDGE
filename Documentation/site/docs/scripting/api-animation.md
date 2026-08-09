@@ -63,7 +63,7 @@ Meaning:
 
 - `Smooth`: old replace action exits with its own `blendOut`.
 - `Responsive`: old replace action exits using incoming `blendIn`.
-- `Instant`: old replace action is cut immediately.
+- `Instant`: old replace action is cut immediately, active fades are cancelled, incoming `blendIn` is ignored, and the new pose is sampled in the same frame.
 
 ## 1. Play Actions
 
@@ -78,7 +78,7 @@ Parameters:
 - `speed`: playback speed.
 - `loop`: loop enabled or not.
 - `interruptMode`: transition policy (`Smooth`, `Responsive`, `Instant`).
-- `blendIn`: fade-in time in seconds.
+- `blendIn`: fade-in time in seconds. Ignored when `interruptMode` is `Instant`.
 - `blendOut`: fade-out time in seconds (used when action exits).
 - `influence`: weight/intensity (`0..1`).
 - `mode`: playback mode (`Replace`, `Overlay`, `Additive`).
@@ -96,7 +96,7 @@ const player = logic.getObject('Player');
 if (!player) return;
 
 player.playAction('player_run', 1.0, true, 'Smooth', 0.12, 0.12, 1.0, 'Replace');
-player.playAction('player_attack', 1.0, false, 'Instant', 0.05, 0.08, 1.0, 'Overlay');
+player.playAction('player_attack', 1.0, false, 'Instant', 0, 0.08, 1.0, 'Overlay');
 ```
 
 ## 2. Query Current Action
@@ -197,7 +197,7 @@ if (moving) {
 const enemy = logic.getObject('Enemy');
 if (!enemy) return;
 
-enemy.playAction('enemy_hit', 1.0, false, 'Instant', 0.05, 0.08, 1.0, 'Overlay');
+enemy.playAction('enemy_hit', 1.0, false, 'Instant', 0, 0.08, 1.0, 'Overlay');
 ```
 
 ### Additive recoil layer
@@ -206,7 +206,7 @@ enemy.playAction('enemy_hit', 1.0, false, 'Instant', 0.05, 0.08, 1.0, 'Overlay')
 const player = logic.getObject('Player');
 if (!player) return;
 
-player.playAction('player_recoil', 1.0, false, 'Instant', 0.03, 0.08, 0.6, 'Additive');
+player.playAction('player_recoil', 1.0, false, 'Instant', 0, 0.08, 0.6, 'Additive');
 ```
 
 ### Temporary slow motion on one action

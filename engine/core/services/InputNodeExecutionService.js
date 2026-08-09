@@ -212,20 +212,35 @@ export class InputNodeExecutionService {
 
         const stateKey = '_mouseLookState';
         const currentTargetId = `${this._getTargetId(pivotObject)}::${this._getTargetId(cameraObject)}`;
+        const startAngleIsSequence = Array.isArray(startAngle);
+        const startAngleValues = startAngle && typeof startAngle === 'object'
+            ? [
+                Number(startAngleIsSequence ? startAngle[0] : startAngle.x),
+                Number(startAngleIsSequence ? startAngle[1] : startAngle.y),
+                Number(startAngleIsSequence ? startAngle[2] : startAngle.z)
+            ]
+            : [];
+        const hasStartAngle = startAngleValues.some((value) => Number.isFinite(value));
+        const startAngleSignature = hasStartAngle
+            ? startAngleValues.map((value) => Number.isFinite(value) ? value : '').join('|')
+            : '';
         let state = data[stateKey];
-        if (!state || typeof state !== 'object' || state.targetId !== currentTargetId || resetRequested) {
+        const startAngleChanged = !!startAngleSignature && state?.startAngleSignature !== startAngleSignature;
+        if (!state || typeof state !== 'object' || state.targetId !== currentTargetId || resetRequested || startAngleChanged) {
             const yawSource = pivotMesh || cameraMesh;
             const pitchSource = (pivotMesh && cameraMesh && pivotMesh !== cameraMesh) ? cameraMesh : (targetMesh || cameraMesh);
             const initialPitch = this._coerceNumber(pitchSource && pitchSource.rotation && pitchSource.rotation.x, 0);
             const initialYaw = this._coerceNumber(yawSource && yawSource.rotation && yawSource.rotation.y, 0);
-            const configuredPitch = startAngle && typeof startAngle === 'object' ? Number(startAngle.x) : NaN;
-            const configuredYaw = startAngle && typeof startAngle === 'object' ? Number(startAngle.y) : NaN;
-            const configuredRoll = startAngle && typeof startAngle === 'object' ? Number(startAngle.z) : NaN;
+            const degreesToRadians = Math.PI / 180;
+            const configuredPitchDegrees = startAngleValues[0];
+            const configuredYawDegrees = startAngleValues[1];
+            const configuredRollDegrees = startAngleValues[2];
             state = {
                 targetId: currentTargetId,
-                yaw: Number.isFinite(configuredYaw) ? configuredYaw : initialYaw,
-                pitch: Number.isFinite(configuredPitch) ? configuredPitch : initialPitch,
-                roll: Number.isFinite(configuredRoll) ? configuredRoll : 0
+                yaw: Number.isFinite(configuredYawDegrees) ? configuredYawDegrees * degreesToRadians : initialYaw,
+                pitch: Number.isFinite(configuredPitchDegrees) ? configuredPitchDegrees * degreesToRadians : initialPitch,
+                roll: Number.isFinite(configuredRollDegrees) ? configuredRollDegrees * degreesToRadians : 0,
+                startAngleSignature
             };
             data[stateKey] = state;
         }

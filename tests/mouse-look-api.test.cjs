@@ -87,27 +87,25 @@ test('Mouse Look applies startAngle once and preserves it as controller state', 
     const options = {
         mouseEnabled: false,
         stickEnabled: false,
-        startAngle: { x: 0.25, y: 0.5, z: 0.75 }
+        startAngle: [45, 90, 15]
     };
 
-    const first = service.applyMouseLook(pivot, null, options, state, null);
-    const second = service.applyMouseLook(pivot, null, {
-        ...options,
-        startAngle: { x: 1, y: 1, z: 1 }
+    service.applyMouseLook(pivot, null, {
+        mouseEnabled: false,
+        stickEnabled: false
     }, state, null);
+    const first = service.applyMouseLook(pivot, null, options, state, null);
+    const second = service.applyMouseLook(pivot, null, options, state, null);
 
-    assert.deepEqual(
-        { pitch: first.pitch, yaw: first.yaw, roll: first.roll },
-        { pitch: 0.25, yaw: 0.5, roll: 0.75 }
-    );
-    assert.deepEqual(
-        { pitch: second.pitch, yaw: second.yaw, roll: second.roll },
-        { pitch: 0.25, yaw: 0.5, roll: 0.75 }
-    );
-    assert.deepEqual(
-        { x: pivot.mesh.rotation.x, y: pivot.mesh.rotation.y, z: pivot.mesh.rotation.z },
-        { x: 0.25, y: 0.5, z: 0.75 }
-    );
+    assert.ok(Math.abs(first.pitch - Math.PI / 4) < 1e-10);
+    assert.ok(Math.abs(first.yaw - Math.PI / 2) < 1e-10);
+    assert.ok(Math.abs(first.roll - Math.PI / 12) < 1e-10);
+    assert.equal(second.pitch, first.pitch);
+    assert.equal(second.yaw, first.yaw);
+    assert.equal(second.roll, first.roll);
+    assert.equal(pivot.mesh.rotation.x, first.pitch);
+    assert.equal(pivot.mesh.rotation.y, first.yaw);
+    assert.equal(pivot.mesh.rotation.z, first.roll);
 });
 
 test('mouseLook is exposed in JS and Python stubs with explicit options and result', async () => {
@@ -119,10 +117,10 @@ test('mouseLook is exposed in JS and Python stubs with explicit options and resu
 
     assert.match(logicSource, /mouseLook\(pivot, options = \{\}\)/);
     assert.match(dts, /interface EdgeMouseLookOptions/);
-    assert.match(dts, /startAngle\?: EdgeVector3/);
+    assert.match(dts, /startAngle\?: \[number, number, number\] \| EdgeVector3/);
     assert.match(dts, /mouseLook\(root: EdgeTargetRef, options\?: EdgeMouseLookOptions\): EdgeMouseLookResult \| null/);
     assert.match(pyi, /class EdgeMouseLookOptions\(TypedDict, total=False\)/);
-    assert.match(pyi, /startAngle: EdgeVector3/);
+    assert.match(pyi, /startAngle: Union\[Tuple\[float, float, float\], EdgeVector3\]/);
     assert.match(pyi, /def mouseLook\(self, root: EdgeTargetRef, options: Optional\[EdgeMouseLookOptions\]/);
 });
 

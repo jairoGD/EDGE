@@ -9,6 +9,7 @@ import {
     upsertBonePhysicsSettings
 } from './BonePhysicsRuntime.js?v=1';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
+import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 
 export class GameObject extends SceneObject {
     constructor(name = 'GameObject', uuid = null) {
@@ -474,6 +475,15 @@ export class GameObject extends SceneObject {
     }
 
     async playAction(name, speed = 1.0, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace') {
+        const resolvedArguments = resolveActionPlaybackArguments(arguments);
+        name = resolvedArguments.actionName === undefined ? name : resolvedArguments.actionName;
+        speed = resolvedArguments.speed === undefined ? 1.0 : resolvedArguments.speed;
+        loop = resolvedArguments.loop === undefined ? true : resolvedArguments.loop;
+        interruptMode = resolvedArguments.interruptMode === undefined ? 'Smooth' : resolvedArguments.interruptMode;
+        blendIn = resolvedArguments.blendIn === undefined ? 0.2 : resolvedArguments.blendIn;
+        blendOut = resolvedArguments.blendOut === undefined ? 0.2 : resolvedArguments.blendOut;
+        influence = resolvedArguments.influence === undefined ? 1.0 : resolvedArguments.influence;
+        playbackMode = resolvedArguments.playbackMode === undefined ? 'Replace' : resolvedArguments.playbackMode;
         const resolvedName = String(name || '').trim();
         if (!resolvedName) return null;
 
@@ -597,6 +607,28 @@ export class GameObject extends SceneObject {
         );
     }
 
+    _stopCompetingReplaceActionsInstantly(keepActionName) {
+        let stoppedCount = 0;
+        Object.keys(this.actions || {}).forEach((actionName) => {
+            if (actionName === keepActionName) return;
+            const action = this.actions[actionName];
+            if (!action) return;
+            const runtime = this._getOrCreateActionRuntime(actionName);
+            if (runtime && runtime.mode === 'overlay') return;
+            if (!this._isActionAffectingPose(action, runtime)) return;
+
+            if (typeof action.stopFading === 'function') action.stopFading();
+            if (typeof action.stop === 'function') action.stop();
+            if (runtime) {
+                runtime.exiting = false;
+                runtime.holdLastFrame = false;
+                runtime.lastRequestedFrame = -1;
+            }
+            stoppedCount += 1;
+        });
+        return stoppedCount;
+    }
+
     _applyActionIntent(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence, finalPlaybackMode, finalInterruptMode, blendMode, frameSerial = null) {
         const resolvedFrame = this._ensureActionFrameContext(frameSerial);
         const action = this.actions[name];
@@ -613,12 +645,17 @@ export class GameObject extends SceneObject {
         const wasExiting = !!runtime.exiting;
         const wasRunning = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
         const isWeightFading = action._weightInterpolant !== null;
+        const isInstant = finalInterruptMode === 'instant';
+        const effectiveBlendIn = isInstant ? 0 : finalBlendIn;
+        const stoppedCompetingActions = isInstant && finalPlaybackMode === 'replace'
+            ? this._stopCompetingReplaceActionsInstantly(name)
+            : 0;
 
         runtime.lastRequestedFrame = resolvedFrame;
         runtime.exiting = false;
         runtime.holdLastFrame = false;
         runtime.blendOut = finalBlendOut;
-        runtime.blendIn = finalBlendIn;
+        runtime.blendIn = effectiveBlendIn;
         runtime.influence = finalInfluence;
         runtime.mode = finalPlaybackMode;
         runtime.interruptMode = finalInterruptMode;
@@ -629,7 +666,7 @@ export class GameObject extends SceneObject {
         action.clampWhenFinished = (wrapMode === THREE.LoopOnce);
         action.setEffectiveTimeScale(finalSpeed);
 
-        if (wasExiting && typeof action.stopFading === 'function') {
+        if ((wasExiting || isInstant) && typeof action.stopFading === 'function') {
             action.stopFading();
         }
 
@@ -637,22 +674,31 @@ export class GameObject extends SceneObject {
             action.reset();
             action.setEffectiveWeight(finalInfluence);
             action.play();
-            if (finalBlendIn > 0 && typeof action.fadeIn === 'function') {
-                action.fadeIn(finalBlendIn);
+            if (effectiveBlendIn > 0 && typeof action.fadeIn === 'function') {
+                action.fadeIn(effectiveBlendIn);
             }
         } else if (wasExiting) {
             action.setEffectiveWeight(finalInfluence);
-            if (finalBlendIn > 0 && typeof action.fadeIn === 'function') {
-                action.fadeIn(finalBlendIn);
+            if (effectiveBlendIn > 0 && typeof action.fadeIn === 'function') {
+                action.fadeIn(effectiveBlendIn);
             }
         } else {
-            if (!isWeightFading) {
+            if (isInstant || !isWeightFading) {
                 const currentWeight = this._readActionEffectiveWeight(action);
                 if (Math.abs(currentWeight - finalInfluence) > 1e-3) {
                     action.setEffectiveWeight(finalInfluence);
                 }
             }
             if (!action.isRunning()) action.play();
+        }
+
+        if (
+            isInstant
+            && (stoppedCompetingActions > 0 || !wasRunning || wasExiting || isWeightFading)
+            && this.mixer
+            && typeof this.mixer.update === 'function'
+        ) {
+            this.mixer.update(0);
         }
 
         this._refreshActiveAction();

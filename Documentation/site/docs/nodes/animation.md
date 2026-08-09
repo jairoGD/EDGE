@@ -41,7 +41,7 @@ Parameters:
 - `Blend In` (id: `blendIn`, type: `float`) (default: `0.2`; min: `0`; max: `10`; step: `0.05`)
 - `Blend Out` (id: `blendOut`, type: `float`) (default: `0.2`; min: `0`; max: `10`; step: `0.05`)
 - `Mode` (id: `mode`, type: `select`) (default: `Replace`; options: `Replace`, `Overlay`, `Additive`)
-- `Instant Interrupt` (id: `interruptMode`, type: `toggle`) (default: `false`) - When enabled, the previous replace action is cut immediately. The new action still respects its Blend In.
+- `Instant Interrupt` (id: `interruptMode`, type: `toggle`) (default: `false`) - Cuts the previous Replace action immediately, cancels active fades, ignores Blend In, and samples the new pose in the same frame.
 - `Influence` (id: `influence`, type: `float`) (default: `1`; min: `0`; max: `1`; step: `0.01`)
 
 Data outputs:

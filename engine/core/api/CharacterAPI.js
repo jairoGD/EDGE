@@ -166,6 +166,23 @@ export class CharacterAPI {
         return this.controller(targetReference, options);
     }
 
+    _resetPlayerCameraStates() {
+        const objects = this.engine && typeof this.engine.getAllGameObjects === 'function'
+            ? this.engine.getAllGameObjects({ includeRemoved: true })
+            : (Array.isArray(this.engine?.gameObjects) ? this.engine.gameObjects : []);
+        let resetCount = 0;
+        objects.forEach((gameObject) => {
+            if (!gameObject || !Object.prototype.hasOwnProperty.call(gameObject, '_camState')) return;
+            delete gameObject._camState;
+            resetCount += 1;
+        });
+        if (this.engine?._apiCameraProxy && Object.prototype.hasOwnProperty.call(this.engine._apiCameraProxy, '_camState')) {
+            delete this.engine._apiCameraProxy._camState;
+            resetCount += 1;
+        }
+        return resetCount;
+    }
+
     playerCamera(cameraReference, playerReference, options = {}) {
         const opts = options && typeof options === 'object' ? options : {};
         const rawCamGo = this._resolveTarget(cameraReference) || cameraReference;
@@ -199,8 +216,22 @@ export class CharacterAPI {
 
         const rawPos = playerGo.mesh.position;
         const pPos = new THREE.Vector3(rawPos.x, rawPos.y + yOffset, rawPos.z);
+        const startAngle = opts.startAngle && typeof opts.startAngle === 'object' ? opts.startAngle : null;
+        const startAngleIsSequence = Array.isArray(startAngle);
+        const startAngleValues = startAngle
+            ? [
+                Number(startAngleIsSequence ? startAngle[0] : startAngle.x),
+                Number(startAngleIsSequence ? startAngle[1] : startAngle.y),
+                Number(startAngleIsSequence ? startAngle[2] : startAngle.z)
+            ]
+            : [];
+        const hasStartAngle = startAngleValues.some((value) => Number.isFinite(value));
+        const startAngleSignature = hasStartAngle
+            ? startAngleValues.map((value) => Number.isFinite(value) ? value : '').join('|')
+            : '';
+        const startAngleChanged = !!startAngleSignature && camGo._camState?.startAngleSignature !== startAngleSignature;
 
-        if (!camGo._camState) {
+        if (!camGo._camState || startAngleChanged) {
             const cPos = camGo.mesh.position;
             const dx = cPos.x - pPos.x;
             const dy = cPos.y - pPos.y;
@@ -208,15 +239,16 @@ export class CharacterAPI {
             const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 5.0;
             const inferredPitch = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
             const inferredYaw = Math.atan2(dx, dz);
-            const startAngle = opts.startAngle && typeof opts.startAngle === 'object' ? opts.startAngle : null;
-            const startPitch = startAngle ? Number(startAngle.x) : NaN;
-            const startYaw = startAngle ? Number(startAngle.y) : NaN;
-            const startRoll = startAngle ? Number(startAngle.z) : NaN;
+            const degreesToRadians = Math.PI / 180;
+            const startPitchDegrees = startAngleValues[0];
+            const startYawDegrees = startAngleValues[1];
+            const startRollDegrees = startAngleValues[2];
             camGo._camState = {
-                yaw: Number.isFinite(startYaw) ? startYaw : inferredYaw,
-                pitch: Number.isFinite(startPitch) ? startPitch : inferredPitch,
-                roll: Number.isFinite(startRoll) ? startRoll : 0,
-                distance: dist
+                yaw: Number.isFinite(startYawDegrees) ? startYawDegrees * degreesToRadians : inferredYaw,
+                pitch: Number.isFinite(startPitchDegrees) ? startPitchDegrees * degreesToRadians : inferredPitch,
+                roll: Number.isFinite(startRollDegrees) ? startRollDegrees * degreesToRadians : 0,
+                distance: dist,
+                startAngleSignature
             };
         }
 

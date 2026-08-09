@@ -3,10 +3,11 @@ import { ObjectAPI } from './ObjectAPI.js?v=15';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
-import { CharacterAPI } from './CharacterAPI.js?v=8';
+import { CharacterAPI } from './CharacterAPI.js?v=10';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
 import { GuiAPI } from './GuiAPI.js?v=5';
-import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=8';
+import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=10';
+import { resolveActionPlaybackArguments } from '../ActionPlaybackArguments.js?v=1';
 
 export class LogicAPI {
     constructor(engine) {
@@ -419,6 +420,11 @@ export class LogicAPI {
         return this._character.playerCamera(camera, player, options);
     }
 
+    _resetCameraControllerStates() {
+        this._mouseLookStates.clear();
+        this._character._resetPlayerCameraStates();
+    }
+
     mouseLook(pivot, options = {}) {
         let pivotReference = pivot == null ? this.getOwner() : pivot;
         let resolvedOptions = options;
@@ -500,6 +506,16 @@ export class LogicAPI {
     }
 
     playAction(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1, playbackMode = 'Replace') {
+        const resolvedArguments = resolveActionPlaybackArguments(arguments, ['ref']);
+        ref = resolvedArguments.ref === undefined ? ref : resolvedArguments.ref;
+        actionName = resolvedArguments.actionName === undefined ? '' : resolvedArguments.actionName;
+        speed = resolvedArguments.speed === undefined ? 1 : resolvedArguments.speed;
+        loop = resolvedArguments.loop === undefined ? true : resolvedArguments.loop;
+        interruptMode = resolvedArguments.interruptMode === undefined ? 'Smooth' : resolvedArguments.interruptMode;
+        blendIn = resolvedArguments.blendIn === undefined ? 0.2 : resolvedArguments.blendIn;
+        blendOut = resolvedArguments.blendOut === undefined ? 0.2 : resolvedArguments.blendOut;
+        influence = resolvedArguments.influence === undefined ? 1 : resolvedArguments.influence;
+        playbackMode = resolvedArguments.playbackMode === undefined ? 'Replace' : resolvedArguments.playbackMode;
         return this.engine.guiManager
             ? this.engine.guiManager.playWidgetAction(ref, actionName, speed, loop, interruptMode, blendIn, blendOut, influence, playbackMode)
             : false;

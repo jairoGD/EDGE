@@ -32,6 +32,7 @@ import {
     hasActionCurveHandles,
     getActionCurveControlPoint
 } from '../shared/ActionCurveHandles.js?v=1';
+import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -7358,9 +7359,7 @@ export class GUIManager {
         widgetRef.getTextureLayer = (propertyPath = 'backgroundColor', layerIndex = 0) => (
             this.createWidgetTextureLayerCollectionRef(widgetRef, propertyPath).get(layerIndex)
         );
-        widgetRef.playAction = (actionName, speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1, playbackMode = 'Replace') => (
-            this.playWidgetAction(widgetRef, actionName, speed, loop, interruptMode, blendIn, blendOut, influence, playbackMode)
-        );
+        widgetRef.playAction = (...args) => this.playWidgetAction(widgetRef, ...args);
         widgetRef.getActionStatus = (actionName = '') => this.getWidgetActionStatus(widgetRef, actionName);
         widgetRef.stopAction = (actionName = '') => this.stopWidgetAction(widgetRef, actionName);
         return widgetRef;
@@ -8643,6 +8642,16 @@ export class GUIManager {
     }
 
     playWidgetAction(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1, playbackMode = 'Replace') {
+        const resolvedArguments = resolveActionPlaybackArguments(arguments, ['ref']);
+        ref = resolvedArguments.ref === undefined ? ref : resolvedArguments.ref;
+        actionName = resolvedArguments.actionName === undefined ? '' : resolvedArguments.actionName;
+        speed = resolvedArguments.speed === undefined ? 1 : resolvedArguments.speed;
+        loop = resolvedArguments.loop === undefined ? true : resolvedArguments.loop;
+        interruptMode = resolvedArguments.interruptMode === undefined ? 'Smooth' : resolvedArguments.interruptMode;
+        blendIn = resolvedArguments.blendIn === undefined ? 0.2 : resolvedArguments.blendIn;
+        blendOut = resolvedArguments.blendOut === undefined ? 0.2 : resolvedArguments.blendOut;
+        influence = resolvedArguments.influence === undefined ? 1 : resolvedArguments.influence;
+        playbackMode = resolvedArguments.playbackMode === undefined ? 'Replace' : resolvedArguments.playbackMode;
         const target = this.resolveWidgetHierarchyTarget(ref);
         const normalizedName = this.normalizeWidgetActionName(actionName);
         const key = this.getWidgetActionPlayerKey(ref);

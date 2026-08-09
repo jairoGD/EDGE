@@ -1,3 +1,25 @@
+const KEYBOARD_KEY_ALIASES = Object.freeze({
+    space: ' ',
+    spacebar: ' ',
+    esc: 'escape',
+    ctrl: 'control',
+    ctl: 'control',
+    return: 'enter',
+    del: 'delete',
+    ins: 'insert',
+    pgup: 'pageup',
+    pgdn: 'pagedown',
+    left: 'arrowleft',
+    right: 'arrowright',
+    up: 'arrowup',
+    down: 'arrowdown',
+    cmd: 'meta',
+    command: 'meta',
+    win: 'meta',
+    windows: 'meta',
+    super: 'meta'
+});
+
 export class InputSystem {
     constructor(canvas) {
         this.canvas = canvas;
@@ -113,16 +135,16 @@ export class InputSystem {
         };
     }
 
-    keyDown(key) {
-        return !!this.keys.get(String(key || '').toLowerCase());
+    keyboardDown(key) {
+        return !!this.keys.get(this._normalizeKeyboardKeyName(key));
     }
 
-    keyPressed(key) {
-        return this.keysPressed.has(String(key || '').toLowerCase());
+    keyboardPressed(key) {
+        return this.keysPressed.has(this._normalizeKeyboardKeyName(key));
     }
 
-    keyReleased(key) {
-        return this.keysReleased.has(String(key || '').toLowerCase());
+    keyboardReleased(key) {
+        return this.keysReleased.has(this._normalizeKeyboardKeyName(key));
     }
 
     mouseDown(button = 0) {
@@ -175,8 +197,14 @@ export class InputSystem {
 
     // --- INTERNAL HELPERS ---
 
+    _normalizeKeyboardKeyName(key) {
+        if (key === ' ') return ' ';
+        const normalized = String(key ?? '').trim().toLowerCase();
+        return KEYBOARD_KEY_ALIASES[normalized] ?? normalized;
+    }
+
     _isBindingActive(b) {
-        if (b.type === 'key') return !!this.keys.get(b.value.toLowerCase());
+        if (b.type === 'key') return !!this.keys.get(this._normalizeKeyboardKeyName(b.value));
         if (b.type === 'mouse') return !!this.mouse.buttons.get(parseInt(b.value));
         if (b.type === 'gamepad-button') return this._getGamepadButtonState(b.value);
         if (b.type === 'gamepad-axis') {
@@ -187,7 +215,7 @@ export class InputSystem {
     }
 
     _isBindingJustPressed(b) {
-        if (b.type === 'key') return this.keysPressed.has(b.value.toLowerCase());
+        if (b.type === 'key') return this.keysPressed.has(this._normalizeKeyboardKeyName(b.value));
         if (b.type === 'mouse') return this.mouse.buttonsPressed.has(parseInt(b.value));
         if (b.type === 'gamepad-button') return this._getGamepadButtonState(b.value) && !this._getGamepadButtonState(b.value, true);
         if (b.type === 'gamepad-axis') {
@@ -200,7 +228,7 @@ export class InputSystem {
     }
 
     _isBindingJustReleased(b) {
-        if (b.type === 'key') return this.keysReleased.has(b.value.toLowerCase());
+        if (b.type === 'key') return this.keysReleased.has(this._normalizeKeyboardKeyName(b.value));
         if (b.type === 'mouse') return this.mouse.buttonsReleased.has(parseInt(b.value));
         if (b.type === 'gamepad-button') return !this._getGamepadButtonState(b.value) && this._getGamepadButtonState(b.value, true);
         if (b.type === 'gamepad-axis') {
@@ -379,7 +407,7 @@ export class InputSystem {
     _onKeyDown(e) {
         if (this._isEditableEventTarget(e.target)) return;
         if (e.repeat) return;
-        const key = e.key.toLowerCase();
+        const key = this._normalizeKeyboardKeyName(e.key);
         if (!this.keys.get(key)) {
             this.keys.set(key, true);
             this.keysPressed.add(key);
@@ -389,7 +417,7 @@ export class InputSystem {
 
     _onKeyUp(e) {
         if (this._isEditableEventTarget(e.target)) return;
-        const key = e.key.toLowerCase();
+        const key = this._normalizeKeyboardKeyName(e.key);
         this.keys.set(key, false);
         this.keysReleased.add(key);
     }

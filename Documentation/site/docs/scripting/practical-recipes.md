@@ -29,7 +29,7 @@ function update() {
     baseDist: 4.5,
     minDist: 2.0,
     maxDist: 8.0,
-    startAngle: { x: -0.2, y: Math.PI, z: 0 },
+    startAngle: [-15, 180, 0],
     invY: true,
     colTag: 'WorldCollision',
     collisionDistance: 0.2
@@ -102,7 +102,7 @@ if (State.isPaused == null) State.isPaused = false;
 
 function update() {
   // Raw keyboard fallback (no action mapping needed)
-  if (!input.keyPressed('escape')) return;
+  if (!input.keyboardPressed('escape')) return;
 
   State.isPaused = !State.isPaused;
   logic.System.setTimeScale(State.isPaused ? 0 : 1);
@@ -127,7 +127,7 @@ const SAVE_SLOT = 0;
 
 async function update() {
   // F5 = save, F9 = load (raw keyboard fallback)
-  if (input.keyPressed('f5')) {
+  if (input.keyboardPressed('f5')) {
     try {
       const result = await logic.saveGame(SAVE_FILE, SAVE_SLOT);
       console.log('Saved:', result);
@@ -136,7 +136,7 @@ async function update() {
     }
   }
 
-  if (input.keyPressed('f9')) {
+  if (input.keyboardPressed('f9')) {
     try {
       const result = await logic.loadGame(SAVE_FILE, SAVE_SLOT);
       console.log('Loaded:', result);
@@ -163,7 +163,7 @@ if (State.cooldown == null) State.cooldown = 0;
 function update() {
   State.cooldown = Math.max(0, State.cooldown - Time.deltaTime);
 
-  const firePressed = input.pressed('Fire') || input.keyPressed('j');
+  const firePressed = input.pressed('Fire') || input.keyboardPressed('j');
   if (!firePressed || State.cooldown > 0) return;
 
   const bullet = logic.spawnPrefab(PROJECTILE_PREFAB, {
@@ -235,7 +235,7 @@ function onMessage(payload) {
 
 - Recipes use existing runtime APIs exactly as implemented in the engine.
 - When a recipe uses object/interface/widget names, create those names exactly in your scene/project.
-- For input, recipes intentionally use both mapped actions (`input.axis`, `input.pressed`) and raw key fallback (`input.keyPressed`) so they work in clean projects too.
+- For input, recipes intentionally use both mapped actions (`input.axis`, `input.pressed`) and direct key fallback (`input.keyboardPressed`) so they work in clean projects too.
 - For non-click GUI event states (`hold`, `focus`, `blur`, `input`, `change`, `submit`), use `.logic` event nodes (`ON GUI CLICK`) instead of JS callback hooks.
 
 ## See Also

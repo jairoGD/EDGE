@@ -12,8 +12,8 @@ import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
-import { InputSystem } from './InputSystem.js?v=107'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=131';
+import { InputSystem } from './InputSystem.js?v=108'; // Mapping Input System
+import { GameObject } from './GameObject.js?v=133';
 import { Camera } from './Camera.js?v=113';
 import { DirectionalLight } from './DirectionalLight.js?v=112';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -22,16 +22,16 @@ import { SpotLight } from './SpotLight.js?v=112';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=28';
+import { LogicAPI } from './api/LogicAPI.js?v=31';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=250';
+import { LogicRunner } from './LogicRunner.js?v=252';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=129';
+import { GUIManager } from './GUIManager.js?v=130';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,
@@ -1175,6 +1175,7 @@ export class Engine {
         if (!this.isPlaying) {
             this._cancelSpawnPrefabWarmupTask();
             this._resetRuntimeGlobalScopeForPlay();
+            this.logic?._resetCameraControllerStates?.();
             if (this.guiManager && typeof this.guiManager.clearWidgetActionPlayers === 'function') {
                 this.guiManager.clearWidgetActionPlayers({ restore: true, render: false });
             }
@@ -1623,6 +1624,7 @@ export class Engine {
         this._cancelSpawnPrefabWarmupTask();
         this.runtimeLoadingScreen?.hide();
         this.isPlaying = false;
+        this.logic?._resetCameraControllerStates?.();
         this._resetRuntimeGlobalScopeForPlay();
         if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
             this.prefabSpawnUsageCount.clear();

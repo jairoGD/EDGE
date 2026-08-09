@@ -5,6 +5,79 @@ const { test } = require('./harness.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+async function loadGameObjectForAnimationTest() {
+    const [source, argumentSource] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/GameObject.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/ActionPlaybackArguments.js'), 'utf8')
+    ]);
+    const withoutImports = source.replace(/import\s+[\s\S]*?\s+from\s+['"][^'"]+['"]\s*;?/g, '');
+    const argumentHelpers = argumentSource.replace(/export\s+/g, '');
+    const stubs = `
+const THREE = {
+    LoopOnce: 'once',
+    LoopRepeat: 'repeat',
+    NormalAnimationBlendMode: 0,
+    AdditiveAnimationBlendMode: 1,
+    MathUtils: { clamp: (value, min, max) => Math.max(min, Math.min(max, value)) }
+};
+class SceneObject {}
+class BonePhysicsRuntime {}
+const findBonePhysicsSettings = () => null;
+const normalizeBonePhysicsSettingsList = () => [];
+const removeBonePhysicsSettings = () => false;
+const upsertBonePhysicsSettings = () => null;
+const applyActionCurveHandlesToClip = (_three, clip) => clip;
+`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${argumentHelpers}\n${withoutImports}`)}`);
+}
+
+function makeAction(label, events) {
+    let running = label === 'old';
+    let weight = running ? 1 : 0;
+    return {
+        enabled: running,
+        weight,
+        _weightInterpolant: null,
+        blendMode: 0,
+        isRunning: () => running,
+        getEffectiveWeight: () => weight,
+        setEffectiveWeight(value) {
+            weight = value;
+            this.weight = value;
+            events.push(`${label}:weight:${value}`);
+            return this;
+        },
+        setLoop() { return this; },
+        setEffectiveTimeScale() { return this; },
+        reset() {
+            events.push(`${label}:reset`);
+            return this;
+        },
+        play() {
+            running = true;
+            this.enabled = true;
+            events.push(`${label}:play`);
+            return this;
+        },
+        stopFading() {
+            events.push(`${label}:stopFading`);
+            return this;
+        },
+        fadeIn(duration) {
+            events.push(`${label}:fadeIn:${duration}`);
+            return this;
+        },
+        stop() {
+            running = false;
+            this.enabled = false;
+            weight = 0;
+            this.weight = 0;
+            events.push(`${label}:stop`);
+            return this;
+        }
+    };
+}
+
 test('playAction exposes interrupt mode as its fourth argument', async () => {
     const [gameObjectSource, guiManagerSource, guiApiSource, actionNodeSource, logicRunnerSource, javascriptStub, pythonStub] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/core/GameObject.js'), 'utf8'),
@@ -17,7 +90,7 @@ test('playAction exposes interrupt mode as its fourth argument', async () => {
     ]);
 
     assert.match(gameObjectSource, /async playAction\(name, speed = 1\.0, loop = true, interruptMode = 'Smooth', blendIn = 0\.2/);
-    assert.match(guiManagerSource, /widgetRef\.playAction = \(actionName, speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0\.2, blendOut = 0\.2, influence = 1, playbackMode = 'Replace'\)/);
+    assert.match(guiManagerSource, /widgetRef\.playAction = \(\.\.\.args\) => this\.playWidgetAction\(widgetRef, \.\.\.args\)/);
     assert.match(guiManagerSource, /playWidgetAction\(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0\.2, blendOut = 0\.2, influence = 1, playbackMode = 'Replace'\)/);
     assert.match(guiApiSource, /'isWidgetType', 'playAction'/);
     assert.match(actionNodeSource, /target\.playAction\(actionName, speed, loopEnabled, finalInterruptMode, blendIn, blendOut, influence, finalMode\)/);
@@ -29,4 +102,92 @@ test('playAction exposes interrupt mode as its fourth argument', async () => {
     assert.match(pythonStub, /EdgeActionInterruptMode = Literal\["Smooth", "Responsive", "Instant"\]/);
     assert.match(pythonStub, /def playAction\(self, actionName: str, speed: float = \.\.\., loop: bool = \.\.\., interruptMode: EdgeActionInterruptMode/);
     assert.match(pythonStub, /def playAction\(self, ref: EdgeWidgetRef, actionName: str, speed: float = \.\.\., loop: bool = \.\.\., interruptMode: EdgeActionInterruptMode/);
+});
+
+test('Instant replace cuts the previous action and samples the new pose immediately', async () => {
+    const { GameObject } = await loadGameObjectForAnimationTest();
+    const events = [];
+    const oldAction = makeAction('old', events);
+    const newAction = makeAction('new', events);
+    const object = Object.create(GameObject.prototype);
+    object.actions = { old: oldAction, next: newAction };
+    object._actionRuntime = new Map([
+        ['old', {
+            lastRequestedFrame: 0,
+            exiting: false,
+            blendOut: 0.2,
+            blendIn: 0.2,
+            influence: 1,
+            mode: 'replace',
+            interruptMode: 'smooth',
+            requestOrder: 0,
+            holdLastFrame: false
+        }]
+    ]);
+    object._actionRequestFrameSerial = 1;
+    object._actionRequestCount = 1;
+    object._heldAnimationPose = null;
+    object._heldAnimationPoseActionName = '';
+    object.mixer = {
+        update(delta) {
+            events.push(`mixer:update:${delta}`);
+        }
+    };
+
+    object._applyActionIntent('next', 'repeat', 1, 0.5, 0.5, 1, 'replace', 'instant', 0, 1);
+
+    assert.ok(events.indexOf('old:stop') < events.indexOf('new:play'));
+    assert.ok(events.indexOf('new:play') < events.indexOf('mixer:update:0'));
+    assert.equal(events.some((event) => event.startsWith('new:fadeIn:')), false);
+    assert.equal(oldAction.isRunning(), false);
+    assert.equal(newAction.isRunning(), true);
+    assert.equal(newAction.getEffectiveWeight(), 1);
+    assert.equal(object._actionRuntime.get('next').blendIn, 0);
+});
+
+test('Python keyword arguments reach the native playAction parameters', async () => {
+    const { GameObject } = await loadGameObjectForAnimationTest();
+    const events = [];
+    const oldAction = makeAction('old', events);
+    const newAction = makeAction('new', events);
+    const object = Object.create(GameObject.prototype);
+    object.actions = { old: oldAction, next: newAction };
+    object._loadingActions = new Set();
+    object._actionRuntime = new Map([
+        ['old', {
+            lastRequestedFrame: 0,
+            exiting: false,
+            blendOut: 0.2,
+            blendIn: 0.2,
+            influence: 1,
+            mode: 'replace',
+            interruptMode: 'smooth',
+            requestOrder: 0,
+            holdLastFrame: false
+        }]
+    ]);
+    object._actionRequestFrameSerial = 1;
+    object._actionRequestCount = 1;
+    object._heldAnimationPose = null;
+    object._heldAnimationPoseActionName = '';
+    object._ensureMixerEventHooks = () => {};
+    object.mixer = {
+        update(delta) {
+            events.push(`mixer:update:${delta}`);
+        }
+    };
+
+    await object.playAction('next', {
+        __kwargtrans__: null,
+        interruptMode: 'Instant',
+        blendIn: 0,
+        blendOut: 0,
+        mode: 'Replace'
+    });
+
+    assert.equal(oldAction.isRunning(), false);
+    assert.equal(newAction.isRunning(), true);
+    assert.equal(object._actionRuntime.get('next').interruptMode, 'instant');
+    assert.equal(object._actionRuntime.get('next').blendIn, 0);
+    assert.equal(events.some((event) => event.startsWith('new:fadeIn:')), false);
 });

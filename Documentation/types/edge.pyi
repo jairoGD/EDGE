@@ -145,8 +145,21 @@ EdgeColor = Union[
     Tuple[float, float, float],
     Tuple[float, float, float, float],
 ]
+# Instant cuts the previous Replace action, ignores blend-in, and samples the new pose immediately.
 EdgeActionInterruptMode = Literal["Smooth", "Responsive", "Instant"]
 EdgeActionPlaybackMode = Literal["Replace", "Overlay", "Additive"]
+EdgeKeyboardKey = Literal[
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    "Space", "Enter", "Tab", "Escape", "Backspace", "Delete", "Insert",
+    "Home", "End", "PageUp", "PageDown",
+    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+    "Shift", "Control", "Alt", "AltGraph", "Meta",
+    "CapsLock", "NumLock", "ScrollLock", "Pause", "PrintScreen", "ContextMenu",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+    "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
+]
 EdgeDisplayMode = Literal["windowed", "borderless", "fullscreen"]
 EdgeAxisName = Literal[
     "+X Axis", "-X Axis", "+Y Axis", "-Y Axis", "+Z Axis", "-Z Axis",
@@ -537,7 +550,12 @@ class EdgeGameObject(Protocol):
     def setMeshVertices(self, meshReference: EdgeMeshReference, vertices: Sequence[Union[EdgeVector3, Dict[str, float]]], options: Optional[EdgeMeshVertexWriteOptions] = ...) -> int: ...
     def replaceMesh(self, srcModelRef: str, srcMeshName: str, targetMeshName: str = ..., options: Optional[EdgeOptions] = ...) -> Any: ...
     def playAction(self, actionName: str, speed: float = ..., loop: bool = ..., interruptMode: EdgeActionInterruptMode = ..., blendIn: float = ..., blendOut: float = ..., influence: float = ..., mode: EdgeActionPlaybackMode = ...) -> Any:
-        """Play an action. Example: ``self.playAction("Player/attack", 1, False, "Instant")``"""
+        """Play an action.
+
+        ``Instant`` cuts the previous Replace action, cancels active fades, ignores
+        ``blendIn``, and samples the new pose in the same frame.
+        Example: ``self.playAction("Player/attack", 1, False, "Instant")``
+        """
         ...
     def stopAction(self, actionName: str = ..., fadeTime: float = ...) -> bool: ...
     def setActionSpeed(self, actionName: str = ..., speed: float = ...) -> bool: ...
@@ -927,7 +945,7 @@ class EdgePlayerCameraOptions(TypedDict, total=False):
     invY: bool
     colTag: str
     collisionDistance: float
-    startAngle: EdgeVector3
+    startAngle: Union[Tuple[float, float, float], EdgeVector3]
 
 
 class EdgeMouseLookOptions(TypedDict, total=False):
@@ -943,7 +961,7 @@ class EdgeMouseLookOptions(TypedDict, total=False):
     invertY: bool
     minPitch: float
     maxPitch: float
-    startAngle: EdgeVector3
+    startAngle: Union[Tuple[float, float, float], EdgeVector3]
     reset: bool
     colTag: str
     collisionDistance: float
@@ -1050,14 +1068,14 @@ class EdgeInputAPI(Protocol):
     keysPressed: EdgeInputSet
     keysReleased: EdgeInputSet
 
-    def down(self, name: str) -> bool:
-        """Return True while a mapped action is held. Example: ``input.down("Fire")``."""
+    def down(self, actionName: str) -> bool:
+        """True while an Input Mapping action is held. Expects an action name, not a key."""
         ...
-    def pressed(self, name: str) -> bool:
-        """Return True only on the frame a mapped action starts."""
+    def pressed(self, actionName: str) -> bool:
+        """True on the frame an Input Mapping action starts. Expects an action name."""
         ...
-    def released(self, name: str) -> bool:
-        """Return True only on the frame a mapped action is released."""
+    def released(self, actionName: str) -> bool:
+        """True on the frame an Input Mapping action is released. Expects an action name."""
         ...
     def anyDown(self) -> bool: ...
     def anyPressed(self) -> bool: ...
@@ -1068,9 +1086,15 @@ class EdgeInputAPI(Protocol):
     def axis2(self, name: str) -> EdgeVector2:
         """Read a mapped 2D axis. Example: ``move = input.axis2("Move")``."""
         ...
-    def keyDown(self, key: str) -> bool: ...
-    def keyPressed(self, key: str) -> bool: ...
-    def keyReleased(self, key: str) -> bool: ...
+    def keyboardDown(self, key: Union[EdgeKeyboardKey, str]) -> bool:
+        """True while a physical key is held; does not use Input Mapping."""
+        ...
+    def keyboardPressed(self, key: Union[EdgeKeyboardKey, str]) -> bool:
+        """True on the frame a physical key is pressed; does not use Input Mapping."""
+        ...
+    def keyboardReleased(self, key: Union[EdgeKeyboardKey, str]) -> bool:
+        """True on the frame a physical key is released; does not use Input Mapping."""
+        ...
     def mouseDown(self, button: int = ...) -> bool: ...
     def mousePressed(self, button: int = ...) -> bool: ...
     def mouseReleased(self, button: int = ...) -> bool: ...
@@ -1352,8 +1376,8 @@ class LogicAPI(Protocol):
     def playerCamera(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgePlayerCameraOptions] = ...) -> Any:
         """Update the player camera.
 
-        ``startAngle`` uses radians and is applied only when the controller initializes.
-        Example: ``logic.playerCamera("Main Camera", self, {"startAngle": {"x": -0.25, "y": 3.14159, "z": 0.0}})``
+        ``startAngle`` uses degrees and is applied when the controller initializes or this value changes.
+        Example: ``logic.playerCamera("Main Camera", self, {"startAngle": (-15.0, 180.0, 0.0)})``
         """
         ...
     def mouseLook(self, root: EdgeTargetRef, options: Optional[EdgeMouseLookOptions] = ...) -> Optional[EdgeMouseLookResult]:
@@ -1361,7 +1385,7 @@ class LogicAPI(Protocol):
 
         The camera's local rotation is never modified. A parented camera only inherits the
         root's world transform.
-        Example: ``logic.mouseLook(self, {"startAngle": {"x": -0.2, "y": 3.14159, "z": 0.0}, "mouseSensitivity": 0.002})``
+        Example: ``logic.mouseLook(self, {"startAngle": (-15.0, 180.0, 0.0), "mouseSensitivity": 0.002})``
         """
         ...
     def getInterface(self, ref: EdgeInterfaceRef) -> Optional[EdgeGUIInterface]: ...

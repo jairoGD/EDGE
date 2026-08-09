@@ -33,10 +33,28 @@ test('input exposes mapped and raw keyboard/mouse helpers', async () => {
         input.mouse.buttons.set(0, true);
         input.mouse.buttonsPressed.add(0);
         input.mouse.buttonsReleased.add(2);
+        input.updateConfig({
+            actions: [
+                { name: 'MoveLeft', bindings: [{ type: 'key', value: 'a' }] },
+                { name: 'MoveRight', bindings: [{ type: 'key', value: 'b' }] }
+            ],
+            axes: [],
+            axis2: []
+        });
 
-        assert.equal(input.keyDown('A'), true);
-        assert.equal(input.keyPressed('A'), true);
-        assert.equal(input.keyReleased('B'), true);
+        assert.equal(input.down('MoveLeft'), true);
+        assert.equal(input.pressed('MoveLeft'), true);
+        assert.equal(input.released('MoveRight'), true);
+        assert.equal(input.down('a'), false);
+        assert.equal(input.keyboardDown('A'), true);
+        assert.equal(input.keyboardPressed('A'), true);
+        assert.equal(input.keyboardReleased('B'), true);
+        input.keys.set(' ', true);
+        assert.equal(input.keyboardDown('Space'), true);
+        assert.equal(input.keyboardDown('Spacebar'), true);
+        assert.equal(input.keyDown, undefined);
+        assert.equal(input.keyPressed, undefined);
+        assert.equal(input.keyReleased, undefined);
         assert.equal(input.mouseDown(), true);
         assert.equal(input.mousePressed(0), true);
         assert.equal(input.mouseReleased(2), true);
@@ -63,11 +81,19 @@ test('runtime, stubs, autocomplete, and docs expose lowercase input', async () =
     assert.match(compiler, /EDGE_RUNTIME_RESERVED_GLOBALS = \{'input'\}/);
     assert.match(compiler, /local not in EDGE_RUNTIME_RESERVED_GLOBALS/);
     assert.match(dts, /const input: EdgeInputAPI/);
+    assert.match(dts, /down\(actionName: string\): boolean/);
+    assert.match(dts, /keyboardDown\(key: EdgeKeyboardKey/);
+    assert.match(dts, /Unlike `down\(\)`, this does not use Input Mapping/);
     assert.match(dts, /wheelUp: boolean/);
     assert.match(dts, /locked: boolean/);
     assert.match(pyi, /input: EdgeInputAPI/);
+    assert.match(pyi, /def down\(self, actionName: str\) -> bool/);
+    assert.match(pyi, /def keyboardPressed\(self, key: Union\[EdgeKeyboardKey, str\]\)/);
+    assert.match(pyi, /physical key is pressed; does not use Input Mapping/);
     assert.match(pyi, /wheelDown: bool/);
     assert.match(autocomplete, /value: 'input'/);
     assert.match(docs, /input\.mouse\.wheelUp/);
     assert.match(docs, /input\.mouse\.locked/);
+    assert.match(docs, /input\.keyboardPressed\('Escape'\)/);
+    assert.match(docs, /Keyboard key-name reference/);
 });

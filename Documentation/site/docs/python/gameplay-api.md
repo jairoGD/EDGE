@@ -80,7 +80,7 @@ The fourth `playAction()` parameter controls how the previous action is interrup
 
 - `Smooth`: previous action uses its own blend-out.
 - `Responsive`: previous action exits using the incoming blend-in.
-- `Instant`: previous action is cut immediately.
+- `Instant`: previous Replace action is cut immediately, active fades are cancelled, `blendIn` is ignored, and the new pose is sampled in the same frame.
 
 ```python
 from edge import getSelf
@@ -100,7 +100,7 @@ def play_idle():
 
 
 def play_hit():
-    getSelf().playAction("hero_hit", 1.0, False, "Instant", 0.03, 0.08, 1.0, "Overlay")
+    getSelf().playAction("hero_hit", 1.0, False, "Instant", 0.0, 0.08, 1.0, "Overlay")
 ```
 
 ## Global and Object Variables

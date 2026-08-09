@@ -46,7 +46,12 @@ function update() {
 
 ## 3. Input API
 
-`input` is backed by the runtime input system. Prefer mapped actions and axes for configurable controls; use the raw keyboard and mouse members when the exact physical input matters.
+`input` is backed by the runtime input system. It has two intentionally separate levels:
+
+- **Input Mapping:** `down`, `pressed`, `released`, `axis`, and `axis2` receive names configured in Game Controller > Input Mapping, such as `"Jump"` or `"Fire"`.
+- **Direct device input:** `keyboardDown`, `keyboardPressed`, `keyboardReleased`, and the mouse helpers receive a keyboard key or mouse button directly.
+
+Do not pass a key such as `"W"` to `input.down()`, unless you actually created an Input Mapping action named `W`. Use `input.keyboardDown("W")` for the keyboard key itself.
 
 ## Actions
 
@@ -90,18 +95,18 @@ Useful for generic input detection and idle logic.
 
 Requests pointer lock on the canvas.
 
-## Raw keyboard helpers
+## Direct keyboard helpers
 
-- `input.keyDown(key)`: `true` while the physical key remains held.
-- `input.keyPressed(key)`: `true` only during the frame the physical key goes down.
-- `input.keyReleased(key)`: `true` only during the frame the physical key goes up.
+- `input.keyboardDown(key)`: `true` while the keyboard key remains held.
+- `input.keyboardPressed(key)`: `true` only during the frame the keyboard key goes down.
+- `input.keyboardReleased(key)`: `true` only during the frame the keyboard key goes up.
 
-Key names follow `KeyboardEvent.key` and are case-insensitive: `"Escape"`, `"a"`, `"ArrowLeft"`, `" "` for Space, and so on.
+Names are case-insensitive. The runtime follows `KeyboardEvent.key`, but also accepts friendly aliases such as `"Space"`, `"Ctrl"`, `"Esc"`, and `"Left"`.
 
 ```js
 function update() {
-  if (input.keyPressed('Escape')) console.log('Escape pressed');
-  if (input.keyDown('Shift')) console.log('Shift is held');
+  if (input.keyboardPressed('Escape')) console.log('Escape pressed');
+  if (input.keyboardDown('Shift')) console.log('Shift is held');
 }
 ```
 
@@ -109,9 +114,39 @@ function update() {
 from edge import input
 
 def update():
-    if input.keyPressed("Escape"):
+    if input.keyboardPressed("Escape"):
         print("Escape pressed")
 ```
+
+### Keyboard key-name reference
+
+These names are included in JavaScript and Python autocomplete:
+
+| Category | Accepted names |
+| --- | --- |
+| Letters | `A` through `Z` |
+| Numbers | `0` through `9` |
+| Whitespace/editing | `Space`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Insert` |
+| Navigation | `Home`, `End`, `PageUp`, `PageDown`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight` |
+| Modifiers | `Shift`, `Control`, `Alt`, `AltGraph`, `Meta` |
+| Locks/system | `CapsLock`, `NumLock`, `ScrollLock`, `Pause`, `PrintScreen`, `ContextMenu` |
+| Function keys | `F1` through `F24` |
+
+Friendly aliases:
+
+| Alias | Equivalent key |
+| --- | --- |
+| `Spacebar` | `Space` |
+| `Esc` | `Escape` |
+| `Ctrl`, `Ctl` | `Control` |
+| `Return` | `Enter` |
+| `Del` | `Delete` |
+| `Ins` | `Insert` |
+| `PgUp`, `PgDn` | `PageUp`, `PageDown` |
+| `Left`, `Right`, `Up`, `Down` | Corresponding arrow key |
+| `Cmd`, `Command`, `Win`, `Windows`, `Super` | `Meta` |
+
+Punctuation and localized keyboard values are also accepted by passing the exact `KeyboardEvent.key` text, for example `";"`, `"+"`, or `"ç"`.
 
 ## Raw mouse helpers
 
@@ -239,7 +274,7 @@ function update() {
 
 ## 6. Practical Tips
 
-- Use `pressed`/`released` for one-shot behavior, not `down`.
+- Use mapped `pressed`/`released` for configurable actions and direct `keyboardPressed`/`keyboardReleased` for specific keys.
 - Keep movement based on axes and avoid hard-coded key names in scripts.
 - Prefer `State` for script-local persistence.
 - Use mapped actions/axes in project input config for easier rebinding later.

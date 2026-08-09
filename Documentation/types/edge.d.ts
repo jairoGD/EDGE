@@ -5,11 +5,24 @@
  * and basic JavaScript IntelliSense. It does not change runtime behavior.
  */
 
-/** Animation transition policy: `Smooth`, `Responsive`, or `Instant`. */
+/** Animation transition policy. `Instant` cuts the previous Replace action and ignores incoming blend-in. */
 type EdgeActionInterruptMode = 'Smooth' | 'Responsive' | 'Instant';
 
 /** Animation layer policy: `Replace`, `Overlay`, or `Additive`. */
 type EdgeActionPlaybackMode = 'Replace' | 'Overlay' | 'Additive';
+
+/** Common case-insensitive names accepted by the raw keyboard helpers. Custom `KeyboardEvent.key` values are also accepted. */
+type EdgeKeyboardKey =
+  | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M'
+  | 'N' | 'O' | 'P' | 'Q' | 'R' | 'S' | 'T' | 'U' | 'V' | 'W' | 'X' | 'Y' | 'Z'
+  | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
+  | 'Space' | 'Enter' | 'Tab' | 'Escape' | 'Backspace' | 'Delete' | 'Insert'
+  | 'Home' | 'End' | 'PageUp' | 'PageDown'
+  | 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
+  | 'Shift' | 'Control' | 'Alt' | 'AltGraph' | 'Meta'
+  | 'CapsLock' | 'NumLock' | 'ScrollLock' | 'Pause' | 'PrintScreen' | 'ContextMenu'
+  | 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'F8' | 'F9' | 'F10' | 'F11' | 'F12'
+  | 'F13' | 'F14' | 'F15' | 'F16' | 'F17' | 'F18' | 'F19' | 'F20' | 'F21' | 'F22' | 'F23' | 'F24';
 
 /** States emitted by GUI widgets and accepted by GUI event polling methods. */
 type EdgeGUIEventState =
@@ -708,15 +721,15 @@ interface LogicAPI {
 
   /**
    * Runs the configurable player camera controller.
-   * `startAngle` uses radians and is applied only when the controller initializes.
-   * @example logic.playerCamera('Main Camera', self, { startAngle: { x: -0.25, y: Math.PI, z: 0 } });
+   * `startAngle` uses degrees and is applied when the controller initializes or this value changes.
+   * @example logic.playerCamera('Main Camera', self, { startAngle: [-15, 180, 0] });
    */
   playerCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgePlayerCameraOptions): any;
 
   /**
    * Applies Mouse Look continuously to the root target. Only the root's local rotation is
    * modified; a parented camera merely inherits the resulting world transform.
-   * @example logic.mouseLook(self, { startAngle: { x: -0.2, y: Math.PI, z: 0 }, mouseSensitivity: 0.002 });
+   * @example logic.mouseLook(self, { startAngle: [-15, 180, 0], mouseSensitivity: 0.002 });
    */
   mouseLook(root: EdgeTargetRef, options?: EdgeMouseLookOptions): EdgeMouseLookResult | null;
 
@@ -1149,19 +1162,19 @@ interface EdgeAnimationAPI {
 
 interface EdgeInputAPI {
   /**
-   * True while a mapped action is held.
+   * True while an Input Mapping action is held. This expects an action name, not a physical key.
    * @example if (input.down('Fire')) { ... }
    */
-  down(name: string): boolean;
+  down(actionName: string): boolean;
 
   /**
-   * True only during the frame in which a mapped action starts.
+   * True only during the frame an Input Mapping action starts. This expects an action name.
    * @example if (input.pressed('Jump')) self.jump();
    */
-  pressed(name: string): boolean;
+  pressed(actionName: string): boolean;
 
-  /** True only during the frame in which a mapped action is released. */
-  released(name: string): boolean;
+  /** True only during the frame an Input Mapping action is released. This expects an action name. */
+  released(actionName: string): boolean;
 
   /** True while any input is held down. */
   anyDown(): boolean;
@@ -1178,14 +1191,14 @@ interface EdgeInputAPI {
   /** Reads a named 2D axis from Input Mapping. Example: `const move = input.axis2('Move');`. */
   axis2(name: string): EdgeVector2;
 
-  /** True while one raw keyboard key is held. Key names follow `KeyboardEvent.key`, case-insensitively. */
-  keyDown(key: string): boolean;
+  /** True while one physical keyboard key is held. Unlike `down()`, this does not use Input Mapping. */
+  keyboardDown(key: EdgeKeyboardKey | (string & {})): boolean;
 
-  /** True only on the frame a raw keyboard key is pressed. Example: `input.keyPressed('Escape')`. */
-  keyPressed(key: string): boolean;
+  /** True only on the frame a physical key is pressed. Unlike `pressed()`, this does not use Input Mapping. */
+  keyboardPressed(key: EdgeKeyboardKey | (string & {})): boolean;
 
-  /** True only on the frame a raw keyboard key is released. */
-  keyReleased(key: string): boolean;
+  /** True only on the frame a physical key is released. Unlike `released()`, this does not use Input Mapping. */
+  keyboardReleased(key: EdgeKeyboardKey | (string & {})): boolean;
 
   /** True while a raw mouse button is held: 0 left, 1 middle, 2 right. */
   mouseDown(button?: number): boolean;
@@ -1199,7 +1212,7 @@ interface EdgeInputAPI {
   /** Requests pointer lock when supported. */
   requestPointerLock?(): void;
 
-  /** Raw key state. Prefer keyDown/keyPressed/keyReleased unless direct collection access is required. */
+  /** Raw key state. Prefer keyboardDown/keyboardPressed/keyboardReleased unless direct collection access is required. */
   readonly keys: ReadonlyMap<string, boolean>;
   readonly keysPressed: ReadonlySet<string>;
   readonly keysReleased: ReadonlySet<string>;
@@ -1378,7 +1391,8 @@ interface EdgeGameObject {
   setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;
   replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
   /**
-   * Plays an imported action. Interrupt modes are `Smooth`, `Responsive`, and `Instant`.
+   * Plays an imported action. `Instant` cuts the previous Replace action, cancels active fades,
+   * ignores `blendIn`, and samples the new pose in the same frame.
    * @example
    * self.playAction('Player/attack', 1, false, 'Instant');
    */
@@ -1997,8 +2011,8 @@ interface EdgePlayerCameraOptions {
   invY?: boolean;
   colTag?: string;
   collisionDistance?: number;
-  /** Initial orbit rotation in radians: X = pitch, Y = yaw, Z = camera roll. Applied only when the controller state initializes. */
-  startAngle?: EdgeVector3;
+  /** Initial orbit rotation in degrees: X = pitch, Y = yaw, Z = camera roll. Applied when controller state initializes or this value changes. */
+  startAngle?: [number, number, number] | EdgeVector3;
   [key: string]: any;
 }
 
@@ -2025,8 +2039,8 @@ interface EdgeMouseLookOptions {
   minPitch?: number;
   /** Maximum pitch in radians. Default: 1.2. */
   maxPitch?: number;
-  /** Initial rotation in radians: X = pitch, Y = yaw, Z = roll. Applied only when the controller state initializes or reset is true. */
-  startAngle?: EdgeVector3;
+  /** Initial rotation in degrees: X = pitch, Y = yaw, Z = roll. Applied when controller state initializes, this value changes, or reset is true. */
+  startAngle?: [number, number, number] | EdgeVector3;
   /** Reinitializes yaw and pitch from the current transforms. */
   reset?: boolean;
   /** Collision tag used by camera anti-clipping. */

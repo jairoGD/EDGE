@@ -92,7 +92,7 @@ Main options:
 - `camOffset`: look target offset `{ x, y }` (horizontal/vertical framing offset)
 - `colTag`: optional tag used to test camera obstruction and pull camera forward when blocked
 - `collisionDistance`: collision clearance/radius in world units (default `0.3`); lower values let the camera approach surfaces more closely
-- `startAngle`: initial rotation in radians as `{ x, y, z }`, where `x` is orbit pitch, `y` is orbit yaw and `z` is camera roll. It is applied only when the controller initializes
+- `startAngle`: initial rotation in degrees as `[x, y, z]` in JavaScript or `(x, y, z)` in Python, where `x` is orbit pitch, `y` is orbit yaw and `z` is camera roll. A Vector3 object is also accepted. It is applied when the controller initializes or this value changes
 
 Return:
 
@@ -111,7 +111,7 @@ function update() {
     minDist: 2.0,
     maxDist: 7.5,
     invY: true,
-    startAngle: { x: -0.2, y: Math.PI, z: 0 },
+    startAngle: [-15, 180, 0],
     colTag: 'WorldCollision',
     collisionDistance: 0.2
   });
@@ -148,6 +148,7 @@ from edge import logic
 
 def update():
     logic.mouseLook(logic.getObject("mouseLookRoot"), {
+        "startAngle": (45, 0, 0),
         "mouseSensitivity": 0.002,
         "minPitch": -1.2,
         "maxPitch": 1.2
@@ -188,7 +189,7 @@ Options:
 - `deadzone`: analog deadzone; default `0.05`
 - `invertX`, `invertY`: invert horizontal or vertical movement
 - `minPitch`, `maxPitch`: vertical limits in radians; defaults `-1.2` and `1.2`
-- `startAngle`: initial root rotation in radians as `{ x, y, z }`, where `x` is pitch, `y` is yaw and `z` is roll. It is applied only when internal state initializes
+- `startAngle`: initial root rotation in degrees as `[x, y, z]` in JavaScript or `(x, y, z)` in Python, where `x` is pitch, `y` is yaw and `z` is roll. A Vector3 object is also accepted. It is applied when internal state initializes or this value changes
 - `reset`: reinitializes internal rotation; when `startAngle` is present it reapplies that configured angle
 - `colTag`: collision tag used for camera anti-clipping
 - `collisionDistance`: collision clearance; default `0.3`
