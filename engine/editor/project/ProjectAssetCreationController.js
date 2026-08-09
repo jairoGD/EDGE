@@ -1,8 +1,11 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+import { getScriptTemplate, getScriptTemplates } from '../templates/ScriptTemplateCatalog.js?v=1';
+
 export function createProjectAssetCreationController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const THREERef = options.THREE || globalThis.THREE;
+    const documentRef = options.documentRef || windowRef?.document || globalThis.document;
 
     if (!windowRef || !THREERef) return null;
     if (windowRef.__projectAssetCreationController) return windowRef.__projectAssetCreationController;
@@ -28,6 +31,96 @@ export function createProjectAssetCreationController(options = {}) {
             return;
         }
         if (typeof windowRef.alert === 'function') windowRef.alert(message);
+    }
+
+    async function findAvailableTemplatePath(parentPath, filename) {
+        const dotIndex = filename.lastIndexOf('.');
+        const stem = dotIndex > 0 ? filename.slice(0, dotIndex) : filename;
+        const extension = dotIndex > 0 ? filename.slice(dotIndex) : '';
+
+        for (let index = 0; index < 1000; index += 1) {
+            const suffix = index === 0 ? '' : `_${String(index).padStart(3, '0')}`;
+            const candidateName = `${stem}${suffix}${extension}`;
+            const candidatePath = `${parentPath}/${candidateName}`;
+            const response = await windowRef.fetch(`/fs/read?path=${encodeURIComponent(candidatePath)}&t=${Date.now()}`);
+            if (response.status === 404) return { filename: candidateName, fullPath: candidatePath };
+            if (!response.ok) throw new Error(`Could not check template destination (${response.status}).`);
+        }
+
+        throw new Error(`Could not find an available filename for ${filename}.`);
+    }
+
+    async function uiCreateScriptTemplate(language, templateId) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return false;
+        }
+
+        const template = getScriptTemplate(language, templateId);
+        if (!template) {
+            alertUser(`Script template not found: ${language}/${templateId}`);
+            return false;
+        }
+
+        try {
+            const sourceResponse = await windowRef.fetch(`/fs/read?path=${encodeURIComponent(template.sourcePath)}&t=${Date.now()}`);
+            if (!sourceResponse.ok) {
+                throw new Error(`Could not read template source (${sourceResponse.status}).`);
+            }
+
+            const source = await sourceResponse.text();
+            const parentPath = `${projectRoot.replace(/\\/g, '/').replace(/\/$/, '')}/scripts`;
+            const destination = await findAvailableTemplatePath(parentPath, template.filename);
+            const saveResponse = await windowRef.fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: destination.fullPath, content: source })
+            });
+            const payload = await saveResponse.json().catch(() => ({}));
+            if (!saveResponse.ok) {
+                throw new Error(payload.error || saveResponse.statusText || 'Failed to save script template.');
+            }
+
+            const compilation = payload.compilation || {};
+            showToast(
+                compilation.status === 'error'
+                    ? `Template created with compilation errors: ${destination.filename}`
+                    : `Template created: ${destination.filename}`,
+                compilation.status === 'error' ? 'error' : 'success'
+            );
+            loadDirectory(parentPath);
+            if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+                windowRef.layoutMgr.openPanel('scripteditor');
+            }
+            if (typeof windowRef.uiScriptEditorLoad === 'function') {
+                windowRef.uiScriptEditorLoad(destination.fullPath);
+            }
+            return true;
+        } catch (error) {
+            console.error('Error creating script template:', error);
+            alertUser('Error creating script template: ' + error.message);
+            return false;
+        }
+    }
+
+    function populatePythonTemplateMenu() {
+        const menu = documentRef?.getElementById?.('help-python-templates-menu');
+        if (!menu) return false;
+
+        menu.innerHTML = '';
+        getScriptTemplates('python').forEach((template) => {
+            const item = documentRef.createElement('a');
+            item.textContent = template.label;
+            item.title = template.description || template.filename;
+            item.dataset.templateId = template.id;
+            item.addEventListener('click', (event) => {
+                event.preventDefault();
+                uiCreateScriptTemplate('python', template.id);
+            });
+            menu.appendChild(item);
+        });
+        return true;
     }
 
     function shouldMinifyJsonAsset(path) {
@@ -426,6 +519,8 @@ def update():
         uiAddAction,
         uiAddScriptAsset,
         uiAddPythonScriptAsset,
+        uiCreateScriptTemplate,
+        populatePythonTemplateMenu,
         uiAddDatabase,
         uiAddDialogue,
         installGlobals() {
@@ -434,8 +529,10 @@ def update():
             windowRef.uiAddAction = uiAddAction;
             windowRef.uiAddScriptAsset = uiAddScriptAsset;
             windowRef.uiAddPythonScriptAsset = uiAddPythonScriptAsset;
+            windowRef.uiCreateScriptTemplate = uiCreateScriptTemplate;
             windowRef.uiAddDatabase = uiAddDatabase;
             windowRef.uiAddDialogue = uiAddDialogue;
+            populatePythonTemplateMenu();
             return controller;
         }
     };
