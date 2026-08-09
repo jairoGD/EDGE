@@ -207,7 +207,7 @@ test('LogicRunner JIT delegates Game Camera to the shared Character API path', a
     const calls = [];
     const engine = {
         logic: {
-            thirdPersonCamera(camera, player, options) {
+            playerCamera(camera, player, options) {
                 calls.push({ camera, player, options });
             }
         },

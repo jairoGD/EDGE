@@ -897,7 +897,7 @@ class EdgeCharacterControllerOptions(TypedDict, total=False):
     camera: EdgeTargetRef
 
 
-class EdgeThirdPersonCameraOptions(TypedDict, total=False):
+class EdgePlayerCameraOptions(TypedDict, total=False):
     target: EdgeTargetRef
     distance: float
     height: float
@@ -916,6 +916,34 @@ class EdgeThirdPersonCameraOptions(TypedDict, total=False):
     invY: bool
     colTag: str
     collisionDistance: float
+
+
+class EdgeMouseLookOptions(TypedDict, total=False):
+    axisX: Union[str, float]
+    axisY: Union[str, float]
+    mouseEnabled: bool
+    requireLock: bool
+    stickEnabled: bool
+    mouseSensitivity: float
+    stickSensitivity: float
+    deadzone: float
+    invertX: bool
+    invertY: bool
+    minPitch: float
+    maxPitch: float
+    reset: bool
+    colTag: str
+    collisionDistance: float
+    controlId: str
+
+
+class EdgeMouseLookResult(TypedDict):
+    yaw: float
+    pitch: float
+    deltaX: float
+    deltaY: float
+    active: bool
+    collision: bool
 
 
 class EdgeCreateWidgetOptions(TypedDict, total=False):
@@ -1157,8 +1185,9 @@ class EdgeCharacterAPI(Protocol):
     def jump(self, target: EdgeTargetRef, jumpForce: float = ..., maxJumps: int = ...) -> Any: ...
     def controller(self, target: EdgeTargetRef, options: Optional[EdgeCharacterControllerOptions] = ...) -> Any: ...
     def characterController(self, target: EdgeTargetRef, options: Optional[EdgeCharacterControllerOptions] = ...) -> Any: ...
-    def thirdPersonCamera(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgeThirdPersonCameraOptions] = ...) -> Any: ...
-    def thirdPerson(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgeThirdPersonCameraOptions] = ...) -> Any: ...
+    def playerCamera(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgePlayerCameraOptions] = ...) -> Any:
+        """Update a configurable orbit/follow camera around a target player."""
+        ...
 
 
 class EdgeAnimationAPI(Protocol):
@@ -1264,7 +1293,17 @@ class LogicAPI(Protocol):
     def loadGame(self, fileName: str, slot: int = ...) -> Any: ...
     def isGrounded(self, obj: EdgeGameObject, distance: float = ...) -> bool: ...
     def isGround(self, target: EdgeTargetRef, distance: float = ...) -> bool: ...
-    def thirdPersonCamera(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgeThirdPersonCameraOptions] = ...) -> Any: ...
+    def playerCamera(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgePlayerCameraOptions] = ...) -> Any:
+        """Update the player camera. Example: ``logic.playerCamera("Main Camera", self, {"baseDist": 5.0})``"""
+        ...
+    def mouseLook(self, root: EdgeTargetRef, options: Optional[EdgeMouseLookOptions] = ...) -> Optional[EdgeMouseLookResult]:
+        """Apply Mouse Look continuously to the root target only.
+
+        The camera's local rotation is never modified. A parented camera only inherits the
+        root's world transform.
+        Example: ``logic.mouseLook(self, {"mouseSensitivity": 0.002, "minPitch": -1.2, "maxPitch": 1.2})``
+        """
+        ...
     def getInterface(self, ref: EdgeInterfaceRef) -> Optional[EdgeGUIInterface]: ...
     def getInterfaceList(self, options: Optional[EdgeInterfaceListOptions] = ...) -> List[EdgeGUIInterface]:
         """List interfaces. Returned values can be passed directly to interface methods."""

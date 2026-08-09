@@ -1,5 +1,5 @@
 import { initializeEditorContext, getEditorContext, setEditorContextValue } from './EditorContext.js?v=1';
-import { startEditorBootstrap } from './EditorBootstrap.js?v=220';
+import { startEditorBootstrap } from './EditorBootstrap.js?v=224';
 import { createEditorFeedbackController } from '../ui/EditorFeedbackController.js?v=1';
 import { createDebugDisplayController } from '../ui/DebugDisplayController.js?v=26';
 import { createWorkspaceLayoutController } from '../ui/WorkspaceLayoutController.js?v=2';

@@ -4,7 +4,7 @@ import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=3';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=17';
-import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=6';
+import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=7';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=5';
@@ -4358,7 +4358,7 @@ export class LogicRunner {
                 const camOffsetV = getVal('camOffset', 'y');
                 const nid = node.id.replace(/-/g, '_');
                 str += `
-engine.logic.thirdPersonCamera(${target}, ${player}, {
+engine.logic.playerCamera(${target}, ${player}, {
     axisX: ${getVal('axisX')},
     axisY: ${getVal('axisY')},
     minDist: ${getVal('minDist')},

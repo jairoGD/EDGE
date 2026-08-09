@@ -294,6 +294,39 @@ export class InputNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    applyMouseLook(pivotObject, cameraObject = null, options = {}, stateData = {}, THREERef = null) {
+        if (!pivotObject && !cameraObject) return null;
+
+        const data = {
+            ...(options && typeof options === 'object' ? options : {}),
+            _mouseLookState: stateData && stateData._mouseLookState
+        };
+        const node = { type: 'EDGE-mouse-look', data };
+        const runtime = {
+            skipFollow: true,
+            three: THREERef,
+            resolveData: (targetNode, fieldId) => targetNode.data[fieldId],
+            resolveTargetFromInput: (_targetNode, fieldId) => (
+                fieldId === 'camera' ? cameraObject : pivotObject
+            ),
+            getDeltaTime: () => Math.max(0, Number(this.engine?.time?.deltaTime) || 0),
+            followExec: () => {}
+        };
+
+        this._handleMouseLook(node, runtime);
+        if (stateData && typeof stateData === 'object') {
+            stateData._mouseLookState = data._mouseLookState;
+        }
+        return {
+            yaw: Number(data.yaw) || 0,
+            pitch: Number(data.pitch) || 0,
+            deltaX: Number(data.deltaX) || 0,
+            deltaY: Number(data.deltaY) || 0,
+            active: data.active === true,
+            collision: data.collision === true
+        };
+    }
+
     _handleMouseOver(node, runtime) {
         runtime.calculateMouseResult(node);
         return { handled: true, stop: true };

@@ -166,7 +166,7 @@ export class CharacterAPI {
         return this.controller(targetReference, options);
     }
 
-    thirdPersonCamera(cameraReference, playerReference, options = {}) {
+    playerCamera(cameraReference, playerReference, options = {}) {
         const rawCamGo = this._resolveTarget(cameraReference) || cameraReference;
         const camGo = this.engine && typeof this.engine.resolveCameraGameObject === 'function'
             ? (this.engine.resolveCameraGameObject(rawCamGo) || rawCamGo)
@@ -176,7 +176,7 @@ export class CharacterAPI {
 
         if (this.engine && typeof this.engine.setActiveCamera === 'function') {
             const cameraObject = camGo.cameraComponent || (camGo.mesh && camGo.mesh.isCamera ? camGo.mesh : null);
-            const controlId = String(options && (options.controlId || options.controllerId) || 'script:thirdPersonCamera');
+            const controlId = String(options && (options.controlId || options.controllerId) || 'script:playerCamera');
             const canAutoActivate = typeof this.engine.canCameraControllerAutoActivate === 'function'
                 ? this.engine.canCameraControllerAutoActivate(controlId, camGo)
                 : true;
@@ -283,8 +283,5 @@ export class CharacterAPI {
         return true;
     }
 
-    thirdPerson(cameraReference, playerReference, options = {}) {
-        return this.thirdPersonCamera(cameraReference, playerReference, options);
-    }
 }
 

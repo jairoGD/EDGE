@@ -12,7 +12,7 @@ function update() {
     relativeBy: '@camera'
   });
 
-  logic.thirdPersonCamera('Main Camera', 'Player', {
+  logic.playerCamera('Main Camera', 'Player', {
     baseDist: 4.5,
     minDist: 2.0,
     maxDist: 7.0,
@@ -118,16 +118,15 @@ function update() {
 }
 ```
 
-## 4. Third-Person Camera Follow
+## 4. Player Camera
 
-### `logic.Character.thirdPersonCamera(cameraReference, playerReference, options = {})`
+### `logic.Character.playerCamera(cameraReference, playerReference, options = {})`
 
-Updates orbit/follow third-person camera around player.
+Updates the configurable orbit/follow camera around the player or another target object.
 
-Aliases:
+Shortcut:
 
-- `logic.Character.thirdPerson(...)`
-- Shortcut: `logic.thirdPersonCamera(...)`
+- `logic.playerCamera(...)`
 
 Options:
 
@@ -154,7 +153,7 @@ Example:
 
 ```js
 function update() {
-  logic.thirdPersonCamera('Main Camera', 'Player', {
+  logic.playerCamera('Main Camera', 'Player', {
     sensX: 1.2,
     sensY: 0.9,
     invY: true,

@@ -65,15 +65,15 @@ Aliases available in script scope:
 - `logic.getActiveCamera()`
 - `getActiveCamera()`
 
-## 2. Third-Person Camera Helper (Gameplay)
+## 2. Player Camera Helper (Gameplay)
 
-In practice, third-person camera behavior is exposed by `Character API` and called from `logic` as:
+The configurable gameplay camera is exposed by `Character API` and called from `logic` as:
 
-- `logic.thirdPersonCamera(cameraReference, playerReference, options)`
+- `logic.playerCamera(cameraReference, playerReference, options)`
 
 This is the main gameplay camera rig helper currently available in scripts.
 
-## `logic.thirdPersonCamera(cameraReference, playerReference, options = {})`
+## `logic.playerCamera(cameraReference, playerReference, options = {})`
 
 Positions and orients a camera around a player using mouse/input axes and orbit distance rules.
 
@@ -102,7 +102,7 @@ Example:
 
 ```js
 function update() {
-  logic.thirdPersonCamera('Main Camera', 'Player', {
+  logic.playerCamera('Main Camera', 'Player', {
     sensX: 1.1,
     sensY: 0.9,
     yOffset: 1.6,
@@ -116,11 +116,95 @@ function update() {
 }
 ```
 
-## 3. Practical Tips
+## 3. Mouse Look
+
+## `logic.mouseLook(rootReference, options = {})`
+
+Applies Mouse Look to a root object. Call it continuously from `update()` or from an active state function.
+
+Arguments:
+
+1. `rootReference`: object that receives both horizontal yaw and vertical pitch.
+2. `options`: look input, sensitivity, limits and collision settings.
+
+### Basic use
+
+Both yaw and pitch are applied exclusively to the root:
+
+```js
+function update() {
+  logic.mouseLook('mouseLookRoot', {
+    mouseSensitivity: 0.002,
+    minPitch: -1.2,
+    maxPitch: 1.2
+  });
+}
+```
+
+```python
+from edge import logic
+
+def update():
+    logic.mouseLook(logic.getObject("mouseLookRoot"), {
+        "mouseSensitivity": 0.002,
+        "minPitch": -1.2,
+        "maxPitch": 1.2
+    })
+```
+
+### Parented camera
+
+Pass only the root even when a camera is parented to it:
+
+```python
+from edge import logic
+
+def update():
+    logic.mouseLook(
+        logic.getObject("mouseLookRoot"),
+        {
+            "mouseSensitivity": 0.002,
+            "invertY": False,
+            "minPitch": -1.2,
+            "maxPitch": 1.2,
+            "colTag": "wall",
+            "collisionDistance": 0.3
+        }
+    )
+```
+
+`mouseLook()` never writes to the camera's local rotation. A camera parented to the root naturally follows the root in world space, while its own local `rotation` remains unchanged.
+
+Options:
+
+- `axisX`, `axisY`: input mapping names or numeric analog values
+- `mouseEnabled`: enables raw mouse delta; default `true`
+- `requireLock`: only reads mouse while pointer lock is active; default `true`
+- `stickEnabled`: enables analog axis input; default `true`
+- `mouseSensitivity`: mouse radians per pixel; default `0.002`
+- `stickSensitivity`: analog radians per second; default `3.0`
+- `deadzone`: analog deadzone; default `0.05`
+- `invertX`, `invertY`: invert horizontal or vertical movement
+- `minPitch`, `maxPitch`: vertical limits in radians; defaults `-1.2` and `1.2`
+- `reset`: reinitializes internal yaw/pitch from the current transforms
+- `colTag`: collision tag used for camera anti-clipping
+- `collisionDistance`: collision clearance; default `0.3`
+- `controlId`: separates persistent state when multiple controllers use the same targets
+
+Return value:
+
+- `yaw`, `pitch`: accumulated angles
+- `deltaX`, `deltaY`: input applied during the current frame
+- `active`: whether look input was applied
+- `collision`: whether camera collision correction was applied
+- `null`: the root reference could not be resolved
+
+## 4. Practical Tips
 
 - Keep only one script controlling camera position per frame to avoid jitter/conflicts.
 - Use `logic.Camera.setActive(...)` once on state enter/start, not every frame.
 - For third-person collisions, ensure level collision objects share a consistent tag used by `colTag`.
+- Pass only the camera root when calling `logic.mouseLook(...)`.
 - Start with moderate `sensX/sensY` and tune with real gameplay movement speed.
 
 ## See Also

@@ -3,9 +3,10 @@ import { ObjectAPI } from './ObjectAPI.js?v=14';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
-import { CharacterAPI } from './CharacterAPI.js?v=6';
+import { CharacterAPI } from './CharacterAPI.js?v=7';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
 import { GuiAPI } from './GuiAPI.js?v=5';
+import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=7';
 
 export class LogicAPI {
     constructor(engine) {
@@ -17,6 +18,8 @@ export class LogicAPI {
         this.System = new SystemAPI(engine);
         this._character = new CharacterAPI(engine);
         this._animation = new AnimationAPI(engine);
+        this._inputNodeExecution = new InputNodeExecutionService(engine);
+        this._mouseLookStates = new Map();
         this.gui = new GuiAPI(this);
 
         // --- SCRATCH / POOL OBJECTS (Minimize GC pressure) ---
@@ -412,8 +415,70 @@ export class LogicAPI {
         return this._character.isGround(target, distance);
     }
 
-    thirdPersonCamera(camera, player, options = {}) {
-        return this._character.thirdPersonCamera(camera, player, options);
+    playerCamera(camera, player, options = {}) {
+        return this._character.playerCamera(camera, player, options);
+    }
+
+    mouseLook(pivot, options = {}) {
+        let pivotReference = pivot == null ? this.getOwner() : pivot;
+        let resolvedOptions = options;
+
+        if (!this._isMouseLookOptions(options)) {
+            const firstTarget = this._resolveMouseLookTarget(pivotReference);
+            const secondTarget = this._resolveMouseLookTarget(options);
+            if (this._isMouseLookCameraTarget(firstTarget) && secondTarget && !this._isMouseLookCameraTarget(secondTarget)) {
+                pivotReference = secondTarget;
+            }
+            resolvedOptions = this._isMouseLookOptions(arguments[2]) ? arguments[2] : {};
+            if (!this._mouseLookCameraArgumentWarned) {
+                this._mouseLookCameraArgumentWarned = true;
+                console.warn('[EDGE] mouseLook() rotates only its root target. Camera arguments are ignored; use mouseLook(root, options).');
+            }
+        }
+
+        const pivotObject = this._resolveMouseLookTarget(pivotReference);
+        if (!pivotObject) return null;
+
+        const settings = resolvedOptions && typeof resolvedOptions === 'object' ? resolvedOptions : {};
+        const controlId = String(settings.controlId || '').trim();
+        const stateKey = controlId || this._getMouseLookTargetId(pivotObject);
+        let stateData = this._mouseLookStates.get(stateKey);
+        if (!stateData) {
+            stateData = {};
+            this._mouseLookStates.set(stateKey, stateData);
+        }
+
+        return this._inputNodeExecution.applyMouseLook(
+            pivotObject,
+            null,
+            settings,
+            stateData,
+            THREE
+        );
+    }
+
+    _resolveMouseLookTarget(reference) {
+        if (reference == null) return null;
+        const resolved = this._objects.getObject(reference);
+        if (resolved) return resolved;
+        return typeof reference === 'object' ? reference : null;
+    }
+
+    _getMouseLookTargetId(target) {
+        if (!target) return 'none';
+        return String(target.uuid || target.name || target.mesh?.uuid || target.mesh?.name || 'target');
+    }
+
+    _isMouseLookCameraTarget(target) {
+        if (!target) return false;
+        if (target.isCamera || target.cameraComponent?.isCamera || target.mesh?.isCamera) return true;
+        return String(target.type || '').trim().toLowerCase() === 'camera';
+    }
+
+    _isMouseLookOptions(value) {
+        if (!value || typeof value !== 'object') return false;
+        if (value.mesh || value.cameraComponent || value.isObject3D || value.isBone || value.isCamera) return false;
+        return true;
     }
 
     saveGame(fileName, slot = 0) {

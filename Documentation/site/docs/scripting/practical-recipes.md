@@ -20,7 +20,7 @@ function update() {
     relativeBy: '@camera'
   });
 
-  logic.thirdPersonCamera(CAMERA_NAME, self, {
+  logic.playerCamera(CAMERA_NAME, self, {
     axisX: 'Mouse X',
     axisY: 'Mouse Y',
     sensX: 1.0,

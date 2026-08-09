@@ -706,8 +706,15 @@ interface LogicAPI {
   /** Character ground check. */
   isGround(target: EdgeTargetRef, distance?: number): boolean;
 
-  /** Runs a third person camera controller. */
-  thirdPersonCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgeThirdPersonCameraOptions): any;
+  /** Runs the configurable player camera controller. */
+  playerCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgePlayerCameraOptions): any;
+
+  /**
+   * Applies Mouse Look continuously to the root target. Only the root's local rotation is
+   * modified; a parented camera merely inherits the resulting world transform.
+   * @example logic.mouseLook(self, { mouseSensitivity: 0.002, minPitch: -1.2, maxPitch: 1.2 });
+   */
+  mouseLook(root: EdgeTargetRef, options?: EdgeMouseLookOptions): EdgeMouseLookResult | null;
 
   // GUI widgets and interfaces
 
@@ -1125,8 +1132,7 @@ interface EdgeCharacterAPI {
   jump(target: EdgeTargetRef, jumpForce?: number, maxJumps?: number): any;
   controller(target: EdgeTargetRef, options?: EdgeCharacterControllerOptions): any;
   characterController(target: EdgeTargetRef, options?: EdgeCharacterControllerOptions): any;
-  thirdPersonCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgeThirdPersonCameraOptions): any;
-  thirdPerson(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgeThirdPersonCameraOptions): any;
+  playerCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgePlayerCameraOptions): any;
 }
 
 interface EdgeAnimationAPI {
@@ -1920,7 +1926,7 @@ interface EdgeCharacterControllerOptions {
   [key: string]: any;
 }
 
-interface EdgeThirdPersonCameraOptions {
+interface EdgePlayerCameraOptions {
   target?: EdgeTargetRef;
   distance?: number;
   height?: number;
@@ -1940,6 +1946,49 @@ interface EdgeThirdPersonCameraOptions {
   colTag?: string;
   collisionDistance?: number;
   [key: string]: any;
+}
+
+interface EdgeMouseLookOptions {
+  /** Input mapping name or numeric horizontal look value. */
+  axisX?: string | number;
+  /** Input mapping name or numeric vertical look value. */
+  axisY?: string | number;
+  /** Reads raw mouse movement. Default: true. */
+  mouseEnabled?: boolean;
+  /** Requires pointer lock before reading mouse movement. Default: true. */
+  requireLock?: boolean;
+  /** Reads axisX/axisY as controller or analog input. Default: true. */
+  stickEnabled?: boolean;
+  /** Mouse radians per pixel. Default: 0.002. */
+  mouseSensitivity?: number;
+  /** Analog radians per second. Default: 3.0. */
+  stickSensitivity?: number;
+  /** Analog deadzone from 0 to 0.99. Default: 0.05. */
+  deadzone?: number;
+  invertX?: boolean;
+  invertY?: boolean;
+  /** Minimum pitch in radians. Default: -1.2. */
+  minPitch?: number;
+  /** Maximum pitch in radians. Default: 1.2. */
+  maxPitch?: number;
+  /** Reinitializes yaw and pitch from the current transforms. */
+  reset?: boolean;
+  /** Collision tag used by camera anti-clipping. */
+  colTag?: string;
+  /** Camera collision clearance. Default: 0.3. */
+  collisionDistance?: number;
+  /** Separates persistent state when the same targets use multiple controllers. */
+  controlId?: string;
+  [key: string]: any;
+}
+
+interface EdgeMouseLookResult {
+  yaw: number;
+  pitch: number;
+  deltaX: number;
+  deltaY: number;
+  active: boolean;
+  collision: boolean;
 }
 
 interface EdgeCreateWidgetOptions {
