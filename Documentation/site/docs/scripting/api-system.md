@@ -121,7 +121,7 @@ Example:
 ```js
 const dt = logic.System.getDeltaTime();
 const speed = 3.0;
-self.move(speed, 0, 0, false);
+self.applyMovement(speed, 0, 0, false);
 ```
 
 ## 4. Display Mode

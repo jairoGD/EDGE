@@ -54,8 +54,8 @@ export class SceneObject {
         return this.meshes?.names ?? [];
     }
 
-    move(x, y, z, isGlobal = true) {
-        return this._getObjectAPI()?.move(this, x, y, z, isGlobal);
+    applyMovement(x, y, z, isGlobal = true) {
+        return this._getObjectAPI()?.applyMovement(this, x, y, z, isGlobal);
     }
 
     rotate(x, y, z, isGlobal = true) {

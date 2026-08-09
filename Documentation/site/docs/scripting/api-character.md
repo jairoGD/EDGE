@@ -143,6 +143,7 @@ Options:
 - `camOffset`: look framing offset `{ x, y }`
 - `colTag`: collision tag for camera obstruction handling
 - `collisionDistance`: collision clearance/radius in world units (default `0.3`)
+- `startAngle`: initial orbit angle in radians `{ x: pitch, y: yaw, z: roll }`; applied only when the camera controller initializes
 
 Return:
 
@@ -161,6 +162,7 @@ function update() {
     baseDist: 4.8,
     minDist: 2.0,
     maxDist: 8.0,
+    startAngle: { x: -0.2, y: Math.PI, z: 0 },
     colTag: 'WorldCollision',
     collisionDistance: 0.2
   });

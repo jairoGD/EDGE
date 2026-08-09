@@ -167,6 +167,7 @@ export class CharacterAPI {
     }
 
     playerCamera(cameraReference, playerReference, options = {}) {
+        const opts = options && typeof options === 'object' ? options : {};
         const rawCamGo = this._resolveTarget(cameraReference) || cameraReference;
         const camGo = this.engine && typeof this.engine.resolveCameraGameObject === 'function'
             ? (this.engine.resolveCameraGameObject(rawCamGo) || rawCamGo)
@@ -176,7 +177,7 @@ export class CharacterAPI {
 
         if (this.engine && typeof this.engine.setActiveCamera === 'function') {
             const cameraObject = camGo.cameraComponent || (camGo.mesh && camGo.mesh.isCamera ? camGo.mesh : null);
-            const controlId = String(options && (options.controlId || options.controllerId) || 'script:playerCamera');
+            const controlId = String(opts.controlId || opts.controllerId || 'script:playerCamera');
             const canAutoActivate = typeof this.engine.canCameraControllerAutoActivate === 'function'
                 ? this.engine.canCameraControllerAutoActivate(controlId, camGo)
                 : true;
@@ -189,7 +190,6 @@ export class CharacterAPI {
             }
         }
 
-        const opts = options && typeof options === 'object' ? options : {};
         const yOffsetRaw = Number(opts.yOffset);
         const yOffset = Number.isFinite(yOffsetRaw) ? yOffsetRaw : 1.0;
 
@@ -206,9 +206,18 @@ export class CharacterAPI {
             const dy = cPos.y - pPos.y;
             const dz = cPos.z - pPos.z;
             const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 5.0;
-            const pitch = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
-            const yaw = Math.atan2(dx, dz);
-            camGo._camState = { yaw, pitch, distance: dist };
+            const inferredPitch = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
+            const inferredYaw = Math.atan2(dx, dz);
+            const startAngle = opts.startAngle && typeof opts.startAngle === 'object' ? opts.startAngle : null;
+            const startPitch = startAngle ? Number(startAngle.x) : NaN;
+            const startYaw = startAngle ? Number(startAngle.y) : NaN;
+            const startRoll = startAngle ? Number(startAngle.z) : NaN;
+            camGo._camState = {
+                yaw: Number.isFinite(startYaw) ? startYaw : inferredYaw,
+                pitch: Number.isFinite(startPitch) ? startPitch : inferredPitch,
+                roll: Number.isFinite(startRoll) ? startRoll : 0,
+                distance: dist
+            };
         }
 
         let ax = this._readAxisValue(opts.axisX, 'Mouse X');
@@ -280,6 +289,9 @@ export class CharacterAPI {
         }
 
         camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
+        if (camGo.mesh.rotation && Number.isFinite(camGo._camState.roll)) {
+            camGo.mesh.rotation.z = camGo._camState.roll;
+        }
         return true;
     }
 

@@ -22,5 +22,8 @@ test('playerCamera is the shared runtime and documented camera API name', async 
     assert.match(files[2], /engine\.logic\.playerCamera\(/);
     assert.match(files[3], /playerCamera\(camera: EdgeTargetRef, player: EdgeTargetRef, options\?: EdgePlayerCameraOptions\)/);
     assert.match(files[4], /def playerCamera\(self, camera: EdgeTargetRef, player: EdgeTargetRef/);
+    assert.match(files[0], /const startAngle = opts\.startAngle/);
+    assert.match(files[3], /startAngle\?: EdgeVector3/);
+    assert.match(files[4], /startAngle: EdgeVector3/);
     assert.doesNotMatch(combined, /thirdPersonCamera|EdgeThirdPersonCameraOptions/);
 });

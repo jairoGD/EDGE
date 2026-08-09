@@ -576,9 +576,24 @@ Attachments reuse the engine's existing GameObject hierarchy and bone parenting 
 
 These helpers expect a direct GameObject instance (`obj`), not string reference.
 
-### `self.move(x, y, z, isGlobal = true)`
+### `self.applyMovement(x, y, z, isGlobal = true)`
 
-Moves by speed-like values multiplied by `deltaTime`.
+Moves the object directly by speed-like values multiplied internally by `Time.deltaTime`.
+
+- `isGlobal = true`: uses world axes.
+- `isGlobal = false`: uses the object's local axes.
+- This is direct transform movement. It does not apply force, set velocity, or resolve movement through the physics simulation.
+- Use `self.setVelocity(...)`, `self.applyForce(...)`, or `self.applyImpulse(...)` when physics should drive the motion.
+
+```js
+// Four units per second along the object's local forward direction.
+self.applyMovement(0, 0, -4, false);
+```
+
+```python
+# Four units per second along the object's local forward direction.
+self.applyMovement(0, 0, -4, False)
+```
 
 ### `self.rotate(x, y, z, isGlobal = true)`
 

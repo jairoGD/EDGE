@@ -204,6 +204,7 @@ export class InputNodeExecutionService {
         const invertY = this._coerceBoolean(runtime.resolveData(node, 'invertY'), false);
         const minPitch = this._coerceNumber(runtime.resolveData(node, 'minPitch'), -1.2);
         const maxPitch = this._coerceNumber(runtime.resolveData(node, 'maxPitch'), 1.2);
+        const startAngle = runtime.resolveData(node, 'startAngle');
         const collisionTag = String(runtime.resolveData(node, 'colTag') || '').trim();
         const collisionDistance = Math.max(0, this._coerceNumber(runtime.resolveData(node, 'collisionDistance'), 0.3));
         const lowerPitch = Math.min(minPitch, maxPitch);
@@ -215,13 +216,20 @@ export class InputNodeExecutionService {
         if (!state || typeof state !== 'object' || state.targetId !== currentTargetId || resetRequested) {
             const yawSource = pivotMesh || cameraMesh;
             const pitchSource = (pivotMesh && cameraMesh && pivotMesh !== cameraMesh) ? cameraMesh : (targetMesh || cameraMesh);
+            const initialPitch = this._coerceNumber(pitchSource && pitchSource.rotation && pitchSource.rotation.x, 0);
+            const initialYaw = this._coerceNumber(yawSource && yawSource.rotation && yawSource.rotation.y, 0);
+            const configuredPitch = startAngle && typeof startAngle === 'object' ? Number(startAngle.x) : NaN;
+            const configuredYaw = startAngle && typeof startAngle === 'object' ? Number(startAngle.y) : NaN;
+            const configuredRoll = startAngle && typeof startAngle === 'object' ? Number(startAngle.z) : NaN;
             state = {
                 targetId: currentTargetId,
-                yaw: this._coerceNumber(yawSource && yawSource.rotation && yawSource.rotation.y, 0),
-                pitch: this._coerceNumber(pitchSource && pitchSource.rotation && pitchSource.rotation.x, 0)
+                yaw: Number.isFinite(configuredYaw) ? configuredYaw : initialYaw,
+                pitch: Number.isFinite(configuredPitch) ? configuredPitch : initialPitch,
+                roll: Number.isFinite(configuredRoll) ? configuredRoll : 0
             };
             data[stateKey] = state;
         }
+        if (!Number.isFinite(Number(state.roll))) state.roll = 0;
 
         const input = this.engine && this.engine.input ? this.engine.input : null;
         const mouse = input && input.mouse ? input.mouse : null;
@@ -251,7 +259,7 @@ export class InputNodeExecutionService {
             pivotMesh.rotation.y = state.yaw;
             if (!cameraMesh || cameraMesh === pivotMesh) {
                 pivotMesh.rotation.x = state.pitch;
-                if (Number.isFinite(pivotMesh.rotation.z)) pivotMesh.rotation.z = 0;
+                if (Number.isFinite(pivotMesh.rotation.z)) pivotMesh.rotation.z = state.roll;
             }
         }
 
@@ -261,7 +269,7 @@ export class InputNodeExecutionService {
                 cameraMesh.rotation.y = state.yaw;
             }
             cameraMesh.rotation.x = state.pitch;
-            if (Number.isFinite(cameraMesh.rotation.z)) cameraMesh.rotation.z = 0;
+            if (Number.isFinite(cameraMesh.rotation.z)) cameraMesh.rotation.z = state.roll;
         }
 
         if (targetMesh && typeof targetMesh.updateMatrixWorld === 'function') {
@@ -285,6 +293,7 @@ export class InputNodeExecutionService {
 
         data.yaw = state.yaw;
         data.pitch = state.pitch;
+        data.roll = state.roll;
         data.deltaX = deltaX;
         data.deltaY = deltaY;
         data.active = resetRequested || Math.abs(deltaX) > 0.000001 || Math.abs(deltaY) > 0.000001;
@@ -320,6 +329,7 @@ export class InputNodeExecutionService {
         return {
             yaw: Number(data.yaw) || 0,
             pitch: Number(data.pitch) || 0,
+            roll: Number(data.roll) || 0,
             deltaX: Number(data.deltaX) || 0,
             deltaY: Number(data.deltaY) || 0,
             active: data.active === true,

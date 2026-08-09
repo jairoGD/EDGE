@@ -21,7 +21,7 @@ export class MovementNodeExecutionService {
             if (Math.abs(mvx) > 0.001 || Math.abs(mvz) > 0.001) {
                 target._rotationLockYRequested = true;
             }
-            if (this.engine && this.engine.logic) this.engine.logic._objects.move(target, vx, vy, vz, !isLocal);
+            if (this.engine && this.engine.logic) this.engine.logic._objects.applyMovement(target, vx, vy, vz, !isLocal);
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };

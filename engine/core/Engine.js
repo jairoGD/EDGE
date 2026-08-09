@@ -12,22 +12,22 @@ import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
-import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=130';
-import { Camera } from './Camera.js?v=112';
-import { DirectionalLight } from './DirectionalLight.js?v=111';
+import { InputSystem } from './InputSystem.js?v=107'; // Mapping Input System
+import { GameObject } from './GameObject.js?v=131';
+import { Camera } from './Camera.js?v=113';
+import { DirectionalLight } from './DirectionalLight.js?v=112';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=111';
-import { SpotLight } from './SpotLight.js?v=111';
+import { PointLight } from './PointLight.js?v=112';
+import { SpotLight } from './SpotLight.js?v=112';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=25';
+import { LogicAPI } from './api/LogicAPI.js?v=28';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=248';
+import { LogicRunner } from './LogicRunner.js?v=250';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
@@ -16565,7 +16565,7 @@ export class Engine {
                 'logic',
                 'gui',
                 'scriptOwner',
-                'Input',
+                'input',
                 'Time',
                 'State',
                 'call',
@@ -19145,7 +19145,7 @@ export class Engine {
             script._scope = {
                 logic: this.logic,
                 gui: this.logic.gui,
-                Input: this.input,
+                input: this.input,
                 Time: this.time,
                 State: script.state || {},
                 deltaTime: this.time.deltaTime,

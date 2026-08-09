@@ -73,6 +73,43 @@ test('Mouse Look service leaves camera local rotation untouched in root-only mod
     assert.equal(camera.rotation.x, 0.35);
 });
 
+test('Mouse Look applies startAngle once and preserves it as controller state', async () => {
+    const { InputNodeExecutionService } = await loadEsmModuleFromRepo(
+        'engine/core/services/InputNodeExecutionService.js'
+    );
+    const pivot = { name: 'Pivot', mesh: makeMesh() };
+    const engine = {
+        input: { mouse: { dx: 0, dy: 0, locked: true } },
+        time: { deltaTime: 1 / 60 }
+    };
+    const service = new InputNodeExecutionService(engine);
+    const state = {};
+    const options = {
+        mouseEnabled: false,
+        stickEnabled: false,
+        startAngle: { x: 0.25, y: 0.5, z: 0.75 }
+    };
+
+    const first = service.applyMouseLook(pivot, null, options, state, null);
+    const second = service.applyMouseLook(pivot, null, {
+        ...options,
+        startAngle: { x: 1, y: 1, z: 1 }
+    }, state, null);
+
+    assert.deepEqual(
+        { pitch: first.pitch, yaw: first.yaw, roll: first.roll },
+        { pitch: 0.25, yaw: 0.5, roll: 0.75 }
+    );
+    assert.deepEqual(
+        { pitch: second.pitch, yaw: second.yaw, roll: second.roll },
+        { pitch: 0.25, yaw: 0.5, roll: 0.75 }
+    );
+    assert.deepEqual(
+        { x: pivot.mesh.rotation.x, y: pivot.mesh.rotation.y, z: pivot.mesh.rotation.z },
+        { x: 0.25, y: 0.5, z: 0.75 }
+    );
+});
+
 test('mouseLook is exposed in JS and Python stubs with explicit options and result', async () => {
     const [logicSource, dts, pyi] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/core/api/LogicAPI.js'), 'utf8'),
@@ -82,8 +119,10 @@ test('mouseLook is exposed in JS and Python stubs with explicit options and resu
 
     assert.match(logicSource, /mouseLook\(pivot, options = \{\}\)/);
     assert.match(dts, /interface EdgeMouseLookOptions/);
+    assert.match(dts, /startAngle\?: EdgeVector3/);
     assert.match(dts, /mouseLook\(root: EdgeTargetRef, options\?: EdgeMouseLookOptions\): EdgeMouseLookResult \| null/);
     assert.match(pyi, /class EdgeMouseLookOptions\(TypedDict, total=False\)/);
+    assert.match(pyi, /startAngle: EdgeVector3/);
     assert.match(pyi, /def mouseLook\(self, root: EdgeTargetRef, options: Optional\[EdgeMouseLookOptions\]/);
 });
 

@@ -28,7 +28,7 @@ const moduleFactory = new Function(
     'logic',
     'gui',
     'scriptOwner',
-    'Input',
+    'input',
     'Time',
     'State',
     'call',

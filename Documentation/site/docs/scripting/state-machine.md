@@ -30,7 +30,7 @@ function state_MENU() {
     console.log('Entered MENU');
   }
 
-  if (Input.pressed('Play')) {
+  if (input.pressed('Play')) {
     state.change('GAME');
   }
 }
@@ -57,14 +57,14 @@ function update() {
 Import `state` from `edge` for autocomplete and type information:
 
 ```python
-from edge import Input, state
+from edge import input, state
 
 
 def state_MENU():
     if state.entered():
         print('Entered MENU')
 
-    if Input.pressed('Play'):
+    if input.pressed('Play'):
         state.change('GAME')
 
 
@@ -114,7 +114,7 @@ function state_CHASE() {
   }
 
   // Runs on every state.run() pulse while CHASE is active.
-  self.move(0, 0, -4 * Time.deltaTime, true);
+  self.applyMovement(0, 0, -4, true);
 }
 ```
 
@@ -125,7 +125,7 @@ def state_CHASE():
         self.playAction('run', 1, True, 'Instant')
 
     # Runs on every state.run() pulse while CHASE is active.
-    self.move(0, 0, -4 * Time.deltaTime, True)
+    self.applyMovement(0, 0, -4, True)
 ```
 
 `state.entered()` is the state-machine equivalent of a small `start()` hook for the current state.
@@ -135,13 +135,13 @@ def state_CHASE():
 Call `state.change(nextState)` to move to another state:
 
 ```js
-if (Input.pressed('Pause')) {
+if (input.pressed('Pause')) {
   state.change('PAUSED');
 }
 ```
 
 ```python
-if Input.pressed('Pause'):
+if input.pressed('Pause'):
     state.change('PAUSED')
 ```
 
@@ -160,13 +160,13 @@ function state_IDLE() {
     self.playAction('idle', 1, true, 'Instant');
   }
 
-  const move = Input.axis2('Move');
+  const move = input.axis2('Move');
   if (Math.abs(move.x) > 0.01 || Math.abs(move.y) > 0.01) {
     state.change('MOVING');
     return;
   }
 
-  if (Input.pressed('Pause')) {
+  if (input.pressed('Pause')) {
     state.change('PAUSED');
   }
 }
@@ -177,15 +177,15 @@ function state_MOVING() {
     self.playAction('run', 1, true, 'Instant');
   }
 
-  const move = Input.axis2('Move');
-  self.move(move.x * 4 * Time.deltaTime, 0, -move.y * 4 * Time.deltaTime, true);
+  const move = input.axis2('Move');
+  self.applyMovement(move.x * 4, 0, -move.y * 4, true);
 
   if (Math.abs(move.x) <= 0.01 && Math.abs(move.y) <= 0.01) {
     state.change('IDLE');
     return;
   }
 
-  if (Input.pressed('Pause')) {
+  if (input.pressed('Pause')) {
     state.change('PAUSED');
   }
 }
@@ -195,7 +195,7 @@ function state_PAUSED() {
     console.log(`Paused after ${state.previous}`);
   }
 
-  if (Input.pressed('Pause')) {
+  if (input.pressed('Pause')) {
     state.change(state.previous || 'IDLE');
   }
 }
@@ -216,7 +216,7 @@ function update() {
 The same flow in Python:
 
 ```python
-from edge import Input, Time, self, state
+from edge import input, Time, self, state
 
 
 def state_IDLE():
@@ -224,12 +224,12 @@ def state_IDLE():
         print('Idle started')
         self.playAction('idle', 1, True, 'Instant')
 
-    move = Input.axis2('Move')
+    move = input.axis2('Move')
     if abs(move.x) > 0.01 or abs(move.y) > 0.01:
         state.change('MOVING')
         return
 
-    if Input.pressed('Pause'):
+    if input.pressed('Pause'):
         state.change('PAUSED')
 
 
@@ -238,8 +238,8 @@ def state_MOVING():
         print('Movement started')
         self.playAction('run', 1, True, 'Instant')
 
-    move = Input.axis2('Move')
-    self.move(
+    move = input.axis2('Move')
+    self.applyMovement(
         move.x * 4 * Time.deltaTime,
         0,
         -move.y * 4 * Time.deltaTime,
@@ -250,7 +250,7 @@ def state_MOVING():
         state.change('IDLE')
         return
 
-    if Input.pressed('Pause'):
+    if input.pressed('Pause'):
         state.change('PAUSED')
 
 
@@ -258,7 +258,7 @@ def state_PAUSED():
     if state.entered():
         print('Paused after ' + str(state.previous))
 
-    if Input.pressed('Pause'):
+    if input.pressed('Pause'):
         state.change(state.previous or 'IDLE')
 
 

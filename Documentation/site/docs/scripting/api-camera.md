@@ -92,6 +92,7 @@ Main options:
 - `camOffset`: look target offset `{ x, y }` (horizontal/vertical framing offset)
 - `colTag`: optional tag used to test camera obstruction and pull camera forward when blocked
 - `collisionDistance`: collision clearance/radius in world units (default `0.3`); lower values let the camera approach surfaces more closely
+- `startAngle`: initial rotation in radians as `{ x, y, z }`, where `x` is orbit pitch, `y` is orbit yaw and `z` is camera roll. It is applied only when the controller initializes
 
 Return:
 
@@ -110,6 +111,7 @@ function update() {
     minDist: 2.0,
     maxDist: 7.5,
     invY: true,
+    startAngle: { x: -0.2, y: Math.PI, z: 0 },
     colTag: 'WorldCollision',
     collisionDistance: 0.2
   });
@@ -186,14 +188,15 @@ Options:
 - `deadzone`: analog deadzone; default `0.05`
 - `invertX`, `invertY`: invert horizontal or vertical movement
 - `minPitch`, `maxPitch`: vertical limits in radians; defaults `-1.2` and `1.2`
-- `reset`: reinitializes internal yaw/pitch from the current transforms
+- `startAngle`: initial root rotation in radians as `{ x, y, z }`, where `x` is pitch, `y` is yaw and `z` is roll. It is applied only when internal state initializes
+- `reset`: reinitializes internal rotation; when `startAngle` is present it reapplies that configured angle
 - `colTag`: collision tag used for camera anti-clipping
 - `collisionDistance`: collision clearance; default `0.3`
 - `controlId`: separates persistent state when multiple controllers use the same targets
 
 Return value:
 
-- `yaw`, `pitch`: accumulated angles
+- `yaw`, `pitch`, `roll`: accumulated angles
 - `deltaX`, `deltaY`: input applied during the current frame
 - `active`: whether look input was applied
 - `collision`: whether camera collision correction was applied

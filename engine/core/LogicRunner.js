@@ -4,7 +4,7 @@ import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=3';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=17';
-import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=7';
+import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=8';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=5';
@@ -12,11 +12,11 @@ import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecu
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=10';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
-import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
+import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=2';
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=3';
-import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=7';
+import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=8';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
@@ -2806,7 +2806,7 @@ export class LogicRunner {
     const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "transform");
     if (target) {
         if (Math.abs((${vx})) > 0.001 || Math.abs((${vz})) > 0.001) target._rotationLockYRequested = true;
-        logic._objects.move(target, ${vx}, ${vy}, ${vz}, !${isLocal});
+        logic._objects.applyMovement(target, ${vx}, ${vy}, ${vz}, !${isLocal});
     }
 }
 `;

@@ -199,14 +199,14 @@ export class NodeRegistry {
             },
             'EDGE-apply-movement': {
                 type: 'EDGE-apply-movement',
-                title: 'TRANSLATE',
+                title: 'APPLY MOVEMENT',
                 category: 'Transform',
                 color: DEFAULT_LOGIC_NODE_BLUE,
                 warning: 'For physics movement, use Apply Velocity.',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'targetName', label: 'Target', type: 'object' },
-                    { id: 'vec3', label: 'Translation', type: 'vec3', inline: true },
+                    { id: 'vec3', label: 'Movement', type: 'vec3', inline: true },
                     { id: 'isGlobal', label: 'Local', type: 'toggle', inline: true }
                 ],
                 outputs: [

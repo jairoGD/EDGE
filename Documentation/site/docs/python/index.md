@@ -47,11 +47,11 @@ EDGE creates editor support files in the project:
 Imports such as `from edge import logic, self` exist for autocomplete only. EDGE removes them before Transcrypt runs, then injects those names into the runtime script scope.
 
 ```python
-from edge import logic, Input, self
+from edge import logic, input, self
 
 
 def update():
-    if Input.pressed("Jump"):
+    if input.pressed("Jump"):
         self.jump(6.5, 1)
 ```
 

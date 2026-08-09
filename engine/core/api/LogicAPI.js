@@ -1,17 +1,17 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=14';
+import { ObjectAPI } from './ObjectAPI.js?v=15';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
-import { CharacterAPI } from './CharacterAPI.js?v=7';
+import { CharacterAPI } from './CharacterAPI.js?v=8';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
 import { GuiAPI } from './GuiAPI.js?v=5';
-import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=7';
+import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=8';
 
 export class LogicAPI {
     constructor(engine) {
         this.engine = engine;
-        this.Input = engine.input;
+        this.input = engine.input;
         this._objects = new ObjectAPI(engine);
         this.Audio = new AudioAPI(engine);
         this.Camera = new CameraAPI(engine);

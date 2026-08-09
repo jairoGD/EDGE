@@ -104,9 +104,9 @@ Parameters:
 - `Velocity` (id: `velocity`, type: `vec3`) - Target linear velocity
 - `Local` (id: `isLocal`, type: `toggle`) - If true, velocity is relative to object rotation
 
-### `TRANSLATE` (`EDGE-apply-movement`)
+### `APPLY MOVEMENT` (`EDGE-apply-movement`)
 
-Executes the `TRANSLATE` action according to connected parameters.
+Moves the target directly in world or local space using values multiplied by frame delta time. It does not apply force, velocity, or collision-resolved physics movement.
 
 Parameters:
 

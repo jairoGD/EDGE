@@ -290,8 +290,8 @@ declare global {
   /** The object or widget that owns the current script. Global scripts use a virtual global host object. */
   const self: EdgeGameObject;
 
-  /** Input manager exposed to scripts. */
-  const Input: EdgeInputAPI;
+  /** Input manager exposed to scripts. Use mapped actions or the documented raw keyboard/mouse state. */
+  const input: EdgeInputAPI;
 
   /** Time manager exposed to scripts. */
   const Time: EdgeTimeAPI;
@@ -372,7 +372,7 @@ declare global {
    * This is based on logical frames, not elapsed time, so FPS changes do not affect it.
    *
    * @example
-   * if (Input.down("Interact") && doOnce("interact")) {
+   * if (input.down("Interact") && doOnce("interact")) {
    *   console.log("Runs once per key hold");
    * }
    */
@@ -442,8 +442,8 @@ declare global {
 interface LogicAPI {
   /** GUI namespace. Prefer `gui` in scripts; this property exists for code that needs an explicit reference. */
   readonly gui: GuiAPI;
-  /** Raw input API. Same object as the global Input. */
-  Input: EdgeInputAPI;
+  /** Input API. Same object as the global `input`. */
+  readonly input: EdgeInputAPI;
 
   /** Audio API. */
   Audio: EdgeAudioAPI;
@@ -706,13 +706,17 @@ interface LogicAPI {
   /** Character ground check. */
   isGround(target: EdgeTargetRef, distance?: number): boolean;
 
-  /** Runs the configurable player camera controller. */
+  /**
+   * Runs the configurable player camera controller.
+   * `startAngle` uses radians and is applied only when the controller initializes.
+   * @example logic.playerCamera('Main Camera', self, { startAngle: { x: -0.25, y: Math.PI, z: 0 } });
+   */
   playerCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgePlayerCameraOptions): any;
 
   /**
    * Applies Mouse Look continuously to the root target. Only the root's local rotation is
    * modified; a parented camera merely inherits the resulting world transform.
-   * @example logic.mouseLook(self, { mouseSensitivity: 0.002, minPitch: -1.2, maxPitch: 1.2 });
+   * @example logic.mouseLook(self, { startAngle: { x: -0.2, y: Math.PI, z: 0 }, mouseSensitivity: 0.002 });
    */
   mouseLook(root: EdgeTargetRef, options?: EdgeMouseLookOptions): EdgeMouseLookResult | null;
 
@@ -1144,13 +1148,19 @@ interface EdgeAnimationAPI {
 }
 
 interface EdgeInputAPI {
-  /** True while an action/key is held down. */
+  /**
+   * True while a mapped action is held.
+   * @example if (input.down('Fire')) { ... }
+   */
   down(name: string): boolean;
 
-  /** True on the frame an action/key is pressed. */
+  /**
+   * True only during the frame in which a mapped action starts.
+   * @example if (input.pressed('Jump')) self.jump();
+   */
   pressed(name: string): boolean;
 
-  /** True on the frame an action/key is released. */
+  /** True only during the frame in which a mapped action is released. */
   released(name: string): boolean;
 
   /** True while any input is held down. */
@@ -1162,26 +1172,60 @@ interface EdgeInputAPI {
   /** True on the frame any input is released. */
   anyReleased(): boolean;
 
-  /** Reads a named axis from Input Mapping. */
+  /** Reads a named axis from Input Mapping and returns a value from -1 to 1. */
   axis(name: string): number;
 
-  /** Reads a named 2D axis from Input Mapping. */
+  /** Reads a named 2D axis from Input Mapping. Example: `const move = input.axis2('Move');`. */
   axis2(name: string): EdgeVector2;
+
+  /** True while one raw keyboard key is held. Key names follow `KeyboardEvent.key`, case-insensitively. */
+  keyDown(key: string): boolean;
+
+  /** True only on the frame a raw keyboard key is pressed. Example: `input.keyPressed('Escape')`. */
+  keyPressed(key: string): boolean;
+
+  /** True only on the frame a raw keyboard key is released. */
+  keyReleased(key: string): boolean;
+
+  /** True while a raw mouse button is held: 0 left, 1 middle, 2 right. */
+  mouseDown(button?: number): boolean;
+
+  /** True only on the frame a raw mouse button is pressed: 0 left, 1 middle, 2 right. */
+  mousePressed(button?: number): boolean;
+
+  /** True only on the frame a raw mouse button is released: 0 left, 1 middle, 2 right. */
+  mouseReleased(button?: number): boolean;
 
   /** Requests pointer lock when supported. */
   requestPointerLock?(): void;
 
-  /** Current mouse data. */
-  mouse: {
-    x: number;
-    y: number;
-    deltaX?: number;
-    deltaY?: number;
-    left?: boolean;
-    middle?: boolean;
-    right?: boolean;
-    [key: string]: any;
-  };
+  /** Raw key state. Prefer keyDown/keyPressed/keyReleased unless direct collection access is required. */
+  readonly keys: ReadonlyMap<string, boolean>;
+  readonly keysPressed: ReadonlySet<string>;
+  readonly keysReleased: ReadonlySet<string>;
+
+  /** Current raw mouse state. Frame-based fields reset after every engine update. */
+  readonly mouse: EdgeMouseState;
+}
+
+interface EdgeMouseState {
+  /** Canvas-relative cursor position in pixels. */
+  x: number;
+  y: number;
+  /** Mouse movement accumulated during the current frame; resets to zero after the frame. */
+  readonly dx: number;
+  readonly dy: number;
+  /** Native wheel delta accumulated during the current frame: negative is up, positive is down. */
+  readonly wheel: number;
+  /** True only during a frame that received upward/downward wheel movement. */
+  readonly wheelUp: boolean;
+  readonly wheelDown: boolean;
+  /** True while the game canvas owns pointer lock. */
+  readonly locked: boolean;
+  /** Raw button state collections. Button numbers: 0 left, 1 middle, 2 right. */
+  readonly buttons: ReadonlyMap<number, boolean>;
+  readonly buttonsPressed: ReadonlySet<number>;
+  readonly buttonsReleased: ReadonlySet<number>;
 }
 
 interface EdgeTimeAPI {
@@ -1254,7 +1298,15 @@ interface EdgeGameObject {
   rotation?: EdgeVector3;
   scale?: EdgeVector3;
   physicsType?: 'NONE' | 'STATIC' | 'DYNAMIC' | 'KINEMATIC' | 'CHARACTER' | string;
-  move(x: number, y: number, z: number, isGlobal?: boolean): boolean;
+  /**
+   * Applies direct transform movement in units per second, multiplied by `Time.deltaTime`.
+   * This does not apply force, velocity, or collision-resolved physics movement.
+   * Use `setVelocity()` or `applyForce()` when physics should drive the object.
+   * @param isGlobal `true` for world axes; `false` for the object's local axes.
+   * @example
+   * self.applyMovement(0, 0, -4, false);
+   */
+  applyMovement(x: number, y: number, z: number, isGlobal?: boolean): boolean;
   rotate(x: number, y: number, z: number, isGlobal?: boolean): boolean;
   setPosition(x: number, y: number, z: number): any;
   setPosition(value: Partial<EdgeVector3> | null, options?: EdgeSetTransformOptions): any;
@@ -1945,6 +1997,8 @@ interface EdgePlayerCameraOptions {
   invY?: boolean;
   colTag?: string;
   collisionDistance?: number;
+  /** Initial orbit rotation in radians: X = pitch, Y = yaw, Z = camera roll. Applied only when the controller state initializes. */
+  startAngle?: EdgeVector3;
   [key: string]: any;
 }
 
@@ -1971,6 +2025,8 @@ interface EdgeMouseLookOptions {
   minPitch?: number;
   /** Maximum pitch in radians. Default: 1.2. */
   maxPitch?: number;
+  /** Initial rotation in radians: X = pitch, Y = yaw, Z = roll. Applied only when the controller state initializes or reset is true. */
+  startAngle?: EdgeVector3;
   /** Reinitializes yaw and pitch from the current transforms. */
   reset?: boolean;
   /** Collision tag used by camera anti-clipping. */
@@ -1985,6 +2041,7 @@ interface EdgeMouseLookOptions {
 interface EdgeMouseLookResult {
   yaw: number;
   pitch: number;
+  roll: number;
   deltaX: number;
   deltaY: number;
   active: boolean;

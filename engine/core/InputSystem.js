@@ -113,6 +113,30 @@ export class InputSystem {
         };
     }
 
+    keyDown(key) {
+        return !!this.keys.get(String(key || '').toLowerCase());
+    }
+
+    keyPressed(key) {
+        return this.keysPressed.has(String(key || '').toLowerCase());
+    }
+
+    keyReleased(key) {
+        return this.keysReleased.has(String(key || '').toLowerCase());
+    }
+
+    mouseDown(button = 0) {
+        return !!this.mouse.buttons.get(Number(button) || 0);
+    }
+
+    mousePressed(button = 0) {
+        return this.mouse.buttonsPressed.has(Number(button) || 0);
+    }
+
+    mouseReleased(button = 0) {
+        return this.mouse.buttonsReleased.has(Number(button) || 0);
+    }
+
     anyDown() {
         this._ensureGamepadSnapshot();
         return this._hasAnyKeyboardDown()

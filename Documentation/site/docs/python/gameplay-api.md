@@ -221,13 +221,13 @@ Bone rotations use radians. Bone references expose local/world transforms, hiera
 ## Movement and Physics
 
 ```python
-from edge import Input, getSelf
+from edge import input, getSelf
 
 
 def update_movement():
-    horizontal = Input.axis("Horizontal")
-    vertical = Input.axis("Vertical")
-    getSelf().move(horizontal * 4.0, 0, -vertical * 4.0, True)
+    horizontal = input.axis("Horizontal")
+    vertical = input.axis("Vertical")
+    getSelf().applyMovement(horizontal * 4.0, 0, -vertical * 4.0, True)
 
 
 def jump():

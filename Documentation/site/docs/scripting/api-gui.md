@@ -12,7 +12,7 @@ function update() {
 
 ## Widget Events
 
-The event methods are polling helpers, intended for `update()`. They are true only in the script frame where the event occurred, matching `Input.pressed()` behavior. Use a stable `logicName` for widgets controlled by code.
+The event methods are polling helpers, intended for `update()`. They are true only in the script frame where the event occurred, matching `input.pressed()` behavior. Use a stable `logicName` for widgets controlled by code.
 
 ### `gui.widgetClicked(ref, state = 'click')`
 

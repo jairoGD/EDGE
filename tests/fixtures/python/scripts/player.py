@@ -1,4 +1,4 @@
-from edge import logic, Input, Time, State, self
+from edge import logic, input, Time, State, self
 
 
 def start():
@@ -10,7 +10,7 @@ def playAction(action_name="player_idle", loop=True):
 
 
 def applyMovement(x, y, z, speed=1.0):
-    self.move(x * speed, y * speed, z * speed, True)
+    self.applyMovement(x * speed, y * speed, z * speed, True)
 
 
 def setVelocity(x, y, z, is_global=True):
@@ -18,6 +18,6 @@ def setVelocity(x, y, z, is_global=True):
 
 
 def update():
-    horizontal = Input.axis("Horizontal")
-    vertical = Input.axis("Vertical")
+    horizontal = input.axis("Horizontal")
+    vertical = input.axis("Vertical")
     applyMovement(horizontal, 0, -vertical, 4.0)

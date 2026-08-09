@@ -466,7 +466,18 @@ class EdgeGameObject(Protocol):
     rotation: Optional[EdgeVector3]
     scale: Optional[EdgeVector3]
     physicsType: Optional[str]
-    def move(self, x: float, y: float, z: float, isGlobal: bool = ...) -> bool: ...
+    def applyMovement(self, x: float, y: float, z: float, isGlobal: bool = ...) -> bool:
+        """Apply direct transform movement in units per second.
+
+        Values are multiplied by ``Time.deltaTime``. This does not apply force,
+        velocity, or collision-resolved physics movement. Set ``isGlobal`` to
+        ``False`` to use the object's local axes.
+
+        Example::
+
+            self.applyMovement(0, 0, -4, False)
+        """
+        ...
     def rotate(self, x: float, y: float, z: float, isGlobal: bool = ...) -> bool: ...
     def setPosition(self, x: Union[float, Dict[str, float], None], y: Union[float, EdgeSetTransformOptions] = ..., z: float = ...) -> Any: ...
     def setRotation(self, x: Union[float, Dict[str, float], None], y: Union[float, EdgeSetTransformOptions] = ..., z: float = ...) -> Any: ...
@@ -916,6 +927,7 @@ class EdgePlayerCameraOptions(TypedDict, total=False):
     invY: bool
     colTag: str
     collisionDistance: float
+    startAngle: EdgeVector3
 
 
 class EdgeMouseLookOptions(TypedDict, total=False):
@@ -931,6 +943,7 @@ class EdgeMouseLookOptions(TypedDict, total=False):
     invertY: bool
     minPitch: float
     maxPitch: float
+    startAngle: EdgeVector3
     reset: bool
     colTag: str
     collisionDistance: float
@@ -940,6 +953,7 @@ class EdgeMouseLookOptions(TypedDict, total=False):
 class EdgeMouseLookResult(TypedDict):
     yaw: float
     pitch: float
+    roll: float
     deltaX: float
     deltaY: float
     active: bool
@@ -997,27 +1011,69 @@ class EdgeVisibleChildRange(TypedDict):
     count: int
 
 
+class EdgeInputMap(Protocol):
+    """Read-only native input map exposed by the JavaScript runtime."""
+
+    size: int
+    def get(self, key: Any, default: Any = ...) -> Any: ...
+    def has(self, key: Any) -> bool: ...
+
+
+class EdgeInputSet(Protocol):
+    """Read-only native input set exposed by the JavaScript runtime."""
+
+    size: int
+    def has(self, value: Any) -> bool: ...
+
+
 class EdgeMouseState(Protocol):
+    """Raw mouse data. Wheel flags and movement deltas reset after each engine frame."""
+
     x: float
     y: float
-    deltaX: Optional[float]
-    deltaY: Optional[float]
-    left: Optional[bool]
-    middle: Optional[bool]
-    right: Optional[bool]
+    dx: float
+    dy: float
+    wheel: float
+    wheelUp: bool
+    wheelDown: bool
+    locked: bool
+    buttons: EdgeInputMap
+    buttonsPressed: EdgeInputSet
+    buttonsReleased: EdgeInputSet
 
 
 class EdgeInputAPI(Protocol):
-    mouse: EdgeMouseState
+    """Mapped and raw runtime input API exposed as the lowercase global ``input``."""
 
-    def down(self, name: str) -> bool: ...
-    def pressed(self, name: str) -> bool: ...
-    def released(self, name: str) -> bool: ...
+    mouse: EdgeMouseState
+    keys: EdgeInputMap
+    keysPressed: EdgeInputSet
+    keysReleased: EdgeInputSet
+
+    def down(self, name: str) -> bool:
+        """Return True while a mapped action is held. Example: ``input.down("Fire")``."""
+        ...
+    def pressed(self, name: str) -> bool:
+        """Return True only on the frame a mapped action starts."""
+        ...
+    def released(self, name: str) -> bool:
+        """Return True only on the frame a mapped action is released."""
+        ...
     def anyDown(self) -> bool: ...
     def anyPressed(self) -> bool: ...
     def anyReleased(self) -> bool: ...
-    def axis(self, name: str) -> float: ...
-    def axis2(self, name: str) -> EdgeVector2: ...
+    def axis(self, name: str) -> float:
+        """Read a mapped axis from -1.0 to 1.0."""
+        ...
+    def axis2(self, name: str) -> EdgeVector2:
+        """Read a mapped 2D axis. Example: ``move = input.axis2("Move")``."""
+        ...
+    def keyDown(self, key: str) -> bool: ...
+    def keyPressed(self, key: str) -> bool: ...
+    def keyReleased(self, key: str) -> bool: ...
+    def mouseDown(self, button: int = ...) -> bool: ...
+    def mousePressed(self, button: int = ...) -> bool: ...
+    def mouseReleased(self, button: int = ...) -> bool: ...
     def requestPointerLock(self) -> None: ...
 
 
@@ -1200,7 +1256,7 @@ class EdgeAnimationAPI(Protocol):
 
 class LogicAPI(Protocol):
     gui: GuiAPI
-    Input: EdgeInputAPI
+    input: EdgeInputAPI
     Audio: EdgeAudioAPI
     Camera: EdgeCameraAPI
     System: EdgeSystemAPI
@@ -1294,14 +1350,18 @@ class LogicAPI(Protocol):
     def isGrounded(self, obj: EdgeGameObject, distance: float = ...) -> bool: ...
     def isGround(self, target: EdgeTargetRef, distance: float = ...) -> bool: ...
     def playerCamera(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgePlayerCameraOptions] = ...) -> Any:
-        """Update the player camera. Example: ``logic.playerCamera("Main Camera", self, {"baseDist": 5.0})``"""
+        """Update the player camera.
+
+        ``startAngle`` uses radians and is applied only when the controller initializes.
+        Example: ``logic.playerCamera("Main Camera", self, {"startAngle": {"x": -0.25, "y": 3.14159, "z": 0.0}})``
+        """
         ...
     def mouseLook(self, root: EdgeTargetRef, options: Optional[EdgeMouseLookOptions] = ...) -> Optional[EdgeMouseLookResult]:
         """Apply Mouse Look continuously to the root target only.
 
         The camera's local rotation is never modified. A parented camera only inherits the
         root's world transform.
-        Example: ``logic.mouseLook(self, {"mouseSensitivity": 0.002, "minPitch": -1.2, "maxPitch": 1.2})``
+        Example: ``logic.mouseLook(self, {"startAngle": {"x": -0.2, "y": 3.14159, "z": 0.0}, "mouseSensitivity": 0.002})``
         """
         ...
     def getInterface(self, ref: EdgeInterfaceRef) -> Optional[EdgeGUIInterface]: ...
@@ -1493,7 +1553,7 @@ class GuiAPI(Protocol):
     """GUI namespace for scripts. Use ``gui`` in JavaScript or ``from edge import gui`` in Python.
 
     Widget refs accept a widget id, logicName, name, or EdgeWidget reference. Event
-    queries are true only during the current script frame, like ``Input.pressed``.
+    queries are true only during the current script frame, like ``input.pressed``.
     """
 
     def getInterface(self, ref: EdgeInterfaceRef) -> Optional[EdgeGUIInterface]: ...
@@ -1666,7 +1726,7 @@ logic: LogicAPI
 gui: GuiAPI
 self: EdgeGameObject
 state: EdgeStateMachineAPI
-Input: EdgeInputAPI
+input: EdgeInputAPI
 Time: EdgeTimeAPI
 State: Dict[str, Any]
 deltaTime: float
@@ -1725,7 +1785,7 @@ def DoOnce(key: Optional[Union[str, float]] = ..., options: Optional[EdgeDoOnceO
     used, so low or high FPS does not change the behavior.
 
     Example:
-        if Input.down("Interact") and doOnce("interact"):
+        if input.down("Interact") and doOnce("interact"):
             print("Runs once per key hold")
     """
     ...

@@ -2,7 +2,7 @@ const SCRIPT_API_CONSTANTS = [
     { value: 'logic', caption: 'logic', meta: 'EDGE API' },
     { value: 'gui', caption: 'gui', meta: 'EDGE API' },
     { value: 'self', caption: 'self', meta: 'script owner' },
-    { value: 'Input', caption: 'Input', meta: 'EDGE API' },
+    { value: 'input', caption: 'input', meta: 'EDGE API' },
     { value: 'Time', caption: 'Time', meta: 'EDGE API' },
     { value: 'State', caption: 'State', meta: 'script state' },
     { value: 'deltaTime', caption: 'deltaTime', meta: 'number' }

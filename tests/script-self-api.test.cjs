@@ -24,7 +24,7 @@ test('Python compiler does not replace Transcrypt object with the script owner',
 
     assert.doesNotMatch(bundlerBlock, /__edgeScriptObject/);
     assert.doesNotMatch(bundlerBlock, /Object\.defineProperty\(__edgeScriptObject/);
-    assert.match(compilerSource, /PYTHON_BUNDLE_FORMAT_VERSION\s*=\s*3/);
+    assert.match(compilerSource, /PYTHON_BUNDLE_FORMAT_VERSION\s*=\s*4/);
     assert.match(compilerSource, /entry\.get\('bundleVersion'\)\s*==\s*PYTHON_BUNDLE_FORMAT_VERSION/);
     assert.match(compilerSource, /_is_current_bundle_file\(output_path\)/);
     assert.match(compilerSource, /LEGACY_OWNER_PROXY_MARKERS/);

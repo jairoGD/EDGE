@@ -14,7 +14,8 @@ from pathlib import Path, PurePosixPath
 MANIFEST_RELATIVE_PATH = Path('.edge') / 'python-assets.json'
 OUTPUT_RELATIVE_DIR = Path('.edge') / 'python'
 MANIFEST_VERSION = 1
-PYTHON_BUNDLE_FORMAT_VERSION = 3
+PYTHON_BUNDLE_FORMAT_VERSION = 4
+EDGE_RUNTIME_RESERVED_GLOBALS = {'input'}
 LEGACY_OWNER_PROXY_MARKERS = (
     '__edgeScriptObject',
     'Object.defineProperty(__edgeScriptObject'
@@ -397,7 +398,11 @@ def _transform_module(module_name, source, available_modules):
     def replace_named_import(match):
         dependency = _resolve_import_path(module_name, match.group(2), available_modules)
         dependencies.append(dependency)
-        bindings = _parse_named_imports(match.group(1))
+        bindings = [
+            (imported, local)
+            for imported, local in _parse_named_imports(match.group(1))
+            if local not in EDGE_RUNTIME_RESERVED_GLOBALS
+        ]
         destructured = ', '.join(
             imported if imported == local else f'{imported}: {local}'
             for imported, local in bindings
@@ -651,6 +656,8 @@ def compile_python_asset(source_path, force=True):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding='utf-8',
+                errors='replace',
                 timeout=180,
                 shell=False
             )

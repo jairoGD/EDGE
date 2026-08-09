@@ -6,7 +6,7 @@ if (!bundlePath) throw new Error('Bundle path is required.');
 
 const calls = [];
 const logic = {};
-const Input = { axis: (name) => (name === 'Horizontal' ? 1 : 0.5) };
+const input = { axis: (name) => (name === 'Horizontal' ? 1 : 0.5) };
 const Time = { deltaTime: 1 / 60 };
 const gameObject = {
     name: 'Player',
@@ -22,7 +22,7 @@ const moduleFactory = new Function(
     'logic',
     'gui',
     'scriptOwner',
-    'Input',
+    'input',
     'Time',
     'State',
     'call',
@@ -30,7 +30,7 @@ const moduleFactory = new Function(
     'globalThis',
     source
 );
-const moduleInstance = moduleFactory(logic, {}, gameObject, Input, Time, {}, () => {}, gameObject, globalThis);
+const moduleInstance = moduleFactory(logic, {}, gameObject, input, Time, {}, () => {}, gameObject, globalThis);
 
 assert.equal(typeof moduleInstance.start, 'function');
 assert.equal(typeof moduleInstance.update, 'function');

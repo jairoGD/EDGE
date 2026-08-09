@@ -10,7 +10,7 @@ Inside script execution (`start()`, `update()`, `fixedUpdate()`), the engine pro
 - `self` (current script owner/host)
 - `getSelf()` (returns the same owner, including directly selected functions)
 - `getActiveCamera()` (active camera GameObject or `null`)
-- `Input`
+- `input`
 - `Time`
 - `State`
 - `deltaTime`
@@ -41,7 +41,7 @@ See [Script Attachments and Isolated Functions](/scripting/script-attachments) f
 
 When a `.js` script is attached directly to a GUI widget:
 
-- It still receives normal script globals (`logic`, `self`, `Input`, etc.).
+- It still receives normal script globals (`logic`, `self`, `input`, etc.).
 - `self` is an internal widget logic host object.
 - For widget operations, prefer GUI API by widget id/logicName or widget-local logic nodes.
 

@@ -1,6 +1,6 @@
 # Input, Time and Script Context
 
-This page explains what exists automatically inside script scope and how to use `Input` and `Time` APIs in gameplay scripts.
+This page explains what exists automatically inside script scope and how to use the lowercase `input` API and the `Time` API in gameplay scripts.
 
 ## 1. Script Scope (Auto-Injected)
 
@@ -10,7 +10,7 @@ When a script runs, these names are available:
 - `self` (current script owner)
 - `getSelf()` (explicit current-owner helper)
 - `getActiveCamera()` (active camera GameObject or `null`)
-- `Input`
+- `input`
 - `Time`
 - `State`
 - `deltaTime`
@@ -21,7 +21,7 @@ When a script runs, these names are available:
 - `self`: current object running the script.
 - `getSelf()`: returns the same owner, especially useful when the Inspector runs one selected function directly.
 - `getActiveCamera()`: current active camera object.
-- `Input`: mapped action/axis and raw input helpers.
+- `input`: mapped action/axis and raw keyboard, mouse, wheel, and pointer-lock helpers.
 - `Time`: global time object (`deltaTime`, `elapsedTime`, `scale`).
 - `State`: persistent per-script data object.
 - `deltaTime`: shortcut value for current frame delta.
@@ -38,7 +38,7 @@ function start() {
 }
 
 function update() {
-  if (Input.pressed('Fire')) {
+  if (input.pressed('Fire')) {
     State.shotsFired += 1;
   }
 }
@@ -46,29 +46,29 @@ function update() {
 
 ## 3. Input API
 
-`Input` is backed by the runtime input system (actions, axes, mouse, gamepad).
+`input` is backed by the runtime input system. Prefer mapped actions and axes for configurable controls; use the raw keyboard and mouse members when the exact physical input matters.
 
 ## Actions
 
-### `Input.down(actionName)`
+### `input.down(actionName)`
 
 Returns `true` while action is held.
 
-### `Input.pressed(actionName)`
+### `input.pressed(actionName)`
 
 Returns `true` only on press frame.
 
-### `Input.released(actionName)`
+### `input.released(actionName)`
 
 Returns `true` only on release frame.
 
 ## Axes
 
-### `Input.axis(axisName)`
+### `input.axis(axisName)`
 
 Returns scalar in `[-1, 1]`.
 
-### `Input.axis2(axis2Name)`
+### `input.axis2(axis2Name)`
 
 Returns:
 
@@ -78,27 +78,88 @@ Returns:
 
 ## Global activity checks
 
-### `Input.anyDown()`
-### `Input.anyPressed()`
-### `Input.anyReleased()`
+### `input.anyDown()`
+### `input.anyPressed()`
+### `input.anyReleased()`
 
 Useful for generic input detection and idle logic.
 
 ## Pointer lock
 
-### `Input.requestPointerLock()`
+### `input.requestPointerLock()`
 
 Requests pointer lock on the canvas.
 
-## Raw mouse state (`Input.mouse`)
+## Raw keyboard helpers
+
+- `input.keyDown(key)`: `true` while the physical key remains held.
+- `input.keyPressed(key)`: `true` only during the frame the physical key goes down.
+- `input.keyReleased(key)`: `true` only during the frame the physical key goes up.
+
+Key names follow `KeyboardEvent.key` and are case-insensitive: `"Escape"`, `"a"`, `"ArrowLeft"`, `" "` for Space, and so on.
+
+```js
+function update() {
+  if (input.keyPressed('Escape')) console.log('Escape pressed');
+  if (input.keyDown('Shift')) console.log('Shift is held');
+}
+```
+
+```python
+from edge import input
+
+def update():
+    if input.keyPressed("Escape"):
+        print("Escape pressed")
+```
+
+## Raw mouse helpers
+
+- `input.mouseDown(button)`: `true` while the button remains held.
+- `input.mousePressed(button)`: `true` only on the press frame.
+- `input.mouseReleased(button)`: `true` only on the release frame.
+- Button `0`: left; `1`: middle; `2`: right.
+
+```js
+if (input.mousePressed(0)) console.log('Left click');
+if (input.mouseDown(2)) console.log('Right button held');
+```
+
+## Raw mouse state (`input.mouse`)
 
 Main fields:
 
-- `x`, `y` (canvas-relative)
-- `dx`, `dy` (movement delta this frame)
-- `wheel`, `wheelUp`, `wheelDown`
-- `locked`
-- button maps/sets (`buttons`, `buttonsPressed`, `buttonsReleased`)
+- `x`, `y`: cursor position in pixels relative to the game canvas.
+- `dx`, `dy`: movement accumulated during the current frame; both reset to `0` after the frame.
+- `wheel`: native wheel delta accumulated during the current frame. Negative means up; positive means down; `0` means no wheel movement. It resets after the frame.
+- `wheelUp`: `true` only during a frame that received upward wheel movement.
+- `wheelDown`: `true` only during a frame that received downward wheel movement.
+- `locked`: remains `true` while the game canvas owns pointer lock.
+- `buttons`, `buttonsPressed`, `buttonsReleased`: low-level read-only collections. Prefer the mouse helper methods above.
+
+```js
+function update() {
+  if (input.mouse.wheelUp) zoom -= 1;
+  if (input.mouse.wheelDown) zoom += 1;
+
+  if (input.mouse.locked) {
+    cameraYaw += input.mouse.dx * 0.002;
+    cameraPitch += input.mouse.dy * 0.002;
+  }
+}
+```
+
+```python
+from edge import input
+
+def update():
+    if input.mouse.wheelUp:
+        print("Wheel moved up")
+    if input.mouse.locked:
+        print(input.mouse.dx, input.mouse.dy)
+```
+
+`wheelUp`, `wheelDown`, `wheel`, `dx`, `dy`, `pressed`, and `released` are frame states. Read them from `update()` or another function executed during that frame. `down` and `locked` persist while their condition remains active.
 
 ## 4. Time API
 
@@ -132,9 +193,9 @@ For consistency in teams, pick one style and keep it consistent.
 ```js
 function update() {
   const speed = 4.0;
-  const horizontal = Input.axis('Horizontal');
-  const vertical = Input.axis('Vertical');
-  self.move(horizontal * speed, 0, vertical * speed, false);
+  const horizontal = input.axis('Horizontal');
+  const vertical = input.axis('Vertical');
+  self.applyMovement(horizontal * speed, 0, vertical * speed, false);
 }
 ```
 
@@ -142,7 +203,7 @@ function update() {
 
 ```js
 function update() {
-  if (Input.pressed('Jump')) {
+  if (input.pressed('Jump')) {
     logic.Character.jump(self, 6.5, 1);
   }
 }
@@ -155,7 +216,7 @@ run only at the beginning of each activation:
 
 ```js
 function update() {
-  if (Input.down('Interact') && doOnce('interact')) {
+  if (input.down('Interact') && doOnce('interact')) {
     console.log('Runs once per key hold');
   }
 }
@@ -169,7 +230,7 @@ continuity and is independent of FPS. `resetDoOnce('interact')` rearms it immedi
 
 ```js
 function update() {
-  if (Input.pressed('Pause')) {
+  if (input.pressed('Pause')) {
     const paused = Time.scale === 0;
     logic.System.setTimeScale(paused ? 1 : 0);
   }

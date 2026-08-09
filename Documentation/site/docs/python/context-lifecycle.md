@@ -10,7 +10,7 @@ Use `from edge import ...` for autocomplete and hover documentation:
 from edge import (
     logic,
     gui,
-    Input,
+    input,
     Time,
     State,
     self,
@@ -43,7 +43,7 @@ For widget attachments, the owner is an internal widget script host. Manipulate 
 Leave the attachment function picker on **Entire script** to use lifecycle hooks:
 
 ```python
-from edge import Input, State, self
+from edge import input, State, self
 
 
 def start():
@@ -51,9 +51,9 @@ def start():
 
 
 def update():
-    horizontal = Input.axis("Horizontal")
-    vertical = Input.axis("Vertical")
-    self.move(horizontal * State["speed"], 0, -vertical * State["speed"], True)
+    horizontal = input.axis("Horizontal")
+    vertical = input.axis("Vertical")
+    self.applyMovement(horizontal * State["speed"], 0, -vertical * State["speed"], True)
 
 
 def fixedUpdate():
@@ -94,7 +94,7 @@ In the Inspector:
 
 Widget attachments additionally support `On Click`.
 
-The selected function receives no positional arguments. Use `self`, `getSelf()`, `logic`, `gui`, `Input`, `Time`, and `State` directly.
+The selected function receives no positional arguments. Use `self`, `getSelf()`, `logic`, `gui`, `input`, `Time`, and `State` directly.
 
 Selecting a function disables full lifecycle/event dispatch for that attachment. Clear the function picker to return to **Entire script**.
 
@@ -116,14 +116,14 @@ def update_timer():
 Functions named `state_<NAME>` can be executed through the native per-script state machine:
 
 ```python
-from edge import Input, state
+from edge import input, state
 
 
 def state_MENU():
     if state.entered():
         print("Menu opened once")
 
-    if Input.pressed("Play"):
+    if input.pressed("Play"):
         state.change("GAME")
 
 
@@ -157,7 +157,7 @@ These helpers are injected globally and may also be imported for autocomplete:
 
 ```python
 def update():
-    if Input.down("Interact") and doOnce("interact"):
+    if input.down("Interact") and doOnce("interact"):
         print("Runs once while the key is held")
 ```
 

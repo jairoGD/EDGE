@@ -1099,7 +1099,7 @@ export class ObjectAPI {
         return this.sceneQuery.getAxisVector(targetOrAxis, axisName);
     }
 
-    move(targetReference, x, y, z, isGlobal = true) {
+    applyMovement(targetReference, x, y, z, isGlobal = true) {
         const target = this._resolveGameObject(targetReference);
         if (!target) return false;
 
