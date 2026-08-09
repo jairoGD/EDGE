@@ -336,7 +336,7 @@ def close_pause_menu():
     gui.setCursorVisible(False)
 ```
 
-Use `gui.setInterface(ref)` when only one interface should remain visible, and `addInterface`/`removeInterface` for overlays.
+Use `gui.setInterface(ref)` when only one non-Keep interface should remain visible, and `addInterface`/`removeInterface` for overlays. Interfaces marked **Keep** in the GUI Editor are ignored by `setInterface()` and preserve their current visibility.
 
 ## Widget-Local Messages
 

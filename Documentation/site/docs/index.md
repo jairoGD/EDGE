@@ -39,6 +39,7 @@ This site is modular and page-based, so each topic can evolve independently with
 
 - [JavaScript Scripting Overview](/scripting/logic-api)
 - [Script Attachments and Isolated Functions](/scripting/script-attachments)
+- [Native Script State Machine](/scripting/state-machine)
 - [GameObject API Reference](/scripting/api-gameobject)
 - [GUI API Reference](/scripting/api-gui)
 - [Practical Recipes](/scripting/practical-recipes)
@@ -48,6 +49,7 @@ This site is modular and page-based, so each topic can evolve independently with
 
 - [Overview and Setup](/python/index)
 - [Context, Lifecycle and Isolated Functions](/python/context-lifecycle)
+- [Native Script State Machine](/scripting/state-machine)
 - [Gameplay API Examples](/python/gameplay-api)
 - [GUI and Widgets](/python/gui)
 

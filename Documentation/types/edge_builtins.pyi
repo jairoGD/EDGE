@@ -1,9 +1,10 @@
 from typing import TypeVar
-from edge import EdgeGameObject
+from edge import EdgeGameObject, EdgeStateMachineAPI
 
 _EdgeLerpT = TypeVar("_EdgeLerpT")
 
 self: EdgeGameObject
+state: EdgeStateMachineAPI
 
 def call(scriptPath: str) -> None: ...
 def sendMessage(messageName: str, targets: object = ..., content: object = ..., options: object = ...) -> object: ...

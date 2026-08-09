@@ -285,7 +285,7 @@ gui.animateWidget('pause_panel', {
 
 ## Interfaces and Cursor
 
-- `gui.setInterface(ref)` shows only one interface.
+- `gui.setInterface(ref)` shows only one non-Keep interface. Interfaces marked **Keep** in the GUI Editor preserve their current visibility.
 - `gui.addInterface(ref)`, `gui.removeInterface(ref)`, and `gui.setInterfaceVisible(ref, visible)` manage overlays.
 - `gui.setCursorVisible(visible)`, `gui.setCursor(texturePath)`, `gui.setMousePosition(x, y)`, and `gui.getMousePosition()` control the runtime cursor.
 - `gui.sendWidgetMessage(widget, messageName, content?, options?)` sends a message only to scripts attached to a widget.

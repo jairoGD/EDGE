@@ -93,6 +93,33 @@ function updateEnemyAim() {
 
 Select `initializeWeapon + Start` or `updateEnemyAim + Update` in the attachment. Leave the function picker on **Entire script** to restore normal lifecycle dispatch.
 
+## Native State Machine
+
+Every script attachment receives an isolated `state` API. State functions use the `state_<NAME>` naming convention:
+
+```js
+function state_MENU() {
+  if (state.entered()) console.log('Menu opened once');
+  if (Input.pressed('Play')) state.change('GAME');
+}
+
+function state_GAME() {
+  if (state.entered()) console.log('Game started once');
+}
+
+function start() {
+  state.start('MENU');
+}
+
+function update() {
+  state.run();
+}
+```
+
+Python uses the same API with `from edge import state`. `change()` applies after the current state function finishes, so the next state begins on the next `run()`. Useful read-only values include `current`, `previous`, `elapsed`, and `frames`; use `available()` to list detected state functions.
+
+See [Native Script State Machine](/scripting/state-machine) for the complete JavaScript and Python guide, API reference, timed states, attachment isolation, and common mistakes.
+
 ## Practical Pattern
 
 1. Initialize in `start()`.
@@ -123,6 +150,7 @@ function onGUIClick(guiEvent) {
 
 - [JavaScript Scripting Overview](/scripting/logic-api)
 - [Script Attachments and Isolated Functions](/scripting/script-attachments)
+- [Native Script State Machine](/scripting/state-machine)
 - [GUI API Reference](/scripting/api-gui)
 - [Flow and State Nodes](/nodes/flow)
 

@@ -31,7 +31,7 @@ import { LogicRunner } from './LogicRunner.js?v=246';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=128';
+import { GUIManager } from './GUIManager.js?v=129';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,
@@ -1750,6 +1750,8 @@ export class Engine {
         this._clearScriptWaitTimers(script);
         script.instance = null;
         script._scope = null;
+        delete script._stateMachineApi;
+        delete script._stateMachineOwner;
         delete script._activeExecutionContext;
         script._started = false;
         script._loading = false;
@@ -18407,9 +18409,160 @@ export class Engine {
         return result;
     }
 
+    _normalizeScriptStateName(stateName) {
+        const normalized = String(stateName == null ? '' : stateName).trim();
+        if (!normalized) return '';
+        return normalized.startsWith('state_') ? normalized.slice(6) : normalized;
+    }
+
+    _resolveScriptStateHandler(script, stateName) {
+        const normalized = this._normalizeScriptStateName(stateName);
+        if (!normalized || !script) return null;
+        const functionName = `state_${normalized}`;
+        const handler = script.instance?.[functionName] || script._scope?.[functionName];
+        return typeof handler === 'function' ? handler : null;
+    }
+
+    _getScriptStateNames(script) {
+        const names = new Set();
+        [script?.instance, script?._scope].forEach((source) => {
+            if (!source || typeof source !== 'object') return;
+            Object.keys(source).forEach((key) => {
+                if (!key.startsWith('state_') || typeof source[key] !== 'function') return;
+                const name = this._normalizeScriptStateName(key);
+                if (name) names.add(name);
+            });
+        });
+        return Array.from(names).sort((a, b) => a.localeCompare(b));
+    }
+
+    _createScriptStateMachineApi(gameObject, script) {
+        const runtime = {
+            active: false,
+            current: '',
+            previous: '',
+            pending: '',
+            justEntered: false,
+            running: false,
+            elapsed: 0,
+            frames: 0,
+            missingWarning: ''
+        };
+
+        const warnMissingState = (stateName) => {
+            const normalized = this._normalizeScriptStateName(stateName);
+            if (!normalized || runtime.missingWarning === normalized) return;
+            runtime.missingWarning = normalized;
+            const ownerName = gameObject?.name || '[Unknown Script Owner]';
+            console.warn(`[EDGE State] State "${normalized}" was not found in ${script?.path || '[Script]'} for ${ownerName}. Expected function: state_${normalized}()`);
+        };
+
+        const has = (stateName) => !!this._resolveScriptStateHandler(script, stateName);
+        const commit = (stateName) => {
+            const normalized = this._normalizeScriptStateName(stateName);
+            if (!normalized || normalized === runtime.current) return false;
+            runtime.previous = runtime.current;
+            runtime.current = normalized;
+            runtime.pending = '';
+            runtime.justEntered = true;
+            runtime.elapsed = 0;
+            runtime.frames = 0;
+            runtime.missingWarning = '';
+            return true;
+        };
+
+        const api = {
+            start: (initialState) => {
+                const normalized = this._normalizeScriptStateName(initialState);
+                if (!normalized) return false;
+                if (!has(normalized)) {
+                    warnMissingState(normalized);
+                    return false;
+                }
+                runtime.active = true;
+                runtime.current = normalized;
+                runtime.previous = '';
+                runtime.pending = '';
+                runtime.justEntered = true;
+                runtime.running = false;
+                runtime.elapsed = 0;
+                runtime.frames = 0;
+                runtime.missingWarning = '';
+                return true;
+            },
+            stop: () => {
+                const wasActive = runtime.active;
+                runtime.active = false;
+                runtime.pending = '';
+                runtime.justEntered = false;
+                runtime.running = false;
+                return wasActive;
+            },
+            change: (nextState) => {
+                const normalized = this._normalizeScriptStateName(nextState);
+                if (!normalized) return false;
+                if (!has(normalized)) {
+                    warnMissingState(normalized);
+                    return false;
+                }
+                if (!runtime.active) return api.start(normalized);
+                if (runtime.running) {
+                    if (normalized === runtime.current || normalized === runtime.pending) return false;
+                    runtime.pending = normalized;
+                    return true;
+                }
+                return commit(normalized);
+            },
+            run: () => {
+                if (!runtime.active || !runtime.current || runtime.running) return false;
+                const handler = this._resolveScriptStateHandler(script, runtime.current);
+                if (!handler) {
+                    warnMissingState(runtime.current);
+                    return false;
+                }
+
+                runtime.running = true;
+                try {
+                    handler.call(gameObject);
+                } finally {
+                    runtime.running = false;
+                    runtime.justEntered = false;
+                    runtime.frames += 1;
+                    runtime.elapsed += Math.max(0, Number(this.time?.deltaTime) || 0);
+                    if (runtime.pending) commit(runtime.pending);
+                }
+                return true;
+            },
+            entered: () => runtime.active && runtime.justEntered,
+            isCurrent: (stateName) => runtime.active && runtime.current === this._normalizeScriptStateName(stateName),
+            has,
+            available: () => this._getScriptStateNames(script)
+        };
+
+        Object.defineProperties(api, {
+            active: { enumerable: true, get: () => runtime.active },
+            current: { enumerable: true, get: () => runtime.current || null },
+            previous: { enumerable: true, get: () => runtime.previous || null },
+            elapsed: { enumerable: true, get: () => runtime.elapsed },
+            frames: { enumerable: true, get: () => runtime.frames }
+        });
+
+        return api;
+    }
+
+    _getScriptStateMachineApi(gameObject, script) {
+        if (!script || typeof script !== 'object') return null;
+        if (!script._stateMachineApi || script._stateMachineOwner !== gameObject) {
+            script._stateMachineOwner = gameObject;
+            script._stateMachineApi = this._createScriptStateMachineApi(gameObject, script);
+        }
+        return script._stateMachineApi;
+    }
+
     _createScriptScopeHelpers(gameObject, script) {
         return {
             self: gameObject,
+            state: this._getScriptStateMachineApi(gameObject, script),
             getSelf: () => gameObject,
             getActiveCamera: () => this.logic.getActiveCamera(),
             lerp: (start, end, amount) => this._scriptLerp(start, end, amount),

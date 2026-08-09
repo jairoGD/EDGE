@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=49';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=50';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -27,7 +27,7 @@ import {
     normalizeWidgetPropertyBindings,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=56';
+} from '../../shared/GUIAsset.js?v=57';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -6285,6 +6285,14 @@ class GUIEditorPanelController {
                 this.editor.updateInterface(guiInterface.id, { visible: checked });
             });
             this.renderAll();
+        }));
+        this.inspectorContent.appendChild(this.createCheckboxField('Keep', !!guiInterface.keep, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Interface Keep', () => {
+                this.editor.updateInterface(guiInterface.id, { keep: checked });
+            });
+            this.renderAll();
+        }, {
+            title: 'Preserve this interface current visibility when setInterface() is called.'
         }));
     }
 

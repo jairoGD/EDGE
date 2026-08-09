@@ -66,6 +66,7 @@ def update():
 ## Next Steps
 
 - [Context, Lifecycle and Isolated Functions](/python/context-lifecycle)
+- [Native Script State Machine](/scripting/state-machine)
 - [Gameplay API Examples](/python/gameplay-api)
 - [GUI and Widgets](/python/gui)
 - [JavaScript API Reference](/scripting/logic-api)

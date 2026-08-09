@@ -552,6 +552,7 @@ class EdgeGUIInterface(Protocol):
     name: str
     layer: int
     visible: bool
+    keep: bool
     interactive: bool
     widgetCount: int
     rootWidgetCount: int
@@ -996,6 +997,37 @@ class EdgeTimeAPI(Protocol):
     deltaTime: float
     elapsedTime: float
     scale: Optional[float]
+
+
+class EdgeStateMachineAPI(Protocol):
+    """Native state machine isolated to the current script attachment."""
+
+    active: bool
+    current: Optional[str]
+    previous: Optional[str]
+    elapsed: float
+    frames: int
+
+    def start(self, initialState: str) -> bool:
+        """Activate the machine at ``state_<initialState>``."""
+        ...
+
+    def stop(self) -> bool: ...
+    def change(self, nextState: str) -> bool:
+        """Queue a transition after the current state pulse."""
+        ...
+
+    def run(self) -> bool:
+        """Execute the current ``state_<name>`` function once."""
+        ...
+
+    def entered(self) -> bool:
+        """Return True only during the first execution after entering a state."""
+        ...
+
+    def isCurrent(self, stateName: str) -> bool: ...
+    def has(self, stateName: str) -> bool: ...
+    def available(self) -> List[str]: ...
 
 
 MessageHandler = Callable[[Any, EdgeLogicMessage], None]
@@ -1594,6 +1626,7 @@ class GuiAPI(Protocol):
 logic: LogicAPI
 gui: GuiAPI
 self: EdgeGameObject
+state: EdgeStateMachineAPI
 Input: EdgeInputAPI
 Time: EdgeTimeAPI
 State: Dict[str, Any]

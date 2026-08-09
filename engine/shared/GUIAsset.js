@@ -3156,6 +3156,7 @@ export function sanitizeInterface(raw = {}, index = 0) {
         name: normalizeString(raw.name, index === 0 ? 'Main Interface' : `Interface ${index + 1}`),
         layer: clampNumber(raw.layer, index, -9999, 9999),
         visible: normalizeBoolean(raw.visible, true),
+        keep: normalizeBoolean(raw.keep, false),
         interactive: normalizeBoolean(raw.interactive, true),
         widgets: sanitizedWidgets
     };
@@ -3167,6 +3168,7 @@ export function createInterface(overrides = {}) {
         name: overrides.name || 'Interface',
         layer: overrides.layer ?? 0,
         visible: overrides.visible ?? true,
+        keep: overrides.keep ?? false,
         interactive: overrides.interactive ?? true,
         widgets: overrides.widgets || []
     });

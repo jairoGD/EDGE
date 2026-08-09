@@ -299,6 +299,9 @@ declare global {
   /** Persistent per-script state object. Use it for values that should survive between frames. */
   const State: Record<string, any>;
 
+  /** Native state machine isolated to the current script attachment. */
+  const state: EdgeStateMachineAPI;
+
   /** Delta time for the current frame, in seconds. */
   const deltaTime: number;
 
@@ -1186,6 +1189,36 @@ interface EdgeTimeAPI {
   scale?: number;
 }
 
+interface EdgeStateMachineAPI {
+  /** True after `start()` and before `stop()`. */
+  readonly active: boolean;
+  /** Current state name without the `state_` prefix. */
+  readonly current: string | null;
+  /** Previous state name, or null before the first transition. */
+  readonly previous: string | null;
+  /** Seconds spent in the current state. */
+  readonly elapsed: number;
+  /** Number of completed executions of the current state. */
+  readonly frames: number;
+
+  /** Activates the machine and selects `state_<initialState>`. */
+  start(initialState: string): boolean;
+  /** Stops execution without deleting the current state name. */
+  stop(): boolean;
+  /** Queues a transition after the current state function finishes. */
+  change(nextState: string): boolean;
+  /** Executes the current `state_<name>` function once. Call from `update()`. */
+  run(): boolean;
+  /** True only during the first execution after entering the current state. */
+  entered(): boolean;
+  /** Tests the current state name. */
+  isCurrent(stateName: string): boolean;
+  /** Tests whether `state_<stateName>` exists in this script. */
+  has(stateName: string): boolean;
+  /** Lists every detected `state_...` function in this script. */
+  available(): string[];
+}
+
 interface EdgeGameObject {
   uuid?: string;
   name?: string;
@@ -1413,6 +1446,8 @@ interface EdgeGUIInterface {
   readonly name: string;
   readonly layer: number;
   readonly visible: boolean;
+  /** When true, setInterface() preserves this interface's current visibility. */
+  readonly keep: boolean;
   readonly interactive: boolean;
   readonly widgetCount: number;
   readonly rootWidgetCount: number;

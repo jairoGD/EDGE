@@ -200,14 +200,61 @@ test('JavaScript and compiled Python scripts receive global lerp', async () => {
     const javascriptScript = { path: 'scripts/player.js', state: {} };
     engine.runScriptSource(owner, javascriptScript, '');
     assert.equal(javascriptScript._scope.lerp(4, 8, 0.5), 6);
+    assert.equal(typeof javascriptScript._scope.state.start, 'function');
 
     const pythonScript = { path: 'scripts/player.py', state: {} };
     const pythonModule = engine.runCompiledPythonSource(
         owner,
         pythonScript,
-        'return { value: lerp(4, 8, 0.5) };'
+        'return { value: lerp(4, 8, 0.5), stateApi: state };'
     );
     assert.equal(pythonModule.value, 6);
+    assert.equal(pythonModule.stateApi, pythonScript._stateMachineApi);
+});
+
+test('native script state machine transitions on the next run and isolates script attachments', async () => {
+    const { Engine } = await loadEngineForScriptAttachmentTest();
+    const engine = Object.create(Engine.prototype);
+    engine.time = { deltaTime: 0.25 };
+
+    const ownerA = { name: 'Player A' };
+    const scriptA = { path: 'scripts/player-a.js', state: {} };
+    const stateA = engine._getScriptStateMachineApi(ownerA, scriptA);
+    const callsA = [];
+    scriptA.instance = {
+        state_IDLE() {
+            callsA.push(`IDLE:${stateA.entered()}`);
+            stateA.change('RUN');
+        },
+        state_RUN() {
+            callsA.push(`RUN:${stateA.entered()}`);
+        }
+    };
+
+    assert.deepEqual(stateA.available(), ['IDLE', 'RUN']);
+    assert.equal(stateA.start('IDLE'), true);
+    assert.equal(stateA.current, 'IDLE');
+    assert.equal(stateA.run(), true);
+    assert.deepEqual(callsA, ['IDLE:true']);
+    assert.equal(stateA.current, 'RUN');
+    assert.equal(stateA.previous, 'IDLE');
+    assert.equal(stateA.frames, 0);
+    assert.equal(stateA.elapsed, 0);
+
+    stateA.run();
+    stateA.run();
+    assert.deepEqual(callsA, ['IDLE:true', 'RUN:true', 'RUN:false']);
+    assert.equal(stateA.frames, 2);
+    assert.equal(stateA.elapsed, 0.5);
+
+    const ownerB = { name: 'Player B' };
+    const scriptB = { path: 'scripts/player-b.js', state: {} };
+    const stateB = engine._getScriptStateMachineApi(ownerB, scriptB);
+    scriptB.instance = { state_WAIT() {} };
+    assert.equal(stateB.start('WAIT'), true);
+    assert.equal(stateB.current, 'WAIT');
+    assert.equal(stateA.current, 'RUN');
+    assert.notEqual(stateA, stateB);
 });
 
 test('script editor autocomplete reads global functions from both API stubs', async () => {

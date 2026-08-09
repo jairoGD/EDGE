@@ -72,6 +72,12 @@ During gameplay, bindings update when the variable changes rather than scanning 
 
 The Texture Layers window shows a correctly proportioned composite preview above the layer list. It combines the field's base color with every configured layer, including texture or solid `RGB` sources, opacity, blend modes, sprite-sheet frames, 9-slice settings, and animated playback. This makes button states such as hover, click, and disabled visible while editing, without starting play mode.
 
+## Persistent Interfaces With Keep
+
+Enable **Keep** in an interface Inspector when that interface must preserve its current visibility during `setInterface()` calls. This is useful for persistent overlays such as fades, loading screens, HUD layers, subtitles, and debug interfaces.
+
+`setInterface()` continues to show the selected non-Keep interface and hide the other non-Keep interfaces. Every Keep interface is ignored and remains visible or hidden exactly as it was. `addInterface()`, `removeInterface()`, and `setInterfaceVisible()` can still change a Keep interface explicitly.
+
 ## Practical Checklist Before Shipping
 
 1. Every runtime-controlled widget has a unique `logicName`.

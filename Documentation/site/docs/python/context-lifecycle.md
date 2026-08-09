@@ -111,6 +111,39 @@ def update_timer():
     State["elapsed"] = elapsed + Time.deltaTime
 ```
 
+## Native State Machine
+
+Functions named `state_<NAME>` can be executed through the native per-script state machine:
+
+```python
+from edge import Input, state
+
+
+def state_MENU():
+    if state.entered():
+        print("Menu opened once")
+
+    if Input.pressed("Play"):
+        state.change("GAME")
+
+
+def state_GAME():
+    if state.entered():
+        print("Game started once")
+
+
+def start():
+    state.start("MENU")
+
+
+def update():
+    state.run()
+```
+
+`state.entered()` is true only on the first execution after entering a state. A transition requested with `state.change()` starts on the next `state.run()`. Each object, widget, or Global Script attachment keeps an independent machine.
+
+See [Native Script State Machine](/scripting/state-machine) for the complete API reference and equivalent JavaScript/Python examples.
+
 ## Utility Functions
 
 These helpers are injected globally and may also be imported for autocomplete:
@@ -138,4 +171,5 @@ make the pulse unstable. Use `resetDoOnce("interact")` only when you need to rea
 - [Python Overview and Setup](/python/index)
 - [Python Gameplay API Examples](/python/gameplay-api)
 - [Script Attachments and Isolated Functions](/scripting/script-attachments)
+- [Native Script State Machine](/scripting/state-machine)
 - [Lifecycle and Events](/scripting/events-lifecycle)

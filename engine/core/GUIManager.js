@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=56';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=57';
 
 import {
     createWidget,
@@ -27,7 +27,7 @@ import {
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings
-} from '../shared/GUIAsset.js?v=56';
+} from '../shared/GUIAsset.js?v=57';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -7839,6 +7839,7 @@ export class GUIManager {
             name: guiInterface.name || '',
             layer: Number.isFinite(Number(guiInterface.layer)) ? Number(guiInterface.layer) : 0,
             visible: guiInterface.visible !== false,
+            keep: guiInterface.keep === true,
             interactive: guiInterface.interactive !== false,
             widgetCount: widgets.length,
             rootWidgetCount: widgets.filter((widget) => !String(widget?.parentId || '').trim()).length
@@ -7894,6 +7895,7 @@ export class GUIManager {
         const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
         let changed = false;
         interfaces.forEach((entry) => {
+            if (entry?.keep === true) return;
             const nextVisible = entry.id === guiInterface.id;
             if (!!entry.visible !== nextVisible) {
                 entry.visible = nextVisible;

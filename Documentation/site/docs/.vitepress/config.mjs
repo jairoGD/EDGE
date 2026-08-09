@@ -1,6 +1,4 @@
-import { defineConfig } from 'vitepress';
-
-export default defineConfig({
+export default {
   base: '/Documentation/site/docs/.vitepress/dist/',
   title: 'EDGE Docs',
   description: 'Official documentation for EDGE (Easy Design Game Engine)',
@@ -60,6 +58,7 @@ export default defineConfig({
         items: [
           { text: 'JavaScript Overview', link: '/scripting/logic-api' },
           { text: 'Script Attachments and Functions', link: '/scripting/script-attachments' },
+          { text: 'Native Script State Machine', link: '/scripting/state-machine' },
           { text: 'GameObject API Reference', link: '/scripting/api-gameobject' },
           { text: 'Animation API Reference', link: '/scripting/api-animation' },
           { text: 'Audio API Reference', link: '/scripting/api-audio' },
@@ -78,6 +77,7 @@ export default defineConfig({
         items: [
           { text: 'Overview and Setup', link: '/python/index' },
           { text: 'Context, Lifecycle and Functions', link: '/python/context-lifecycle' },
+          { text: 'Native Script State Machine', link: '/scripting/state-machine' },
           { text: 'Gameplay API Examples', link: '/python/gameplay-api' },
           { text: 'GUI and Widgets', link: '/python/gui' }
         ]
@@ -103,4 +103,4 @@ export default defineConfig({
       provider: 'local'
     }
   }
-});
+};

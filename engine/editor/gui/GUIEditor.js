@@ -14,7 +14,7 @@ import {
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=56';
+} from '../../shared/GUIAsset.js?v=57';
 import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=1';
 
 function normalizeProjectRoot(projectRoot) {
@@ -447,6 +447,7 @@ export class ProjectGUIEditor {
         guiInterface.name = sanitized.name;
         guiInterface.layer = sanitized.layer;
         guiInterface.visible = sanitized.visible;
+        guiInterface.keep = sanitized.keep;
         guiInterface.interactive = sanitized.interactive;
         this.markDirty();
         return guiInterface;
