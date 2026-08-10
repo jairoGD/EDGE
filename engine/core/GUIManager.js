@@ -7328,6 +7328,10 @@ export class GUIManager {
             virtualSlotCount: Number.isFinite(Number(widget.virtualSlotCount)) ? Math.max(1, Math.floor(Number(widget.virtualSlotCount))) : 1
         };
         Object.defineProperties(widgetRef, {
+            _widget: {
+                enumerable: false,
+                value: widget
+            },
             appearance: {
                 enumerable: true,
                 value: this.createWidgetAppearanceRef(widgetRef)

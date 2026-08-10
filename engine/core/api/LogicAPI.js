@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=15';
+import { ObjectAPI } from './ObjectAPI.js?v=16';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
@@ -16,6 +16,7 @@ export class LogicAPI {
         this._globalVariableIndexSource = null;
         this._globalVariableIndexLength = -1;
         this._globalVariableIndex = new Map();
+        this._widgetVariableIndexes = new WeakMap();
         this.globalvar = this._createGlobalVariableProxy();
         this._objects = new ObjectAPI(engine);
         this.Audio = new AudioAPI(engine);
@@ -564,7 +565,9 @@ export class LogicAPI {
     }
 
     getWidget(ref) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null;
+        return this._prepareWidgetVariableAccessors(
+            this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null
+        );
     }
 
     playAction(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1, playbackMode = 'Replace') {
@@ -604,7 +607,9 @@ export class LogicAPI {
     }
 
     getWidgetList(interfaceRef = null, options = {}) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidgetList(interfaceRef, options) : [];
+        return this._prepareWidgetVariableAccessorList(
+            this.engine.guiManager ? this.engine.guiManager.getWidgetList(interfaceRef, options) : []
+        );
     }
 
     getWidgetCount(interfaceRef = null, options = {}) {
@@ -612,15 +617,21 @@ export class LogicAPI {
     }
 
     getWidgetByIndex(interfaceRef, index = 0, options = {}) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidgetByIndex(interfaceRef, index, options) : null;
+        return this._prepareWidgetVariableAccessors(
+            this.engine.guiManager ? this.engine.guiManager.getWidgetByIndex(interfaceRef, index, options) : null
+        );
     }
 
     getWidgetByName(interfaceRef, name = '', options = {}) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidgetByName(interfaceRef, name, options) : null;
+        return this._prepareWidgetVariableAccessors(
+            this.engine.guiManager ? this.engine.guiManager.getWidgetByName(interfaceRef, name, options) : null
+        );
     }
 
     getWidgetsByType(type, interfaceRef = null, options = {}) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidgetsByType(type, interfaceRef, options) : [];
+        return this._prepareWidgetVariableAccessorList(
+            this.engine.guiManager ? this.engine.guiManager.getWidgetsByType(type, interfaceRef, options) : []
+        );
     }
 
     getWidgetType(ref) {
@@ -642,10 +653,57 @@ export class LogicAPI {
         const widget = directWidget || target?.widget || null;
         const name = String(variableName == null ? '' : variableName).trim();
         const variables = Array.isArray(widget?.vars) ? widget.vars : [];
-        const variable = name
-            ? variables.find((entry) => entry && String(entry.name || '').trim() === name) || null
-            : null;
+        let variable = null;
+        if (widget && name) {
+            const buildIndex = () => {
+                const record = {
+                    source: variables,
+                    length: variables.length,
+                    index: new Map(variables
+                        .map((entry) => [String(entry?.name || '').trim(), entry])
+                        .filter(([entryName]) => !!entryName))
+                };
+                this._widgetVariableIndexes.set(widget, record);
+                return record;
+            };
+            let cached = this._widgetVariableIndexes.get(widget);
+            if (!cached || cached.source !== variables || cached.length !== variables.length) {
+                cached = buildIndex();
+            }
+            variable = cached.index.get(name) || null;
+            if (!variable || String(variable.name || '').trim() !== name) {
+                cached = buildIndex();
+                variable = cached.index.get(name) || null;
+            }
+        }
         return { widget, variable, variables };
+    }
+
+    _prepareWidgetVariableAccessors(widgetRef) {
+        if (!widgetRef || typeof widgetRef !== 'object') return widgetRef || null;
+        const widget = widgetRef._widget || this._findWidgetVariable(widgetRef).widget;
+        const variables = Array.isArray(widget?.vars) ? widget.vars : [];
+        variables.forEach((entry) => {
+            const variableName = String(entry?.name || '').trim();
+            if (!variableName || variableName in widgetRef) return;
+            const getter = () => this.getWidgetVariable(widget, variableName, undefined);
+            getter.__edgeWidgetVariableAccessor = true;
+            Object.defineProperty(widgetRef, variableName, {
+                configurable: true,
+                enumerable: false,
+                get: getter,
+                set: (value) => {
+                    this.setWidgetVariable(widget, variableName, value);
+                }
+            });
+        });
+        return widgetRef;
+    }
+
+    _prepareWidgetVariableAccessorList(widgetRefs) {
+        return Array.isArray(widgetRefs)
+            ? widgetRefs.map((widgetRef) => this._prepareWidgetVariableAccessors(widgetRef)).filter(Boolean)
+            : [];
     }
 
     getWidgetVariable(ref, variableName, fallback = null) {
@@ -693,7 +751,9 @@ export class LogicAPI {
     }
 
     getWidgetParent(ref) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidgetParent(ref) : null;
+        return this._prepareWidgetVariableAccessors(
+            this.engine.guiManager ? this.engine.guiManager.getWidgetParent(ref) : null
+        );
     }
 
     getWidgetChildCount(ref) {
@@ -701,15 +761,21 @@ export class LogicAPI {
     }
 
     getWidgetChildByIndex(ref, index) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildByIndex(ref, index) : null;
+        return this._prepareWidgetVariableAccessors(
+            this.engine.guiManager ? this.engine.guiManager.getWidgetChildByIndex(ref, index) : null
+        );
     }
 
     getWidgetChildByName(ref, name) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildByName(ref, name) : null;
+        return this._prepareWidgetVariableAccessors(
+            this.engine.guiManager ? this.engine.guiManager.getWidgetChildByName(ref, name) : null
+        );
     }
 
     getWidgetChildList(ref) {
-        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildList(ref) : [];
+        return this._prepareWidgetVariableAccessorList(
+            this.engine.guiManager ? this.engine.guiManager.getWidgetChildList(ref) : []
+        );
     }
 
     getWidgetRect(ref) {

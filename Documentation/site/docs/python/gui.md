@@ -275,11 +275,15 @@ To access variables from a different widget, use its id, `logicName`, name, or w
 value = gui.getWidgetVariable("Button 1", "newVar", 0)
 gui.setWidgetVariable("Button 1", "newVar", value + 1)
 
+left_bar = gui.getWidget("leftBar")
+left_bar["percent"] += 0.1
+left_bar["locked"] = True
+
 if gui.hasWidgetVariable("Button 1", "newVar"):
     print(gui.getWidgetVariableNames("Button 1"))
 ```
 
-`setVariable()` and `setWidgetVariable()` return `False` when the variable was not previously created in the widget Inspector.
+Widget references returned by `gui.getWidget()` and widget list/hierarchy functions support bracket access to variables configured in the widget Inspector. Indexed writes preserve the configured type and use cached variable lookup. `setVariable()` and `setWidgetVariable()` return `False` when the variable was not previously created. If a variable name conflicts with a native widget property, use `getWidgetVariable()` and `setWidgetVariable()`.
 
 ## Interfaces and Cursor
 

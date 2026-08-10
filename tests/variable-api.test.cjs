@@ -24,6 +24,19 @@ class GuiAPI { constructor() {} }
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
 }
 
+async function loadObjectAPIForVariableTest() {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/ObjectAPI.js'), 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+    const stubs = `
+class Vector3 {}
+const THREE = { Vector3 };
+class SceneQueryService { constructor() {} }
+class TransformOpsService { constructor() {} }
+class BoneObject {}
+`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
+}
+
 test('Scene objects expose variable access through the bound object API', async () => {
     const { SceneObject } = await loadEsmModuleFromRepo('engine/core/SceneObject.js');
     const player = new SceneObject();
@@ -75,6 +88,38 @@ test('Logic API preserves configured variable types through LogicRunner', async 
     assert.match(objectApiSource, /^\s{4}setVariable\(/m);
     assert.match(objectApiSource, /runner\._applyLogicVariableOperation\(variable, value, 'Assign'/);
     assert.match(objectApiSource, /if \(!target \|\| !variable\) return false/);
+});
+
+test('Game objects expose configured variables through direct indexed access', async () => {
+    const { ObjectAPI } = await loadObjectAPIForVariableTest();
+    const target = {
+        name: 'Player',
+        vars: [
+            { name: 'Health', type: 'Int', value: 100 },
+            { name: 'speed', type: 'Float', value: 1.5 },
+            { name: 'name', type: 'String', value: 'Variable Name' }
+        ]
+    };
+    const engine = {
+        logicRunner: {
+            _applyLogicVariableOperation(variable, value) {
+                variable.value = variable.type === 'Int' ? Math.trunc(Number(value) || 0) : Number(value);
+                return true;
+            },
+            _registerVariableValueOwner() {}
+        }
+    };
+    const objectAPI = new ObjectAPI(engine);
+    const prepared = objectAPI._prepareGameObject(target);
+
+    assert.equal(prepared.Health, 100);
+    prepared.Health += 4.9;
+    prepared.speed = '2.75';
+    assert.equal(target.vars[0].value, 104);
+    assert.equal(target.vars[1].value, 2.75);
+    assert.equal(prepared.name, 'Player');
+    assert.equal(prepared.getVariable, undefined);
+    assert.equal(objectAPI.getVariable(prepared, 'name'), 'Variable Name');
 });
 
 test('Logic API creates typed runtime global variables from scripts', async () => {
@@ -213,6 +258,49 @@ test('Logic API reads and updates variables from any widget reference', async ()
     assert.equal(logic.setWidgetVariable('button_one', 'missing', 1), false);
 });
 
+test('GUI widget references expose configured variables through direct indexed access', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const widget = {
+        id: 'left_bar',
+        name: 'Left Bar',
+        logicName: 'leftBar',
+        vars: [
+            { name: 'percent', type: 'Float', value: 0.25 },
+            { name: 'enabledState', type: 'Boolean', value: false }
+        ]
+    };
+    const widgetRef = { id: widget.id, name: widget.name, logicName: widget.logicName, _widget: widget };
+    const engine = {
+        input: {},
+        guiManager: {
+            getWidget(ref) {
+                return ref === 'leftBar' ? widgetRef : null;
+            },
+            resolveWidgetHierarchyTarget(ref) {
+                return ref === widget || ref === widgetRef || ref === 'leftBar' ? { widget } : null;
+            }
+        },
+        logicRunner: {
+            _applyLogicVariableOperation(variable, value) {
+                if (variable.type === 'Float') variable.value = Number(value) || 0;
+                else if (variable.type === 'Boolean') variable.value = !!value;
+                else variable.value = value;
+                return true;
+            },
+            _registerVariableValueOwner() {}
+        }
+    };
+    const logic = new LogicAPI(engine);
+    const prepared = logic.gui.getWidget('leftBar');
+
+    assert.equal(prepared.percent, 0.25);
+    prepared.percent += 0.5;
+    prepared.enabledState = true;
+    assert.equal(widget.vars[0].value, 0.75);
+    assert.equal(widget.vars[1].value, true);
+    assert.equal(prepared.name, 'Left Bar');
+});
+
 test('JavaScript and Python stubs expose variable APIs', async () => {
     const [javascriptStub, pythonStub] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
@@ -228,8 +316,10 @@ test('JavaScript and Python stubs expose variable APIs', async () => {
     });
     assert.match(javascriptStub, /getVariable\(variableName: string, fallback\?: any\): any/);
     assert.match(javascriptStub, /readonly globalvar: EdgeGlobalVariableMap/);
+    assert.match(javascriptStub, /Inspector variables support direct indexed access/);
     assert.match(pythonStub, /def getVariable\(self, variableName: str, fallback: Any = \.\.\.\) -> Any/);
     assert.match(pythonStub, /globalvar: EdgeGlobalVariableMap/);
+    assert.match(pythonStub, /def __getitem__\(self, variableName: str\) -> Any/);
     assert.match(javascriptStub, /\| 'Func' \| 'Script' \| 'Color'/);
     assert.match(pythonStub, /"Func", "Script", "Color"/);
 });

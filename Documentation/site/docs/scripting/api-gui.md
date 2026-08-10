@@ -308,8 +308,12 @@ From another object or widget, use the explicit GUI API:
 ```js
 const price = gui.getWidgetVariable('shop_button', 'Price', 0);
 gui.setWidgetVariable('shop_button', 'Price', price + 1);
+
+const leftBar = gui.getWidget('leftBar');
+leftBar['percent'] += 0.1;
+leftBar['locked'] = true;
 ```
 
-Setters only update variables already defined in the widget Inspector and preserve the configured variable type.
+Widget references returned by `gui.getWidget()` and the widget list/hierarchy functions expose configured Inspector variables directly through brackets. Reads and writes use a cached variable-name lookup and preserve the configured type. Setters and indexed access only update variables already defined in the widget Inspector. If a variable name conflicts with a native widget property such as `name`, use `getWidgetVariable()` and `setWidgetVariable()` explicitly.
 
 For Python syntax and widget examples, see [Python: GUI and Widgets](/python/gui).

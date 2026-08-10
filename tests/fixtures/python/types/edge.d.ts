@@ -1294,6 +1294,8 @@ interface EdgeStateMachineAPI {
 }
 
 interface EdgeGameObject {
+  /** Inspector variables support direct indexed access: `player['Health'] += 1`. */
+  [variableName: string]: any;
   uuid?: string;
   name?: string;
   type?: string;
@@ -1694,7 +1696,8 @@ interface EdgeWidget {
    * gui.getWidget('score3')?.playAction('scoreAction', 1, true, 'Instant');
    */
   playAction(actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): boolean;
-  [key: string]: any;
+  /** Inspector variables support direct indexed access: `widget['percent'] = 0.5`. */
+  [variableName: string]: any;
 }
 
 interface EdgeWidgetDataPatch {

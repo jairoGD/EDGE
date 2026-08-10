@@ -162,6 +162,8 @@ export class ObjectAPI {
         this._meshViews = new WeakMap();
         this._meshCollections = new WeakMap();
         this._meshAccessorKeys = new WeakMap();
+        this._variableIndexes = new WeakMap();
+        this._variableAccessorKeys = new WeakMap();
         this.sceneQuery = new SceneQueryService(engine, {
             resolveGameObject: (reference) => this._resolveGameObject(reference),
             getObject3D: (target) => this._getObject3D(target),
@@ -582,8 +584,71 @@ export class ObjectAPI {
     }
 
     _prepareGameObject(target) {
-        if (target) this.refreshMeshAccessors(target);
+        if (target) {
+            this.refreshMeshAccessors(target);
+            this.refreshVariableAccessors(target);
+        }
         return target || null;
+    }
+
+    _rebuildVariableIndex(target) {
+        const variables = Array.isArray(target?.vars) ? target.vars : [];
+        const index = new Map();
+        variables.forEach((entry) => {
+            const name = String(entry?.name || '').trim();
+            if (name) index.set(name, entry);
+        });
+        const record = { source: variables, length: variables.length, index };
+        if (target) this._variableIndexes.set(target, record);
+        return record;
+    }
+
+    _getVariableIndex(target, forceRebuild = false) {
+        if (!target) return { source: [], length: 0, index: new Map() };
+        const variables = Array.isArray(target.vars) ? target.vars : [];
+        const cached = this._variableIndexes.get(target);
+        if (
+            forceRebuild
+            || !cached
+            || cached.source !== variables
+            || cached.length !== variables.length
+        ) {
+            return this._rebuildVariableIndex(target);
+        }
+        return cached;
+    }
+
+    refreshVariableAccessors(targetReference) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+        const variables = Array.isArray(target.vars) ? target.vars : [];
+        const cached = this._variableAccessorKeys.get(target);
+        if (cached?.source === variables && cached?.length === variables.length) return true;
+
+        cached?.keys?.forEach((key) => {
+            const descriptor = Object.getOwnPropertyDescriptor(target, key);
+            if (descriptor?.get?.__edgeVariableAccessor === true) delete target[key];
+        });
+
+        const keys = new Set();
+        variables.forEach((entry) => {
+            const key = String(entry?.name || '').trim();
+            if (!key || key in target) return;
+            const getter = () => this.getVariable(target, key, undefined);
+            getter.__edgeVariableAccessor = true;
+            Object.defineProperty(target, key, {
+                configurable: true,
+                enumerable: false,
+                get: getter,
+                set: (value) => {
+                    this.setVariable(target, key, value);
+                }
+            });
+            keys.add(key);
+        });
+        this._variableAccessorKeys.set(target, { source: variables, length: variables.length, keys });
+        this._rebuildVariableIndex(target);
+        return true;
     }
 
     getMeshVertices(targetReference, meshReference = 0, options = {}) {
@@ -1043,9 +1108,12 @@ export class ObjectAPI {
         const target = this._resolveGameObject(targetReference);
         const name = String(variableName == null ? '' : variableName).trim();
         if (!target || !name || !Array.isArray(target.vars)) return { target, variable: null };
-        const variable = target.vars.find((entry) => (
-            entry && String(entry.name || '').trim() === name
-        )) || null;
+        let record = this._getVariableIndex(target);
+        let variable = record.index.get(name) || null;
+        if (!variable || String(variable.name || '').trim() !== name) {
+            record = this._getVariableIndex(target, true);
+            variable = record.index.get(name) || null;
+        }
         return { target, variable };
     }
 
@@ -1383,9 +1451,9 @@ export class ObjectAPI {
 
     getOwner() {
         const activeOwner = this.engine?.logic?._activeScriptOwner;
-        if (activeOwner) return activeOwner;
+        if (activeOwner) return this._prepareGameObject(activeOwner);
         const runner = this._getLogicRunner();
-        return runner && runner.gameObject ? runner.gameObject : null;
+        return runner && runner.gameObject ? this._prepareGameObject(runner.gameObject) : null;
     }
 
     getBones(targetReference, recursiveOrOptions = true) {
