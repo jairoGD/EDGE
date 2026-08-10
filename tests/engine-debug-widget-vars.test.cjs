@@ -96,6 +96,57 @@ test('Engine uses configured global variables outside play mode', async () => {
     }
 });
 
+test('Engine isolates and restores global variables across editor play sessions', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const previousWindow = global.window;
+    const configuredVariables = [
+        { name: 'score', type: 'Int', value: 2 },
+        { name: 'inventory', type: 'Array', value: [{ id: 'potion', amount: 1 }] }
+    ];
+    global.window = { gcData: { globalVars: configuredVariables } };
+
+    try {
+        const engine = Object.create(Engine.prototype);
+        engine.logicRunner = null;
+        engine.isPlaying = false;
+        engine.globalLogicHost = { vars: [] };
+        engine.globalLogicRuntime = null;
+        engine._getConfiguredGlobalLogicPath = () => '';
+        engine._clearGlobalLogicRuntime = () => { engine.globalLogicRuntime = null; };
+        engine._resetGlobalLogicHostState = () => engine.globalLogicHost;
+
+        await engine._prepareGlobalLogicForPlay(true);
+        engine.isPlaying = true;
+        const firstRuntimeVariables = engine._getCurrentGlobalLogicVariables();
+        assert.notEqual(firstRuntimeVariables, configuredVariables);
+        assert.notEqual(firstRuntimeVariables[1].value, configuredVariables[1].value);
+        assert.notEqual(firstRuntimeVariables[1].value[0], configuredVariables[1].value[0]);
+
+        firstRuntimeVariables[0].value = 99;
+        firstRuntimeVariables[1].value[0].amount = 8;
+        assert.equal(configuredVariables[0].value, 2);
+        assert.equal(configuredVariables[1].value[0].amount, 1);
+
+        engine.isPlaying = false;
+        assert.equal(engine._getCurrentGlobalLogicVariables(), configuredVariables);
+        assert.equal(engine._getCurrentGlobalLogicVariables()[0].value, 2);
+
+        await engine._prepareGlobalLogicForPlay(true);
+        engine.isPlaying = true;
+        const secondRuntimeVariables = engine._getCurrentGlobalLogicVariables();
+        assert.notEqual(secondRuntimeVariables, firstRuntimeVariables);
+        assert.equal(secondRuntimeVariables[0].value, 2);
+        assert.equal(secondRuntimeVariables[1].value[0].amount, 1);
+
+        engine.globalLogicHost.vars = [];
+        assert.equal(engine._getCurrentGlobalLogicVariables(), engine.globalLogicHost.vars);
+        assert.equal(configuredVariables.length, 2);
+    } finally {
+        if (previousWindow === undefined) delete global.window;
+        else global.window = previousWindow;
+    }
+});
+
 test('Engine debug info overlay never captures pointer input', async () => {
     const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8');
 

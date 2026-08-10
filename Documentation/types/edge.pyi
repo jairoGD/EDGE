@@ -1101,6 +1101,13 @@ class EdgeInputAPI(Protocol):
     def requestPointerLock(self) -> None: ...
 
 
+class EdgeGlobalVariableMap(Protocol):
+    """Fast indexed access to typed Game Controller global variables."""
+
+    def __getitem__(self, variableName: str) -> Any: ...
+    def __setitem__(self, variableName: str, value: Any) -> None: ...
+
+
 class EdgeTimeAPI(Protocol):
     deltaTime: float
     elapsedTime: float
@@ -1281,6 +1288,7 @@ class EdgeAnimationAPI(Protocol):
 class LogicAPI(Protocol):
     gui: GuiAPI
     input: EdgeInputAPI
+    globalvar: EdgeGlobalVariableMap
     Audio: EdgeAudioAPI
     Camera: EdgeCameraAPI
     System: EdgeSystemAPI

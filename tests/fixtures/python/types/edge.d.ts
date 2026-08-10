@@ -452,11 +452,22 @@ declare global {
   function onMessage(message: EdgeLogicMessage): void;
 }
 
+/** Direct indexed access to typed Game Controller global variables. */
+interface EdgeGlobalVariableMap {
+  [variableName: string]: any;
+}
+
 interface LogicAPI {
   /** GUI namespace. Prefer `gui` in scripts; this property exists for code that needs an explicit reference. */
   readonly gui: GuiAPI;
   /** Input API. Same object as the global `input`. */
   readonly input: EdgeInputAPI;
+  /**
+   * Fast indexed access to Game Controller global variables. Assignments preserve existing types;
+   * assigning a missing name creates an Auto-typed runtime variable.
+   * @example logic.globalvar['score'] += 1;
+   */
+  readonly globalvar: EdgeGlobalVariableMap;
 
   /** Audio API. */
   Audio: EdgeAudioAPI;

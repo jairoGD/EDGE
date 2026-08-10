@@ -137,6 +137,45 @@ test('Logic API creates typed runtime global variables from scripts', async () =
     assert.equal(variables[3].type, 'Dictionary');
 });
 
+test('logic.globalvar provides cached indexed global-variable access', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const variables = [{ name: 'score', type: 'Int', value: 2 }];
+    const engine = {
+        input: {},
+        globalLogicHost: { vars: variables },
+        _getCurrentGlobalLogicVariables: () => variables,
+        logicRunner: {
+            _getLogicValueType(value) {
+                return Number.isInteger(value) ? 'Int' : 'Float';
+            },
+            _normalizeLogicVariableTypeName(typeName) {
+                return String(typeName || '').toLowerCase() === 'int' ? 'Int' : 'Float';
+            },
+            _coerceLogicVariableValue(typeName, value) {
+                return typeName === 'Int' ? Math.trunc(Number(value) || 0) : Number(value) || 0;
+            },
+            _applyLogicVariableOperation(variable, value) {
+                variable.value = variable.type === 'Int' ? Math.trunc(Number(value) || 0) : Number(value) || 0;
+                return true;
+            },
+            _registerVariableValueOwner() {}
+        }
+    };
+    const logic = new LogicAPI(engine);
+    const globalvar = logic.globalvar;
+
+    assert.equal(globalvar.score, 2);
+    globalvar['score'] += 1.8;
+    assert.equal(globalvar.score, 3);
+    globalvar['speed'] = 2.5;
+    assert.equal(logic.getGlobalVariable('speed'), 2.5);
+    assert.equal(logic.hasGlobalVariable('speed'), true);
+    assert.equal('score' in globalvar, true);
+    assert.deepEqual(Object.keys(globalvar), ['score', 'speed']);
+    assert.equal(logic.globalvar, globalvar);
+    assert.equal(logic._globalVariableIndex.get('score'), variables[0]);
+});
+
 test('Logic API reads and updates variables from any widget reference', async () => {
     const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
     const widget = {
@@ -188,7 +227,9 @@ test('JavaScript and Python stubs expose variable APIs', async () => {
         assert.match(pythonStub, new RegExp(`def ${methodName}\\(`));
     });
     assert.match(javascriptStub, /getVariable\(variableName: string, fallback\?: any\): any/);
+    assert.match(javascriptStub, /readonly globalvar: EdgeGlobalVariableMap/);
     assert.match(pythonStub, /def getVariable\(self, variableName: str, fallback: Any = \.\.\.\) -> Any/);
+    assert.match(pythonStub, /globalvar: EdgeGlobalVariableMap/);
     assert.match(javascriptStub, /\| 'Func' \| 'Script' \| 'Color'/);
     assert.match(pythonStub, /"Func", "Script", "Color"/);
 });

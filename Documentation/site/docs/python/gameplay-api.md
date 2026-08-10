@@ -113,8 +113,7 @@ from edge import logic, getSelf
 
 def add_score():
     logic.createGlobalVariable("Score", 0, "Int", {"saveEnabled": True})
-    score = logic.getGlobalVariable("Score", 0)
-    logic.setGlobalVariable("Score", score + 10)
+    logic.globalvar["Score"] += 10
 
 
 def damage_self(amount=10):
@@ -141,6 +140,16 @@ def unlock_action(action_name):
     player_data["unlockedActions"].append(action_name)
     logic.setGlobalVariable("playerData", player_data)
 ```
+
+For concise access, `logic.globalvar` supports normal Python index operations:
+
+```python
+logic.globalvar["currentStage"] = 2
+logic.globalvar["score"] += 1
+current_action = logic.globalvar["currentAction"]
+```
+
+Existing variables keep their configured Game Controller type. Assigning an unknown name creates an `Auto`-typed runtime variable. The proxy and its name index are cached, so this form is appropriate inside `update()`. Use `getGlobalVariable(name, fallback)` when you need a fallback for a potentially missing name.
 
 The type argument is optional and defaults to `Auto`. Explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`. Colors use hexadecimal strings such as `"#ff8800"`. Python dictionaries infer `Dictionary` automatically; `Object` is reserved for GameObject references. `createGlobalVariable()` returns `False` without changing the existing value when that name already exists.
 

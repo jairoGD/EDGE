@@ -122,7 +122,7 @@
         })();
 
         // Dynamic import of Engine after THREE is available
-        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=226&cv=${encodeURIComponent(cacheVersion)}`);
+        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=228&cv=${encodeURIComponent(cacheVersion)}`);
 
         const scenePath = params.get('scene');
         const projectRoot = params.get('project');

@@ -95,6 +95,10 @@ logic.createGlobalVariable('PlayerData', {
 const score = logic.getGlobalVariable('Score', 0);
 logic.setGlobalVariable('Score', score + 10);
 
+// Fast direct access; ideal for update loops.
+logic.globalvar['Score'] += 10;
+logic.globalvar['CurrentAction'] = 'idle';
+
 const playerData = logic.getGlobalVariable('PlayerData', {});
 playerData.level += 1;
 logic.setGlobalVariable('PlayerData', playerData);
@@ -113,6 +117,8 @@ logic.getObjectVariableNames('Player');
 ```
 
 `createGlobalVariable(name, initialValue, type, options)` creates a variable shared by every script attachment for the current runtime. The explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`; use `Auto` to infer a common runtime type. Colors use hexadecimal strings such as `#ff8800`. Plain JavaScript objects and Python dictionaries infer `Dictionary`; `Object` is reserved for GameObject references. Options support `saveEnabled` and `debugEnabled`. Creation returns `false` when the name is empty or already exists. Setters only update existing variables and coerce values to their configured type.
+
+`logic.globalvar[name]` is a persistent indexed proxy over the same variables. Reading and writing an existing entry preserves its Game Controller type, so expressions such as `logic.globalvar['Score'] += 1` work directly. Assigning an unknown name creates a runtime variable with `Auto` type inference. The proxy keeps a cached name index and is suitable for per-frame access. Use `getGlobalVariable(name, fallback)` when a fallback value is required, and `hasGlobalVariable(name)` when existence must be checked explicitly.
 
 ## 2. Transform and Movement (Reference-Based)
 

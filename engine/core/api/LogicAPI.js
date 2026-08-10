@@ -13,6 +13,10 @@ export class LogicAPI {
     constructor(engine) {
         this.engine = engine;
         this.input = engine.input;
+        this._globalVariableIndexSource = null;
+        this._globalVariableIndexLength = -1;
+        this._globalVariableIndex = new Map();
+        this.globalvar = this._createGlobalVariableProxy();
         this._objects = new ObjectAPI(engine);
         this.Audio = new AudioAPI(engine);
         this.Camera = new CameraAPI(engine);
@@ -129,12 +133,67 @@ export class LogicAPI {
         return [];
     }
 
+    _rebuildGlobalVariableIndex(variables = this._getGlobalVariables()) {
+        this._globalVariableIndex.clear();
+        variables.forEach((entry) => {
+            const name = String(entry && entry.name || '').trim();
+            if (name) this._globalVariableIndex.set(name, entry);
+        });
+        this._globalVariableIndexSource = variables;
+        this._globalVariableIndexLength = variables.length;
+        return this._globalVariableIndex;
+    }
+
+    _getGlobalVariableIndex(forceRebuild = false) {
+        const variables = this._getGlobalVariables();
+        if (
+            forceRebuild
+            || variables !== this._globalVariableIndexSource
+            || variables.length !== this._globalVariableIndexLength
+        ) {
+            return this._rebuildGlobalVariableIndex(variables);
+        }
+        return this._globalVariableIndex;
+    }
+
+    _createGlobalVariableProxy() {
+        const logic = this;
+        const target = Object.create(null);
+        return new Proxy(target, {
+            get(_target, property) {
+                if (property === Symbol.toStringTag) return 'EdgeGlobalVariables';
+                if (typeof property !== 'string') return undefined;
+                return logic.getGlobalVariable(property, undefined);
+            },
+            set(_target, property, value) {
+                if (typeof property !== 'string' || !property.trim()) return false;
+                if (logic.hasGlobalVariable(property)) {
+                    logic.setGlobalVariable(property, value);
+                    return true;
+                }
+                logic.createGlobalVariable(property, value, 'Auto');
+                return true;
+            },
+            has(_target, property) {
+                return typeof property === 'string' && logic.hasGlobalVariable(property);
+            },
+            ownKeys() {
+                return logic.getGlobalVariableNames();
+            },
+            getOwnPropertyDescriptor(_target, property) {
+                if (typeof property !== 'string' || !logic.hasGlobalVariable(property)) return undefined;
+                return { enumerable: true, configurable: true };
+            }
+        });
+    }
+
     _findGlobalVariable(variableName) {
         const name = String(variableName == null ? '' : variableName).trim();
         if (!name) return null;
-        return this._getGlobalVariables().find((entry) => (
-            entry && String(entry.name || '').trim() === name
-        )) || null;
+        const index = this._getGlobalVariableIndex();
+        const cached = index.get(name);
+        if (cached && String(cached.name || '').trim() === name) return cached;
+        return this._getGlobalVariableIndex(true).get(name) || null;
     }
 
     getGlobalVariable(variableName, fallback = null) {
@@ -210,6 +269,9 @@ export class LogicAPI {
             debugEnabled: settings.debugEnabled === true
         };
         variables.push(variable);
+        this._globalVariableIndexSource = variables;
+        this._globalVariableIndexLength = variables.length;
+        this._globalVariableIndex.set(name, variable);
 
         if (runner && typeof runner._registerVariableValueOwner === 'function') {
             runner._registerVariableValueOwner(variable.value, {

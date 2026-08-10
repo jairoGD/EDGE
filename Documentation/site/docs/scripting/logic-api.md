@@ -52,7 +52,7 @@ When a `.js` script is attached directly to a GUI widget:
 | Current script owner | `self`, `getSelf()`, `logic.getSelf()` |
 | Active camera | `getActiveCamera()`, `logic.getActiveCamera()`, `logic.Camera.getActiveCamera()` |
 | 3D and planar aiming | `self.lookAt(...)`, `self.lookAt2D(...)` |
-| Global/object variables | `logic.getGlobalVariable(...)`, `self.getVariable(...)` and setters |
+| Global/object variables | `logic.globalvar[name]`, `logic.getGlobalVariable(...)`, `self.getVariable(...)` and setters |
 | Model mesh inspection | `self.getMeshes()`, `self.getMeshNames()`, `self.getMeshVertices()` |
 | Individual mesh visibility | `self.setMeshVisible(meshReference, visible)` |
 | GUI event states | `gui.widgetClicked(ref, 'click' | 'hold' | 'released' | 'over')` |

@@ -22,7 +22,7 @@ import { SpotLight } from './SpotLight.js?v=112';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=31';
+import { LogicAPI } from './api/LogicAPI.js?v=32';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -17017,7 +17017,7 @@ export class Engine {
                     z: Number(value && value.z) || 0
                 };
             } else if (type === 'Array') {
-                value = Array.isArray(value) ? [...value] : [];
+                value = this._cloneLogicVariableValue('Array', value);
             } else if (type === 'Dictionary') {
                 value = this._cloneLogicVariableValue('Dictionary', value);
             } else if (type === 'JSON' || type === 'Any') {
@@ -17187,7 +17187,7 @@ export class Engine {
             : {};
         const configuredVariables = Array.isArray(gcData.globalVars) ? gcData.globalVars : [];
         if (!this.isPlaying) return configuredVariables;
-        if (this.globalLogicHost && Array.isArray(this.globalLogicHost.vars) && this.globalLogicHost.vars.length > 0) {
+        if (this.globalLogicHost && Array.isArray(this.globalLogicHost.vars)) {
             return this.globalLogicHost.vars;
         }
         return configuredVariables;
@@ -17735,7 +17735,8 @@ export class Engine {
 
         if (!configuredPath) {
             this._clearGlobalLogicRuntime();
-            this._resetGlobalLogicHostState();
+            const host = this._resetGlobalLogicHostState();
+            host.vars = this._getConfiguredGlobalLogicVars(data);
             return null;
         }
 
