@@ -5,26 +5,30 @@ const { test } = require('./harness.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-test('GUI value channels and runtime data semantics are explicit in JavaScript and Python stubs', async () => {
-    const [javascriptStub, pythonStub, javascriptDocs, pythonDocs, dynamicDocs, guiManagerSource] = await Promise.all([
+test('GUI live properties and runtime data semantics are explicit in JavaScript and Python stubs', async () => {
+    const [javascriptStub, pythonStub, javascriptDocs, pythonDocs, dynamicDocs, guiManagerSource, guiApiSource] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-gui.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/python/gui.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-gui-dynamic-widgets.md'), 'utf8'),
-        fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8')
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/api/GuiAPI.js'), 'utf8')
     ]);
 
-    const channels = [
-        'position x', 'position y', 'width', 'height', 'rotation', 'scale x', 'scale y',
-        'opacity', 'pivot x', 'pivot y', 'text', 'value', 'checked', 'active tab', 'active option'
+    const properties = [
+        'position', 'x', 'y', 'size', 'width', 'height', 'rotation', 'scale', 'scaleX', 'scaleY',
+        'opacity', 'pivot', 'pivotX', 'pivotY', 'text', 'value', 'checked', 'activeTabIndex', 'activeOptionIndex'
     ];
 
-    channels.forEach((channel) => {
-        assert.match(javascriptStub, new RegExp(`'${channel}'`));
-        assert.match(pythonStub, new RegExp(`'${channel}'`));
-        assert.match(guiManagerSource, new RegExp(`'${channel}'`));
+    properties.forEach((property) => {
+        assert.match(javascriptStub, new RegExp(`\\b${property}[?:]`));
+        assert.match(pythonStub, new RegExp(`\\b${property}:`));
     });
+    assert.match(guiManagerSource, /defineLiveProperty\('visible'/);
+    assert.match(guiManagerSource, /defineLiveProperty\('position'/);
+    assert.doesNotMatch(guiApiSource, /'setWidgetVisible'/);
+    assert.doesNotMatch(guiApiSource, /'setWidgetValue'/);
 
     assert.match(javascriptStub, /This does not change position, size, text, colors, or any visual property/);
     assert.match(pythonStub, /Store cloned runtime metadata\. This does not change layout, text, colors, or appearance/);
@@ -35,11 +39,9 @@ test('GUI value channels and runtime data semantics are explicit in JavaScript a
     assert.match(javascriptStub, /getProgressBarWidgetFillEnd\(ref: EdgeWidgetRef\): EdgeVector2/);
     assert.match(pythonStub, /def getProgressBarWidgetFillEnd\(self, ref: EdgeWidgetRef\) -> EdgeVector2/);
 
-    assert.match(javascriptDocs, /setWidgetValue\('inventory_panel', 'position x', 120\)/);
-    assert.match(pythonDocs, /setWidgetValue\("inventory_panel", "position x", 120\)/);
+    assert.match(javascriptDocs, /panel\.position = \{ x: 120, y: 48 \}/);
+    assert.match(pythonDocs, /panel\.position = \{"x": 120, "y": 48\}/);
     assert.match(javascriptDocs, /setWidgetData[\s\S]*does \*\*not\*\* change position/);
     assert.match(pythonDocs, /setWidgetData\(\)[\s\S]*does not alter position/);
-    assert.doesNotMatch(dynamicDocs, /setWidgetValue\(ref, ['"]minValue['"]/);
-    assert.doesNotMatch(dynamicDocs, /setWidgetValue\(ref, ['"]maxValue['"]/);
-    assert.doesNotMatch(dynamicDocs, /setWidgetValue\([^)]*['"]gridConstraint/);
+    assert.doesNotMatch(dynamicDocs, /setWidgetValue\(/);
 });

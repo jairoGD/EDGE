@@ -1,11 +1,13 @@
 export class SceneObject {
     constructor() {
         this._engine = null;
+        this._enabled = true;
     }
 
     bindEngine(engine) {
         this._engine = engine || null;
         this._getObjectAPI()?.refreshMeshAccessors?.(this);
+        this._getObjectAPI()?.refreshVariableAccessors?.(this);
         return this;
     }
 
@@ -27,6 +29,36 @@ export class SceneObject {
             cursor = cursor.parent || null;
         }
         return true;
+    }
+
+    set visible(value) {
+        const visible = !!value;
+        const objectAPI = this._getObjectAPI();
+        if (objectAPI && typeof objectAPI.setVisibility === 'function') {
+            objectAPI.setVisibility(this, !visible);
+            return;
+        }
+        this.runtimeInvisible = !visible;
+        if (this.mesh) this.mesh.visible = visible;
+    }
+
+    get enabled() {
+        return this._enabled !== false;
+    }
+
+    set enabled(value) {
+        const enabled = !!value;
+        const objectAPI = this._getObjectAPI();
+        if (objectAPI && typeof objectAPI.setEnabled === 'function') {
+            objectAPI.setEnabled(this, enabled);
+            return;
+        }
+        this._enabled = enabled;
+    }
+
+    _setEnabledState(value) {
+        this._enabled = !!value;
+        return this._enabled;
     }
 
     get childrenRecursive() {

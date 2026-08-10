@@ -17,17 +17,18 @@ from edge import gui
 
 
 def update():
+    status = gui.getWidget("status_text")
     if gui.widgetClicked("btn_confirm", "click"):
-        gui.setWidgetText("status_text", "Clicked")
+        status.text = "Clicked"
 
     if gui.widgetClicked("btn_confirm", "hold"):
-        gui.setWidgetText("status_text", "Holding")
+        status.text = "Holding"
 
     if gui.widgetClicked("btn_confirm", "released"):
-        gui.setWidgetText("status_text", "Released")
+        status.text = "Released"
 
     if gui.widgetClicked("btn_confirm", "over"):
-        gui.setWidgetText("status_text", "Cursor over button")
+        status.text = "Cursor over button"
 ```
 
 `click` and `released` are one-frame events. `hold` is emitted continuously while pressed. `over` remains `True` every frame while the cursor is over the enabled widget, and is equivalent to `gui.isWidgetHovered(ref)`.
@@ -53,8 +54,8 @@ Related helpers:
 ```python
 def update():
     if gui.widgetEvent("name_input", "change"):
-        value = gui.getWidgetText("name_input")
-        gui.setWidgetText("name_preview", value)
+        value = gui.getWidget("name_input").text
+        gui.getWidget("name_preview").text = value
 ```
 
 Event polling returns `True` only for the relevant script frame, except `over`, which represents the current hover state. It does not repeatedly report one click across multiple frames.
@@ -69,7 +70,7 @@ from edge import gui
 
 def onGUIClick(gui_event):
     widget = gui_event.widget
-    gui.setWidgetText(widget, "Clicked!")
+    widget.text = "Clicked!"
 ```
 
 The callback receives the GUI event. This differs from an isolated function, which receives no arguments.
@@ -84,12 +85,13 @@ from edge import gui, logic
 
 def confirm_purchase():
     coins = logic.getGlobalVariable("Coins", 0)
+    status = gui.getWidget("status_text")
     if coins < 10:
-        gui.setWidgetText("status_text", "Not enough coins")
+        status.text = "Not enough coins"
         return
 
     logic.setGlobalVariable("Coins", coins - 10)
-    gui.setWidgetText("status_text", "Purchased")
+    status.text = "Purchased"
 ```
 
 The function runs only when the widget that owns the attachment is clicked.
@@ -97,50 +99,45 @@ The function runs only when the widget that owns the attachment is clicked.
 ## Common Widget Operations
 
 ```python
-gui.setWidgetText("title", "Inventory")
-gui.setWidgetVisible("inventory_panel", True)
-gui.setWidgetEnabled("btn_use", False)
-gui.setWidgetOpacity("overlay", 0.75)
+gui.getWidget("title").text = "Inventory"
+gui.getWidget("inventory_panel").visible = True
+gui.getWidget("btn_use").enabled = False
+gui.getWidget("overlay").opacity = 0.75
 gui.setProgressBarWidgetPercent("health_bar", 0.8)
-gui.setSwitchWidgetValue("music_toggle", True)
+gui.getWidget("music_toggle").checked = True
 gui.setSliderWidgetPercent("volume_slider", 0.5)
 ```
 
 ## Position, Size, and Generic Values
 
-Use `setWidgetValue(ref, value_type, value)` for supported layout, transform, text, range, and selection channels. The `value_type` argument is autocomplete-enabled:
+`getWidget()` returns a live reference. Assign its fields directly:
 
-- `"position x"`, `"position y"`: local GUI-pixel offsets relative to the anchor and parent.
-- `"width"`, `"height"`: local GUI-pixel size.
-- `"rotation"`: clockwise degrees.
-- `"scale x"`, `"scale y"`: local scale.
-- `"opacity"`: normalized `0..1`.
-- `"pivot x"`, `"pivot y"`: normalized `0..1`.
-- `"text"`: widget text.
-- `"value"`: slider/progress value.
-- `"checked"`: switch state.
-- `"active tab"`: zero-based tab index.
-- `"active option"`: zero-based dropdown option; `-1` clears it.
+- `position.x`, `position.y` or `x`, `y`: local GUI-pixel offsets.
+- `size.x`, `size.y` or `width`, `height`: local size.
+- `rotation`: clockwise degrees.
+- `scale.x`, `scale.y`: local scale.
+- `opacity`: normalized `0..1`.
+- `pivot.x`, `pivot.y`: normalized `0..1`.
+- `text`, `value`, `checked`, `activeTabIndex`, and `activeOptionIndex`: live content/state.
 
 ```python
 from edge import gui
 
 
 def start():
-    gui.setWidgetValue("inventory_panel", "position x", 120)
-    gui.setWidgetValue("inventory_panel", "position y", 48)
-    gui.setWidgetValue("inventory_panel", "width", 420)
-    gui.setWidgetValue("inventory_panel", "height", 260)
-    gui.setWidgetValue("inventory_panel", "rotation", 8)
+    panel = gui.getWidget("inventory_panel")
+    panel.position = {"x": 120, "y": 48}
+    panel.size = {"x": 420, "y": 260}
+    panel.rotation = 8
 
-    x = gui.getWidgetValue("inventory_panel", "position x")
+    x = panel.position.x
     rect = gui.getWidgetRect("inventory_panel")
     print(x, rect.width)
 ```
 
 `getWidgetRect()` uses GUI reference-viewport coordinates. `getWidgetScreenRect()` uses actual browser/window pixels.
 
-`setWidgetValue()` does not accept arbitrary names such as `"backgroundColor"`, `"minValue"`, or `"maxValue"`. Use `setWidgetColor()`, specific range methods, or `applyDataToWidget()`.
+Appearance remains available through `widget.appearance`, color fields, and Texture Layers. Specialized helpers remain for operations with extra logic such as normalized slider/progress values, animation, focus, scrolling, and hierarchy changes.
 
 ## Appearance and Texture Layers
 
@@ -256,10 +253,10 @@ from edge import self
 
 
 def setAction():
-    value = self.getVariable("newVar", 0)
+    value = self["newVar"]
     print(value)
 
-    self.setVariable("newVar", value + 1)
+    self["newVar"] = value + 1
 ```
 
 The following owner methods are available:
@@ -268,6 +265,8 @@ The following owner methods are available:
 - `self.setVariable(name, value)`
 - `self.hasVariable(name)`
 - `self.getVariableNames()`
+
+Configured widget variables also support direct `self["variableName"]` reads and writes. The indexed form preserves the Inspector type and is the shortest option when the variable is guaranteed to exist.
 
 To access variables from a different widget, use its id, `logicName`, name, or widget reference:
 
@@ -313,7 +312,7 @@ def disable_inventory_buttons():
         print(widget.name, widget.type)
 
         if widget.type == "button":
-            gui.setWidgetEnabled(widget, False)
+            widget.enabled = False
 ```
 
 Filters can be used without manually checking every item:

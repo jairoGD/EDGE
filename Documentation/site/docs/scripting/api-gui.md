@@ -51,7 +51,7 @@ Generic version for the same event states accepted by `widgetClicked`:
 
 ```js
 if (gui.widgetEvent('btn_confirm', 'submit')) {
-  gui.setWidgetText('status', 'Confirmed');
+  gui.getWidget('status').text = 'Confirmed';
 }
 ```
 
@@ -83,7 +83,7 @@ for (const widget of gui.getWidgetList('PauseMenu')) {
   console.log(widget.name, widget.type, widget.visible);
 
   if (widget.type === 'button') {
-    gui.setWidgetEnabled(widget, false);
+    widget.enabled = false;
   }
 }
 ```
@@ -105,47 +105,42 @@ Related helpers are `getInterfaceCount()`, `isInterfaceVisible()`, `getWidgetCou
 
 - `gui.getWidget(ref)`, `gui.getWidgetParent(ref)`, `gui.getWidgetChildList(ref)` and the child/index helpers inspect the hierarchy.
 - `gui.getWidgetVariable(ref, name, fallback)`, `setWidgetVariable(...)`, `hasWidgetVariable(...)`, and `getWidgetVariableNames(...)` access variables configured in the widget Inspector.
-- `gui.setWidgetText(ref, text)` / `gui.getWidgetText(ref)` manage text.
+- Widget references expose live `text`, `visible`, `enabled`, and `interactive` properties.
 - `gui.setWidgetStyleState(ref, state)` provides visual-state suggestions: `normal`, `over`, `click`, `idle`, `on`, and `off`.
-- `gui.setWidgetVisible(ref, visible)`, `gui.setWidgetEnabled(ref, enabled)`, and `gui.setWidgetInteractive(ref, interactive)` control interaction.
-- `gui.setWidgetColor(ref, field, color)`, `gui.setWidgetOpacity(ref, opacity)`, `gui.setWidgetClass(ref, className)`, and `gui.animateWidget(ref, options)` control presentation.
+- `gui.setWidgetColor(ref, field, color)`, `gui.setWidgetClass(ref, className)`, and `gui.animateWidget(ref, options)` handle presentation operations beyond direct fields.
 
 ## Widget Values and Layout
 
-Use `gui.setWidgetValue(ref, valueType, value)` to change a supported layout, transform, content, or selection channel. The second argument is autocomplete-enabled and accepts only these values:
+`gui.getWidget()` returns a live reference. Assign its fields directly; changes immediately update layout, rendering, and interaction state.
 
-| `valueType` | Value | Meaning |
-| --- | --- | --- |
-| `position x`, `position y` | number | Local GUI-pixel offset relative to the widget anchor and parent |
-| `width`, `height` | number | Local GUI-pixel size, minimum `1` |
-| `rotation` | number | Clockwise rotation in degrees |
-| `scale x`, `scale y` | number | Local scale, minimum `0.01` |
-| `opacity` | number | Normalized `0..1` |
-| `pivot x`, `pivot y` | number | Normalized `0..1` |
-| `text` | string | Widget text |
-| `value` | number | Slider/progress value, clamped to its configured range |
-| `checked` | boolean or number | Switch state; numbers greater than `0.5` are checked |
-| `active tab` | integer | Zero-based tab index |
-| `active option` | integer | Zero-based dropdown option; `-1` clears the selection |
+| Property | Meaning |
+| --- | --- |
+| `position.x`, `position.y` or `x`, `y` | Local GUI-pixel offset relative to the anchor and parent |
+| `size.x`, `size.y` or `width`, `height` | Local GUI-pixel size, minimum `1` |
+| `rotation` | Clockwise rotation in degrees |
+| `scale.x`, `scale.y` or `scaleX`, `scaleY` | Local scale, minimum `0.01` |
+| `opacity` | Normalized `0..1` |
+| `pivot.x`, `pivot.y` | Normalized `0..1` |
+| `text` | Widget text |
+| `value` | Slider/progress value, clamped to its configured range |
+| `checked` | Switch state |
+| `activeTabIndex` | Zero-based tab index |
+| `activeOptionIndex` | Zero-based dropdown option; `-1` clears the selection |
 
 ```js
-// Move a widget to local offset (120, 48).
-gui.setWidgetValue('inventory_panel', 'position x', 120);
-gui.setWidgetValue('inventory_panel', 'position y', 48);
+const panel = gui.getWidget('inventory_panel');
+panel.position = { x: 120, y: 48 };
+panel.size = { x: 420, y: 260 };
+panel.rotation = 8;
+panel.opacity = 0.9;
 
-// Resize and rotate it.
-gui.setWidgetValue('inventory_panel', 'width', 420);
-gui.setWidgetValue('inventory_panel', 'height', 260);
-gui.setWidgetValue('inventory_panel', 'rotation', 8);
-
-// Read the resulting runtime layout.
-const x = gui.getWidgetValue('inventory_panel', 'position x');
+const x = panel.position.x;
 const rect = gui.getWidgetRect('inventory_panel');
 ```
 
 `getWidgetRect()` returns GUI reference-viewport coordinates. `getWidgetScreenRect()` returns actual browser/window pixel coordinates.
 
-`setWidgetValue()` does not accept arbitrary property names such as `backgroundColor`, `minValue`, or `maxValue`. Use the dedicated color/range methods or `applyDataToWidget()` for those fields.
+Appearance fields remain under `widget.appearance`, `widget.background`, and the Texture Layer accessors. Specialized helpers remain available when they perform extra logic, such as normalized slider/progress operations, animation, focus, scrolling, and hierarchy changes.
 
 ## Appearance and Texture Layers
 
@@ -252,7 +247,7 @@ gui.applyDataToWidget('health_label', data);
 ```js
 gui.setWidgetColor('health_bar', 'fillColor', '#e5484d');
 gui.setWidgetColor('title', 'color', 'rgba(255, 255, 255, 0.9)');
-gui.setWidgetOpacity('overlay', 0.75);
+gui.getWidget('overlay').opacity = 0.75;
 ```
 
 `animateWidget()` animates local position, opacity, and scale. `duration` is measured in seconds; `easing` is `linear` or `smooth`.
@@ -271,7 +266,7 @@ gui.animateWidget('pause_panel', {
 
 ## Specific Widgets
 
-- Switch: `gui.getSwitchWidgetValue(ref)` / `gui.setSwitchWidgetValue(ref, checked)`.
+- Switch: read or assign `gui.getWidget(ref).checked`.
 - Slider: `gui.getSliderWidgetPercent(ref)` / `gui.setSliderWidgetPercent(ref, percent)` using `0..1`.
 - Progress bar: `gui.getProgressBarWidgetPercent(ref)`, `gui.setProgressBarWidgetPercent(ref, percent)`, `gui.setProgressBarWidgetMin(...)`, and `gui.setProgressBarWidgetMax(...)`.
 - Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.

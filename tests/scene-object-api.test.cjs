@@ -56,6 +56,11 @@ test('SceneObject delegates object effects to the bound engine API', async () =>
             calls.push({ target, invisible, options });
             return true;
         },
+        setEnabled(target, enabled) {
+            calls.push({ target, enabled });
+            target._setEnabledState(enabled);
+            return true;
+        },
         setVelocity(target, x, y, z, isGlobal) {
             calls.push({ target, x, y, z, isGlobal });
             return true;
@@ -76,6 +81,8 @@ test('SceneObject delegates object effects to the bound engine API', async () =>
     const sceneObject = new SceneObject().bindEngine({ logic: { _objects: objectAPI } });
 
     assert.equal(sceneObject.setVisibility(false, { includeChildren: true }), true);
+    sceneObject.visible = false;
+    sceneObject.enabled = false;
     assert.equal(sceneObject.setVelocity(1, 2, 3, false), true);
     assert.deepEqual(sceneObject.getBone('Head'), { name: 'Head' });
     assert.deepEqual(sceneObject.getBones(), [{ name: 'Root' }, { name: 'Head' }]);
@@ -83,10 +90,13 @@ test('SceneObject delegates object effects to the bound engine API', async () =>
     assert.equal(calls[0].target, sceneObject);
     assert.equal(calls[0].invisible, true);
     assert.deepEqual(calls[0].options, { includeChildren: true });
-    assert.deepEqual(calls[1], { target: sceneObject, x: 1, y: 2, z: 3, isGlobal: false });
-    assert.deepEqual(calls[2], { target: sceneObject, name: 'Head' });
-    assert.deepEqual(calls[3], { target: sceneObject, recursive: true });
-    assert.deepEqual(calls[4], { target: sceneObject });
+    assert.deepEqual(calls[1], { target: sceneObject, invisible: true, options: undefined });
+    assert.deepEqual(calls[2], { target: sceneObject, enabled: false });
+    assert.deepEqual(calls[3], { target: sceneObject, x: 1, y: 2, z: 3, isGlobal: false });
+    assert.deepEqual(calls[4], { target: sceneObject, name: 'Head' });
+    assert.deepEqual(calls[5], { target: sceneObject, recursive: true });
+    assert.deepEqual(calls[6], { target: sceneObject });
+    assert.equal(sceneObject.enabled, false);
 });
 
 test('SceneObject look-at helpers accept a direct focus and preserve options', async () => {

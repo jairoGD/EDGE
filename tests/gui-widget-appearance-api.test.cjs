@@ -13,6 +13,19 @@ function createAppearanceManager(GUIManager) {
         logicName: 'btn_inventory',
         name: 'Inventory',
         type: 'button',
+        x: 10,
+        y: 20,
+        width: 160,
+        height: 40,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        pivot: [0.5, 0.5],
+        value: 25,
+        minValue: 0,
+        maxValue: 100,
+        checked: false,
         visible: true,
         enabled: true,
         interactive: true,
@@ -64,6 +77,19 @@ function createAppearanceManager(GUIManager) {
     manager.applyWidgetStyles = () => {
         manager.styleApplyCount += 1;
     };
+    const runtimeLayout = {
+        offset: { x: widget.x, y: widget.y },
+        localRect: { width: widget.width, height: widget.height }
+    };
+    manager.getWidgetRuntimeLayout = () => runtimeLayout;
+    manager.applyWidgetOffsetAndSize = (_record, x, y, width, height) => {
+        widget.x = runtimeLayout.offset.x = x;
+        widget.y = runtimeLayout.offset.y = y;
+        widget.width = runtimeLayout.localRect.width = width;
+        widget.height = runtimeLayout.localRect.height = height;
+        return true;
+    };
+    manager.render = () => {};
     return { manager, record, widget };
 }
 
@@ -108,6 +134,39 @@ test('GUI appearance methods support aliases and exact dotted paths', async () =
         manager.getWidgetTextureLayerProperty('btn_inventory', 'background', 0, 'frameIndex'),
         12
     );
+});
+
+test('widget references expose live writable state and transform properties', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const { manager, record, widget } = createAppearanceManager(GUIManager);
+    const button = manager.createWidgetRef(record);
+
+    button.visible = false;
+    button.enabled = false;
+    button.interactive = false;
+    button.text = 'Open Inventory';
+    button.position = { x: 120, y: 48 };
+    button.size = { width: 420, height: 260 };
+    button.rotation = 8;
+    button.scale.x = 1.5;
+    button.scale.y = 0.75;
+    button.opacity = 0.6;
+    button.pivot = { x: 0, y: 1 };
+    button.value = 50;
+    button.checked = true;
+
+    assert.equal(widget.visible, false);
+    assert.equal(widget.enabled, false);
+    assert.equal(widget.interactive, false);
+    assert.equal(widget.text, 'Open Inventory');
+    assert.deepEqual([button.x, button.y], [120, 48]);
+    assert.deepEqual([button.width, button.height], [420, 260]);
+    assert.equal(widget.rotation, 8);
+    assert.deepEqual([widget.scaleX, widget.scaleY], [1.5, 0.75]);
+    assert.equal(widget.opacity, 0.6);
+    assert.deepEqual(widget.pivot, [0, 1]);
+    assert.equal(widget.value, 50);
+    assert.equal(widget.checked, true);
 });
 
 test('widget appearance API is exposed in GUI namespace, stubs, and documentation', async () => {

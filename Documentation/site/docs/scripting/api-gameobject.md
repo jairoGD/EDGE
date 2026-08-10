@@ -109,6 +109,10 @@ player.setVariable('Health', health - 20);
 // Fast indexed access to variables configured in the object Inspector.
 player['Health'] -= 20;
 logic.getObjectByTag('enemy')['Alert'] = true;
+
+// Inside a script attached to the object, self is already prepared.
+self['Health'] += 5;
+logic.getObject('Player')['CurrentWeapon'] = 'Sword';
 ```
 
 Reference-based object access is also available:
@@ -124,9 +128,23 @@ logic.getObjectVariableNames('Player');
 
 `logic.globalvar[name]` is a persistent indexed proxy over the same variables. Reading and writing an existing entry preserves its Game Controller type, so expressions such as `logic.globalvar['Score'] += 1` work directly. Assigning an unknown name creates a runtime variable with `Auto` type inference. The proxy keeps a cached name index and is suitable for per-frame access. Use `getGlobalVariable(name, fallback)` when a fallback value is required, and `hasGlobalVariable(name)` when existence must be checked explicitly.
 
-Objects returned by `logic.getObject()`, `logic.getObjectByTag()`, and their list variants expose configured Inspector variables through the same bracket syntax. These accessors are installed once on the live object and use a cached variable-name index, so they are suitable inside `update()`. Assignment preserves the configured type. Only existing Inspector variables receive direct accessors; use `getVariable(name, fallback)` for optional variables. If a variable has the same name as a native object property or method, the native member wins and the variable remains available through `getVariable()` and `setVariable()`.
+`self` and objects returned by `logic.getObject()`, `logic.getObjectByTag()`, and their list variants expose configured Inspector variables through the same bracket syntax. These accessors are installed once on the live object and use a cached variable-name index, so they are suitable inside `update()`. Assignment preserves the configured type. Only existing Inspector variables receive direct accessors; use `getVariable(name, fallback)` for optional variables. If a variable has the same name as a native object property or method, the native member wins and the variable remains available through `getVariable()` and `setVariable()`.
 
 ## 2. Transform and Movement (Reference-Based)
+
+Simple object state is live and writable:
+
+```js
+const player = logic.getObject('Player');
+player.visible = true;
+player.enabled = true;
+player.position.x = 4;
+player.position = { x: 4, y: 0, z: -2 };
+player.rotation.y = Math.PI;
+player.scale = { x: 1.2, y: 1.2, z: 1.2 };
+```
+
+Direct transform values use local space; rotation uses radians. Keep `setPosition()`, `setRotation()`, `setVisibility()`, and `setActive()` when you need their additional world-space, physics synchronization, interpolation, or `includeChildren` options. Movement, force, velocity, navigation, parenting, and animation methods remain operations because they perform more than a simple assignment.
 
 ### `self.setValue(valueType, value, influence = 1)`
 

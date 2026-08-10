@@ -108,7 +108,7 @@ def play_hit():
 Global variables can be created at runtime from any script. Object variables must first exist in the object Inspector. Setters preserve the configured type and return `False` for unknown variable names.
 
 ```python
-from edge import logic, getSelf
+from edge import logic, self
 
 
 def add_score():
@@ -117,14 +117,14 @@ def add_score():
 
 
 def damage_self(amount=10):
-    self_object = getSelf()
-    health = self_object.getVariable("Health", 100)
-    self_object.setVariable("Health", max(0, health - amount))
+    self["Health"] = max(0, self["Health"] - amount)
 
 
 def damage_player(amount=10):
     player = logic.getObject("Player")
     player["Health"] -= amount
+
+    logic.getObject("Enemy")["Alert"] = True
 
 
 def alert_enemy():
@@ -161,7 +161,21 @@ current_action = logic.globalvar["currentAction"]
 
 Existing variables keep their configured Game Controller type. Assigning an unknown name creates an `Auto`-typed runtime variable. The proxy and its name index are cached, so this form is appropriate inside `update()`. Use `getGlobalVariable(name, fallback)` when you need a fallback for a potentially missing name.
 
-Objects returned by `logic.getObject()`, `logic.getObjectByTag()`, and their list variants also support bracket access for variables previously configured in the object Inspector. These accessors preserve the variable type and use a cached name index, so they are appropriate inside `update()`. Use `getVariable(name, fallback)` for optional variables. When a variable name conflicts with a native object member, use `getVariable()` and `setVariable()`.
+`self` and objects returned by `logic.getObject()`, `logic.getObjectByTag()`, and their list variants support bracket access for variables previously configured in the object Inspector. These accessors preserve the variable type and use a cached name index, so they are appropriate inside `update()`. Use `getVariable(name, fallback)` for optional variables. When a variable name conflicts with a native object member, use `getVariable()` and `setVariable()`.
+
+Simple object state and local transforms are live properties:
+
+```python
+player = logic.getObject("Player")
+player.visible = True
+player.enabled = True
+player.position.x = 4
+player.position = {"x": 4, "y": 0, "z": -2}
+player.rotation.y = 3.14159
+player.scale = {"x": 1.2, "y": 1.2, "z": 1.2}
+```
+
+Keep transform, visibility, movement, physics, navigation, parenting, and animation methods when you need world-space handling, interpolation, child propagation, collision, or another operation beyond direct assignment.
 
 The type argument is optional and defaults to `Auto`. Explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`. Colors use hexadecimal strings such as `"#ff8800"`. Python dictionaries infer `Dictionary` automatically; `Object` is reserved for GameObject references. `createGlobalVariable()` returns `False` without changing the existing value when that name already exists.
 

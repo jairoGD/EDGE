@@ -7327,6 +7327,73 @@ export class GUIManager {
             virtualStartIndex: Number.isFinite(Number(widget.virtualStartIndex)) ? Math.max(0, Math.floor(Number(widget.virtualStartIndex))) : 0,
             virtualSlotCount: Number.isFinite(Number(widget.virtualSlotCount)) ? Math.max(1, Math.floor(Number(widget.virtualSlotCount))) : 1
         };
+        const defineLiveProperty = (propertyName, getter, setter = null) => {
+            Object.defineProperty(widgetRef, propertyName, {
+                configurable: true,
+                enumerable: true,
+                get: getter,
+                ...(setter ? { set: setter } : {})
+            });
+        };
+        const createVector2Property = (xProperty, yProperty) => {
+            const vector = {};
+            Object.defineProperties(vector, {
+                x: {
+                    enumerable: true,
+                    get: () => widgetRef[xProperty],
+                    set: (value) => { widgetRef[xProperty] = value; }
+                },
+                y: {
+                    enumerable: true,
+                    get: () => widgetRef[yProperty],
+                    set: (value) => { widgetRef[yProperty] = value; }
+                }
+            });
+            return vector;
+        };
+        defineLiveProperty('visible', () => widget.visible !== false, (value) => this.setWidgetVisible(widget, value));
+        defineLiveProperty('enabled', () => widget.enabled !== false, (value) => this.setWidgetEnabled(widget, value));
+        defineLiveProperty('interactive', () => widget.interactive !== false, (value) => this.setWidgetInteractive(widget, value));
+        defineLiveProperty('text', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.TEXT), (value) => this.setWidgetText(widget, value));
+        defineLiveProperty('textValue', () => widgetRef.text, (value) => { widgetRef.text = value; });
+        defineLiveProperty('value', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.VALUE), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.VALUE, value));
+        defineLiveProperty('checked', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.CHECKED) > 0.5, (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.CHECKED, value));
+        defineLiveProperty('x', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_X, value));
+        defineLiveProperty('y', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_Y), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_Y, value));
+        defineLiveProperty('width', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.WIDTH), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.WIDTH, value));
+        defineLiveProperty('height', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.HEIGHT), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.HEIGHT, value));
+        defineLiveProperty('rotation', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ROTATION), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ROTATION, value));
+        defineLiveProperty('scaleX', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_X, value));
+        defineLiveProperty('scaleY', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_Y), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_Y, value));
+        defineLiveProperty('opacity', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.OPACITY), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.OPACITY, value));
+        defineLiveProperty('pivotX', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.PIVOT_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.PIVOT_X, value));
+        defineLiveProperty('pivotY', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.PIVOT_Y), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.PIVOT_Y, value));
+        defineLiveProperty('activeTabIndex', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ACTIVE_TAB), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ACTIVE_TAB, value));
+        defineLiveProperty('activeOptionIndex', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ACTIVE_OPTION), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ACTIVE_OPTION, value));
+        const positionRef = createVector2Property('x', 'y');
+        const scaleRef = createVector2Property('scaleX', 'scaleY');
+        const sizeRef = createVector2Property('width', 'height');
+        const pivotRef = createVector2Property('pivotX', 'pivotY');
+        defineLiveProperty('position', () => positionRef, (value) => {
+            if (!value || typeof value !== 'object') return;
+            if (value.x !== undefined) widgetRef.x = value.x;
+            if (value.y !== undefined) widgetRef.y = value.y;
+        });
+        defineLiveProperty('scale', () => scaleRef, (value) => {
+            if (!value || typeof value !== 'object') return;
+            if (value.x !== undefined) widgetRef.scaleX = value.x;
+            if (value.y !== undefined) widgetRef.scaleY = value.y;
+        });
+        defineLiveProperty('size', () => sizeRef, (value) => {
+            if (!value || typeof value !== 'object') return;
+            if (value.x !== undefined || value.width !== undefined) widgetRef.width = value.x ?? value.width;
+            if (value.y !== undefined || value.height !== undefined) widgetRef.height = value.y ?? value.height;
+        });
+        defineLiveProperty('pivot', () => pivotRef, (value) => {
+            if (!value || typeof value !== 'object') return;
+            if (value.x !== undefined) widgetRef.pivotX = value.x;
+            if (value.y !== undefined) widgetRef.pivotY = value.y;
+        });
         Object.defineProperties(widgetRef, {
             _widget: {
                 enumerable: false,

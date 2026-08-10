@@ -1,4 +1,4 @@
-import { Engine } from '../../core/Engine.js?v=408';
+import { Engine } from '../../core/Engine.js?v=410';
 import { ActionHistory } from '../history/ActionHistory.js';
 import { LayoutManager } from '../ui/PanelManager.js?v=42';
 import { createPanelContent } from '../ui/Panels.js?v=272';

@@ -5,7 +5,7 @@ import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
 import { CharacterAPI } from './CharacterAPI.js?v=10';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { GuiAPI } from './GuiAPI.js?v=5';
+import { GuiAPI } from './GuiAPI.js?v=6';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=10';
 import { resolveActionPlaybackArguments } from '../ActionPlaybackArguments.js?v=1';
 

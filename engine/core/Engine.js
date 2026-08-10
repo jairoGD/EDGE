@@ -13,16 +13,16 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=108'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=133';
-import { Camera } from './Camera.js?v=113';
-import { DirectionalLight } from './DirectionalLight.js?v=112';
+import { GameObject } from './GameObject.js?v=135';
+import { Camera } from './Camera.js?v=115';
+import { DirectionalLight } from './DirectionalLight.js?v=114';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=112';
-import { SpotLight } from './SpotLight.js?v=112';
+import { PointLight } from './PointLight.js?v=114';
+import { SpotLight } from './SpotLight.js?v=114';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=33';
+import { LogicAPI } from './api/LogicAPI.js?v=34';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -31,7 +31,7 @@ import { LogicRunner } from './LogicRunner.js?v=252';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=131';
+import { GUIManager } from './GUIManager.js?v=132';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,
@@ -9624,7 +9624,8 @@ export class Engine {
 
         targets.forEach((target) => {
             if (!target) return;
-            target.enabled = nextEnabled;
+            if (typeof target._setEnabledState === 'function') target._setEnabledState(nextEnabled);
+            else target.enabled = nextEnabled;
             this._applyGameObjectVisibilityForCurrentMode(target);
 
             if (nextEnabled) {
@@ -16738,6 +16739,35 @@ export class Engine {
         host.getVariableNames = () => (
             this.logic?.getWidgetVariableNames(host._widget) ?? []
         );
+        const previousAccessorKeys = host._widgetVariableAccessorKeys instanceof Set
+            ? host._widgetVariableAccessorKeys
+            : new Set();
+        previousAccessorKeys.forEach((variableName) => {
+            const descriptor = Object.getOwnPropertyDescriptor(host, variableName);
+            if (descriptor?.get?.__edgeWidgetHostVariableAccessor === true) delete host[variableName];
+        });
+        const nextAccessorKeys = new Set();
+        widget.vars.forEach((variable) => {
+            const variableName = String(variable?.name || '').trim();
+            if (!variableName || variableName in host) return;
+            const getter = () => host.getVariable(variableName, undefined);
+            getter.__edgeWidgetHostVariableAccessor = true;
+            Object.defineProperty(host, variableName, {
+                configurable: true,
+                enumerable: false,
+                get: getter,
+                set: (value) => {
+                    host.setVariable(variableName, value);
+                }
+            });
+            nextAccessorKeys.add(variableName);
+        });
+        Object.defineProperty(host, '_widgetVariableAccessorKeys', {
+            configurable: true,
+            enumerable: false,
+            writable: true,
+            value: nextAccessorKeys
+        });
         return host;
     }
 

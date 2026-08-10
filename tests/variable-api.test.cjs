@@ -61,13 +61,26 @@ test('Scene objects expose variable access through the bound object API', async 
         getVariableNames(target) {
             calls.push({ method: 'getVariableNames', target });
             return Object.keys(values);
+        },
+        refreshVariableAccessors(target) {
+            Object.keys(values).forEach((variableName) => {
+                Object.defineProperty(target, variableName, {
+                    configurable: true,
+                    get: () => objectAPI.getVariable(target, variableName),
+                    set: (value) => objectAPI.setVariable(target, variableName, value)
+                });
+            });
+            return true;
         }
     };
     player.bindEngine({ logic: { _objects: objectAPI } });
 
     assert.equal(player.getVariable('Health'), 100);
     assert.equal(player.setVariable('Health', 64), true);
-    assert.equal(player.getVariable('Health'), 64);
+    assert.equal(player['Health'], 64);
+    player['Health'] += 6;
+    assert.equal(values.Health, 70);
+    assert.equal(player.getVariable('Health'), 70);
     assert.equal(player.getVariable('Missing', 'fallback'), 'fallback');
     assert.equal(player.setVariable('Missing', 1), false);
     assert.equal(player.hasVariable('Title'), true);

@@ -456,17 +456,23 @@ test('widget script owner exposes the widget Inspector variable API', async () =
     const host = engine._createWidgetLogicHost('hud', widget);
     assert.equal(host.vars, widget.vars);
     assert.equal(host.getVariable('newVar'), 69);
+    assert.equal(host['newVar'], 69);
     assert.equal(host.getVariable('missing', 'fallback'), 'fallback');
     assert.equal(host.hasVariable('newVar'), true);
     assert.deepEqual(host.getVariableNames(), ['newVar']);
     assert.equal(host.setVariable('newVar', 42), true);
     assert.equal(widget.vars[0].value, 42);
+    host['newVar'] += 8;
+    assert.equal(widget.vars[0].value, 50);
 
     const replacementVariables = [{ name: 'action', type: 'String', value: 'jump' }];
     widget.vars = replacementVariables;
     engine._refreshWidgetLogicHost(host, 'hud', widget);
+    assert.equal(host['newVar'], undefined);
     assert.equal(host.vars, replacementVariables);
     assert.equal(host.getVariable('action'), 'jump');
+    host['action'] = 'idle';
+    assert.equal(replacementVariables[0].value, 'idle');
 });
 
 test('Engine exposes the official logic API to Python and JavaScript scripts', async () => {

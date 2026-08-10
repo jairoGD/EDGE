@@ -87,7 +87,7 @@ function update() {
 
   const percent = State.maxHp > 0 ? (State.hp / State.maxHp) : 0;
   gui.setProgressBarWidgetPercent('hud_health_bar', percent);
-  gui.setWidgetText('hud_health_text', `${Math.ceil(State.hp)} / ${State.maxHp}`);
+  gui.getWidget('hud_health_text').text = `${Math.ceil(State.hp)} / ${State.maxHp}`;
 }
 ```
 
@@ -194,7 +194,7 @@ Attach this script directly to a GUI `button` widget in the widget `Logic` tab.
 // ButtonWidget.js
 function onGUIClick(guiEvent) {
   if (!guiEvent || !guiEvent.widget) return;
-  gui.setWidgetText(guiEvent.widget, 'Clicked!');
+  guiEvent.widget.text = 'Clicked!';
 }
 ```
 
