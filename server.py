@@ -13,6 +13,7 @@ import time
 import re
 import tempfile
 import struct
+import uuid
 from pathlib import Path
 
 from engine.editor.python_compiler import (
@@ -48,6 +49,77 @@ WATCH_IGNORED_DIR_NAMES = {
     'node_modules',
     '__pycache__',
 }
+
+UUID_BEARING_ASSET_SUFFIXES = {
+    '.action',
+    '.logic',
+    '.mat',
+    '.model',
+    '.particle',
+    '.prefab',
+    '.scene',
+    '.vv',
+}
+
+
+def _collect_declared_asset_uuids(value, replacements):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if str(key).lower() == 'uuid' and isinstance(item, str) and item.strip():
+                replacements.setdefault(item, str(uuid.uuid4()))
+            _collect_declared_asset_uuids(item, replacements)
+    elif isinstance(value, list):
+        for item in value:
+            _collect_declared_asset_uuids(item, replacements)
+
+
+def _replace_asset_uuid_references(value, replacements):
+    if isinstance(value, dict):
+        return {
+            key: _replace_asset_uuid_references(item, replacements)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_replace_asset_uuid_references(item, replacements) for item in value]
+    if isinstance(value, str):
+        return replacements.get(value, value)
+    return value
+
+
+def regenerate_copied_asset_uuids(destination_path):
+    destination = Path(destination_path)
+    candidates = sorted(destination.rglob('*')) if destination.is_dir() else [destination]
+    updated_files = []
+
+    for candidate in candidates:
+        if not candidate.is_file() or candidate.suffix.lower() not in UUID_BEARING_ASSET_SUFFIXES:
+            continue
+
+        try:
+            original_text = candidate.read_text(encoding='utf-8')
+            document = json.loads(original_text)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+
+        replacements = {}
+        _collect_declared_asset_uuids(document, replacements)
+        if not replacements:
+            continue
+
+        updated_document = _replace_asset_uuid_references(document, replacements)
+        use_pretty_format = '\n' in original_text[:256]
+        serialized = json.dumps(
+            updated_document,
+            ensure_ascii=False,
+            indent=2 if use_pretty_format else None,
+            separators=None if use_pretty_format else (',', ':')
+        )
+        temporary_path = candidate.with_name(candidate.name + '.uuid-tmp')
+        temporary_path.write_text(serialized + ('\n' if use_pretty_format else ''), encoding='utf-8')
+        os.replace(temporary_path, candidate)
+        updated_files.append(str(candidate))
+
+    return updated_files
 
 
 def sanitize_windows_file_name(value, fallback='EDGE Game'):
@@ -1511,6 +1583,7 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             src_path = data.get('sourcePath')
             dst_path = data.get('destinationPath')
+            regenerate_asset_uuids = data.get('regenerateAssetUUIDs') is True
 
             if not src_path or not dst_path:
                 self.send_response(400)
@@ -1525,6 +1598,10 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 shutil.copy2(str(src_full_path), str(dst_full_path))
 
+            regenerated_uuid_files = []
+            if regenerate_asset_uuids:
+                regenerated_uuid_files = regenerate_copied_asset_uuids(dst_full_path)
+
             compilation = None
             if os.path.isdir(dst_full_path):
                 python_files = sorted(Path(dst_full_path).rglob('*.py'))
@@ -1534,6 +1611,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
                 compilation = compile_python_asset(dst_full_path, force=True)
 
             payload = {'status': 'success', 'sourcePath': src_full_path, 'destinationPath': dst_full_path}
+            if regenerate_asset_uuids:
+                payload['regeneratedUUIDFiles'] = regenerated_uuid_files
             if compilation is not None:
                 payload['compilation'] = compilation
             self.send_json(payload)

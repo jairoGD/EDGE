@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=57';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=58';
 
 import {
     createWidget,
@@ -27,7 +27,7 @@ import {
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings
-} from '../shared/GUIAsset.js?v=57';
+} from '../shared/GUIAsset.js?v=58';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -3547,6 +3547,32 @@ export class GUIManager {
         };
     }
 
+    getLabelParentSizeScale(widget) {
+        if (widget?.type !== 'label' || widget.parentScale !== true || !widget.parentId) {
+            return { x: 1, y: 1 };
+        }
+        const parentRecord = this.widgetRecordsById.get(widget.parentId) || null;
+        const parent = parentRecord?.widget || this.resolveWidgetInAsset(widget.parentId);
+        if (!parent) return { x: 1, y: 1 };
+
+        const parentWidth = Math.max(1, Number(parent.width) || 1);
+        const parentHeight = Math.max(1, Number(parent.height) || 1);
+        let referenceWidth = Number(widget.parentScaleReferenceWidth);
+        let referenceHeight = Number(widget.parentScaleReferenceHeight);
+        if (!Number.isFinite(referenceWidth) || referenceWidth <= 0) {
+            referenceWidth = parentWidth;
+            widget.parentScaleReferenceWidth = referenceWidth;
+        }
+        if (!Number.isFinite(referenceHeight) || referenceHeight <= 0) {
+            referenceHeight = parentHeight;
+            widget.parentScaleReferenceHeight = referenceHeight;
+        }
+        return {
+            x: Math.max(0.01, parentWidth / referenceWidth),
+            y: Math.max(0.01, parentHeight / referenceHeight)
+        };
+    }
+
     applyWidgetElementTransform(record) {
         if (!record || !record.element || !record.widget) return;
         const { element, widget } = record;
@@ -3556,14 +3582,24 @@ export class GUIManager {
         const translateY = Number(record.widgetActionTranslateY) || 0;
         const actionSizeScaleX = Math.max(0.0001, Number(record.widgetActionSizeScaleX) || 1);
         const actionSizeScaleY = Math.max(0.0001, Number(record.widgetActionSizeScaleY) || 1);
-        const finalScaleX = transformState.scaleX * actionSizeScaleX;
-        const finalScaleY = transformState.scaleY * actionSizeScaleY;
+        const parentSizeScale = this.getLabelParentSizeScale(widget);
+        const finalScaleX = transformState.scaleX * actionSizeScaleX * parentSizeScale.x;
+        const finalScaleY = transformState.scaleY * actionSizeScaleY * parentSizeScale.y;
         const hasTranslation = Math.abs(translateX) > 0.0001 || Math.abs(translateY) > 0.0001;
         const hasScale = Math.abs(finalScaleX - 1) > 0.0001 || Math.abs(finalScaleY - 1) > 0.0001;
         const hasRotation = Math.abs(transformState.rotation) > 0.0001;
         element.style.transform = (hasTranslation || hasScale || hasRotation)
             ? `translate3d(${translateX}px, ${translateY}px, 0) rotate(${transformState.rotation}deg) scale(${finalScaleX}, ${finalScaleY})`
             : 'none';
+    }
+
+    refreshParentScaleLabelTransforms(parentWidgetId) {
+        if (!parentWidgetId || !this.widgetRecordsById?.size) return;
+        this.widgetRecordsById.forEach((record) => {
+            const widget = record?.widget;
+            if (widget?.type !== 'label' || widget.parentScale !== true || widget.parentId !== parentWidgetId) return;
+            this.applyWidgetElementTransform(record);
+        });
     }
 
     getWidgetSiblingZIndex(guiInterface, widget) {
@@ -7365,6 +7401,18 @@ export class GUIManager {
         defineLiveProperty('rotation', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ROTATION), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ROTATION, value));
         defineLiveProperty('scaleX', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_X, value));
         defineLiveProperty('scaleY', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_Y), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_Y, value));
+        defineLiveProperty('parentScale', () => widget.parentScale === true, (value) => {
+            widget.parentScale = value === true;
+            if (widget.parentScale && widget.parentId) {
+                const parent = this.resolveWidgetInAsset(widget.parentId);
+                if (parent) {
+                    widget.parentScaleReferenceWidth = Math.max(1, Number(parent.width) || 1);
+                    widget.parentScaleReferenceHeight = Math.max(1, Number(parent.height) || 1);
+                }
+            }
+            const liveRecord = this.resolveWidgetRecord(widget);
+            if (liveRecord) this.applyWidgetElementTransform(liveRecord);
+        });
         defineLiveProperty('opacity', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.OPACITY), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.OPACITY, value));
         defineLiveProperty('pivotX', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.PIVOT_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.PIVOT_X, value));
         defineLiveProperty('pivotY', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.PIVOT_Y), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.PIVOT_Y, value));
@@ -9080,6 +9128,7 @@ export class GUIManager {
         if (opacityDirty) record.element.style.opacity = String(widget.opacity);
         if (visibilityDirty) record.element.style.display = widget.visible !== false ? '' : 'none';
         if (transformDirty) this.applyWidgetElementTransform(record);
+        if (sizeDirty) this.refreshParentScaleLabelTransforms(widget.id);
         if (valueDirty && !this.applyWidgetActionRangeValue(record)) visualStateDirty = true;
         if (visualStateDirty) {
             this.applyWidgetStyles(record);

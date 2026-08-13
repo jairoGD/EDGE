@@ -474,6 +474,22 @@ export class GameObject extends SceneObject {
         return '';
     }
 
+    _createRuntimeActionClip(sourceClip, actionName = '') {
+        if (!sourceClip) return null;
+        const resolvedName = String(actionName || sourceClip.name || '').trim();
+        const tracks = Array.isArray(sourceClip.tracks) ? sourceClip.tracks : [];
+        const runtimeClip = new THREE.AnimationClip(
+            resolvedName,
+            Number(sourceClip.duration),
+            tracks,
+            sourceClip.blendMode
+        );
+        if (sourceClip.userData && typeof sourceClip.userData === 'object') {
+            runtimeClip.userData = { ...sourceClip.userData };
+        }
+        return runtimeClip;
+    }
+
     async playAction(name, speed = 1.0, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace') {
         const resolvedArguments = resolveActionPlaybackArguments(arguments);
         name = resolvedArguments.actionName === undefined ? name : resolvedArguments.actionName;
@@ -549,7 +565,8 @@ export class GameObject extends SceneObject {
                     const cachedClip = engine.preloader.getAsset(actionPath);
                     if (cachedClip) {
                         if (this.mixer) {
-                            this.actions[resolvedName] = this.mixer.clipAction(cachedClip, undefined, requestedBlendMode);
+                            const runtimeClip = this._createRuntimeActionClip(cachedClip, resolvedName);
+                            this.actions[resolvedName] = this.mixer.clipAction(runtimeClip, undefined, requestedBlendMode);
                         }
                         this._loadingActions.delete(resolvedName);
                         if (!this.actions[resolvedName]) return null;
@@ -573,8 +590,8 @@ export class GameObject extends SceneObject {
                     const actRes = await fetch(`/fs/read?path=${encodeURIComponent(actionPath)}`);
                     if (actRes.ok) {
                         const json = await actRes.json();
-                        const clip = applyActionCurveHandlesToClip(THREE, THREE.AnimationClip.parse(json), json);
-                        clip.name = resolvedName;
+                        const sourceClip = applyActionCurveHandlesToClip(THREE, THREE.AnimationClip.parse(json), json);
+                        const clip = this._createRuntimeActionClip(sourceClip, resolvedName);
 
                         // Re-check mixer right before binding (in case it swapped during await)
                         if (this.mixer) {

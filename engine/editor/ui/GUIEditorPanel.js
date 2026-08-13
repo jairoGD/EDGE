@@ -27,7 +27,7 @@ import {
     normalizeWidgetPropertyBindings,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=57';
+} from '../../shared/GUIAsset.js?v=58';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -4291,15 +4291,41 @@ class GUIEditorPanelController {
         };
     }
 
-    applyWidgetTransformPreview(wrapper, widget) {
+    getLabelParentSizeScale(interfaceId, widget) {
+        if (!interfaceId || widget?.type !== 'label' || widget.parentScale !== true || !widget.parentId) {
+            return { x: 1, y: 1 };
+        }
+        const parent = this.editor.getWidgetById(interfaceId, widget.parentId);
+        if (!parent) return { x: 1, y: 1 };
+        const referenceWidth = Math.max(1, Number(widget.parentScaleReferenceWidth) || Number(parent.width) || 1);
+        const referenceHeight = Math.max(1, Number(widget.parentScaleReferenceHeight) || Number(parent.height) || 1);
+        return {
+            x: Math.max(0.01, (Number(parent.width) || referenceWidth) / referenceWidth),
+            y: Math.max(0.01, (Number(parent.height) || referenceHeight) / referenceHeight)
+        };
+    }
+
+    applyWidgetTransformPreview(wrapper, widget, interfaceId = '') {
         if (!wrapper || !widget) return;
         const transformState = this.getWidgetTransformState(widget);
+        const parentSizeScale = this.getLabelParentSizeScale(interfaceId, widget);
+        const finalScaleX = transformState.scaleX * parentSizeScale.x;
+        const finalScaleY = transformState.scaleY * parentSizeScale.y;
         wrapper.style.transformOrigin = `${(transformState.pivotX * 100).toFixed(3)}% ${(transformState.pivotY * 100).toFixed(3)}%`;
-        const hasScale = Math.abs(transformState.scaleX - 1) > 0.0001 || Math.abs(transformState.scaleY - 1) > 0.0001;
+        const hasScale = Math.abs(finalScaleX - 1) > 0.0001 || Math.abs(finalScaleY - 1) > 0.0001;
         const hasRotation = Math.abs(transformState.rotation) > 0.0001;
         wrapper.style.transform = (hasScale || hasRotation)
-            ? `rotate(${transformState.rotation}deg) scale(${transformState.scaleX}, ${transformState.scaleY})`
+            ? `rotate(${transformState.rotation}deg) scale(${finalScaleX}, ${finalScaleY})`
             : 'none';
+    }
+
+    refreshParentScaleLabelPreviews(interfaceId, parentWidgetId) {
+        if (!interfaceId || !parentWidgetId) return;
+        this.editor.getWidgetChildren(interfaceId, parentWidgetId).forEach((child) => {
+            if (child?.type !== 'label' || child.parentScale !== true) return;
+            const childElement = this.widgetElementMap.get(child.id);
+            if (childElement) this.applyWidgetTransformPreview(childElement, child, interfaceId);
+        });
     }
 
     previewActionTargetWidget(interfaceId, widget, properties = []) {
@@ -4325,7 +4351,8 @@ class GUIEditorPanelController {
         wrapper.style.width = `${localRect.width}px`;
         wrapper.style.height = `${localRect.height}px`;
         wrapper.style.opacity = String(Number.isFinite(Number(widget.opacity)) ? Number(widget.opacity) : 1);
-        this.applyWidgetTransformPreview(wrapper, widget);
+        this.applyWidgetTransformPreview(wrapper, widget, interfaceId);
+        this.refreshParentScaleLabelPreviews(interfaceId, widget.id);
         return true;
     }
 
@@ -5929,7 +5956,7 @@ class GUIEditorPanelController {
         wrapper.dataset.interfaceId = interfaceId;
         wrapper.dataset.widgetId = widget.id;
         this.applyEditorWidgetVisual(wrapper, widget, allChildren);
-        this.applyWidgetTransformPreview(wrapper, widget);
+        this.applyWidgetTransformPreview(wrapper, widget, interfaceId);
 
         let childRenderContainer = wrapper;
         if (widget.type === 'mask') {
@@ -6605,6 +6632,24 @@ class GUIEditorPanelController {
             });
             this.attachWidgetPropertyBinding(labelTextField, { widgetId: widget.id, targetPath: 'text', label: 'Text' });
             labelTypeSection.body.appendChild(labelTextField);
+            const parentWidget = widget.parentId
+                ? this.editor.getWidgetById(this.editor.selectedInterfaceId, widget.parentId)
+                : null;
+            const parentScaleField = this.createCheckboxField('Parent Scale', widget.parentScale === true, (checked) => {
+                this.recordEditorMutation('GUI: Toggle Label Parent Scale', () => {
+                    const patch = { parentScale: checked };
+                    if (checked && parentWidget) {
+                        patch.parentScaleReferenceWidth = Math.max(1, Number(parentWidget.width) || 1);
+                        patch.parentScaleReferenceHeight = Math.max(1, Number(parentWidget.height) || 1);
+                    }
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, patch);
+                });
+                this.renderStage();
+            }, {
+                title: 'Scale this label when its parent widget is resized or animated.'
+            });
+            this.attachWidgetPropertyBinding(parentScaleField, { widgetId: widget.id, targetPath: 'parentScale', label: 'Parent Scale' });
+            labelTypeSection.body.appendChild(parentScaleField);
         }
 
         if (widget.type === 'button') {
@@ -14609,7 +14654,8 @@ def update():
         element.style.top = `${rect.y}px`;
         element.style.width = `${rect.width}px`;
         element.style.height = `${rect.height}px`;
-        this.applyWidgetTransformPreview(element, liveWidget);
+        this.applyWidgetTransformPreview(element, liveWidget, interfaceId);
+        this.refreshParentScaleLabelPreviews(interfaceId, liveWidget.id);
     }
 
     getViewportCenterClientPoint() {

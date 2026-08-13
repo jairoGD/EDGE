@@ -13,12 +13,26 @@ async function loadGameObjectForAnimationTest() {
     const withoutImports = source.replace(/import\s+[\s\S]*?\s+from\s+['"][^'"]+['"]\s*;?/g, '');
     const argumentHelpers = argumentSource.replace(/export\s+/g, '');
     const stubs = `
+let animationClipSerial = 0;
 const THREE = {
     LoopOnce: 'once',
     LoopRepeat: 'repeat',
     NormalAnimationBlendMode: 0,
     AdditiveAnimationBlendMode: 1,
-    MathUtils: { clamp: (value, min, max) => Math.max(min, Math.min(max, value)) }
+    MathUtils: {
+        clamp: (value, min, max) => Math.max(min, Math.min(max, value)),
+        generateUUID: () => 'runtime-clip-' + (++animationClipSerial)
+    },
+    AnimationClip: class AnimationClip {
+        constructor(name, duration, tracks, blendMode) {
+            this.uuid = THREE.MathUtils.generateUUID();
+            this.name = name;
+            this.duration = duration;
+            this.tracks = tracks;
+            this.blendMode = blendMode;
+            this.userData = {};
+        }
+    }
 };
 class SceneObject {}
 class BonePhysicsRuntime {}
@@ -30,6 +44,30 @@ const applyActionCurveHandlesToClip = (_three, clip) => clip;
 `;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${argumentHelpers}\n${withoutImports}`)}`);
 }
+
+test('runtime action clips do not share mixer identity when source UUIDs collide', async () => {
+    const { GameObject } = await loadGameObjectForAnimationTest();
+    const object = Object.create(GameObject.prototype);
+    const tracks = [{ name: 'Bone.position' }];
+    const sourceClip = {
+        uuid: 'duplicated-import-uuid',
+        name: 'idle-copy',
+        duration: 1.5,
+        tracks,
+        blendMode: 0,
+        userData: { imported: true }
+    };
+
+    const idleClip = object._createRuntimeActionClip(sourceClip, 'character_idle0');
+    const restClip = object._createRuntimeActionClip(sourceClip, 'character_idle4');
+
+    assert.notEqual(idleClip.uuid, restClip.uuid);
+    assert.equal(idleClip.name, 'character_idle0');
+    assert.equal(restClip.name, 'character_idle4');
+    assert.equal(idleClip.tracks, tracks);
+    assert.equal(restClip.tracks, tracks);
+    assert.deepEqual(restClip.userData, { imported: true });
+});
 
 function makeAction(label, events) {
     let running = label === 'old';

@@ -542,7 +542,11 @@ export function createAssetFileOperationsController(options = {}) {
                 const destinationPath = normalizePath(`${parentPath}/${duplicateName}`);
                 const response = await windowRef.fetch('/api/copy', {
                     method: 'POST',
-                    body: JSON.stringify({ sourcePath, destinationPath })
+                    body: JSON.stringify({
+                        sourcePath,
+                        destinationPath,
+                        regenerateAssetUUIDs: true
+                    })
                 });
                 if (!response.ok) throw new Error(await response.text() || `Could not duplicate ${sourceName}`);
 

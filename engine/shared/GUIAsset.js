@@ -1916,6 +1916,9 @@ function getWidgetDefaults(type) {
             rotation: 0,
             scaleX: 1,
             scaleY: 1,
+            parentScale: false,
+            parentScaleReferenceWidth: 0,
+            parentScaleReferenceHeight: 0,
             opacity: 1
         };
     }
@@ -2391,6 +2394,20 @@ export function sanitizeWidget(raw = {}) {
         opacity: clampNumber(raw.opacity, defaults.opacity, 0, 1),
         colorTextureLayers: normalizeColorTextureLayersMap(raw.colorTextureLayers)
     };
+
+    if (type === 'label') {
+        sanitized.parentScale = normalizeBoolean(raw.parentScale, defaults.parentScale ?? false);
+        sanitized.parentScaleReferenceWidth = clampNumber(
+            raw.parentScaleReferenceWidth,
+            defaults.parentScaleReferenceWidth ?? 0,
+            0
+        );
+        sanitized.parentScaleReferenceHeight = clampNumber(
+            raw.parentScaleReferenceHeight,
+            defaults.parentScaleReferenceHeight ?? 0,
+            0
+        );
+    }
 
     if (type === 'button') {
         const appearanceMode = normalizeButtonAppearanceMode(
@@ -3018,6 +3035,9 @@ export function createWidget(type = 'panel', overrides = {}) {
         rotation: overrides.rotation ?? defaults.rotation,
         scaleX: overrides.scaleX ?? defaults.scaleX,
         scaleY: overrides.scaleY ?? defaults.scaleY,
+        parentScale: overrides.parentScale ?? defaults.parentScale,
+        parentScaleReferenceWidth: overrides.parentScaleReferenceWidth ?? defaults.parentScaleReferenceWidth,
+        parentScaleReferenceHeight: overrides.parentScaleReferenceHeight ?? defaults.parentScaleReferenceHeight,
         opacity: overrides.opacity ?? defaults.opacity,
         colorTextureLayers: overrides.colorTextureLayers ?? {},
         clickScale: overrides.clickScale ?? defaults.clickScale,

@@ -715,6 +715,7 @@ class EdgeWidget(Protocol):
     scale: EdgeVector2
     scaleX: float
     scaleY: float
+    parentScale: bool
     opacity: float
     pivot: EdgeVector2
     pivotX: float

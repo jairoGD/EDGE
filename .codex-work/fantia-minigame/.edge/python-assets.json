@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "assets": {
+    "3d96ba1b-9b46-4999-9feb-f03df85925a6": {
+      "id": "3d96ba1b-9b46-4999-9feb-f03df85925a6",
+      "sourcePath": "scripts/main.py",
+      "outputPath": ".edge/python/3d96ba1b-9b46-4999-9feb-f03df85925a6.js",
+      "status": "compiled",
+      "error": "",
+      "compiledAt": "2026-08-10T17:24:40Z",
+      "compiler": "Transcrypt via uv/Python 3.12",
+      "sourceHash": "e7b539e5ebb09e0e234da1954699cf30386ed3a93ed5c2500fd575151b6a31af",
+      "bundleVersion": 4
+    },
+    "68bef84d-e8d1-4328-a9f7-510f1460424d": {
+      "id": "68bef84d-e8d1-4328-a9f7-510f1460424d",
+      "sourcePath": "scripts/mainLogic.py",
+      "outputPath": ".edge/python/68bef84d-e8d1-4328-a9f7-510f1460424d.js",
+      "status": "compiled",
+      "error": "",
+      "compiledAt": "2026-08-10T17:24:41Z",
+      "compiler": "Transcrypt via uv/Python 3.12",
+      "sourceHash": "4f3d3d6e22dd69a4bdeca1848442c505e438345c0867e9c4836818869d7f1589",
+      "bundleVersion": 4
+    },
+    "937873c8-b9cd-4395-a546-ba57babf0f8e": {
+      "id": "937873c8-b9cd-4395-a546-ba57babf0f8e",
+      "sourcePath": "mainLogic.py",
+      "outputPath": ".edge/python/937873c8-b9cd-4395-a546-ba57babf0f8e.js",
+      "status": "compiled",
+      "error": "",
+      "compiledAt": "2026-08-10T22:29:08Z",
+      "compiler": "Transcrypt via uv/Python 3.12",
+      "sourceHash": "f2841f1cae6e3567428180ea0e805773558f219ab80f8cbad673877ea7ae0a7c",
+      "bundleVersion": 4
+    }
+  }
+}

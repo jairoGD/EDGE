@@ -1637,6 +1637,8 @@ interface EdgeWidget {
   scale: EdgeVector2;
   scaleX: number;
   scaleY: number;
+  /** Label-only: scales the label when its parent widget is resized or animated. */
+  parentScale: boolean;
   /** Normalized 0..1 opacity. */
   opacity: number;
   /** Normalized 0..1 transform pivot. */

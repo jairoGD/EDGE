@@ -1,0 +1,12 @@
+{
+  "include": [
+    "scripts"
+  ],
+  "extraPaths": [
+    "types"
+  ],
+  "stubPath": "types",
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "off",
+  "reportMissingModuleSource": "none"
+}

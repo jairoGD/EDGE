@@ -13,7 +13,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=108'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=135';
+import { GameObject } from './GameObject.js?v=136';
 import { Camera } from './Camera.js?v=115';
 import { DirectionalLight } from './DirectionalLight.js?v=114';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -31,7 +31,7 @@ import { LogicRunner } from './LogicRunner.js?v=252';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=132';
+import { GUIManager } from './GUIManager.js?v=133';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,

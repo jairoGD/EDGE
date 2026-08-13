@@ -119,11 +119,13 @@ test('asset duplication copies multiple files and folders beside their sources',
     assert.deepEqual(copyRequests, [
         {
             sourcePath: 'C:/project/textures/skin.png',
-            destinationPath: 'C:/project/textures/skin02.png'
+            destinationPath: 'C:/project/textures/skin02.png',
+            regenerateAssetUUIDs: true
         },
         {
             sourcePath: 'C:/project/textures/Face',
-            destinationPath: 'C:/project/textures/Face02'
+            destinationPath: 'C:/project/textures/Face02',
+            regenerateAssetUUIDs: true
         }
     ]);
     assert.deepEqual(result.paths, [
