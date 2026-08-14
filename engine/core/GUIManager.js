@@ -1276,6 +1276,22 @@ export class GUIManager {
                 return;
             }
         }
+        const target = event ? event.target : null;
+        const targetsRuntimeViewport = !!(
+            target
+            && this.viewportFrame
+            && (target === this.viewportFrame || this.viewportFrame.contains(target))
+        );
+        if (!targetsRuntimeViewport) return;
+        if (
+            this.engine?.isEditorMode
+            && this.engine?.isPlaying
+            && typeof this.engine.resumeEditorGamePointerCapture === 'function'
+        ) {
+            this.engine.resumeEditorGamePointerCapture();
+            this.syncSystemCursorVisibility();
+            this.refreshCursorElement();
+        }
         if (!this.shouldHideSystemCursor()) return;
 
         const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
@@ -2091,8 +2107,12 @@ export class GUIManager {
     }
 
     shouldHideSystemCursor() {
+        const editorCaptureActive = !this.engine?.isEditorMode
+            || (typeof this.engine.isEditorGamePointerCaptureActive === 'function'
+                && this.engine.isEditorGamePointerCaptureActive());
         return !!(
             this.engine?.isPlaying
+            && editorCaptureActive
             && this.windowActive
             && this.pageVisible
             && !this.isEditableTarget()

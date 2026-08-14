@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { GUIManager } from '../../core/GUIManager.js?v=133';
+import { GUIManager } from '../../core/GUIManager.js?v=134';
 import { clearEditorConsoleOnPlay } from './EditorConsolePreferences.js?v=1';
 
 export function createDebugDisplayController(options = {}) {
@@ -36,9 +36,37 @@ export function createDebugDisplayController(options = {}) {
     let simulationSession = null;
     let simulationTransitionInProgress = false;
 
+    function syncMainPlayButtonState(isPlaying = !!getEngine()?.isPlaying) {
+        const playButton = documentRef.getElementById('toolbar-main-play')
+            || (typeof documentRef.querySelector === 'function'
+                ? documentRef.querySelector('.toolbar-main-play')
+                : null);
+        if (!playButton) return;
+
+        const playing = !!isPlaying;
+        const icon = playButton.querySelector('.toolbar-play-icon');
+        const label = playButton.querySelector('.toolbar-play-label');
+        if (icon) icon.textContent = playing ? '\u25A0' : '\u25B6';
+        if (label) label.textContent = playing ? 'Stop' : 'Play';
+        playButton.classList.toggle('is-playing', playing);
+        playButton.setAttribute('aria-pressed', String(playing));
+        playButton.setAttribute('aria-label', playing ? 'Stop Game' : 'Play Game');
+        playButton.title = playing
+            ? 'Stop Game In Editor'
+            : 'Play Game In Editor (Alt: New Window)';
+    }
+
     function setSimulationToggleBusy(isBusy) {
         const simToggle = documentRef.getElementById('chk-simulate-physics');
         if (simToggle) simToggle.disabled = !!isBusy;
+        const playButton = documentRef.getElementById('toolbar-main-play')
+            || (typeof documentRef.querySelector === 'function'
+                ? documentRef.querySelector('.toolbar-main-play')
+                : null);
+        if (playButton) {
+            playButton.disabled = !!isBusy;
+            playButton.setAttribute('aria-busy', String(!!isBusy));
+        }
     }
 
     function forceRestoreEditorCursorState(engine) {
@@ -150,7 +178,7 @@ export function createDebugDisplayController(options = {}) {
         const runtimeRoot = document.getElementById('EDGE-runtime-gui-root');
         if (!runtimeRoot || !runtimeRoot.style) return;
         runtimeRoot.style.display = 'block';
-        runtimeRoot.style.pointerEvents = 'auto';
+        runtimeRoot.style.pointerEvents = 'none';
     }
 
     function resetRuntimeCursorStateForSimulation(engine) {
@@ -395,12 +423,14 @@ export function createDebugDisplayController(options = {}) {
         const engine = getEngine();
         if (!engine || simulationTransitionInProgress) {
             refreshDebugPanel();
+            syncMainPlayButtonState();
             return false;
         }
 
         const targetPlayingState = !!wantsPlay;
         if (targetPlayingState === !!engine.isPlaying) {
             refreshDebugPanel();
+            syncMainPlayButtonState();
             return true;
         }
 
@@ -426,6 +456,7 @@ export function createDebugDisplayController(options = {}) {
             simulationTransitionInProgress = false;
             setSimulationToggleBusy(false);
             refreshDebugPanel();
+            syncMainPlayButtonState();
         }
     }
 
@@ -441,6 +472,7 @@ export function createDebugDisplayController(options = {}) {
         const engine = getEngine();
         if (!engine || simulationTransitionInProgress) {
             refreshDebugPanel();
+            syncMainPlayButtonState();
             return false;
         }
 
@@ -514,10 +546,12 @@ export function createDebugDisplayController(options = {}) {
         togglePhysicsDebug,
         toggleShowFPS,
         updateWindowsMenu,
+        syncMainPlayButtonState,
         installGlobals
     };
 
     installGlobals();
+    syncMainPlayButtonState();
     windowRef.__debugDisplayController = controller;
     setEditorContextValue('debugDisplayController', controller);
     return controller;

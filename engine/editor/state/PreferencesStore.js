@@ -17,6 +17,7 @@ const VIEWPORT_NAVIGATION_DOUBLE_CLICK_MAX_MS = 1000;
 const VIEWPORT_NAVIGATION_SEQUENCE_DEFAULT_GAP_MS = 450;
 const VIEWPORT_NAVIGATION_SEQUENCE_MIN_GAP_MS = 120;
 const VIEWPORT_NAVIGATION_SEQUENCE_MAX_GAP_MS = 2500;
+const KEYMAP_DEFAULTS_VERSION = 2;
 const VIEWPORT_NAVIGATION_ALLOWED_BINDING_TRIGGERS = Object.freeze([
     VIEWPORT_NAVIGATION_BINDING_TRIGGER_HOLD,
     VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS,
@@ -69,7 +70,7 @@ const DEFAULT_VIEWPORT_NAVIGATION_BINDINGS = Object.freeze({
     delete_selected: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Delete']) }]),
     play_game_external: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Alt', 'KeyP']) }]),
     play_game_embedded: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['KeyP']) }]),
-    stop_game_embedded: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Escape']) }]),
+    stop_game_embedded: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['End']) }]),
     reset_position: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Shift', 'KeyW']) }]),
     reset_rotation: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Shift', 'KeyE']) }]),
     reset_scale: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Shift', 'KeyR']) }]),
@@ -331,6 +332,46 @@ export function ensureViewportNavigationPreferences(preferences) {
     return navigation;
 }
 
+function isLegacyStopGameEscapeBinding(entry) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const trigger = String(entry.trigger || VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS).trim().toLowerCase();
+    if (trigger !== VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS) return false;
+    const tokens = Array.isArray(entry.tokens) ? entry.tokens : [];
+    return tokens.length === 1 && String(tokens[0] || '').trim().toLowerCase() === 'escape';
+}
+
+function migrateStopGameBindingContainer(bindings) {
+    if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) return false;
+    const current = Array.isArray(bindings.stop_game_embedded) ? bindings.stop_game_embedded : [];
+    const withoutLegacyEscape = current.filter((entry) => !isLegacyStopGameEscapeBinding(entry));
+    if (withoutLegacyEscape.length === current.length) return false;
+    bindings.stop_game_embedded = withoutLegacyEscape.length > 0
+        ? withoutLegacyEscape
+        : DEFAULT_VIEWPORT_NAVIGATION_BINDINGS.stop_game_embedded.map((entry) => normalizeBindingComboEntry(entry, null)).filter(Boolean);
+    return true;
+}
+
+function migrateKeymapDefaults(preferences) {
+    const currentVersion = Number(preferences.keymapDefaultsVersion) || 0;
+    if (currentVersion >= KEYMAP_DEFAULTS_VERSION) return false;
+
+    migrateStopGameBindingContainer(preferences.viewportNavigation && preferences.viewportNavigation.bindings);
+
+    const customProfiles = preferences.keymapProfiles
+        && preferences.keymapProfiles.custom
+        && typeof preferences.keymapProfiles.custom === 'object'
+        && !Array.isArray(preferences.keymapProfiles.custom)
+        ? preferences.keymapProfiles.custom
+        : {};
+    Object.values(customProfiles).forEach((profile) => {
+        const navigation = profile && (profile.viewportNavigation || profile.navigation);
+        migrateStopGameBindingContainer(navigation && navigation.bindings);
+    });
+
+    preferences.keymapDefaultsVersion = KEYMAP_DEFAULTS_VERSION;
+    return true;
+}
+
 export function loadEditorPreferences(preferences = {}, options = {}) {
     const storage = options.storage || globalThis.localStorage;
     const normalizeTheme = typeof options.normalizeTheme === 'function'
@@ -360,6 +401,7 @@ export function loadEditorPreferences(preferences = {}, options = {}) {
     preferences.themePreset = normalizeTheme(preferences.themePreset || legacyTheme || DEFAULT_EDITOR_PREFERENCES.themePreset);
     ensurePreferenceSectionCollapse(preferences);
     ensureViewportNavigationPreferences(preferences);
+    migrateKeymapDefaults(preferences);
     return preferences;
 }
 

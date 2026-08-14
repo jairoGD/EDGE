@@ -3,10 +3,10 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createEditorModalController } from '../ui/EditorModalController.js?v=2';
 import { createEditorCoreBootstrapController } from './EditorCoreBootstrapController.js?v=3';
-import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=194';
+import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=197';
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=5';
-import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=144';
-import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=46';
+import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=145';
+import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=47';
 
 function createStartupProgressReporter(windowRef, documentRef) {
     if (typeof windowRef.__setStartupLoadingProgress === 'function' && typeof windowRef.__finishStartupLoading === 'function') {
@@ -18,7 +18,6 @@ function createStartupProgressReporter(windowRef, documentRef) {
 
     const indicator = documentRef ? documentRef.getElementById('startup-loading-indicator') : null;
     const fill = documentRef ? documentRef.getElementById('startup-loading-fill') : null;
-    const percent = documentRef ? documentRef.getElementById('startup-loading-percent') : null;
     let current = 0;
     let hideTimer = null;
 
@@ -34,7 +33,7 @@ function createStartupProgressReporter(windowRef, documentRef) {
             indicator.classList.remove('hidden');
         }
         if (fill) fill.style.width = `${current}%`;
-        if (percent) percent.textContent = `${current}%`;
+        if (indicator) indicator.setAttribute('aria-valuenow', String(current));
 
         return current;
     };

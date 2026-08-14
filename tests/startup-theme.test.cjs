@@ -1,0 +1,74 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const vm = require('node:vm');
+const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+const REPO_ROOT = path.join(__dirname, '..');
+
+function createStyleTarget() {
+    const values = new Map();
+    return {
+        values,
+        target: {
+            style: {
+                setProperty(key, value) {
+                    values.set(key, value);
+                }
+            },
+            setAttribute() {}
+        }
+    };
+}
+
+test('Startup theme uses the editor default palette before the full editor loads', async () => {
+    const [preloadSource, indexSource, themeModule] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/theme/ThemePreload.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'index.html'), 'utf8'),
+        loadEsmModuleFromRepo('engine/editor/ui/EditorThemes.js')
+    ]);
+
+    const root = createStyleTarget();
+    const body = createStyleTarget();
+    body.target.dataset = {};
+
+    vm.runInNewContext(preloadSource, {
+        document: {
+            documentElement: root.target,
+            body: body.target,
+            readyState: 'complete'
+        },
+        localStorage: {
+            getItem() { return null; }
+        }
+    });
+
+    const defaultColors = themeModule.EDITOR_THEME_PRESETS.gui.colors;
+    for (const [key, expected] of Object.entries(defaultColors)) {
+        assert.equal(root.values.get(`--${key}`), expected, `${key} must match the default editor theme`);
+    }
+
+    assert.equal(body.target.dataset.theme, 'gui');
+    assert.doesNotMatch(indexSource, /body\[data-theme=["'](?:gui|classic)["']\]\s*\{/);
+    assert.doesNotMatch(indexSource, /--editor-accent:\s*#ffbd63/i);
+});
+
+test('Startup panel keeps only the EDGE title and a full-width progress bar', async () => {
+    const [indexSource, bridgeSource, orchestratorSource] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'index.html'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'editor-main.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/app/EditorOrchestratorController.js'), 'utf8')
+    ]);
+
+    assert.doesNotMatch(indexSource, /<p>\s*Easy Design Game Engine\s*<\/p>/i);
+    assert.doesNotMatch(indexSource, /startup-loading-percent/);
+    assert.match(indexSource, /#project-manager-header\s*\{[\s\S]*?display:\s*flex;[\s\S]*?align-items:\s*center;[\s\S]*?justify-content:\s*center;/);
+    assert.match(indexSource, /#startup-loading-indicator\s*\{[\s\S]*?left:\s*24px;[\s\S]*?right:\s*24px;/);
+    assert.match(indexSource, /#startup-loading-bar\s*\{[\s\S]*?width:\s*100%;/);
+    assert.match(indexSource, /role="progressbar"[\s\S]*?aria-valuenow="0"/);
+    assert.doesNotMatch(bridgeSource, /startup-loading-percent/);
+    assert.doesNotMatch(orchestratorSource, /startup-loading-percent/);
+    assert.match(bridgeSource, /setAttribute\('aria-valuenow', String\(current\)\)/);
+    assert.match(orchestratorSource, /setAttribute\('aria-valuenow', String\(current\)\)/);
+});

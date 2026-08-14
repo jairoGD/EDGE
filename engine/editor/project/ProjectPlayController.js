@@ -188,6 +188,11 @@ export function createProjectPlayController(options = {}) {
             await playGameExternal();
             return;
         }
+        const engine = getEngine();
+        if (engine && engine.isPlaying) {
+            await stopGameInEditor();
+            return;
+        }
         await playGameInEditor();
     }
 

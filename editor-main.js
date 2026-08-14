@@ -1,7 +1,6 @@
 function createStartupLoadingBridge() {
     const indicator = document.getElementById('startup-loading-indicator');
     const fill = document.getElementById('startup-loading-fill');
-    const percent = document.getElementById('startup-loading-percent');
     let current = 0;
     let hideTimer = null;
 
@@ -16,7 +15,7 @@ function createStartupLoadingBridge() {
             indicator.classList.remove('hidden');
         }
         if (fill) fill.style.width = `${current}%`;
-        if (percent) percent.textContent = `${current}%`;
+        if (indicator) indicator.setAttribute('aria-valuenow', String(current));
         return current;
     };
 
@@ -75,7 +74,7 @@ if (typeof window.uiBuildForWindows !== 'function') {
     }, 120);
 
     try {
-        const orchestratorImportUrl = `./engine/editor/app/EditorOrchestratorController.js?v=85&t=${Date.now()}`;
+        const orchestratorImportUrl = `./engine/editor/app/EditorOrchestratorController.js?v=88&t=${Date.now()}`;
         const { startEditorOrchestrator } = await import(orchestratorImportUrl);
         window.clearInterval(pseudoTicker);
         startupLoading.setProgress(36);

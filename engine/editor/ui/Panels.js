@@ -800,7 +800,7 @@ const DEFAULT_PREFERENCE_KEYMAP_BINDINGS = Object.freeze({
     delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
     play_game_external: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyP']) })]),
     play_game_embedded: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyP']) })]),
-    stop_game_embedded: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Escape']) })]),
+    stop_game_embedded: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['End']) })]),
     reset_position: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyW']) })]),
     reset_rotation: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyE']) })]),
     reset_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyR']) })]),

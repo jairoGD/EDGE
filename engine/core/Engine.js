@@ -31,7 +31,7 @@ import { LogicRunner } from './LogicRunner.js?v=252';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=133';
+import { GUIManager } from './GUIManager.js?v=134';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,
@@ -291,6 +291,7 @@ export class Engine {
         this._editorPointerWindowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
         this._editorPointerPageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
         this._editorPointerWasLocked = false;
+        this._editorGamePointerCaptureActive = false;
         this._editorOutlinerRefreshPending = false;
         this._boundEditorPointerDown = this._handleEditorPointerDown.bind(this);
         this._boundEditorPointerFocus = this._handleEditorPointerFocus.bind(this);
@@ -1246,6 +1247,7 @@ export class Engine {
         }
         this.time.reset();
         this._animationIntentFrame = 0;
+        this._editorGamePointerCaptureActive = this.isEditorMode;
         this.isPlaying = true;
         this.onResize();
         this._startGlobalLogicRuntime();
@@ -1411,6 +1413,7 @@ export class Engine {
 
     startEditor() {
         this.runtimeLoadingScreen?.hide();
+        this._editorGamePointerCaptureActive = false;
         this.isPlaying = false;
         if (this.runtimeConsoleBridge) this.runtimeConsoleBridge.deactivate();
         this._syncEditorPointerLockState();
@@ -1434,12 +1437,32 @@ export class Engine {
     }
 
     _isEditorPointerLockWanted() {
-        return !!(this.isEditorMode && this.isPlaying && this._editorPointerWindowActive && this._editorPointerPageVisible);
+        return !!(
+            this.isEditorMode
+            && this.isPlaying
+            && this._editorGamePointerCaptureActive
+            && this._editorPointerWindowActive
+            && this._editorPointerPageVisible
+        );
     }
 
-    _handleEditorPointerDown(_event) {
-        if (!this._isEditorPointerLockWanted()) return;
+    isEditorGamePointerCaptureActive() {
+        return !!(this.isEditorMode && this.isPlaying && this._editorGamePointerCaptureActive);
+    }
+
+    resumeEditorGamePointerCapture() {
+        if (!this.isEditorMode || !this.isPlaying) return false;
+        this._editorGamePointerCaptureActive = true;
+        this._syncEditorPointerLockState();
+        return true;
+    }
+
+    _handleEditorPointerDown(event) {
+        if (!this.isEditorMode || !this.isPlaying || !this._editorPointerWindowActive || !this._editorPointerPageVisible) return;
         if (!this.canvas || typeof this.canvas.requestPointerLock !== 'function') return;
+        if (!event || event.target !== this.canvas) return;
+        this.resumeEditorGamePointerCapture();
+        if (!this._isEditorPointerLockWanted()) return;
         if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) return;
 
         try {
@@ -1473,20 +1496,11 @@ export class Engine {
         const isLockedToCanvas = document.pointerLockElement === this.canvas;
         const wasLockedToCanvas = this._editorPointerWasLocked === true;
         this._editorPointerWasLocked = isLockedToCanvas;
+        if (this.isPlaying && wasLockedToCanvas && !isLockedToCanvas) {
+            this._editorGamePointerCaptureActive = false;
+        }
 
         this._syncEditorPointerLockState();
-
-        // In in-editor play, ESC usually first unlocks pointer lock.
-        // Treat that unlock as a stop request so one ESC is enough.
-        if (this.isPlaying && wasLockedToCanvas && !isLockedToCanvas && typeof window !== 'undefined') {
-            if (typeof window.stopGameInEditor === 'function') {
-                try { window.stopGameInEditor(); } catch (_error) { /* ignore */ }
-                return;
-            }
-            if (typeof window.stopEditorSimulation === 'function') {
-                try { window.stopEditorSimulation(); } catch (_error) { /* ignore */ }
-            }
-        }
     }
 
     _syncEditorPointerLockState() {
@@ -1497,6 +1511,12 @@ export class Engine {
 
         if (!wantsLock && typeof document.exitPointerLock === 'function' && document.pointerLockElement === this.canvas) {
             document.exitPointerLock();
+        }
+        if (this.guiManager && typeof this.guiManager.syncSystemCursorVisibility === 'function') {
+            this.guiManager.syncSystemCursorVisibility();
+        }
+        if (this.guiManager && typeof this.guiManager.refreshCursorElement === 'function') {
+            this.guiManager.refreshCursorElement();
         }
     }
 
@@ -1623,6 +1643,7 @@ export class Engine {
     stop() {
         this._cancelSpawnPrefabWarmupTask();
         this.runtimeLoadingScreen?.hide();
+        this._editorGamePointerCaptureActive = false;
         this.isPlaying = false;
         this.logic?._resetCameraControllerStates?.();
         this._resetRuntimeGlobalScopeForPlay();

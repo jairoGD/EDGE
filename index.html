@@ -18,7 +18,7 @@
     <script src="engine/vendor/ace/ace.js"></script>
     <link rel="stylesheet" type="text/css" href="engine/vendor/litegraph/litegraph.css">
     <script type="text/javascript" src="engine/vendor/litegraph/litegraph.js"></script>
-    <script src="engine/editor/theme/ThemePreload.js?v=1"></script>
+    <script src="engine/editor/theme/ThemePreload.js?v=2"></script>
     <style>
         /* LiteGraph Z-Index Overrides */
         .litegraph.litecontextmenu,
@@ -1755,7 +1755,12 @@
 
         #project-manager-header {
             background: linear-gradient(90deg, var(--editor-accent), var(--editor-accent-strong));
-            padding: 20px;
+            min-height: 118px;
+            padding: 0 24px;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
             text-align: center;
             border-bottom: 1px solid var(--editor-border-strong);
             position: relative;
@@ -1769,24 +1774,13 @@
             text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
         }
 
-        #project-manager-header p {
-            margin: 5px 0 0 0;
-            color: var(--editor-button-active-text);
-            opacity: 0.82;
-            font-size: 12px;
-        }
-
         #startup-loading-indicator {
             position: absolute;
-            right: 12px;
-            bottom: 10px;
+            left: 24px;
+            right: 24px;
+            bottom: 12px;
             display: flex;
             align-items: center;
-            gap: 7px;
-            color: rgba(255, 255, 255, 0.88);
-            font-size: 10px;
-            font-weight: 600;
-            letter-spacing: 0.3px;
             pointer-events: none;
             transition: opacity 0.25s ease;
         }
@@ -1796,8 +1790,8 @@
         }
 
         #startup-loading-bar {
-            width: 86px;
-            height: 3px;
+            width: 100%;
+            height: 4px;
             border-radius: 999px;
             background: rgba(255, 255, 255, 0.28);
             overflow: hidden;
@@ -1809,12 +1803,6 @@
             border-radius: inherit;
             background: rgba(255, 255, 255, 0.92);
             transition: width 0.22s ease;
-        }
-
-        #startup-loading-percent {
-            min-width: 34px;
-            text-align: right;
-            font-variant-numeric: tabular-nums;
         }
 
         #project-manager-body {
@@ -2842,28 +2830,28 @@
             line-height: 1.4;
         }
 
-        /* EDITOR THEMES */
-        :root,
-        body[data-theme="gui"] {
-            --editor-bg: #11141a;
-            --editor-bg-elevated: #17191f;
-            --editor-surface-1: #1a1d24;
-            --editor-surface-2: #20242d;
-            --editor-surface-3: #252b36;
-            --editor-surface-hover: #233048;
-            --editor-surface-active: #223652;
-            --editor-border: #2a2f39;
-            --editor-border-strong: #364055;
-            --editor-text: #e6e9ef;
-            --editor-text-muted: #93a0b8;
-            --editor-text-soft: #7f8ca1;
-            --editor-accent: #ffbd63;
-            --editor-accent-strong: #d79c4a;
-            --editor-accent-bg: rgba(255, 189, 99, 0.14);
-            --editor-play: #ffbd63;
-            --editor-danger: #8f3d3d;
-            --editor-danger-strong: #b75252;
-            --editor-success: #86d19a;
+        /* Default paint before ThemePreload applies the saved editor palette. */
+        :root {
+            --editor-bg: #111111;
+            --editor-bg-elevated: #1e1e1e;
+            --editor-surface-1: #1e1e1e;
+            --editor-surface-2: #252526;
+            --editor-surface-3: #2d2d2d;
+            --editor-surface-hover: #2a2d2e;
+            --editor-surface-active: #37373d;
+            --editor-border: #3d3d3d;
+            --editor-border-strong: #444444;
+            --editor-text: #dddddd;
+            --editor-text-muted: #aaaaaa;
+            --editor-text-soft: #888888;
+            --editor-accent: #7c7c7c;
+            --editor-accent-strong: #565656;
+            --editor-accent-bg: rgba(124, 124, 124, 0.14);
+            --editor-play: #357bd0;
+            --editor-selection-outline: #ffffff;
+            --editor-danger: #8c2e2e;
+            --editor-danger-strong: #a15454;
+            --editor-success: #4ec9b0;
             --editor-var-float: #4fc1ff;
             --editor-var-int: #9cdcfe;
             --editor-var-string: #ce9178;
@@ -2873,81 +2861,28 @@
             --editor-var-vector2: #56b6c2;
             --editor-var-vector3: #61afef;
             --editor-var-prefab: #d19a66;
-            --editor-input-bg: #11151d;
-            --editor-input-bg-alt: #151922;
-            --editor-scroll-track: #141820;
-            --editor-scroll-thumb: #394355;
-            --editor-scroll-thumb-hover: #49586f;
-            --editor-viewport-bg: #000000;
-            --editor-material-preview-base: #bdbdbd;
-            --editor-material-preview-light: #ececec;
-            --editor-material-preview-dark: #6f6f6f;
-            --editor-toolbar-bg: linear-gradient(180deg, #20242d 0%, #1a1d24 100%);
-            --editor-button-bg: #2b3240;
-            --editor-button-hover: #343d4d;
-            --editor-button-active: #ffbd63;
-            --editor-button-text: #e6e9ef;
-            --editor-button-active-text: #1a1d24;
-            --editor-gradient-button: linear-gradient(135deg, #ffbd63, #d79c4a);
-            --editor-gradient-button-hover: linear-gradient(135deg, #ffd08d, #e0ac60);
-            --editor-play-button-bg: linear-gradient(135deg, #ffbd63, #d79c4a);
-            --editor-play-button-hover: linear-gradient(135deg, #ffd08d, #e0ac60);
-            --editor-play-button-border: #d79c4a;
-            --editor-play-button-text: #1a1d24;
-            --editor-panel-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
-        }
-
-        body[data-theme="classic"] {
-            --editor-bg: #111;
-            --editor-bg-elevated: #1e1e1e;
-            --editor-surface-1: #1e1e1e;
-            --editor-surface-2: #252526;
-            --editor-surface-3: #2d2d2d;
-            --editor-surface-hover: #2a2d2e;
-            --editor-surface-active: #37373d;
-            --editor-border: #333;
-            --editor-border-strong: #444;
-            --editor-text: #ddd;
-            --editor-text-muted: #aaa;
-            --editor-text-soft: #888;
-            --editor-accent: #007acc;
-            --editor-accent-strong: #0062a3;
-            --editor-accent-bg: rgba(0, 122, 204, 0.2);
-            --editor-play: #007acc;
-            --editor-danger: #8c2e2e;
-            --editor-danger-strong: #b13a3a;
-            --editor-success: #4ec9b0;
-            --editor-var-float: #4fc1ff;
-            --editor-var-int: #9cdcfe;
-            --editor-var-string: #ce9178;
-            --editor-var-boolean: #4ec9b0;
-            --editor-var-array: #dcdcaa;
-            --editor-var-object: #c586c0;
-            --editor-var-vector2: #56b6c2;
-            --editor-var-vector3: #61afef;
-            --editor-var-prefab: #d19a66;
             --editor-input-bg: #1e1e1e;
             --editor-input-bg-alt: #252526;
             --editor-scroll-track: #1e1e1e;
-            --editor-scroll-thumb: #444;
-            --editor-scroll-thumb-hover: #555;
+            --editor-scroll-thumb: #444444;
+            --editor-scroll-thumb-hover: #5a5a5a;
             --editor-viewport-bg: #000000;
             --editor-material-preview-base: #bdbdbd;
             --editor-material-preview-light: #ececec;
             --editor-material-preview-dark: #6f6f6f;
-            --editor-toolbar-bg: rgba(30, 30, 30, 0.95);
-            --editor-button-bg: #444;
-            --editor-button-hover: #555;
-            --editor-button-active: #007acc;
-            --editor-button-text: #ddd;
-            --editor-button-active-text: #fff;
-            --editor-gradient-button: linear-gradient(135deg, #007acc, #005a9e);
-            --editor-gradient-button-hover: linear-gradient(135deg, #0086e6, #006bb3);
-            --editor-play-button-bg: linear-gradient(135deg, #007acc, #005a9e);
-            --editor-play-button-hover: linear-gradient(135deg, #0086e6, #006bb3);
-            --editor-play-button-border: #0062a3;
-            --editor-play-button-text: #ffffff;
-            --editor-panel-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
+            --editor-toolbar-bg: linear-gradient(180deg, #252526 0%, #1e1e1e 100%);
+            --editor-button-bg: #2d2d2d;
+            --editor-button-hover: #3e3e3e;
+            --editor-button-active: #7c7c7c;
+            --editor-button-text: #dddddd;
+            --editor-button-active-text: #f6f7fb;
+            --editor-gradient-button: linear-gradient(135deg, #7c7c7c, #565656);
+            --editor-gradient-button-hover: linear-gradient(135deg, #909090, #6a6a6a);
+            --editor-play-button-bg: linear-gradient(135deg, #357bd0, #2b65ab);
+            --editor-play-button-hover: linear-gradient(135deg, #4d8bd6, #3c71b2);
+            --editor-play-button-border: #518dd7;
+            --editor-play-button-text: #f6f7fb;
+            --editor-panel-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
         }
 
         body {
@@ -4802,13 +4737,12 @@
     <div id="project-manager-overlay">
         <div id="project-manager-box">
             <div id="project-manager-header">
-            <h1>EDGE</h1>
-            <p>Easy Design Game Engine</p>
-                <div id="startup-loading-indicator" aria-live="polite" role="status">
+                <h1>EDGE</h1>
+                <div id="startup-loading-indicator" role="progressbar" aria-label="Loading editor"
+                    aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                     <div id="startup-loading-bar">
                         <div id="startup-loading-fill"></div>
                     </div>
-                    <span id="startup-loading-percent">0%</span>
                 </div>
             </div>
             <div id="project-manager-body">
@@ -5064,8 +4998,8 @@
             <div class="toolbar-divider"></div>
 
             <!-- PLAY BUTTON -->
-            <button class="tool-btn toolbar-play-btn toolbar-main-play" onclick="playGame(event)" title="Play Game In Editor (Alt: New Window)"
-                aria-label="Play Game"><span class="toolbar-play-icon">&#x25B6;</span><span>Play</span></button>
+            <button id="toolbar-main-play" class="tool-btn toolbar-play-btn toolbar-main-play" onclick="playGame(event)" title="Play Game In Editor (Alt: New Window)"
+                aria-label="Play Game" aria-pressed="false"><span class="toolbar-play-icon" aria-hidden="true">&#x25B6;</span><span class="toolbar-play-label">Play</span></button>
         </div>
 
         <template id="tpl-viewport-transform-controls">
@@ -5376,7 +5310,7 @@
     </script>
 
     <script type="module">
-        import './editor-main.js?v=28';
+        import './editor-main.js?v=29';
     </script>
 </body>
 

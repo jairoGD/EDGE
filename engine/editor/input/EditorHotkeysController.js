@@ -92,7 +92,7 @@ export function createEditorHotkeysController(options = {}) {
         delete_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Delete']) }]),
         play_game_external: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyP']) }]),
         play_game_embedded: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyP']) }]),
-        stop_game_embedded: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Escape']) }]),
+        stop_game_embedded: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['End']) }]),
         reset_position: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyW']) }]),
         reset_rotation: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyE']) }]),
         reset_scale: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyR']) }])
