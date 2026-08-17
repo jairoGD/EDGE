@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=51';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=55';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -27,7 +27,7 @@ import {
     normalizeWidgetPropertyBindings,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=58';
+} from '../../shared/GUIAsset.js?v=60';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -921,6 +921,7 @@ class GUIEditorPanelController {
     applyEditorSnapshot(snapshot) {
         if (!snapshot || typeof snapshot !== 'object') return;
         this.editor.asset = this.cloneSnapshotValue(snapshot.asset || this.editor.asset);
+        this.editor.invalidateWidgetPrefabIndex();
         this.editor.selectedInterfaceId = snapshot.selectedInterfaceId || null;
         this.editor.selectedWidgetId = snapshot.selectedWidgetId || null;
         this.editor.selectedWidgetIds = Array.isArray(snapshot.selectedWidgetIds)
@@ -1342,6 +1343,7 @@ class GUIEditorPanelController {
     selectWidgetAndSyncTabs(interfaceId, widgetId) {
         const selectableWidget = this.resolveSelectableWidget(interfaceId, widgetId);
         if (!selectableWidget) return null;
+        this.editor.selectInterface(interfaceId);
         const widget = this.editor.selectWidget(interfaceId, selectableWidget.id);
         if (!widget) return null;
         this.setWidgetSelection(interfaceId, [widget.id], widget.id);
@@ -1894,11 +1896,11 @@ class GUIEditorPanelController {
         });
         this.toolbar.appendChild(this.addWidgetButton);
 
-        this.templatesButton = makeButton('Templates', (event) => {
+        this.prefabsButton = makeButton('Prefabs', (event) => {
             const rect = event.currentTarget.getBoundingClientRect();
-            this.openWidgetTemplateMenu(rect.left, rect.bottom + 4, this.editor.selectedInterfaceId, null);
+            this.openWidgetPrefabMenu(rect.left, rect.bottom + 4, this.editor.selectedInterfaceId, null);
         });
-        this.toolbar.appendChild(this.templatesButton);
+        this.toolbar.appendChild(this.prefabsButton);
 
         this.snapButton = makeButton('Snap', (event) => {
             event.preventDefault();
@@ -6344,6 +6346,12 @@ class GUIEditorPanelController {
         const transformBlock = this.createInspectorSubgroup('Size And Transform', { marginBottom: '7px' });
         const stateBlock = this.createInspectorSubgroup('Visibility And State', { marginBottom: '0' });
 
+        const widgetTypeLabel = formatWidgetTypeLabel(widget.type) || 'Widget';
+        identityBlock.body.appendChild(this.createInspectorInfoRow(
+            'Type',
+            widgetTypeLabel,
+            widget.prefabId ? '(Prefab)' : ''
+        ));
         identityBlock.body.appendChild(this.createTextField('Name', widget.name, (value) => {
             this.recordEditorMutation('GUI: Rename Widget', () => {
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { name: value || widget.name });
@@ -12921,6 +12929,37 @@ def update():
         return wrapper;
     }
 
+    createInspectorInfoRow(label, value, badge = '') {
+        const row = createElement('div', {
+            display: 'flex',
+            alignItems: 'baseline',
+            flexWrap: 'wrap',
+            gap: '4px',
+            minWidth: '0',
+            marginBottom: '8px',
+            color: 'var(--editor-text)',
+            fontSize: '11px',
+            lineHeight: '1.4'
+        });
+        row.appendChild(createElement('span', {
+            flex: '0 0 auto',
+            color: 'var(--editor-text-muted)'
+        }, `${label}:`));
+        row.appendChild(createElement('span', {
+            minWidth: '0',
+            fontWeight: '600',
+            overflowWrap: 'anywhere'
+        }, value));
+        if (badge) {
+            row.appendChild(createElement('span', {
+                flex: '0 0 auto',
+                color: 'var(--editor-accent)',
+                fontWeight: '700'
+            }, badge));
+        }
+        return row;
+    }
+
     applyInspectorInputChrome(input) {
         if (!input) return input;
         input.style.width = '100%';
@@ -13247,7 +13286,7 @@ def update():
         return candidate;
     }
 
-    cloneWidgetTemplate(interfaceId, rootWidgetId) {
+    cloneWidgetHierarchySnapshot(interfaceId, rootWidgetId) {
         const root = this.editor.getWidgetById(interfaceId, rootWidgetId);
         if (!root) return null;
 
@@ -13267,11 +13306,11 @@ def update():
         };
     }
 
-    canPasteWidgetTemplate() {
+    canPasteWidgetSnapshot() {
         return !!(this.widgetClipboard && this.widgetClipboard.template && Array.isArray(this.widgetClipboard.template.widgets) && this.widgetClipboard.template.widgets.length > 0);
     }
 
-    instantiateWidgetTemplate(targetInterfaceId, targetParentId, template, options = {}) {
+    instantiateWidgetSnapshot(targetInterfaceId, targetParentId, template, options = {}) {
         if (!targetInterfaceId || !template || !Array.isArray(template.widgets) || template.widgets.length === 0) return null;
         const rootId = template.rootId || template.widgets[0]?.id;
         if (!rootId) return null;
@@ -13309,6 +13348,10 @@ def update():
             delete patch.id;
             delete patch.type;
             delete patch.parentId;
+            delete patch.prefabId;
+            delete patch.prefabInstanceId;
+            delete patch.prefabNodeId;
+            delete patch.prefabRoot;
             if (isRoot && renameRoot) {
                 patch.name = rootCopyName;
             }
@@ -13326,7 +13369,7 @@ def update():
     }
 
     copyWidgetToClipboard(interfaceId, widgetId) {
-        const template = this.cloneWidgetTemplate(interfaceId, widgetId);
+        const template = this.cloneWidgetHierarchySnapshot(interfaceId, widgetId);
         if (!template) return false;
         this.widgetClipboard = {
             sourceInterfaceId: interfaceId,
@@ -13339,7 +13382,7 @@ def update():
     }
 
     pasteWidgetFromClipboard(targetInterfaceId = this.editor.selectedInterfaceId, targetParentId = null, options = {}) {
-        if (!this.canPasteWidgetTemplate()) return false;
+        if (!this.canPasteWidgetSnapshot()) return false;
         if (!targetInterfaceId) {
             const firstInterface = this.editor.getSortedInterfaces()[0];
             if (!firstInterface) return false;
@@ -13347,7 +13390,7 @@ def update():
         }
         const clipboard = this.widgetClipboard;
 
-        const createdRootId = this.instantiateWidgetTemplate(
+        const createdRootId = this.instantiateWidgetSnapshot(
             targetInterfaceId,
             targetParentId || null,
             clipboard.template,
@@ -13367,11 +13410,11 @@ def update():
     }
 
     duplicateWidget(interfaceId, widgetId) {
-        const template = this.cloneWidgetTemplate(interfaceId, widgetId);
+        const template = this.cloneWidgetHierarchySnapshot(interfaceId, widgetId);
         if (!template) return false;
         const sourceWidget = this.editor.getWidgetById(interfaceId, widgetId);
         const targetParentId = sourceWidget ? (sourceWidget.parentId || null) : null;
-        const createdRootId = this.instantiateWidgetTemplate(
+        const createdRootId = this.instantiateWidgetSnapshot(
             interfaceId,
             targetParentId,
             template,
@@ -13424,38 +13467,36 @@ def update():
         return true;
     }
 
-    async promptWidgetTemplateName(widget) {
-        const defaultName = `${widget?.name || formatWidgetTypeLabel(widget?.type || 'widget')} Template`;
+    async promptWidgetPrefabName(widget) {
+        const defaultName = `${widget?.name || formatWidgetTypeLabel(widget?.type || 'widget')} Prefab`;
         if (window.EditorModal && typeof window.EditorModal.prompt === 'function') {
-            const value = await window.EditorModal.prompt('Template Name:', defaultName);
+            const value = await window.EditorModal.prompt('Widget Prefab Name:', defaultName);
             return String(value || '').trim();
         }
-        const fallback = window.prompt ? window.prompt('Template Name:', defaultName) : defaultName;
+        const fallback = window.prompt ? window.prompt('Widget Prefab Name:', defaultName) : defaultName;
         return String(fallback || '').trim();
     }
 
-    async saveWidgetAsProjectTemplate(interfaceId, widgetId) {
+    async saveWidgetAsPrefab(interfaceId, widgetId) {
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
-        if (!widget) return false;
-        const templateName = await this.promptWidgetTemplateName(widget);
-        if (!templateName) return false;
-        const template = this.cloneWidgetTemplate(interfaceId, widgetId);
-        if (!template) return false;
-        const saved = this.recordEditorMutation('GUI: Save Widget Template', () => (
-            this.editor.saveWidgetTemplate(templateName, template)
+        if (!widget || widget.prefabId) return false;
+        const prefabName = await this.promptWidgetPrefabName(widget);
+        if (!prefabName) return false;
+        const saved = this.recordEditorMutation('GUI: Save Widget Prefab', () => (
+            this.editor.createWidgetPrefab(prefabName, interfaceId, widgetId)
         ));
         if (saved && window.showToast) {
-            window.showToast(`Template "${templateName}" saved`, 'success');
+            window.showToast(`Widget Prefab "${prefabName}" created`, 'success');
         }
         if (saved) this.renderToolbarState();
         return !!saved;
     }
 
-    async confirmDeleteWidgetTemplate(template) {
-        const templateName = String(template?.name || 'this template').trim() || 'this template';
-        const message = `Delete template "${templateName}"?`;
+    async confirmDeleteWidgetPrefab(prefab) {
+        const prefabName = String(prefab?.name || 'this prefab').trim() || 'this prefab';
+        const message = `Delete Widget Prefab "${prefabName}"? Existing instances will become regular widgets.`;
         if (window.EditorModal && typeof window.EditorModal.confirm === 'function') {
-            return !!(await window.EditorModal.confirm('Delete Template', message, true));
+            return !!(await window.EditorModal.confirm('Delete Widget Prefab', message, true));
         }
         if (typeof window.confirm === 'function') {
             return !!window.confirm(message);
@@ -13463,46 +13504,45 @@ def update():
         return false;
     }
 
-    async deleteWidgetTemplate(templateId) {
-        const template = this.editor.getWidgetTemplateById(templateId);
-        if (!template) return false;
-        const confirmed = await this.confirmDeleteWidgetTemplate(template);
+    async deleteWidgetPrefab(prefabId) {
+        const prefab = this.editor.getWidgetPrefabById(prefabId);
+        if (!prefab) return false;
+        const confirmed = await this.confirmDeleteWidgetPrefab(prefab);
         if (!confirmed) return false;
-        const deleted = this.recordEditorMutation('GUI: Delete Widget Template', () => (
-            this.editor.deleteWidgetTemplate(templateId)
+        const deleted = this.recordEditorMutation('GUI: Delete Widget Prefab', () => (
+            this.editor.deleteWidgetPrefab(prefabId)
         ));
         if (deleted && window.showToast) {
-            window.showToast(`Template "${template.name}" deleted`, 'success');
+            window.showToast(`Widget Prefab "${prefab.name}" deleted`, 'success');
         }
         if (deleted) this.renderToolbarState();
         return !!deleted;
     }
 
-    instantiateSavedWidgetTemplate(templateId, targetInterfaceId = this.editor.selectedInterfaceId, targetParentId = null) {
-        const template = this.editor.getWidgetTemplateById(templateId);
-        if (!template) return false;
+    instantiateSavedWidgetPrefab(prefabId, targetInterfaceId = this.editor.selectedInterfaceId, targetParentId = null) {
+        const prefab = this.editor.getWidgetPrefabById(prefabId);
+        if (!prefab) return false;
         if (!targetInterfaceId) {
             const firstInterface = this.editor.getSortedInterfaces()[0];
             if (!firstInterface) return false;
             targetInterfaceId = firstInterface.id;
         }
 
-        const rootTemplateWidget = template.widgets.find((widget) => widget.id === template.rootId) || template.widgets[0];
-        const sourceX = Number(rootTemplateWidget?.x) || 0;
-        const sourceY = Number(rootTemplateWidget?.y) || 0;
-        const nextPosition = this.getNewWidgetPosition(rootTemplateWidget?.type || 'panel', targetParentId);
-        const createdRootId = this.instantiateWidgetTemplate(
+        const rootPrefabWidget = prefab.widgets.find((widget) => widget.id === prefab.rootId) || prefab.widgets[0];
+        const sourceX = Number(rootPrefabWidget?.x) || 0;
+        const sourceY = Number(rootPrefabWidget?.y) || 0;
+        const nextPosition = this.getNewWidgetPosition(rootPrefabWidget?.type || 'panel', targetParentId);
+        const createdRoot = this.editor.instantiateWidgetPrefab(
+            prefabId,
             targetInterfaceId,
             targetParentId || null,
-            template,
             {
                 offsetX: Number(nextPosition.x) - sourceX,
-                offsetY: Number(nextPosition.y) - sourceY,
-                renameRoot: false
+                offsetY: Number(nextPosition.y) - sourceY
             }
         );
-        if (!createdRootId) return false;
-        this.selectWidgetAndSyncTabs(targetInterfaceId, createdRootId);
+        if (!createdRoot) return false;
+        this.selectWidgetAndSyncTabs(targetInterfaceId, createdRoot.id);
         this.renderAll();
         return true;
     }
@@ -13513,7 +13553,7 @@ def update():
             { type: 'separator' },
             {
                 label: 'Paste Widget (Ctrl+V)',
-                disabled: !this.canPasteWidgetTemplate(),
+                disabled: !this.canPasteWidgetSnapshot(),
                 action: () => {
                     this.recordEditorMutation('GUI: Paste Widget', () => {
                         this.pasteWidgetFromClipboard(interfaceId, null);
@@ -13636,10 +13676,23 @@ def update():
     showWidgetContextMenu(clientX, clientY, interfaceId, widgetId) {
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
         if (!widget) return;
-        const selectedWidgetRefs = this.getSelectedWidgetRefs();
+        let selectedWidgetRefs = this.getSelectedWidgetRefs();
+        const wasSourceSelected = selectedWidgetRefs.some((ref) => (
+            ref.interfaceId === interfaceId && ref.widgetId === widgetId
+        ));
+        if (wasSourceSelected) {
+            this.setWidgetSelectionRefs(selectedWidgetRefs, { interfaceId, widgetId });
+            this.syncTabsForSelectedWidget(interfaceId, widgetId);
+        } else {
+            this.selectWidgetAndSyncTabs(interfaceId, widgetId);
+        }
+        selectedWidgetRefs = this.getSelectedWidgetRefs();
         const isSourceSelected = selectedWidgetRefs.some((ref) => (
             ref.interfaceId === interfaceId && ref.widgetId === widgetId
         ));
+        this.renderOutliner();
+        this.renderInspector();
+        this.renderStage();
         const appearanceTargetRefs = isSourceSelected
             ? selectedWidgetRefs.filter((ref) => {
                 if (ref.interfaceId === interfaceId && ref.widgetId === widgetId) return false;
@@ -13726,7 +13779,7 @@ def update():
             ] : []),
             {
                 label: 'Paste Widget (Ctrl+V)',
-                disabled: !this.canPasteWidgetTemplate(),
+                disabled: !this.canPasteWidgetSnapshot(),
                 action: () => {
                     this.recordEditorMutation('GUI: Paste Widget', () => {
                         this.pasteWidgetFromClipboard(interfaceId, widget.parentId || null);
@@ -13741,12 +13794,23 @@ def update():
                     });
                 }
             },
-            {
-                label: 'Save As Template...',
-                action: async () => {
-                    await this.saveWidgetAsProjectTemplate(interfaceId, widgetId);
+            ...(widget.prefabId ? [{
+                label: 'Unpack Prefab',
+                action: () => {
+                    const unpacked = this.recordEditorMutation('GUI: Unpack Widget Prefab', () => (
+                        this.editor.unpackWidgetPrefabInstance(interfaceId, widgetId)
+                    ));
+                    if (!unpacked) return;
+                    this.selectWidgetAndSyncTabs(interfaceId, widgetId);
+                    this.renderAll();
+                    if (window.showToast) window.showToast('Widget Prefab instance unpacked', 'success');
                 }
-            },
+            }] : [{
+                label: 'Save As Widget Prefab...',
+                action: async () => {
+                    await this.saveWidgetAsPrefab(interfaceId, widgetId);
+                }
+            }]),
             { type: 'separator' },
             {
                 label: 'Bring to Front',
@@ -14007,47 +14071,47 @@ def update():
         this.showContextMenu(clientX, clientY, this.getAddWidgetMenuItems(interfaceId, parentId));
     }
 
-    getWidgetTemplateMenuItems(interfaceId, parentId, menuPosition = null) {
-        const templates = this.editor.getWidgetTemplates();
-        if (!templates.length) {
+    getWidgetPrefabMenuItems(interfaceId, parentId, menuPosition = null) {
+        const prefabs = this.editor.getWidgetPrefabs();
+        if (!prefabs.length) {
             return [{
-                label: 'No templates yet',
+                label: 'No Widget Prefabs yet',
                 disabled: true
             }];
         }
-        return templates.map((template) => ({
-            label: template.name || 'Unnamed Template',
+        return prefabs.map((prefab) => ({
+            label: `${prefab.name || 'Unnamed Prefab'} (${this.editor.getWidgetPrefabInstanceCount(prefab.id)})`,
             iconPath: getWidgetTypeIconPath(
-                template.widgets.find((widget) => widget.id === template.rootId)?.type
-                    || template.widgets[0]?.type
+                prefab.widgets.find((widget) => widget.id === prefab.rootId)?.type
+                    || prefab.widgets[0]?.type
                     || 'panel'
             ),
             iconLabel: formatWidgetTypeLabel(
-                template.widgets.find((widget) => widget.id === template.rootId)?.type
-                    || template.widgets[0]?.type
+                prefab.widgets.find((widget) => widget.id === prefab.rootId)?.type
+                    || prefab.widgets[0]?.type
                     || 'panel'
             ),
             action: () => {
-                this.recordEditorMutation('GUI: Add Widget From Template', () => {
-                    this.instantiateSavedWidgetTemplate(template.id, interfaceId, parentId);
+                this.recordEditorMutation('GUI: Add Widget Prefab Instance', () => {
+                    this.instantiateSavedWidgetPrefab(prefab.id, interfaceId, parentId);
                 });
             },
             secondaryIconPath: 'engine/editor/ui/icons/trash.svg',
-            secondaryIconLabel: 'Delete template',
+            secondaryIconLabel: 'Delete Widget Prefab',
             secondaryAction: async () => {
-                await this.deleteWidgetTemplate(template.id);
+                await this.deleteWidgetPrefab(prefab.id);
                 if (
                     menuPosition
                     && Number.isFinite(Number(menuPosition.x))
                     && Number.isFinite(Number(menuPosition.y))
                 ) {
-                    this.openWidgetTemplateMenu(menuPosition.x, menuPosition.y, interfaceId, parentId);
+                    this.openWidgetPrefabMenu(menuPosition.x, menuPosition.y, interfaceId, parentId);
                 }
             }
         }));
     }
 
-    openWidgetTemplateMenu(clientX, clientY, interfaceId, parentId) {
+    openWidgetPrefabMenu(clientX, clientY, interfaceId, parentId) {
         if (!interfaceId) {
             const firstInterface = this.editor.getSortedInterfaces()[0];
             if (!firstInterface) return;
@@ -14056,7 +14120,7 @@ def update():
         this.showContextMenu(
             clientX,
             clientY,
-            this.getWidgetTemplateMenuItems(interfaceId, parentId, { x: clientX, y: clientY })
+            this.getWidgetPrefabMenuItems(interfaceId, parentId, { x: clientX, y: clientY })
         );
     }
 

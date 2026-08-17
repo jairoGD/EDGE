@@ -14,7 +14,7 @@ function createGUIAsset() {
                 collapsedInterfaces: [],
                 collapsedWidgets: []
             },
-            widgetTemplates: []
+            widgetPrefabs: []
         },
         interfaces: [{
             id: 'interface-main',

@@ -389,14 +389,14 @@ export class GuiNodeExecutionService {
         return { handled: true, stop: true };
     }
 
-    _handleCreateWidgetFromTemplate(node, runtime) {
+    _handleCreateWidgetFromPrefab(node, runtime) {
         const edge = this._getEdgeApi();
         const parentRef = this._resolveExplicitWidgetRef(node, runtime, 'parent', 'parentId');
         const data = this._ensureNodeData(node);
-        const created = edge && typeof edge.createWidgetFromTemplate === 'function'
-            ? edge.createWidgetFromTemplate(runtime.resolveData(node, 'template'), {
+        const created = edge && typeof edge.createWidgetFromPrefab === 'function'
+            ? edge.createWidgetFromPrefab(runtime.resolveData(node, 'prefab'), {
                 parentRef,
-                idPrefix: runtime.resolveData(node, 'idPrefix') || 'runtime-template'
+                idPrefix: runtime.resolveData(node, 'idPrefix') || 'runtime-prefab'
             })
             : null;
         data.widget = created?.root || null;
@@ -1488,7 +1488,7 @@ export class GuiNodeExecutionService {
         if (node.type === 'EDGE-get-widget-children') return this._handleGetWidgetChildren(node, runtime);
         if (node.type === 'EDGE-get-widget-child-list') return this._handleGetWidgetChildList(node, runtime);
         if (node.type === 'EDGE-create-widget') return this._handleCreateWidget(node, runtime);
-        if (node.type === 'EDGE-create-widget-from-template') return this._handleCreateWidgetFromTemplate(node, runtime);
+        if (node.type === 'EDGE-create-widget-from-prefab') return this._handleCreateWidgetFromPrefab(node, runtime);
         if (node.type === 'EDGE-clone-widget') return this._handleCloneWidget(node, runtime);
         if (node.type === 'EDGE-destroy-widget') return this._handleDestroyWidget(node, runtime);
         if (node.type === 'EDGE-clear-widget-children') return this._handleClearWidgetChildren(node, runtime);

@@ -6,7 +6,7 @@ const GUI_LOGIC_METHODS = Object.freeze([
     'getWidgetRect', 'getWidgetScreenRect', 'getWidgetChildRect', 'getWidgetChildRects', 'getPanelChildRect', 'getGridLayoutChildRect',
     'getTabsPageRect', 'getDropdownOptionRect', 'guiScreenToLocalPoint', 'guiLocalToScreenPoint',
     'scrollWidgetToChild', 'scrollWidgetBy', 'getWidgetScroll', 'setWidgetScroll', 'getVisibleChildRange',
-    'createWidget', 'createWidgetFromTemplate', 'cloneWidget', 'destroyWidget', 'clearWidgetChildren', 'setWidgetParent',
+    'createWidget', 'createWidgetFromPrefab', 'cloneWidget', 'destroyWidget', 'clearWidgetChildren', 'setWidgetParent',
     'getWidgetSiblingIndex', 'setWidgetSiblingIndex', 'setGridLayoutSettings',
     'setVirtualGridItemCount', 'setVirtualGridStartIndex', 'setVirtualGridInteractive', 'scrollVirtualGrid',
     'getVirtualGridVisibleRange', 'getVirtualGridSlotRect', 'getVirtualGridItemRect', 'refreshWidgetLayout',

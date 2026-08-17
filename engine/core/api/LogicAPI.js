@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { ObjectAPI } from './ObjectAPI.js?v=17';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=5';
-import { SystemAPI } from './SystemAPI.js?v=1';
+import { SystemAPI } from './SystemAPI.js?v=2';
 import { CharacterAPI } from './CharacterAPI.js?v=10';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { GuiAPI } from './GuiAPI.js?v=6';
+import { GuiAPI } from './GuiAPI.js?v=7';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=10';
 import { resolveActionPlaybackArguments } from '../ActionPlaybackArguments.js?v=1';
 
@@ -901,8 +901,8 @@ export class LogicAPI {
         return this.engine.guiManager ? this.engine.guiManager.createWidgetRuntime(options || {}) : null;
     }
 
-    createWidgetFromTemplate(templateRef, options) {
-        return this.engine.guiManager ? this.engine.guiManager.instantiateWidgetTemplateRuntime(templateRef, options || {}) : null;
+    createWidgetFromPrefab(prefabRef, options) {
+        return this.engine.guiManager ? this.engine.guiManager.instantiateWidgetPrefabRuntime(prefabRef, options || {}) : null;
     }
 
     cloneWidget(ref, options) {

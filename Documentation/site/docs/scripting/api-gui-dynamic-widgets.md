@@ -104,20 +104,20 @@ Detaches the widget from its current parent and attaches it to `parentRef`. If `
 
 ---
 
-## 5. Instantiating from Templates (Prefabs)
+## 5. Instantiating Widget Prefabs
 
-For highly complex widgets (like a window with 15 buttons or an intricate HUD), designing them in the GUI Editor and instantiating them as templates is easier than coding them entirely from scratch.
+For highly complex widgets (like a window with 15 buttons or an intricate HUD), design and save a Widget Prefab in the GUI Editor, then instantiate its complete hierarchy at runtime.
 
-### `logic.createWidgetFromTemplate(templateRef, options)`
-Instantiates the complete widget hierarchy saved in the template. The `options` object allows you to override properties like `x`, `y`, and `parent`.
+### `logic.createWidgetFromPrefab(prefabRef, options)`
+Instantiates the complete widget hierarchy saved in the prefab. `prefabRef` accepts the prefab name or ID, and `options` can choose a parent and runtime ID prefix.
 
 ```js
 // Instantiates a pre-designed item layout and places it in the inventory
-const myItem = logic.createWidgetFromTemplate('InventoryItemTemplate', {
-    x: 0,
-    y: 0,
-    parent: 'InventoryGrid_LogicName'
+const created = logic.createWidgetFromPrefab('Inventory Item', {
+    parentRef: 'InventoryGrid_LogicName',
+    idPrefix: 'inventory-item'
 });
+const myItem = created?.root;
 ```
 
 ---

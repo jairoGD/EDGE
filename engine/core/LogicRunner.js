@@ -3,7 +3,7 @@ import { TargetResolverService } from './services/TargetResolverService.js?v=6';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=3';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
-import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=17';
+import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=18';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=10';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
@@ -44,7 +44,7 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-get-widget-children',
     'EDGE-get-widget-child-list',
     'EDGE-create-widget',
-    'EDGE-create-widget-from-template',
+    'EDGE-create-widget-from-prefab',
     'EDGE-clone-widget',
     'EDGE-destroy-widget',
     'EDGE-clear-widget-children',

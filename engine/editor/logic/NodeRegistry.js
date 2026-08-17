@@ -3064,18 +3064,18 @@ export class NodeRegistry {
                     { id: 'widget', label: 'Widget', type: 'object' }
                 ]
             },
-            'EDGE-create-widget-from-template': {
-                type: 'EDGE-create-widget-from-template',
-                title: 'CREATE WIDGET FROM TEMPLATE',
+            'EDGE-create-widget-from-prefab': {
+                type: 'EDGE-create-widget-from-prefab',
+                title: 'CREATE WIDGET FROM PREFAB',
                 category: 'GUI',
                 color: '#d97706',
-                description: 'Instantiates a saved widget template, including its child widgets.',
+                description: 'Instantiates a saved Widget Prefab, including its complete child hierarchy.',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'template', label: 'Template', type: 'string', inline: true },
+                    { id: 'prefab', label: 'Prefab', type: 'string', inline: true },
                     { id: 'parent', label: 'Parent', type: 'object' },
                     { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true },
-                    { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-template' }
+                    { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-prefab' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },

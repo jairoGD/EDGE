@@ -274,7 +274,7 @@ gui.animateWidget('pause_panel', {
 
 ## Creation, Layout, and Focus
 
-- Create/destroy: `gui.createWidget(options)`, `gui.createWidgetFromTemplate(...)`, `gui.cloneWidget(...)`, `gui.destroyWidget(ref)`, and `gui.clearWidgetChildren(ref)`.
+- Create/destroy: `gui.createWidget(options)`, `gui.createWidgetFromPrefab(...)`, `gui.cloneWidget(...)`, `gui.destroyWidget(ref)`, and `gui.clearWidgetChildren(ref)`.
 - Hierarchy/layout: `gui.setWidgetParent(...)`, sibling-index methods, `gui.refreshWidgetLayout(...)`, rectangle helpers, and scrolling methods.
 - Focus/navigation: `gui.setFocusedWidget(...)`, `gui.moveGuiFocus(...)`, `gui.setFocusNavigation(...)`, `gui.activateFocusedWidget(...)`, and input/UI context methods.
 

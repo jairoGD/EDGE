@@ -56,6 +56,15 @@ type EdgeWidgetDataTargetField =
 /** Window presentation mode accepted by `logic.System.setDisplayMode()`. */
 type EdgeDisplayMode = 'windowed' | 'borderless' | 'fullscreen';
 
+/** Runtime host reported by `logic.System.exitGame()`. */
+type EdgeGameEnvironment = 'editor' | 'desktop' | 'browser' | 'unavailable';
+
+interface EdgeExitGameResult {
+  success: boolean;
+  environment: EdgeGameEnvironment;
+  reason?: string;
+}
+
 /** Object-local axis accepted by axis, look-at, and angle helpers. */
 type EdgeAxisName =
   | '+X Axis' | '-X Axis' | '+Y Axis' | '-Y Axis' | '+Z Axis' | '-Z Axis'
@@ -789,7 +798,7 @@ interface LogicAPI {
   setWidgetScroll(ref: EdgeWidgetRef, options: EdgeVector2 | Record<string, any>): any;
   getVisibleChildRange(ref: EdgeWidgetRef): { start: number; end: number; count: number } | null;
   createWidget(options: EdgeCreateWidgetOptions): EdgeWidget | null;
-  createWidgetFromTemplate(templateRef: EdgeWidgetRef, options?: EdgeCreateWidgetOptions): EdgeWidget | null;
+  createWidgetFromPrefab(prefabRef: EdgeWidgetRef, options?: EdgeCreateWidgetOptions): EdgeWidgetPrefabInstance | null;
   cloneWidget(ref: EdgeWidgetRef, options?: EdgeCreateWidgetOptions): EdgeWidget | null;
   destroyWidget(ref: EdgeWidgetRef): boolean;
   clearWidgetChildren(ref: EdgeWidgetRef, options?: Record<string, any>): any;
@@ -939,7 +948,7 @@ type GuiAPI = Pick<LogicAPI,
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
-  | 'createWidget' | 'createWidgetFromTemplate' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
+  | 'createWidget' | 'createWidgetFromPrefab' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
   | 'setVirtualGridItemCount' | 'setVirtualGridStartIndex' | 'setVirtualGridInteractive' | 'scrollVirtualGrid' | 'getVirtualGridVisibleRange' | 'getVirtualGridSlotRect' | 'getVirtualGridItemRect' | 'refreshWidgetLayout'
   | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget'
   | 'getWidgetAppearance' | 'setWidgetAppearance' | 'getWidgetTextureLayers' | 'setWidgetTextureLayers' | 'getWidgetTextureLayerProperty' | 'setWidgetTextureLayerProperty' | 'addWidgetTextureLayer' | 'removeWidgetTextureLayer'
@@ -1009,6 +1018,9 @@ interface EdgeSystemAPI {
 
   /** Gets current delta time. */
   getDeltaTime(): number;
+
+  /** Stops play mode in the editor or closes the standalone game window. */
+  exitGame(): Promise<EdgeExitGameResult>;
 
   /** Changes display mode, such as windowed/fullscreen when supported. */
   setDisplayMode(mode: EdgeDisplayMode): Promise<{ success: boolean; mode: EdgeDisplayMode; reason?: string }>;
@@ -2064,8 +2076,13 @@ interface EdgeCreateWidgetOptions {
   type?: string;
   parent?: EdgeWidgetRef | null;
   text?: string;
-  template?: EdgeWidgetRef;
+  prefab?: EdgeWidgetRef;
   [key: string]: any;
+}
+
+interface EdgeWidgetPrefabInstance {
+  root: EdgeWidget;
+  widgets: EdgeWidget[];
 }
 
 interface EdgeGridLayoutOptions {

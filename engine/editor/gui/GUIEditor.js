@@ -14,7 +14,7 @@ import {
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=58';
+} from '../../shared/GUIAsset.js?v=60';
 import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=1';
 
 function normalizeProjectRoot(projectRoot) {
@@ -23,8 +23,16 @@ function normalizeProjectRoot(projectRoot) {
         : null;
 }
 
-function createTemplateId() {
-    return `widget-template-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36)}`;
+function createPrefabId() {
+    return `widget-prefab-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36)}`;
+}
+
+function createPrefabInstanceId() {
+    return `widget-prefab-instance-${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36)}`;
+}
+
+function createPrefabNodeId() {
+    return `widget-prefab-node-${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36)}`;
 }
 
 function cloneValue(value) {
@@ -35,6 +43,11 @@ function cloneValue(value) {
 }
 
 const WIDGET_SHARED_PROPERTY_CATEGORIES = new Set(['variables', 'scripts', 'logics']);
+const PREFAB_IDENTITY_KEYS = new Set([
+    'id', 'type', 'prefabId', 'prefabInstanceId', 'prefabNodeId', 'prefabRoot'
+]);
+const PREFAB_ROOT_INSTANCE_KEYS = new Set(['parentId', 'x', 'y', 'margin']);
+const PREFAB_LAYOUT_KEYS = new Set(['x', 'y', 'width', 'height', 'anchor', 'pivot', 'margin']);
 
 function normalizeWidgetSharedPropertyCategory(value) {
     const category = String(value || '').trim().toLowerCase();
@@ -62,6 +75,9 @@ export class ProjectGUIEditor {
         this.selectedWidgetId = null;
         this.selectedWidgetIds = [];
         this.selectedWidgetRefs = [];
+        this._prefabSyncDepth = 0;
+        this._prefabIndexDirty = true;
+        this._prefabInstanceIndex = new Map();
     }
 
     getAssetPath(projectRoot = this.projectRoot) {
@@ -83,6 +99,7 @@ export class ProjectGUIEditor {
             this.selectedWidgetId = null;
             this.selectedWidgetIds = [];
             this.selectedWidgetRefs = [];
+            this.invalidateWidgetPrefabIndex();
             return this.asset;
         }
 
@@ -128,6 +145,7 @@ export class ProjectGUIEditor {
         }
 
         this.dirty = this.loadState === 'missing';
+        this.invalidateWidgetPrefabIndex();
         this.ensureSelection();
         return this.asset;
     }
@@ -283,6 +301,7 @@ export class ProjectGUIEditor {
     selectWidget(interfaceId, widgetId) {
         const widget = this.getWidgetById(interfaceId, widgetId);
         if (!widget) return null;
+        this.selectedInterfaceId = interfaceId;
         this.setSelectedWidgetRefs([{ interfaceId, widgetId }], { interfaceId, widgetId });
         return widget;
     }
@@ -349,48 +368,276 @@ export class ProjectGUIEditor {
         return this.getWidgetById(this.selectedInterfaceId, this.selectedWidgetId);
     }
 
-    getWidgetTemplates() {
-        const templates = Array.isArray(this.asset?.metadata?.widgetTemplates)
-            ? this.asset.metadata.widgetTemplates
+    getWidgetPrefabs() {
+        const prefabs = Array.isArray(this.asset?.metadata?.widgetPrefabs)
+            ? this.asset.metadata.widgetPrefabs
             : [];
-        return templates
-            .filter((template) => template && Array.isArray(template.widgets) && template.widgets.length > 0)
+        return prefabs
+            .filter((prefab) => prefab && Array.isArray(prefab.widgets) && prefab.widgets.length > 0)
             .slice()
             .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     }
 
-    getWidgetTemplateById(templateId) {
-        return this.getWidgetTemplates().find((template) => template.id === templateId) || null;
+    getWidgetPrefabById(prefabId) {
+        return this.getWidgetPrefabs().find((prefab) => prefab.id === prefabId) || null;
     }
 
-    saveWidgetTemplate(name, template) {
+    createWidgetPrefab(name, interfaceId, rootWidgetId) {
         const trimmedName = String(name || '').trim();
-        if (!trimmedName || !template || !Array.isArray(template.widgets) || template.widgets.length === 0) return null;
+        const rootWidget = this.getWidgetById(interfaceId, rootWidgetId);
+        if (!trimmedName || !rootWidget || rootWidget.prefabId) return null;
         if (!this.asset.metadata || typeof this.asset.metadata !== 'object') {
             this.asset.metadata = {};
         }
-        if (!Array.isArray(this.asset.metadata.widgetTemplates)) {
-            this.asset.metadata.widgetTemplates = [];
+        if (!Array.isArray(this.asset.metadata.widgetPrefabs)) {
+            this.asset.metadata.widgetPrefabs = [];
         }
 
-        const savedTemplate = {
-            id: createTemplateId(),
-            name: trimmedName,
-            rootId: template.rootId || template.widgets[0]?.id || '',
-            widgets: cloneValue(template.widgets)
+        const orderedWidgets = [];
+        const visit = (widget) => {
+            if (!widget) return;
+            orderedWidgets.push(widget);
+            this.getWidgetChildren(interfaceId, widget.id).forEach((child) => visit(child));
         };
-        this.asset.metadata.widgetTemplates.push(savedTemplate);
+        visit(rootWidget);
+        if (orderedWidgets.some((widget) => widget.prefabId)) return null;
+
+        const prefabId = createPrefabId();
+        const instanceId = createPrefabInstanceId();
+        const nodeIds = new Map(orderedWidgets.map((widget) => [widget.id, createPrefabNodeId()]));
+        const widgets = orderedWidgets.map((widget) => {
+            const snapshot = cloneValue(widget);
+            snapshot.id = nodeIds.get(widget.id);
+            snapshot.parentId = widget.id === rootWidgetId ? null : (nodeIds.get(widget.parentId) || null);
+            snapshot.prefabId = '';
+            snapshot.prefabInstanceId = '';
+            snapshot.prefabNodeId = '';
+            snapshot.prefabRoot = false;
+            return sanitizeWidget(snapshot);
+        });
+        const savedPrefab = {
+            id: prefabId,
+            name: trimmedName,
+            rootId: nodeIds.get(rootWidgetId),
+            widgets
+        };
+        this.asset.metadata.widgetPrefabs.push(savedPrefab);
+
+        orderedWidgets.forEach((widget) => {
+            widget.prefabId = prefabId;
+            widget.prefabInstanceId = instanceId;
+            widget.prefabNodeId = nodeIds.get(widget.id);
+            widget.prefabRoot = widget.id === rootWidgetId;
+        });
+        this.invalidateWidgetPrefabIndex();
         this.markDirty();
-        return savedTemplate;
+        return savedPrefab;
     }
 
-    deleteWidgetTemplate(templateId) {
-        if (!templateId || !Array.isArray(this.asset?.metadata?.widgetTemplates)) return false;
-        const beforeCount = this.asset.metadata.widgetTemplates.length;
-        this.asset.metadata.widgetTemplates = this.asset.metadata.widgetTemplates.filter((template) => template?.id !== templateId);
-        if (this.asset.metadata.widgetTemplates.length === beforeCount) return false;
+    deleteWidgetPrefab(prefabId) {
+        if (!prefabId || !Array.isArray(this.asset?.metadata?.widgetPrefabs)) return false;
+        const beforeCount = this.asset.metadata.widgetPrefabs.length;
+        this.asset.metadata.widgetPrefabs = this.asset.metadata.widgetPrefabs.filter((prefab) => prefab?.id !== prefabId);
+        if (this.asset.metadata.widgetPrefabs.length === beforeCount) return false;
+        this.asset.interfaces.forEach((guiInterface) => {
+            guiInterface.widgets.forEach((widget) => {
+                if (widget.prefabId !== prefabId) return;
+                widget.prefabId = '';
+                widget.prefabInstanceId = '';
+                widget.prefabNodeId = '';
+                widget.prefabRoot = false;
+            });
+        });
+        this.invalidateWidgetPrefabIndex();
         this.markDirty();
         return true;
+    }
+
+    unpackWidgetPrefabInstance(interfaceId, widgetId) {
+        const sourceWidget = this.getWidgetById(interfaceId, widgetId);
+        if (!sourceWidget?.prefabId || !sourceWidget.prefabInstanceId) return false;
+        const prefabId = sourceWidget.prefabId;
+        const instanceId = sourceWidget.prefabInstanceId;
+        let unpackedCount = 0;
+        this.asset.interfaces.forEach((guiInterface) => {
+            guiInterface.widgets.forEach((widget) => {
+                if (widget.prefabId !== prefabId || widget.prefabInstanceId !== instanceId) return;
+                widget.prefabId = '';
+                widget.prefabInstanceId = '';
+                widget.prefabNodeId = '';
+                widget.prefabRoot = false;
+                unpackedCount += 1;
+            });
+        });
+        if (unpackedCount === 0) return false;
+        this.invalidateWidgetPrefabIndex();
+        this.markDirty();
+        return true;
+    }
+
+    invalidateWidgetPrefabIndex() {
+        this._prefabIndexDirty = true;
+    }
+
+    rebuildWidgetPrefabIndex() {
+        const index = new Map();
+        this.asset.interfaces.forEach((guiInterface) => {
+            guiInterface.widgets.forEach((widget) => {
+                if (!widget.prefabId || !widget.prefabInstanceId || !widget.prefabNodeId) return;
+                let instances = index.get(widget.prefabId);
+                if (!instances) {
+                    instances = new Map();
+                    index.set(widget.prefabId, instances);
+                }
+                let instance = instances.get(widget.prefabInstanceId);
+                if (!instance) {
+                    instance = {
+                        prefabId: widget.prefabId,
+                        instanceId: widget.prefabInstanceId,
+                        interfaceId: guiInterface.id,
+                        nodes: new Map()
+                    };
+                    instances.set(widget.prefabInstanceId, instance);
+                }
+                instance.nodes.set(widget.prefabNodeId, widget);
+                if (widget.prefabRoot) instance.root = widget;
+            });
+        });
+        this._prefabInstanceIndex = index;
+        this._prefabIndexDirty = false;
+        return index;
+    }
+
+    getWidgetPrefabInstances(prefabId) {
+        if (this._prefabIndexDirty) this.rebuildWidgetPrefabIndex();
+        return Array.from(this._prefabInstanceIndex.get(prefabId)?.values() || []);
+    }
+
+    getWidgetPrefabInstanceCount(prefabId) {
+        return this.getWidgetPrefabInstances(prefabId).length;
+    }
+
+    getOrderedWidgetPrefabNodes(prefab) {
+        if (!prefab || !Array.isArray(prefab.widgets) || prefab.widgets.length === 0) return [];
+        const widgetsById = new Map(prefab.widgets.map((widget) => [widget.id, widget]));
+        const childrenByParent = new Map();
+        prefab.widgets.forEach((widget) => {
+            const parentId = widgetsById.has(widget.parentId) ? widget.parentId : null;
+            if (!childrenByParent.has(parentId)) childrenByParent.set(parentId, []);
+            childrenByParent.get(parentId).push(widget);
+        });
+
+        const ordered = [];
+        const visited = new Set();
+        const visit = (widget) => {
+            if (!widget || visited.has(widget.id)) return;
+            visited.add(widget.id);
+            ordered.push(widget);
+            (childrenByParent.get(widget.id) || []).forEach(visit);
+        };
+        visit(widgetsById.get(prefab.rootId));
+        prefab.widgets.forEach(visit);
+        return ordered;
+    }
+
+    _normalizeWidgetPrefabOrder(prefab, parentNodeId = null, orderedSiblingNodeIds = null) {
+        if (!prefab || !Array.isArray(prefab.widgets)) return false;
+        let sourceWidgets = prefab.widgets;
+        if (Array.isArray(orderedSiblingNodeIds) && orderedSiblingNodeIds.length > 0) {
+            const orderByNodeId = new Map(orderedSiblingNodeIds.map((nodeId, index) => [nodeId, index]));
+            const siblingIndexes = [];
+            const siblingWidgets = [];
+            prefab.widgets.forEach((widget, index) => {
+                if ((widget.parentId || null) !== (parentNodeId || null) || !orderByNodeId.has(widget.id)) return;
+                siblingIndexes.push(index);
+                siblingWidgets.push(widget);
+            });
+            siblingWidgets.sort((left, right) => orderByNodeId.get(left.id) - orderByNodeId.get(right.id));
+            sourceWidgets = prefab.widgets.slice();
+            siblingIndexes.forEach((widgetIndex, index) => {
+                sourceWidgets[widgetIndex] = siblingWidgets[index];
+            });
+        }
+        const ordered = this.getOrderedWidgetPrefabNodes({ ...prefab, widgets: sourceWidgets });
+        const changed = ordered.some((widget, index) => prefab.widgets[index] !== widget);
+        if (changed) prefab.widgets = ordered;
+        return changed;
+    }
+
+    _syncWidgetPrefabInstanceOrder(prefabId) {
+        const prefab = this.getWidgetPrefabById(prefabId);
+        if (!prefab) return false;
+        const nodeOrder = new Map(this.getOrderedWidgetPrefabNodes(prefab).map((widget, index) => [widget.id, index]));
+        let changed = false;
+        this.getWidgetPrefabInstances(prefabId).forEach((instance) => {
+            const guiInterface = this.getInterfaceById(instance.interfaceId);
+            if (!guiInterface) return;
+            const instanceIndexes = [];
+            const instanceWidgets = [];
+            guiInterface.widgets.forEach((widget, index) => {
+                if (widget.prefabId !== prefabId || widget.prefabInstanceId !== instance.instanceId) return;
+                instanceIndexes.push(index);
+                instanceWidgets.push(widget);
+            });
+            const orderedWidgets = instanceWidgets.slice().sort((left, right) => (
+                (nodeOrder.get(left.prefabNodeId) ?? Number.MAX_SAFE_INTEGER)
+                - (nodeOrder.get(right.prefabNodeId) ?? Number.MAX_SAFE_INTEGER)
+            ));
+            if (orderedWidgets.some((widget, index) => widget !== instanceWidgets[index])) changed = true;
+            instanceIndexes.forEach((widgetIndex, index) => {
+                guiInterface.widgets[widgetIndex] = orderedWidgets[index];
+            });
+        });
+        if (changed) this.invalidateWidgetPrefabIndex();
+        return changed;
+    }
+
+    instantiateWidgetPrefab(prefabId, targetInterfaceId, targetParentId = null, options = {}) {
+        const prefab = this.getWidgetPrefabById(prefabId);
+        const guiInterface = this.getInterfaceById(targetInterfaceId);
+        if (!prefab || !guiInterface || !Array.isArray(prefab.widgets) || prefab.widgets.length === 0) return null;
+
+        const instanceId = createPrefabInstanceId();
+        const idMap = new Map();
+        let rootWidget = null;
+        this._prefabSyncDepth += 1;
+        try {
+            this.getOrderedWidgetPrefabNodes(prefab).forEach((sourceWidget) => {
+                const isRoot = sourceWidget.id === prefab.rootId;
+                const parentId = isRoot ? (targetParentId || null) : (idMap.get(sourceWidget.parentId) || null);
+                const created = createWidget(sourceWidget.type, {
+                    ...cloneValue(sourceWidget),
+                    id: undefined,
+                    parentId,
+                    prefabId,
+                    prefabInstanceId: instanceId,
+                    prefabNodeId: sourceWidget.id,
+                    prefabRoot: isRoot
+                });
+                guiInterface.widgets.push(created);
+                idMap.set(sourceWidget.id, created.id);
+                if (isRoot) rootWidget = created;
+            });
+            if (rootWidget && (Number(options.offsetX) || Number(options.offsetY))) {
+                const offset = this.getWidgetOffset(targetInterfaceId, rootWidget.id) || { x: 0, y: 0 };
+                this.setWidgetOffset(
+                    targetInterfaceId,
+                    rootWidget.id,
+                    offset.x + (Number(options.offsetX) || 0),
+                    offset.y + (Number(options.offsetY) || 0)
+                );
+            }
+        } finally {
+            this._prefabSyncDepth -= 1;
+        }
+        if (!rootWidget) return null;
+        this.invalidateWidgetPrefabIndex();
+        this.setSelectedWidgetRefs(
+            [{ interfaceId: targetInterfaceId, widgetId: rootWidget.id }],
+            { interfaceId: targetInterfaceId, widgetId: rootWidget.id }
+        );
+        this.markDirty();
+        return rootWidget;
     }
 
     addInterface() {
@@ -422,6 +669,7 @@ export class ProjectGUIEditor {
         this.selectedWidgetId = null;
         this.selectedWidgetIds = [];
         this.selectedWidgetRefs = [];
+        this.invalidateWidgetPrefabIndex();
         this.markDirty();
         return true;
     }
@@ -474,6 +722,133 @@ export class ProjectGUIEditor {
 
     getWidgetById(interfaceId, widgetId) {
         return this.getWidgets(interfaceId).find((widget) => widget.id === widgetId) || null;
+    }
+
+    _prefabValuesEqual(left, right) {
+        if (left === right) return true;
+        if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+        try {
+            return JSON.stringify(left) === JSON.stringify(right);
+        } catch (_error) {
+            return false;
+        }
+    }
+
+    _syncPrefabNodeFromWidget(interfaceId, widgetId, changedKeys = null) {
+        if (this._prefabSyncDepth > 0) return false;
+        const sourceWidget = this.getWidgetById(interfaceId, widgetId);
+        if (!sourceWidget?.prefabId || !sourceWidget.prefabNodeId) return false;
+        const prefab = this.getWidgetPrefabById(sourceWidget.prefabId);
+        if (!prefab) return false;
+        const canonicalIndex = prefab.widgets.findIndex((widget) => widget.id === sourceWidget.prefabNodeId);
+        if (canonicalIndex < 0) return false;
+
+        const canonicalWidget = prefab.widgets[canonicalIndex];
+        const requestedKeys = Array.isArray(changedKeys) && changedKeys.length > 0
+            ? changedKeys
+            : Object.keys(sourceWidget);
+        const patch = {};
+        requestedKeys.forEach((key) => {
+            if (PREFAB_IDENTITY_KEYS.has(key)) return;
+            if (sourceWidget.prefabRoot && PREFAB_ROOT_INSTANCE_KEYS.has(key)) return;
+            if (this._prefabValuesEqual(canonicalWidget[key], sourceWidget[key])) return;
+            patch[key] = cloneValue(sourceWidget[key]);
+        });
+        const patchKeys = Object.keys(patch);
+        if (patchKeys.length === 0) return false;
+
+        const canonicalPatch = { ...patch };
+        const rootLayoutChanged = sourceWidget.prefabRoot && patchKeys.some((key) => PREFAB_LAYOUT_KEYS.has(key));
+        if (rootLayoutChanged) {
+            canonicalPatch.x = sourceWidget.x;
+            canonicalPatch.y = sourceWidget.y;
+            canonicalPatch.margin = cloneValue(sourceWidget.margin);
+        }
+        prefab.widgets[canonicalIndex] = sanitizeWidget({
+            ...canonicalWidget,
+            ...canonicalPatch,
+            id: canonicalWidget.id,
+            type: canonicalWidget.type,
+            parentId: canonicalWidget.parentId,
+            prefabId: '',
+            prefabInstanceId: '',
+            prefabNodeId: '',
+            prefabRoot: false
+        });
+
+        const sourceLayout = rootLayoutChanged
+            ? this.getWidgetLocalLayout(interfaceId, widgetId)
+            : null;
+        const instances = this.getWidgetPrefabInstances(sourceWidget.prefabId);
+        this._prefabSyncDepth += 1;
+        try {
+            instances.forEach((instance) => {
+                if (instance.instanceId === sourceWidget.prefabInstanceId) return;
+                const targetWidget = instance.nodes.get(sourceWidget.prefabNodeId);
+                if (!targetWidget) return;
+                const widgets = this.getWidgets(instance.interfaceId);
+                const targetIndex = widgets.findIndex((widget) => widget.id === targetWidget.id);
+                if (targetIndex < 0) return;
+
+                const previousLayout = rootLayoutChanged
+                    ? this.getWidgetLocalLayout(instance.interfaceId, targetWidget.id)
+                    : null;
+                let updated = sanitizeWidget({
+                    ...targetWidget,
+                    ...cloneValue(patch),
+                    id: targetWidget.id,
+                    type: targetWidget.type,
+                    parentId: targetWidget.parentId,
+                    prefabId: targetWidget.prefabId,
+                    prefabInstanceId: targetWidget.prefabInstanceId,
+                    prefabNodeId: targetWidget.prefabNodeId,
+                    prefabRoot: targetWidget.prefabRoot
+                });
+
+                if (rootLayoutChanged && previousLayout && sourceLayout) {
+                    const nextAnchor = normalizeWidgetAnchor(updated.anchor, targetWidget.anchor);
+                    const nextPivot = normalizeWidgetPivot(updated.pivot, targetWidget.pivot);
+                    const nextWidth = Math.max(1, Number(sourceLayout.localRect.width) || 1);
+                    const nextHeight = Math.max(1, Number(sourceLayout.localRect.height) || 1);
+                    const nextX = Number(previousLayout.localRect.x) || 0;
+                    const nextY = Number(previousLayout.localRect.y) || 0;
+                    const nextMargin = getWidgetAnchorOffsets(
+                        nextAnchor,
+                        nextX,
+                        nextY,
+                        nextWidth,
+                        nextHeight,
+                        previousLayout.containerRect.width,
+                        previousLayout.containerRect.height
+                    );
+                    const nextOffset = getWidgetOffsetXY(
+                        { anchor: nextAnchor, pivot: nextPivot },
+                        previousLayout.containerRect.width,
+                        previousLayout.containerRect.height,
+                        nextX,
+                        nextY,
+                        nextWidth,
+                        nextHeight
+                    );
+                    updated = sanitizeWidget({
+                        ...updated,
+                        anchor: nextAnchor,
+                        pivot: nextPivot,
+                        margin: nextMargin,
+                        width: nextWidth,
+                        height: nextHeight,
+                        x: nextOffset.x,
+                        y: nextOffset.y
+                    });
+                }
+                widgets[targetIndex] = updated;
+            });
+        } finally {
+            this._prefabSyncDepth -= 1;
+        }
+        this.invalidateWidgetPrefabIndex();
+        this.markDirty();
+        return true;
     }
 
     getWidgetComputedLocalRect(interfaceId, widgetId, containerRectOverride = null) {
@@ -579,6 +954,7 @@ export class ProjectGUIEditor {
             widget.anchor = normalizeWidgetAnchor(options.updateAnchor, widget.anchor);
         }
         this.markDirty();
+        this._syncPrefabNodeFromWidget(interfaceId, widgetId, ['x', 'y', 'width', 'height', 'anchor', 'pivot', 'margin']);
         return widget;
     }
 
@@ -625,6 +1001,7 @@ export class ProjectGUIEditor {
             widget.x = 0;
             widget.y = 0;
             this.markDirty();
+            this._syncPrefabNodeFromWidget(interfaceId, widgetId, ['x', 'y', 'width', 'height', 'anchor', 'pivot', 'margin']);
             return widget;
         }
 
@@ -654,6 +1031,7 @@ export class ProjectGUIEditor {
         widget.x = nextOffset.x;
         widget.y = nextOffset.y;
         this.markDirty();
+        this._syncPrefabNodeFromWidget(interfaceId, widgetId, ['x', 'y', 'width', 'height', 'anchor', 'pivot', 'margin']);
         return widget;
     }
 
@@ -675,6 +1053,7 @@ export class ProjectGUIEditor {
         widget.x = nextOffset.x;
         widget.y = nextOffset.y;
         this.markDirty();
+        this._syncPrefabNodeFromWidget(interfaceId, widgetId, ['x', 'y', 'pivot']);
         return widget;
     }
 
@@ -698,6 +1077,7 @@ export class ProjectGUIEditor {
             widget.y = offset.y;
         }
         this.markDirty();
+        this._syncPrefabNodeFromWidget(interfaceId, widgetId, ['x', 'y', 'width', 'height', 'margin']);
         return widget;
     }
 
@@ -720,6 +1100,52 @@ export class ProjectGUIEditor {
             ...baseOverrides
         });
         guiInterface.widgets.push(widget);
+        const prefabParent = parentId ? this.getWidgetById(interfaceId, parentId) : null;
+        if (this._prefabSyncDepth === 0 && prefabParent?.prefabId && prefabParent.prefabNodeId) {
+            const prefab = this.getWidgetPrefabById(prefabParent.prefabId);
+            if (prefab) {
+                const nodeId = createPrefabNodeId();
+                widget.prefabId = prefabParent.prefabId;
+                widget.prefabInstanceId = prefabParent.prefabInstanceId;
+                widget.prefabNodeId = nodeId;
+                widget.prefabRoot = false;
+                const canonical = sanitizeWidget({
+                    ...cloneValue(widget),
+                    id: nodeId,
+                    parentId: prefabParent.prefabNodeId,
+                    prefabId: '',
+                    prefabInstanceId: '',
+                    prefabNodeId: '',
+                    prefabRoot: false
+                });
+                prefab.widgets.push(canonical);
+                const instances = this.getWidgetPrefabInstances(prefab.id);
+                this._prefabSyncDepth += 1;
+                try {
+                    instances.forEach((instance) => {
+                        if (instance.instanceId === prefabParent.prefabInstanceId) return;
+                        const targetParent = instance.nodes.get(prefabParent.prefabNodeId);
+                        if (!targetParent) return;
+                        const targetInterface = this.getInterfaceById(instance.interfaceId);
+                        if (!targetInterface) return;
+                        targetInterface.widgets.push(createWidget(canonical.type, {
+                            ...cloneValue(canonical),
+                            id: undefined,
+                            parentId: targetParent.id,
+                            prefabId: prefab.id,
+                            prefabInstanceId: instance.instanceId,
+                            prefabNodeId: nodeId,
+                            prefabRoot: false
+                        }));
+                    });
+                } finally {
+                    this._prefabSyncDepth -= 1;
+                }
+                this._normalizeWidgetPrefabOrder(prefab);
+                this._syncWidgetPrefabInstanceOrder(prefab.id);
+                this.invalidateWidgetPrefabIndex();
+            }
+        }
         this.setSelectedWidgetRefs(
             [{ interfaceId, widgetId: widget.id }],
             { interfaceId, widgetId: widget.id }
@@ -735,6 +1161,7 @@ export class ProjectGUIEditor {
         const current = widgets[index];
         widgets[index] = sanitizeWidget({ ...current, ...patch, id: current.id, type: current.type });
         this.markDirty();
+        this._syncPrefabNodeFromWidget(interfaceId, widgetId, Object.keys(patch));
         return widgets[index];
     }
 
@@ -910,12 +1337,62 @@ export class ProjectGUIEditor {
     deleteWidget(interfaceId, widgetId) {
         const guiInterface = this.getInterfaceById(interfaceId);
         if (!guiInterface) return false;
+        const widget = this.getWidgetById(interfaceId, widgetId);
+        if (!widget) return false;
+
+        if (this._prefabSyncDepth === 0 && widget.prefabId && widget.prefabInstanceId) {
+            if (widget.prefabRoot) {
+                const instanceId = widget.prefabInstanceId;
+                const idsToDelete = new Set(guiInterface.widgets
+                    .filter((entry) => entry.prefabId === widget.prefabId && entry.prefabInstanceId === instanceId)
+                    .map((entry) => entry.id));
+                guiInterface.widgets = guiInterface.widgets.filter((entry) => !idsToDelete.has(entry.id));
+                const remainingRefs = this.getSelectedWidgetRefs().filter((ref) => (
+                    ref.interfaceId !== interfaceId || !idsToDelete.has(ref.widgetId)
+                ));
+                this.setSelectedWidgetRefs(remainingRefs, remainingRefs[0] || null);
+                this.invalidateWidgetPrefabIndex();
+                this.markDirty();
+                return true;
+            }
+
+            const prefab = this.getWidgetPrefabById(widget.prefabId);
+            if (prefab) {
+                const nodeIds = new Set([widget.prefabNodeId]);
+                let changed = true;
+                while (changed) {
+                    changed = false;
+                    prefab.widgets.forEach((entry) => {
+                        if (entry.parentId && nodeIds.has(entry.parentId) && !nodeIds.has(entry.id)) {
+                            nodeIds.add(entry.id);
+                            changed = true;
+                        }
+                    });
+                }
+                prefab.widgets = prefab.widgets.filter((entry) => !nodeIds.has(entry.id));
+                this.asset.interfaces.forEach((entryInterface) => {
+                    entryInterface.widgets = entryInterface.widgets.filter((entry) => !(
+                        entry.prefabId === prefab.id && nodeIds.has(entry.prefabNodeId)
+                    ));
+                });
+                const remainingRefs = this.getSelectedWidgetRefs().filter((ref) => {
+                    const selected = this.getWidgetById(ref.interfaceId, ref.widgetId);
+                    return !selected || selected.prefabId !== prefab.id || !nodeIds.has(selected.prefabNodeId);
+                });
+                this.setSelectedWidgetRefs(remainingRefs, remainingRefs[0] || null);
+                this.invalidateWidgetPrefabIndex();
+                this.markDirty();
+                return true;
+            }
+        }
+
         const idsToDelete = this.collectWidgetDescendants(interfaceId, widgetId, new Set([widgetId]));
         guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
         const remainingRefs = this.getSelectedWidgetRefs().filter((ref) => (
             ref.interfaceId !== interfaceId || !idsToDelete.has(ref.widgetId)
         ));
         this.setSelectedWidgetRefs(remainingRefs, remainingRefs[0] || null);
+        this.invalidateWidgetPrefabIndex();
         this.markDirty();
         return true;
     }
@@ -926,10 +1403,34 @@ export class ProjectGUIEditor {
         if (newParentId === widgetId) return false;
         if (this.isDescendantWidget(interfaceId, widgetId, newParentId)) return false;
 
+        const newParent = newParentId ? this.getWidgetById(interfaceId, newParentId) : null;
+        if (widget.prefabId && !widget.prefabRoot) {
+            const validPrefabParent = newParent
+                && newParent.prefabId === widget.prefabId
+                && newParent.prefabInstanceId === widget.prefabInstanceId;
+            if (!validPrefabParent) return false;
+        }
+
         const absoluteRect = this.getWidgetAbsoluteRect(interfaceId, widgetId);
         if (!absoluteRect) return false;
 
         widget.parentId = newParentId || null;
+        if (widget.prefabId && !widget.prefabRoot) {
+            const prefab = this.getWidgetPrefabById(widget.prefabId);
+            const canonical = prefab?.widgets.find((entry) => entry.id === widget.prefabNodeId) || null;
+            if (canonical && newParent) {
+                canonical.parentId = newParent.prefabNodeId;
+                this.getWidgetPrefabInstances(widget.prefabId).forEach((instance) => {
+                    if (instance.instanceId === widget.prefabInstanceId) return;
+                    const targetWidget = instance.nodes.get(widget.prefabNodeId);
+                    const targetParent = instance.nodes.get(newParent.prefabNodeId);
+                    if (targetWidget && targetParent) targetWidget.parentId = targetParent.id;
+                });
+                this._normalizeWidgetPrefabOrder(prefab);
+                this._syncWidgetPrefabInstanceOrder(prefab.id);
+                this.invalidateWidgetPrefabIndex();
+            }
+        }
         const containerRect = this.getContainerRect(interfaceId, widget.parentId);
         if (!containerRect) return false;
         const updated = this.applyWidgetLocalRect(interfaceId, widgetId, {
@@ -947,6 +1448,7 @@ export class ProjectGUIEditor {
         if (!sourceInterface || !targetInterface) return false;
         const widget = this.getWidgetById(sourceInterfaceId, widgetId);
         if (!widget) return false;
+        if (widget.prefabId && !widget.prefabRoot && sourceInterfaceId !== targetInterfaceId) return false;
         if (sourceInterfaceId === targetInterfaceId) {
             return this.reparentWidget(sourceInterfaceId, widgetId, newParentId);
         }
@@ -985,6 +1487,7 @@ export class ProjectGUIEditor {
                 && ref.widgetId === this.selectedWidgetId
             )) || null;
         this.setSelectedWidgetRefs(selectedRefs, preferredRef);
+        this.invalidateWidgetPrefabIndex();
         return true;
     }
 
@@ -1022,6 +1525,22 @@ export class ProjectGUIEditor {
             ? adjustedTargetIndex + 1
             : adjustedTargetIndex;
         guiInterface.widgets.splice(Math.max(0, Math.min(guiInterface.widgets.length, insertIndex)), 0, movingWidget);
+        if (widget.prefabId && !widget.prefabRoot && widget.prefabNodeId) {
+            const prefab = this.getWidgetPrefabById(widget.prefabId);
+            const parentNodeId = prefab?.widgets.find((entry) => entry.id === widget.prefabNodeId)?.parentId || null;
+            if (prefab) {
+                const orderedSiblingNodeIds = guiInterface.widgets
+                    .filter((entry) => (
+                        entry.prefabId === widget.prefabId
+                        && entry.prefabInstanceId === widget.prefabInstanceId
+                        && !entry.prefabRoot
+                        && (entry.parentId || null) === parentId
+                    ))
+                    .map((entry) => entry.prefabNodeId);
+                this._normalizeWidgetPrefabOrder(prefab, parentNodeId, orderedSiblingNodeIds);
+                this._syncWidgetPrefabInstanceOrder(prefab.id);
+            }
+        }
         const selectedRefs = this.getSelectedWidgetRefs();
         if (this.isWidgetSelected(interfaceId, widgetId)) {
             this.setSelectedWidgetRefs(selectedRefs, { interfaceId, widgetId });

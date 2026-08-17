@@ -3,9 +3,9 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createEditorModalController } from '../ui/EditorModalController.js?v=2';
 import { createEditorCoreBootstrapController } from './EditorCoreBootstrapController.js?v=3';
-import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=198';
+import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=205';
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=5';
-import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=145';
+import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=146';
 import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=47';
 
 function createStartupProgressReporter(windowRef, documentRef) {

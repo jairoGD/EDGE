@@ -22,6 +22,7 @@ Main namespace:
 - `logic.System.setTimeScale(...)`
 - `logic.System.getTimeScale()`
 - `logic.System.getDeltaTime()`
+- `logic.System.exitGame()`
 - `logic.System.setDisplayMode(...)`
 
 ## 1. Runtime Messaging
@@ -164,9 +165,47 @@ const result = await logic.System.setDisplayMode('fullscreen');
 if (!result.success) {
   console.warn('Display mode change failed:', result.reason);
 }
+
+// Return from fullscreen or borderless mode.
+await logic.System.setDisplayMode('windowed');
 ```
 
-## 5. Related Top-Level APIs (Save/Load)
+## 5. Exit Game
+
+### `logic.System.exitGame()`
+
+Ends the current game session using the behavior appropriate for its runtime:
+
+- In the editor, stops Play mode without closing the editor.
+- In an exported Windows game, closes the game window.
+- In a browser preview, requests that the browser close the game window.
+
+Return:
+
+- Promise resolving to object:
+
+```js
+{
+  success: boolean,
+  environment: 'editor' | 'desktop' | 'browser' | 'unavailable',
+  reason?: string
+}
+```
+
+Example:
+
+```js
+async function quitToDesktop() {
+  const result = await logic.System.exitGame();
+  if (!result.success) {
+    console.warn('Could not exit the game:', result.reason);
+  }
+}
+```
+
+Browser security may refuse to close a regular tab that was not opened by script. The editor and exported Windows player do not have this restriction.
+
+## 6. Related Top-Level APIs (Save/Load)
 
 These are available on `logic` (not inside `logic.System`):
 
@@ -199,7 +238,7 @@ Both return Promises.
 }
 ```
 
-## 6. Practical Tips
+## 7. Practical Tips
 
 - Use `try/catch` around `setScene`, `reloadScene`, `saveGame`, and `loadGame`.
 - Use `broadcast` messages for global events (alarm, pause, mission phase).

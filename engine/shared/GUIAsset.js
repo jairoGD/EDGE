@@ -6,7 +6,7 @@ import {
 export const PROJECT_GUI_FILENAME = '.project.gui';
 export const PROJECT_GUI_LABEL = 'Project GUI';
 export const GUI_ASSET_TYPE = 'EDGEProjectGUI';
-export const GUI_ASSET_VERSION = 2;
+export const GUI_ASSET_VERSION = 3;
 
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
@@ -2335,6 +2335,10 @@ export function sanitizeWidget(raw = {}) {
             false
         ),
         logicName: normalizeString(raw.logicName, ''),
+        prefabId: normalizeString(raw.prefabId, ''),
+        prefabInstanceId: normalizeString(raw.prefabInstanceId, ''),
+        prefabNodeId: normalizeString(raw.prefabNodeId, ''),
+        prefabRoot: normalizeBoolean(raw.prefabRoot, false),
         scripts: normalizeWidgetScriptEntries(raw.scripts),
         vars: normalizeWidgetVariables(raw.vars),
         propertyBindings: normalizeWidgetPropertyBindings(raw.propertyBindings),
@@ -3006,6 +3010,10 @@ export function createWidget(type = 'panel', overrides = {}) {
         xray: overrides.xray ?? overrides.xRay ?? overrides.mouseXray ?? overrides.mousePassthrough ?? false,
         lockChildrenSelection: overrides.lockChildrenSelection ?? overrides.childrenSelectionLocked ?? overrides.groupSelectionLocked ?? false,
         logicName: overrides.logicName || '',
+        prefabId: overrides.prefabId || '',
+        prefabInstanceId: overrides.prefabInstanceId || '',
+        prefabNodeId: overrides.prefabNodeId || '',
+        prefabRoot: overrides.prefabRoot ?? false,
         scripts: Array.isArray(overrides.scripts) ? overrides.scripts : [],
         vars: Array.isArray(overrides.vars) ? overrides.vars : [],
         propertyBindings: Array.isArray(overrides.propertyBindings) ? overrides.propertyBindings : [],
@@ -3194,9 +3202,17 @@ export function createInterface(overrides = {}) {
     });
 }
 
-function sanitizeWidgetTemplate(raw = {}, index = 0) {
+function sanitizeWidgetPrefab(raw = {}, index = 0) {
     const source = raw && typeof raw === 'object' ? raw : {};
-    const widgets = Array.isArray(source.widgets) ? source.widgets.map((widget) => sanitizeWidget(widget)) : [];
+    const widgets = Array.isArray(source.widgets)
+        ? source.widgets.map((widget) => sanitizeWidget({
+            ...widget,
+            prefabId: '',
+            prefabInstanceId: '',
+            prefabNodeId: '',
+            prefabRoot: false
+        }))
+        : [];
     const seenIds = new Set();
     const sanitizedWidgets = widgets.map((widget) => {
         let nextWidget = widget;
@@ -3216,8 +3232,8 @@ function sanitizeWidgetTemplate(raw = {}, index = 0) {
     const rootId = sanitizedWidgets.some((widget) => widget.id === rawRootId) ? rawRootId : fallbackRootId;
 
     return {
-        id: normalizeString(source.id, createId('widget-template')),
-        name: normalizeString(source.name, `Template ${index + 1}`),
+        id: normalizeString(source.id, createId('widget-prefab')),
+        name: normalizeString(source.name, `Prefab ${index + 1}`),
         rootId,
         widgets: sanitizedWidgets
     };
@@ -3253,7 +3269,7 @@ export function createDefaultGUIAsset(viewportWidth = DEFAULT_VIEWPORT_WIDTH, vi
             viewportHeight: clampNumber(viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1),
             viewportScaleMode: 'scale-with-screen',
             outliner: sanitizeOutlinerState(),
-            widgetTemplates: []
+            widgetPrefabs: []
         },
         interfaces: [createInterface({ name: 'Main Interface', layer: 0 })]
     };
@@ -3274,16 +3290,16 @@ export function sanitizeGUIAsset(raw) {
     const interfaces = inputInterfaces.length > 0
         ? inputInterfaces.map((guiInterface, index) => sanitizeInterface(guiInterface, index))
         : [createInterface({ name: 'Main Interface', layer: 0 })];
-    const inputTemplates = Array.isArray(metadata.widgetTemplates) ? metadata.widgetTemplates : [];
-    const seenTemplateIds = new Set();
-    const widgetTemplates = inputTemplates
-        .map((template, index) => sanitizeWidgetTemplate(template, index))
-        .map((template, index) => {
-            if (!template.id || seenTemplateIds.has(template.id)) {
-                return sanitizeWidgetTemplate({ ...template, id: createId('widget-template') }, index);
+    const inputPrefabs = Array.isArray(metadata.widgetPrefabs) ? metadata.widgetPrefabs : [];
+    const seenPrefabIds = new Set();
+    const widgetPrefabs = inputPrefabs
+        .map((prefab, index) => sanitizeWidgetPrefab(prefab, index))
+        .map((prefab, index) => {
+            if (!prefab.id || seenPrefabIds.has(prefab.id)) {
+                return sanitizeWidgetPrefab({ ...prefab, id: createId('widget-prefab') }, index);
             }
-            seenTemplateIds.add(template.id);
-            return template;
+            seenPrefabIds.add(prefab.id);
+            return prefab;
         });
 
     const seenInterfaceIds = new Set();
@@ -3313,7 +3329,7 @@ export function sanitizeGUIAsset(raw) {
             viewportHeight,
             viewportScaleMode,
             outliner,
-            widgetTemplates
+            widgetPrefabs
         },
         interfaces: dedupedInterfaces
     };

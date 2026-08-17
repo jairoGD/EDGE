@@ -794,7 +794,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
     }
 
     function buildWindowsPlayerMainJs() {
-        return `const { app, BrowserWindow, protocol, net, shell } = require('electron');
+        return `const { app, BrowserWindow, ipcMain, protocol, net, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -898,6 +898,11 @@ function createWindow() {
     windowRef.loadURL('edge-game://game/index.html');
 }
 
+ipcMain.on('edge-game:exit', (event) => {
+    const windowRef = BrowserWindow.fromWebContents(event.sender);
+    if (windowRef && !windowRef.isDestroyed()) windowRef.close();
+});
+
 app.whenReady().then(() => {
     const config = readConfig();
     app.setName(String(config.gameName || 'EDGE Game'));
@@ -917,10 +922,14 @@ app.on('activate', () => {
     }
 
     function buildWindowsPlayerPreloadJs() {
-        return `const { contextBridge } = require('electron');
+        return `const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('edgeDesktop', {
     platform: process.platform,
+    exitGame: () => {
+        ipcRenderer.send('edge-game:exit');
+        return true;
+    },
     versions: {
         chrome: process.versions.chrome,
         electron: process.versions.electron,

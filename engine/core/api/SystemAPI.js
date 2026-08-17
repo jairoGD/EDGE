@@ -187,6 +187,68 @@ export class SystemAPI {
         return Number.isFinite(delta) ? delta : 0;
     }
 
+    async exitGame() {
+        const engine = this.engine;
+        const windowRef = typeof window !== 'undefined' ? window : null;
+
+        if (engine && engine.isEditorMode) {
+            if (!windowRef || typeof windowRef.stopGameInEditor !== 'function') {
+                return {
+                    success: false,
+                    environment: 'editor',
+                    reason: 'editor-stop-unavailable'
+                };
+            }
+
+            try {
+                const stopped = await windowRef.stopGameInEditor();
+                return stopped === false
+                    ? { success: false, environment: 'editor', reason: 'editor-stop-failed' }
+                    : { success: true, environment: 'editor' };
+            } catch (_error) {
+                return {
+                    success: false,
+                    environment: 'editor',
+                    reason: 'editor-stop-failed'
+                };
+            }
+        }
+
+        if (!windowRef) {
+            return {
+                success: false,
+                environment: 'unavailable',
+                reason: 'window-unavailable'
+            };
+        }
+
+        try {
+            if (windowRef.edgeDesktop && typeof windowRef.edgeDesktop.exitGame === 'function') {
+                const accepted = await Promise.resolve(windowRef.edgeDesktop.exitGame());
+                return accepted === false
+                    ? { success: false, environment: 'desktop', reason: 'exit-request-rejected' }
+                    : { success: true, environment: 'desktop' };
+            }
+
+            if (typeof windowRef.close === 'function') {
+                windowRef.close();
+                return { success: true, environment: 'browser' };
+            }
+        } catch (_error) {
+            return {
+                success: false,
+                environment: windowRef.edgeDesktop ? 'desktop' : 'browser',
+                reason: 'exit-request-failed'
+            };
+        }
+
+        return {
+            success: false,
+            environment: 'browser',
+            reason: 'window-close-unavailable'
+        };
+    }
+
     setDisplayMode(mode) {
         const engine = this.engine;
         if (!engine || typeof engine.setDisplayMode !== 'function') {

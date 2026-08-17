@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=58';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=60';
 
 import {
     createWidget,
@@ -27,7 +27,7 @@ import {
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings
-} from '../shared/GUIAsset.js?v=58';
+} from '../shared/GUIAsset.js?v=60';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -9262,18 +9262,18 @@ export class GUIManager {
         finished.forEach((widgetId) => this.widgetAnimations.delete(widgetId));
     }
 
-    getWidgetTemplate(ref) {
+    getWidgetPrefab(ref) {
         const query = String(ref || '').trim();
         if (!query) return null;
-        const templates = Array.isArray(this.asset?.metadata?.widgetTemplates)
-            ? this.asset.metadata.widgetTemplates
+        const prefabs = Array.isArray(this.asset?.metadata?.widgetPrefabs)
+            ? this.asset.metadata.widgetPrefabs
             : [];
-        let match = templates.find((template) => String(template?.id || '').trim() === query) || null;
+        let match = prefabs.find((prefab) => String(prefab?.id || '').trim() === query) || null;
         if (match) return match;
         const lowered = query.toLowerCase();
-        match = templates.find((template) => (
-            String(template?.id || '').trim().toLowerCase() === lowered
-            || String(template?.name || '').trim().toLowerCase() === lowered
+        match = prefabs.find((prefab) => (
+            String(prefab?.id || '').trim().toLowerCase() === lowered
+            || String(prefab?.name || '').trim().toLowerCase() === lowered
         )) || null;
         return match;
     }
@@ -9372,13 +9372,13 @@ export class GUIManager {
         return sanitized;
     }
 
-    instantiateWidgetTemplateRuntime(templateRef, options = {}) {
-        const template = typeof templateRef === 'object' && Array.isArray(templateRef?.widgets)
-            ? templateRef
-            : this.getWidgetTemplate(templateRef);
-        if (!template || !Array.isArray(template.widgets) || template.widgets.length === 0) return null;
+    instantiateWidgetPrefabRuntime(prefabRef, options = {}) {
+        const prefab = typeof prefabRef === 'object' && Array.isArray(prefabRef?.widgets)
+            ? prefabRef
+            : this.getWidgetPrefab(prefabRef);
+        if (!prefab || !Array.isArray(prefab.widgets) || prefab.widgets.length === 0) return null;
 
-        const rootId = template.rootId || template.widgets[0]?.id || '';
+        const rootId = prefab.rootId || prefab.widgets[0]?.id || '';
         const parentRef = options.parentRef ?? options.parent ?? '';
         const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
         const guiInterface = parentTarget?.widget
@@ -9386,12 +9386,29 @@ export class GUIManager {
             : (this.resolveInterface(options.interfaceRef || options.interfaceName) || this.getDefaultRuntimeInterface());
         if (!guiInterface) return null;
 
-        const sourceById = new Map(template.widgets.map((widget) => [widget.id, widget]));
+        const sourceById = new Map(prefab.widgets.map((widget) => [widget.id, widget]));
+        const childrenByParent = new Map();
+        prefab.widgets.forEach((widget) => {
+            const parentId = sourceById.has(widget?.parentId) ? widget.parentId : null;
+            if (!childrenByParent.has(parentId)) childrenByParent.set(parentId, []);
+            childrenByParent.get(parentId).push(widget);
+        });
+        const orderedSourceWidgets = [];
+        const visitedSourceIds = new Set();
+        const visitSourceWidget = (widget) => {
+            if (!widget?.id || visitedSourceIds.has(widget.id)) return;
+            visitedSourceIds.add(widget.id);
+            orderedSourceWidgets.push(widget);
+            (childrenByParent.get(widget.id) || []).forEach(visitSourceWidget);
+        };
+        visitSourceWidget(sourceById.get(rootId));
+        prefab.widgets.forEach(visitSourceWidget);
+
         const idMap = new Map();
         const createdWidgets = [];
         let rootWidget = null;
 
-        template.widgets.forEach((sourceWidget, index) => {
+        orderedSourceWidgets.forEach((sourceWidget, index) => {
             if (!sourceWidget?.id || !sourceById.has(sourceWidget.id)) return;
             const isRoot = sourceWidget.id === rootId || (!rootWidget && index === 0);
             const parentId = isRoot
