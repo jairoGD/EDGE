@@ -564,6 +564,7 @@ export class GUIManager {
         this.runtimeVersion = '45';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
+        this.widgetLogicRevision = 0;
         this.widgetRecordsById = new Map();
         this.widgetRecordsByLogicName = new Map();
         this.pendingWidgetTextByRef = new Map();
@@ -5858,7 +5859,12 @@ export class GUIManager {
     isWidgetHovered(ref) {
         const record = this.resolveWidgetRecord(ref);
         if (!record?.widget?.enabled) return false;
-        if (record.buttonHovered) return true;
+        // Buttons already maintain this state through pointerenter/pointerleave.
+        // Avoid querying the CSS `:hover` state from every Update script because
+        // that can repeatedly enter the browser's style-resolution path.
+        if (record.widget.type === 'button' || Object.prototype.hasOwnProperty.call(record, 'buttonHovered')) {
+            return !!record.buttonHovered;
+        }
         return !!(record.contentElement && typeof record.contentElement.matches === 'function' && record.contentElement.matches(':hover'));
     }
 
@@ -6144,6 +6150,7 @@ export class GUIManager {
 
     render() {
         if (!this.viewportFrame) return;
+        this.widgetLogicRevision = (Number(this.widgetLogicRevision) || 0) + 1;
         this.syncViewportFrameToCanvas();
         this.runtimeContainerKey = this.getRuntimeContainerKey();
         if (this.expandedDropdownWidgetId && !this.resolveWidgetInAsset(this.expandedDropdownWidgetId)) {

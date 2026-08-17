@@ -746,6 +746,34 @@ test('Engine gives each keyless doOnce callsite a stable unique random float', a
     assert.notEqual(autoKeys[0], autoKeys[1]);
 });
 
+test('Engine avoids collecting a stack trace when doOnce has an explicit key', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.logic = {
+        System: {
+            sendMessage: () => ({}),
+            receiveMessage: () => false
+        },
+        setLogicState: () => true,
+        getLogicState: () => '',
+        setGlobalLogicState: () => true,
+        getGlobalLogicState: () => ''
+    };
+    engine.time = { deltaTime: 1 / 60 };
+    let receivedCallsite = null;
+    engine._scriptDoOnce = (_script, _key, _options, callsite) => {
+        receivedCallsite = callsite;
+        return true;
+    };
+
+    const helpers = engine._createScriptScopeHelpers({}, { state: {} });
+    assert.equal(helpers.doOnce('button-hover'), true);
+    assert.equal(receivedCallsite, '');
+
+    assert.equal(helpers.doOnce(), true);
+    assert.match(receivedCallsite, /Error/);
+});
+
 test('wait stays true after its delay in continuous script events', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);

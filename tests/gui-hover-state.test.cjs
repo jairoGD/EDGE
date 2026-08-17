@@ -33,6 +33,27 @@ test('GUI hover resolves self from an isolated widget script host', async () => 
     assert.equal(manager.hasWidgetEvent(widgetScriptSelf, 'over'), true);
 });
 
+test('GUI button hover polling uses event-backed state without querying CSS', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    let cssHoverQueries = 0;
+    const widget = { id: 'btn_hover', type: 'button', enabled: true };
+    const record = {
+        widget,
+        buttonHovered: false,
+        contentElement: {
+            matches() {
+                cssHoverQueries += 1;
+                return false;
+            }
+        }
+    };
+    manager.resolveWidgetRecord = () => record;
+
+    assert.equal(manager.isWidgetHovered(widget), false);
+    assert.equal(cssHoverQueries, 0);
+});
+
 test('GUI over state is exposed in JavaScript and Python autocomplete and docs', async () => {
     const [javascriptStub, pythonStub, pythonDocs, javascriptDocs] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),

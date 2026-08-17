@@ -295,6 +295,7 @@ test('Engine keeps widget function metadata in runtime descriptors', async () =>
         asset: {
             interfaces: [{
                 id: 'hud',
+                visible: true,
                 widgets: [{
                     id: 'play',
                     scripts: [{
@@ -311,6 +312,44 @@ test('Engine keeps widget function metadata in runtime descriptors', async () =>
     const [descriptor] = engine._collectWidgetLogicRuntimeDescriptors();
     assert.equal(descriptor.functionName, 'begin_game');
     assert.equal(descriptor.executionMode, 'On Click');
+    assert.equal(descriptor.interfaceVisible, true);
+});
+
+test('Engine caches widget runtimes and schedules only active Update attachments', async () => {
+    const { Engine } = await loadEngineForScriptAttachmentTest();
+    const engine = Object.create(Engine.prototype);
+    const asset = {};
+    engine.guiManager = { asset, widgetLogicRevision: 1 };
+    engine.widgetLogicRuntimeByKey = new Map();
+    let descriptorCollections = 0;
+    engine._collectWidgetLogicRuntimeDescriptors = () => {
+        descriptorCollections += 1;
+        return [
+            { key: 'visible-update', interfaceId: 'visible', widgetId: 'a', widget: {}, interfaceVisible: true, path: 'a.py', enabled: true, assetId: '', functionName: 'poll', executionMode: 'Update' },
+            { key: 'hidden-update', interfaceId: 'hidden', widgetId: 'b', widget: {}, interfaceVisible: false, path: 'b.py', enabled: true, assetId: '', functionName: 'poll', executionMode: 'Update' },
+            { key: 'visible-click', interfaceId: 'visible', widgetId: 'c', widget: {}, interfaceVisible: true, path: 'c.py', enabled: true, assetId: '', functionName: 'click', executionMode: 'On Click' },
+            { key: 'visible-full-script', interfaceId: 'visible', widgetId: 'd', widget: {}, interfaceVisible: true, path: 'd.py', enabled: true, assetId: '', functionName: '', executionMode: 'Start' }
+        ];
+    };
+    engine._createWidgetLogicHost = () => ({ scripts: [] });
+    engine._refreshWidgetLogicHost = (host) => host;
+
+    const firstEntries = engine._syncWidgetLogicRuntimes();
+    const cachedEntries = engine._syncWidgetLogicRuntimes();
+    assert.equal(firstEntries, cachedEntries);
+    assert.equal(descriptorCollections, 1);
+    assert.deepEqual(
+        engine._getWidgetUpdateLogicRuntimeEntries().map((entry) => entry.key),
+        ['visible-update', 'visible-full-script']
+    );
+    assert.deepEqual(
+        engine._getWidgetFixedUpdateLogicRuntimeEntries().map((entry) => entry.key),
+        ['visible-full-script']
+    );
+
+    engine.guiManager.widgetLogicRevision += 1;
+    engine._syncWidgetLogicRuntimes();
+    assert.equal(descriptorCollections, 2);
 });
 
 test('Engine runs On Click functions only for the widget that owns the attachment', async () => {

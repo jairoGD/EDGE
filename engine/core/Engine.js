@@ -31,9 +31,10 @@ import { LogicRunner } from './LogicRunner.js?v=254';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=137';
+import { GUIManager } from './GUIManager.js?v=138';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
+    SCRIPT_EXECUTION_MODES,
     normalizeScriptExecutionMode,
     normalizeScriptFunctionName,
     resolveScriptAttachmentMethod
@@ -363,6 +364,11 @@ export class Engine {
         this.globalScriptHost = this._createGlobalScriptHost();
         this.globalScriptRuntimes = [];
         this.widgetLogicRuntimeByKey = new Map();
+        this._widgetLogicRuntimeSyncAsset = null;
+        this._widgetLogicRuntimeSyncRevision = -1;
+        this._widgetLogicRuntimeEntries = [];
+        this._widgetUpdateLogicRuntimeEntries = [];
+        this._widgetFixedUpdateLogicRuntimeEntries = [];
         this._globalLogicPath = '';
         this._globalScriptPaths = [];
         this._displayMode = 'windowed';
@@ -2769,7 +2775,7 @@ export class Engine {
                 }
             });
 
-            const widgetRuntimeEntries = this._syncWidgetLogicRuntimes();
+            const widgetRuntimeEntries = this._getWidgetFixedUpdateLogicRuntimeEntries();
             if (Array.isArray(widgetRuntimeEntries) && widgetRuntimeEntries.length > 0) {
                 widgetRuntimeEntries.forEach((runtimeEntry) => {
                     const host = runtimeEntry && runtimeEntry.host ? runtimeEntry.host : null;
@@ -3328,7 +3334,7 @@ export class Engine {
                 }
             });
 
-            const widgetRuntimeEntries = this._syncWidgetLogicRuntimes();
+            const widgetRuntimeEntries = this._getWidgetUpdateLogicRuntimeEntries();
             if (Array.isArray(widgetRuntimeEntries) && widgetRuntimeEntries.length > 0) {
                 widgetRuntimeEntries.forEach((runtimeEntry) => {
                     const host = runtimeEntry && runtimeEntry.host ? runtimeEntry.host : null;
@@ -16746,13 +16752,19 @@ export class Engine {
     }
 
     _clearWidgetLogicRuntime() {
-        if (!this.widgetLogicRuntimeByKey || this.widgetLogicRuntimeByKey.size === 0) return;
-        this.widgetLogicRuntimeByKey.forEach((runtimeEntry) => {
-            if (runtimeEntry && runtimeEntry.host) {
-                runtimeEntry.host.scripts = [];
-            }
-        });
-        this.widgetLogicRuntimeByKey.clear();
+        if (this.widgetLogicRuntimeByKey && this.widgetLogicRuntimeByKey.size > 0) {
+            this.widgetLogicRuntimeByKey.forEach((runtimeEntry) => {
+                if (runtimeEntry && runtimeEntry.host) {
+                    runtimeEntry.host.scripts = [];
+                }
+            });
+            this.widgetLogicRuntimeByKey.clear();
+        }
+        this._widgetLogicRuntimeSyncAsset = null;
+        this._widgetLogicRuntimeSyncRevision = -1;
+        this._widgetLogicRuntimeEntries = [];
+        this._widgetUpdateLogicRuntimeEntries = [];
+        this._widgetFixedUpdateLogicRuntimeEntries = [];
     }
 
     _buildWidgetLogicRuntimeKey(interfaceId, widgetId, scriptPath, scriptIndex = 0) {
@@ -16899,6 +16911,7 @@ export class Engine {
                         interfaceId,
                         widgetId,
                         widget,
+                        interfaceVisible: guiInterface.visible !== false,
                         path: scriptPath,
                         enabled: scriptEntry.enabled !== false,
                         assetId: String(scriptEntry.assetId || '').trim(),
@@ -16941,9 +16954,21 @@ export class Engine {
         };
     }
 
-    _syncWidgetLogicRuntimes() {
+    _syncWidgetLogicRuntimes(force = false) {
         if (!this.widgetLogicRuntimeByKey) {
             this.widgetLogicRuntimeByKey = new Map();
+        }
+
+        const manager = this.guiManager || null;
+        const asset = manager && manager.asset ? manager.asset : null;
+        const revision = Number(manager && manager.widgetLogicRevision) || 0;
+        if (
+            !force
+            && this._widgetLogicRuntimeSyncAsset === asset
+            && this._widgetLogicRuntimeSyncRevision === revision
+            && Array.isArray(this._widgetLogicRuntimeEntries)
+        ) {
+            return this._widgetLogicRuntimeEntries;
         }
 
         const descriptors = this._collectWidgetLogicRuntimeDescriptors();
@@ -16977,6 +17002,7 @@ export class Engine {
                     key: descriptor.key,
                     interfaceId: descriptor.interfaceId,
                     widgetId: descriptor.widgetId,
+                    interfaceVisible: descriptor.interfaceVisible,
                     scriptPath: descriptor.path,
                     host,
                     script,
@@ -16988,6 +17014,7 @@ export class Engine {
 
             runtimeEntry.interfaceId = descriptor.interfaceId;
             runtimeEntry.widgetId = descriptor.widgetId;
+            runtimeEntry.interfaceVisible = descriptor.interfaceVisible;
             runtimeEntry.scriptPath = descriptor.path;
             runtimeEntry.widget = descriptor.widget;
             this._refreshWidgetLogicHost(runtimeEntry.host, descriptor.interfaceId, descriptor.widget);
@@ -17017,7 +17044,40 @@ export class Engine {
             runtimeEntry.host.scripts = [runtimeEntry.script];
         });
 
-        return Array.from(this.widgetLogicRuntimeByKey.values());
+        const runtimeEntries = Array.from(this.widgetLogicRuntimeByKey.values());
+        this._widgetLogicRuntimeSyncAsset = asset;
+        this._widgetLogicRuntimeSyncRevision = revision;
+        this._widgetLogicRuntimeEntries = runtimeEntries;
+        this._widgetUpdateLogicRuntimeEntries = runtimeEntries.filter((runtimeEntry) => {
+            if (!runtimeEntry || runtimeEntry.interfaceVisible === false) return false;
+            const script = runtimeEntry.script;
+            if (!script || script.enabled === false) return false;
+            const selectedFunctionName = normalizeScriptFunctionName(script.functionName);
+            return !selectedFunctionName
+                || normalizeScriptExecutionMode(script.executionMode, true) === SCRIPT_EXECUTION_MODES.UPDATE;
+        });
+        this._widgetFixedUpdateLogicRuntimeEntries = runtimeEntries.filter((runtimeEntry) => (
+            runtimeEntry
+            && runtimeEntry.interfaceVisible !== false
+            && runtimeEntry.script
+            && runtimeEntry.script.enabled !== false
+            && !normalizeScriptFunctionName(runtimeEntry.script.functionName)
+        ));
+        return runtimeEntries;
+    }
+
+    _getWidgetUpdateLogicRuntimeEntries() {
+        this._syncWidgetLogicRuntimes();
+        return Array.isArray(this._widgetUpdateLogicRuntimeEntries)
+            ? this._widgetUpdateLogicRuntimeEntries
+            : [];
+    }
+
+    _getWidgetFixedUpdateLogicRuntimeEntries() {
+        this._syncWidgetLogicRuntimes();
+        return Array.isArray(this._widgetFixedUpdateLogicRuntimeEntries)
+            ? this._widgetFixedUpdateLogicRuntimeEntries
+            : [];
     }
 
     _isLogicScriptPath(scriptPath) {
@@ -18643,8 +18703,22 @@ export class Engine {
             lerp: (start, end, amount) => this._scriptLerp(start, end, amount),
             sendMessage: (...args) => this.logic.System.sendMessage(...args),
             receiveMessage: (...args) => this.logic.System.receiveMessage(...args),
-            DoOnce: (key, options = {}) => this._scriptDoOnce(script, key, options, new Error().stack),
-            doOnce: (key, options = {}) => this._scriptDoOnce(script, key, options, new Error().stack),
+            DoOnce: (key, options = {}) => this._scriptDoOnce(
+                script,
+                key,
+                options,
+                key === undefined || key === null || key === '' || (key && typeof key === 'object' && !Array.isArray(key))
+                    ? new Error().stack
+                    : ''
+            ),
+            doOnce: (key, options = {}) => this._scriptDoOnce(
+                script,
+                key,
+                options,
+                key === undefined || key === null || key === '' || (key && typeof key === 'object' && !Array.isArray(key))
+                    ? new Error().stack
+                    : ''
+            ),
             resetDoOnce: (key) => this._scriptResetDoOnce(script, key),
             wait: (timeMs = 0, key = 'default', options = {}) => this._scriptWait(script, timeMs, key, options, new Error().stack),
             resetWait: (key = 'default') => this._scriptResetWait(script, key),
