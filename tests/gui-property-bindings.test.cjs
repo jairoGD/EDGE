@@ -10,10 +10,14 @@ test('GUI property bindings are sanitized and persisted with widgets', async () 
     const { sanitizeWidget } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
     const widget = sanitizeWidget({
         type: 'button',
+        colorTextureLayers: {
+            'buttonStates.normal.backgroundColor': [{ id: 'normal-icon-layer' }]
+        },
         propertyBindings: [{
             targetKind: 'texture-layer',
             targetPath: 'spriteFrame',
             textureBindingKey: 'buttonStates.normal.backgroundColor',
+            textureLayerId: 'normal-icon-layer',
             textureLayerIndex: 0,
             sourceScope: 'global',
             variableName: 'iconFrame'
@@ -22,8 +26,46 @@ test('GUI property bindings are sanitized and persisted with widgets', async () 
 
     assert.equal(widget.propertyBindings.length, 1);
     assert.equal(widget.propertyBindings[0].targetPath, 'spriteFrame');
+    assert.equal(widget.propertyBindings[0].textureLayerId, 'normal-icon-layer');
     assert.equal(widget.propertyBindings[0].sourceScope, 'global');
     assert.equal(widget.propertyBindings[0].variableName, 'iconFrame');
+});
+
+test('texture layer bindings keep their target when layers are reordered', async () => {
+    const {
+        getWidgetPropertyBindingTargetValue,
+        remapWidgetTextureLayerBindings,
+        resolveWidgetTextureLayerBindingIndex
+    } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const bindingKey = 'backgroundColor';
+    const first = { id: 'layer-first', spriteColumns: 16, spriteFrame: 2 };
+    const bound = { id: 'layer-bound', spriteColumns: 16, spriteFrame: 9 };
+    const legacyBindings = [{
+        targetKind: 'texture-layer',
+        targetPath: 'spriteFrame',
+        textureBindingKey: bindingKey,
+        textureLayerIndex: 1,
+        sourceScope: 'global',
+        variableName: 'iconFrame'
+    }];
+    const reordered = [bound, first];
+    const bindings = remapWidgetTextureLayerBindings(
+        legacyBindings,
+        bindingKey,
+        [first, bound],
+        reordered
+    );
+    const widget = { colorTextureLayers: { [bindingKey]: reordered } };
+
+    assert.equal(bindings.length, 1);
+    assert.equal(bindings[0].textureLayerId, 'layer-bound');
+    assert.equal(bindings[0].textureLayerIndex, 0);
+    assert.equal(resolveWidgetTextureLayerBindingIndex(widget, bindings[0]), 0);
+    assert.equal(getWidgetPropertyBindingTargetValue(widget, bindings[0]), 9);
+    assert.deepEqual(
+        remapWidgetTextureLayerBindings(bindings, bindingKey, reordered, [first]),
+        []
+    );
 });
 
 test('GUI property bindings reject incompatible variable types', async () => {
@@ -105,6 +147,12 @@ test('GUI property bindings apply initially and react only to matching variable 
         id: 'button-id',
         name: 'Button',
         vars: [{ name: 'accent', type: 'Color', value: '#ff2200' }],
+        colorTextureLayers: {
+            'buttonStates.normal.backgroundColor': [
+                { id: 'other-layer', spriteFrame: 0 },
+                { id: 'bound-layer', spriteFrame: 1 }
+            ]
+        },
         propertyBindings: [
             {
                 targetKind: 'property',
@@ -129,6 +177,7 @@ test('GUI property bindings apply initially and react only to matching variable 
                 targetKind: 'texture-layer',
                 targetPath: 'spriteFrame',
                 textureBindingKey: 'buttonStates.normal.backgroundColor',
+                textureLayerId: 'bound-layer',
                 textureLayerIndex: 0,
                 sourceScope: 'object',
                 sourceObjectId: 'source-object',
@@ -190,6 +239,7 @@ test('GUI property bindings apply initially and react only to matching variable 
     assert.ok(applied.some((entry) => entry.kind === 'value' && entry.value === 0.65));
     assert.ok(applied.some((entry) => entry.kind === 'property' && entry.value === '#ff2200'));
     assert.ok(applied.some((entry) => entry.kind === 'texture-layer' && entry.value === 7));
+    assert.ok(applied.some((entry) => entry.kind === 'texture-layer' && entry.textureLayerIndex === 1));
     assert.equal(applied.some((entry) => entry.kind === 'visible'), false);
 
     applied.length = 0;
@@ -228,12 +278,15 @@ test('GUI property binding editor and runtime use event-driven integration', asy
     assert.match(guiEditor, /createDetailsField\('Speed X', speedXInput, 'moveSpeedX'\)/);
     assert.match(guiEditor, /`nineSliceBorders\.\$\{borderIndex\}`/);
     assert.match(guiEditor, /onInspectorPropertyContextMenu\(event\)/);
-    assert.match(guiEditor, /zIndex: '50000'/);
+    assert.match(guiEditor, /zIndex: '40000'/);
     assert.match(guiEditor, /renderWidgetPropertyBindingsInspector\(widget, body\)/);
     assert.match(guiEditor, /refreshEditorPropertyBindingPreview\(\)/);
     assert.match(guiEditor, /isWidgetPropertyBindingVariableCompatible\(widget, selectedDescriptor, variable\)/);
     assert.match(guiEditor, /applyEditorPropertyBindingValue\(/);
+    assert.match(guiEditor, /layerMoveUp\.svg/);
+    assert.match(guiEditor, /layerMoveDown\.svg/);
     assert.match(guiEditor, /No compatible variables\. This property expects/);
     assert.match(guiAsset, /propertyBindings: normalizeWidgetPropertyBindings\(raw\.propertyBindings\)/);
     assert.match(guiAsset, /isWidgetPropertyBindingVariableCompatible/);
+    assert.match(guiAsset, /resolveWidgetTextureLayerBindingIndex/);
 });

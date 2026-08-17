@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=55';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=57';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -25,9 +25,11 @@ import {
     getWidgetPropertyBindingTargetValue,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
+    remapWidgetTextureLayerBindings,
+    resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=60';
+} from '../../shared/GUIAsset.js?v=61';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -40,7 +42,7 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v76';
+const GUI_EDITOR_VERSION = 'v79';
 const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
@@ -8925,6 +8927,7 @@ class GUIEditorPanelController {
             const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, safeWidgetId);
             if (!liveWidget) return;
             const currentMap = this.getWidgetColorTextureLayerMap(liveWidget);
+            const previousLayers = sanitizeColorTextureLayerListForEditor(currentMap[safeBindingKey]);
             const nextMap = { ...currentMap };
             if (normalizedLayers.length > 0) {
                 nextMap[safeBindingKey] = normalizedLayers;
@@ -8932,7 +8935,13 @@ class GUIEditorPanelController {
                 delete nextMap[safeBindingKey];
             }
             this.editor.updateWidget(this.editor.selectedInterfaceId, safeWidgetId, {
-                colorTextureLayers: nextMap
+                colorTextureLayers: nextMap,
+                propertyBindings: remapWidgetTextureLayerBindings(
+                    liveWidget.propertyBindings,
+                    safeBindingKey,
+                    previousLayers,
+                    normalizedLayers
+                )
             });
         });
         this.renderStage();
@@ -9215,22 +9224,32 @@ class GUIEditorPanelController {
             background: 'var(--editor-surface-3)',
             color: 'var(--editor-text)',
             cursor: 'pointer',
-            fontSize: '11px',
-            padding: '4px 6px'
-        }, '?');
+            width: '28px',
+            height: '26px',
+            padding: '0',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+        });
         upLayerButton.type = 'button';
         upLayerButton.title = 'Move selected layer up';
+        upLayerButton.appendChild(createMaskedIcon('engine/editor/ui/icons/layerMoveUp.svg', { size: 14 }));
         const downLayerButton = createElement('button', {
             border: '1px solid var(--editor-border-strong)',
             borderRadius: '4px',
             background: 'var(--editor-surface-3)',
             color: 'var(--editor-text)',
             cursor: 'pointer',
-            fontSize: '11px',
-            padding: '4px 6px'
-        }, '?');
+            width: '28px',
+            height: '26px',
+            padding: '0',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+        });
         downLayerButton.type = 'button';
         downLayerButton.title = 'Move selected layer down';
+        downLayerButton.appendChild(createMaskedIcon('engine/editor/ui/icons/layerMoveDown.svg', { size: 14 }));
         listButtons.appendChild(addLayerButton);
         listButtons.appendChild(removeLayerButton);
         listButtons.appendChild(upLayerButton);
@@ -9365,6 +9384,7 @@ class GUIEditorPanelController {
                     targetKind: 'texture-layer',
                     targetPath,
                     textureBindingKey: state.bindingKey,
+                    textureLayerId: state.layers[state.selectedLayerIndex]?.id || '',
                     textureLayerIndex: state.selectedLayerIndex,
                     label: labelText
                 });
@@ -9641,6 +9661,7 @@ class GUIEditorPanelController {
                 targetKind: 'texture-layer',
                 targetPath: 'opacity',
                 textureBindingKey: state.bindingKey,
+                textureLayerId: selected.id,
                 textureLayerIndex: selectedIndex,
                 label: 'Opacity'
             });
@@ -9706,6 +9727,7 @@ class GUIEditorPanelController {
                     targetKind: 'texture-layer',
                     targetPath: property,
                     textureBindingKey: state.bindingKey,
+                    textureLayerId: selected.id,
                     textureLayerIndex: selectedIndex,
                     label: `${rowLabel} ${axis}`
                 });
@@ -9744,6 +9766,7 @@ class GUIEditorPanelController {
                 targetKind: 'texture-layer',
                 targetPath: 'animateTexture',
                 textureBindingKey: state.bindingKey,
+                textureLayerId: selected.id,
                 textureLayerIndex: selectedIndex,
                 label: 'Animate Texture'
             });
@@ -9813,6 +9836,7 @@ class GUIEditorPanelController {
                     targetKind: 'texture-layer',
                     targetPath: 'loopPlayback',
                     textureBindingKey: state.bindingKey,
+                    textureLayerId: selected.id,
                     textureLayerIndex: selectedIndex,
                     label: 'Loop Playback'
                 });
@@ -9946,6 +9970,7 @@ class GUIEditorPanelController {
                 targetKind: 'texture-layer',
                 targetPath: 'nineSliceEnabled',
                 textureBindingKey: state.bindingKey,
+                textureLayerId: selected.id,
                 textureLayerIndex: selectedIndex,
                 label: '9-Slice / Border'
             });
@@ -10028,6 +10053,7 @@ class GUIEditorPanelController {
                 targetKind: 'texture-layer',
                 targetPath: 'moveTexture',
                 textureBindingKey: state.bindingKey,
+                textureLayerId: selected.id,
                 textureLayerIndex: selectedIndex,
                 label: 'Move Texture'
             });
@@ -11934,15 +11960,19 @@ def update():
         if (bindings.length === 0) return;
         const block = this.createInspectorSubgroup('Property Bindings', { marginBottom: '12px' });
         bindings.forEach((binding) => {
+            const resolvedLayerIndex = binding.targetKind === 'texture-layer'
+                ? resolveWidgetTextureLayerBindingIndex(widget, binding)
+                : -1;
             const descriptor = {
                 interfaceId: this.editor.selectedInterfaceId,
                 widgetId: widget.id,
                 targetKind: binding.targetKind,
                 targetPath: binding.targetPath,
                 textureBindingKey: binding.textureBindingKey,
+                textureLayerId: binding.textureLayerId,
                 textureLayerIndex: binding.textureLayerIndex,
                 label: binding.targetKind === 'texture-layer'
-                    ? `${binding.textureBindingKey} [${binding.textureLayerIndex}] ${binding.targetPath}`
+                    ? `${binding.textureBindingKey} [${resolvedLayerIndex >= 0 ? resolvedLayerIndex + 1 : '?'}] ${binding.targetPath}`
                     : binding.targetPath
             };
             const sourceLabel = binding.sourceScope === 'object'
@@ -12421,10 +12451,14 @@ def update():
         const targetKind = String(binding.targetKind || 'property').trim().toLowerCase();
         const targetPath = String(binding.targetPath || '').trim();
         if (targetKind === 'texture-layer') {
+            const textureLayerId = String(binding.textureLayerId || binding.layerId || '').trim();
+            const layerIdentity = textureLayerId
+                ? `id=${textureLayerId}`
+                : `index=${Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0))}`;
             return [
                 targetKind,
                 String(binding.textureBindingKey || '').trim(),
-                Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0)),
+                layerIdentity,
                 targetPath
             ].join(':');
         }
@@ -12523,7 +12557,7 @@ def update():
         }
 
         const bindingKey = String(binding.textureBindingKey || '').trim();
-        const layerIndex = Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0));
+        const layerIndex = resolveWidgetTextureLayerBindingIndex(widget, binding);
         const layers = getWidgetColorTextureLayers(widget, bindingKey).map((layer) => this.cloneSnapshotValue(layer));
         const layer = layers[layerIndex];
         if (!bindingKey || !layer) return null;
@@ -12605,6 +12639,7 @@ def update():
             targetKind: String(descriptor.targetKind || 'property').trim().toLowerCase(),
             targetPath: String(descriptor.targetPath || '').trim(),
             textureBindingKey: String(descriptor.textureBindingKey || '').trim(),
+            textureLayerId: String(descriptor.textureLayerId || descriptor.layerId || '').trim(),
             textureLayerIndex: Math.max(0, Math.floor(Number(descriptor.textureLayerIndex) || 0)),
             label: String(descriptor.label || descriptor.targetPath || 'Property').trim()
         };
@@ -12910,6 +12945,7 @@ def update():
                 targetKind: selectedDescriptor.targetKind || 'property',
                 targetPath: selectedDescriptor.targetPath,
                 textureBindingKey: selectedDescriptor.textureBindingKey || '',
+                textureLayerId: selectedDescriptor.textureLayerId || '',
                 textureLayerIndex: Math.max(0, Math.floor(Number(selectedDescriptor.textureLayerIndex) || 0)),
                 sourceScope,
                 sourceWidgetId: '',
@@ -13645,7 +13681,8 @@ def update():
         const categoryLabel = {
             variables: 'Variables',
             scripts: 'Scripts',
-            logics: 'Logics'
+            logics: 'Logics',
+            bindings: 'Property Bindings'
         }[category] || 'Properties';
         const modeLabel = mode === 'replace' ? 'Replace' : 'Copy';
         const updatedWidgets = this.recordEditorMutation(
@@ -13666,7 +13703,8 @@ def update():
         const categoryLabel = {
             variables: 'Variables',
             scripts: 'Scripts',
-            logics: 'Logics'
+            logics: 'Logics',
+            bindings: 'Property Bindings'
         }[category] || 'Properties';
         const updatedWidgets = this.recordEditorMutation(
             `GUI: Clear Widget ${categoryLabel}`,
@@ -13747,6 +13785,10 @@ def update():
                 ref.interfaceId === interfaceId && ref.widgetId === widgetId
             ))
             : [];
+        const propertyBindingTargetRefs = sharedPropertyTargetRefs.filter((ref) => {
+            const targetWidget = this.editor.getWidgetById(ref.interfaceId, ref.widgetId);
+            return this.editor.isWidgetPropertyBindingTransferCompatible(widget, targetWidget);
+        });
         const siblings = this.editor.getWidgets(interfaceId)
             .filter((entry) => (entry.parentId || null) === (widget.parentId || null));
         const siblingIndex = siblings.findIndex((entry) => entry.id === widgetId);
@@ -13797,6 +13839,13 @@ def update():
                     widgetId,
                     sharedPropertyTargetRefs
                 ),
+                this.createWidgetSharedPropertyTransferMenuItem(
+                    'Property Bindings',
+                    'bindings',
+                    interfaceId,
+                    widgetId,
+                    propertyBindingTargetRefs
+                ),
                 {
                     label: 'Clear',
                     danger: true,
@@ -13815,6 +13864,11 @@ def update():
                             label: 'Scripts',
                             danger: true,
                             action: () => this.clearSelectedWidgetSharedProperties(selectedWidgetRefs, 'scripts')
+                        },
+                        {
+                            label: 'Property Bindings',
+                            danger: true,
+                            action: () => this.clearSelectedWidgetSharedProperties(selectedWidgetRefs, 'bindings')
                         }
                     ]
                 },

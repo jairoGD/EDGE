@@ -31,7 +31,7 @@ import { LogicRunner } from './LogicRunner.js?v=254';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=138';
+import { GUIManager } from './GUIManager.js?v=139';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     SCRIPT_EXECUTION_MODES,

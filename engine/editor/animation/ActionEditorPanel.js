@@ -12,7 +12,7 @@ import {
     restoreActionTargetState,
     validateActionTargetCompatibility
 } from './ActionTargetBinding.js?v=5';
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=55';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=57';
 
 const STYLE_ID = 'edge-action-editor-styles';
 

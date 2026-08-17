@@ -1179,6 +1179,10 @@ export function normalizeWidgetPropertyBindings(rawBindings = []) {
         const targetPath = String(rawBinding.targetPath || rawBinding.propertyPath || '').trim();
         const variableName = String(rawBinding.variableName || rawBinding.varName || '').trim();
         const textureBindingKey = String(rawBinding.textureBindingKey || rawBinding.bindingKey || '').trim();
+        const textureLayerId = normalizeString(
+            rawBinding.textureLayerId || rawBinding.layerId,
+            ''
+        );
         const textureLayerIndex = Math.max(
             0,
             clampInteger(rawBinding.textureLayerIndex ?? rawBinding.layerIndex, 0, 0, 255)
@@ -1194,7 +1198,7 @@ export function normalizeWidgetPropertyBindings(rawBindings = []) {
         }
 
         const targetKey = targetKind === 'texture-layer'
-            ? `${targetKind}:${textureBindingKey}:${textureLayerIndex}:${targetPath}`
+            ? `${targetKind}:${textureBindingKey}:${textureLayerId ? `id=${textureLayerId}` : `index=${textureLayerIndex}`}:${targetPath}`
             : `${targetKind}:${targetPath}`;
         if (targetKeys.has(targetKey)) return;
         targetKeys.add(targetKey);
@@ -1204,6 +1208,7 @@ export function normalizeWidgetPropertyBindings(rawBindings = []) {
             targetKind,
             targetPath,
             textureBindingKey: targetKind === 'texture-layer' ? textureBindingKey : '',
+            textureLayerId: targetKind === 'texture-layer' ? textureLayerId : '',
             textureLayerIndex: targetKind === 'texture-layer' ? textureLayerIndex : 0,
             sourceScope,
             sourceWidgetId: sourceScope === 'widget'
@@ -1220,6 +1225,57 @@ export function normalizeWidgetPropertyBindings(rawBindings = []) {
     });
 
     return normalized;
+}
+
+function getColorTextureLayerIdentity(layer = {}) {
+    return normalizeString(layer?.id, '');
+}
+
+export function resolveWidgetTextureLayerBindingIndex(widget = {}, binding = {}) {
+    const layers = getWidgetColorTextureLayers(widget, binding.textureBindingKey);
+    const textureLayerId = normalizeString(binding.textureLayerId || binding.layerId, '');
+    if (textureLayerId) {
+        return layers.findIndex((layer) => getColorTextureLayerIdentity(layer) === textureLayerId);
+    }
+    const fallbackIndex = Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0));
+    return fallbackIndex < layers.length ? fallbackIndex : -1;
+}
+
+export function remapWidgetTextureLayerBindings(
+    rawBindings = [],
+    bindingKey = '',
+    previousLayers = [],
+    nextLayers = []
+) {
+    const safeBindingKey = normalizeString(bindingKey, '');
+    const previous = Array.isArray(previousLayers) ? previousLayers : [];
+    const next = Array.isArray(nextLayers) ? nextLayers : [];
+    if (!safeBindingKey) return normalizeWidgetPropertyBindings(rawBindings);
+
+    const nextIndexById = new Map();
+    next.forEach((layer, index) => {
+        const layerId = getColorTextureLayerIdentity(layer);
+        if (layerId && !nextIndexById.has(layerId)) nextIndexById.set(layerId, index);
+    });
+
+    return normalizeWidgetPropertyBindings(rawBindings).flatMap((binding) => {
+        if (binding.targetKind !== 'texture-layer' || binding.textureBindingKey !== safeBindingKey) {
+            return [binding];
+        }
+
+        const previousIndex = Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0));
+        const layerId = normalizeString(binding.textureLayerId, '')
+            || getColorTextureLayerIdentity(previous[previousIndex]);
+        if (!layerId) return [binding];
+
+        const nextIndex = nextIndexById.get(layerId);
+        if (!Number.isInteger(nextIndex)) return [];
+        return [{
+            ...binding,
+            textureLayerId: layerId,
+            textureLayerIndex: nextIndex
+        }];
+    });
 }
 
 const WIDGET_BINDING_NUMBER_TYPES = new Set(['float', 'int', 'integer', 'number', 'double']);
@@ -1308,7 +1364,7 @@ export function getWidgetPropertyBindingTargetValue(widget = {}, binding = {}) {
     }
 
     const layers = getWidgetColorTextureLayers(widget, binding.textureBindingKey);
-    const layerIndex = Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0));
+    const layerIndex = resolveWidgetTextureLayerBindingIndex(widget, binding);
     const layer = layers[layerIndex];
     if (!layer) return undefined;
     const borderComponent = /^nineSliceBorders\.([0-3])$/.exec(targetPath);

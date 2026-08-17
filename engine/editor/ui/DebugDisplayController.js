@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { GUIManager } from '../../core/GUIManager.js?v=138';
+import { GUIManager } from '../../core/GUIManager.js?v=139';
 import { clearEditorConsoleOnPlay } from './EditorConsolePreferences.js?v=1';
 
 export function createDebugDisplayController(options = {}) {

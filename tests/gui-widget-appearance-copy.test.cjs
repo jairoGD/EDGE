@@ -151,6 +151,142 @@ test('GUI variable Copy updates matching names without discarding unrelated targ
     assert.deepEqual(target.vars.find((entry) => entry.name === 'sourceItems').value, ['sword']);
 });
 
+test('GUI property binding transfer remaps self variables and matching texture layers', async () => {
+    const { ProjectGUIEditor } = await loadEsmModuleFromRepo('engine/editor/gui/GUIEditor.js');
+    const editor = createSharedPropertyEditor(ProjectGUIEditor);
+    editor.addWidget('main', 'button', {
+        id: 'bound-source',
+        vars: [
+            { name: 'alpha', type: 'Float', value: 0.75 },
+            { name: 'frame', type: 'Int', value: 2 }
+        ],
+        colorTextureLayers: {
+            backgroundColor: [
+                { id: 'source-a', texturePath: 'textures/a.png' },
+                { id: 'source-b', texturePath: 'textures/b.png' }
+            ],
+            hoverColor: [
+                { id: 'source-hover-rgb', sourceType: 'rgb' },
+                { id: 'source-hover-icon', texturePath: 'textures/icons.png' }
+            ]
+        },
+        propertyBindings: [
+            {
+                targetKind: 'property',
+                targetPath: 'opacity',
+                sourceScope: 'widget',
+                sourceWidgetId: 'bound-source',
+                variableName: 'alpha'
+            },
+            {
+                targetKind: 'texture-layer',
+                targetPath: 'spriteFrame',
+                textureBindingKey: 'backgroundColor',
+                textureLayerId: 'source-b',
+                textureLayerIndex: 1,
+                sourceScope: 'widget',
+                sourceWidgetId: 'bound-source',
+                variableName: 'frame'
+            },
+            {
+                targetKind: 'texture-layer',
+                targetPath: 'spriteFrame',
+                textureBindingKey: 'hoverColor',
+                textureLayerId: 'source-hover-icon',
+                textureLayerIndex: 1,
+                sourceScope: 'widget',
+                sourceWidgetId: 'bound-source',
+                variableName: 'frame'
+            }
+        ]
+    });
+    editor.addWidget('overlay', 'button', {
+        id: 'bound-target',
+        vars: [
+            { name: 'alpha', type: 'Float', value: 0.25 },
+            { name: 'frame', type: 'Int', value: 0 }
+        ],
+        colorTextureLayers: {
+            backgroundColor: [
+                { id: 'target-b', texturePath: 'textures/b.png' },
+                { id: 'target-a', texturePath: 'textures/a.png' }
+            ],
+            hoverColor: [
+                { id: 'target-hover-rgb', sourceType: 'rgb' },
+                { id: 'target-hover-icon', texturePath: 'textures/icons.png' }
+            ]
+        },
+        propertyBindings: [{
+            targetKind: 'property',
+            targetPath: 'visible',
+            sourceScope: 'widget',
+            variableName: 'visible'
+        }]
+    });
+    editor.addWidget('overlay', 'button', {
+        id: 'wrong-layers',
+        colorTextureLayers: {
+            backgroundColor: [{ id: 'wrong-a', texturePath: 'textures/a.png' }],
+            hoverColor: [
+                { id: 'partial-hover-rgb', sourceType: 'rgb' },
+                { id: 'partial-hover-icon', texturePath: 'textures/icons.png' }
+            ]
+        }
+    });
+
+    const source = editor.getWidgetById('main', 'bound-source');
+    const target = editor.getWidgetById('overlay', 'bound-target');
+    const wrongLayers = editor.getWidgetById('overlay', 'wrong-layers');
+    const wrongType = editor.getWidgetById('overlay', 'target');
+    assert.equal(editor.isWidgetPropertyBindingTransferCompatible(source, target), true);
+    assert.equal(editor.isWidgetPropertyBindingTransferCompatible(source, wrongLayers), true);
+    assert.equal(editor.isWidgetPropertyBindingTransferCompatible(source, wrongType), false);
+    assert.equal(editor.isWidgetPropertyBindingTransferCompatible(
+        { ...source, propertyBindings: source.propertyBindings.filter((binding) => binding.targetKind === 'texture-layer') },
+        { ...wrongLayers, colorTextureLayers: { backgroundColor: wrongLayers.colorTextureLayers.backgroundColor } }
+    ), false);
+
+    const updated = editor.applyWidgetSharedPropertiesAcrossInterfaces(
+        'main',
+        'bound-source',
+        [
+            { interfaceId: 'overlay', widgetId: 'bound-target' },
+            { interfaceId: 'overlay', widgetId: 'wrong-layers' },
+            { interfaceId: 'overlay', widgetId: 'target' }
+        ],
+        'bindings',
+        'copy'
+    );
+    assert.equal(updated.length, 2);
+
+    let transferred = editor.getWidgetById('overlay', 'bound-target').propertyBindings;
+    assert.deepEqual(transferred.map((binding) => binding.targetPath).sort(), ['opacity', 'spriteFrame', 'spriteFrame', 'visible']);
+    assert.equal(transferred.find((binding) => binding.targetPath === 'opacity').sourceWidgetId, '');
+    const textureBinding = transferred.find((binding) => binding.textureBindingKey === 'backgroundColor');
+    assert.equal(textureBinding.textureLayerId, 'target-b');
+    assert.equal(textureBinding.textureLayerIndex, 0);
+    const partialBindings = editor.getWidgetById('overlay', 'wrong-layers').propertyBindings;
+    assert.deepEqual(partialBindings.map((binding) => binding.targetPath).sort(), ['opacity', 'spriteFrame']);
+    assert.equal(partialBindings.find((binding) => binding.targetKind === 'texture-layer').textureLayerId, 'partial-hover-icon');
+
+    editor.applyWidgetSharedPropertiesAcrossInterfaces(
+        'main',
+        'bound-source',
+        [{ interfaceId: 'overlay', widgetId: 'bound-target' }],
+        'bindings',
+        'replace'
+    );
+    transferred = editor.getWidgetById('overlay', 'bound-target').propertyBindings;
+    assert.deepEqual(transferred.map((binding) => binding.targetPath).sort(), ['opacity', 'spriteFrame', 'spriteFrame']);
+    assert.deepEqual(editor.getWidgetById('overlay', 'bound-target').vars.map((variable) => variable.name), ['alpha', 'frame']);
+
+    editor.clearWidgetSharedPropertiesAcrossInterfaces(
+        [{ interfaceId: 'overlay', widgetId: 'bound-target' }],
+        'bindings'
+    );
+    assert.deepEqual(editor.getWidgetById('overlay', 'bound-target').propertyBindings, []);
+});
+
 test('GUI shared-property Replace replaces only the selected category and preserves the others', async () => {
     const { ProjectGUIEditor } = await loadEsmModuleFromRepo('engine/editor/gui/GUIEditor.js');
     const editor = createSharedPropertyEditor(ProjectGUIEditor);
@@ -204,9 +340,10 @@ test('GUI widget context menu exposes organized transfer and clear submenus', as
         'utf8'
     );
 
-    assert.match(panelSource, /createWidgetSharedPropertyTransferMenuItem\([\s\S]*'Variables'[\s\S]*'Scripts'[\s\S]*'Logics'/);
-    assert.match(panelSource, /label: 'Clear'[\s\S]*label: 'Variables'[\s\S]*label: 'Logics'[\s\S]*label: 'Scripts'/);
+    assert.match(panelSource, /createWidgetSharedPropertyTransferMenuItem\([\s\S]*'Variables'[\s\S]*'Scripts'[\s\S]*'Logics'[\s\S]*'Property Bindings'/);
+    assert.match(panelSource, /label: 'Clear'[\s\S]*label: 'Variables'[\s\S]*label: 'Logics'[\s\S]*label: 'Scripts'[\s\S]*label: 'Property Bindings'/);
     assert.match(panelSource, /submenu: \[[\s\S]*label: 'Copy'[\s\S]*label: 'Replace'/);
     assert.match(panelSource, /const sharedPropertyTargetRefs = isSourceSelected[\s\S]*selectedWidgetRefs\.filter/);
+    assert.match(panelSource, /isWidgetPropertyBindingTransferCompatible\(widget, targetWidget\)/);
     assert.match(panelSource, /Array\.isArray\(item\.submenu\)/);
 });

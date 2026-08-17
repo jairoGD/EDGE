@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=60';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=61';
 
 import {
     createWidget,
@@ -26,8 +26,9 @@ import {
     normalizeSwitchAppearance,
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
-    normalizeWidgetPropertyBindings
-} from '../shared/GUIAsset.js?v=60';
+    normalizeWidgetPropertyBindings,
+    resolveWidgetTextureLayerBindingIndex
+} from '../shared/GUIAsset.js?v=61';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -6070,10 +6071,13 @@ export class GUIManager {
         const widgetId = String(binding?.widgetId || '').trim();
         if (!widgetId) return false;
         if (binding.targetKind === 'texture-layer') {
+            const targetWidget = this.resolveWidgetInAsset(widgetId);
+            const layerIndex = resolveWidgetTextureLayerBindingIndex(targetWidget, binding);
+            if (layerIndex < 0) return false;
             return this.setWidgetTextureLayerProperty(
                 widgetId,
                 binding.textureBindingKey,
-                binding.textureLayerIndex,
+                layerIndex,
                 binding.targetPath,
                 value
             );

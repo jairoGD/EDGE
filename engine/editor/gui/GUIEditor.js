@@ -11,10 +11,13 @@ import {
     normalizeGUIScaleMode,
     normalizeWidgetAnchor,
     normalizeWidgetPivot,
+    normalizeWidgetPropertyBindings,
+    resolveWidgetTextureLayerBindingIndex,
+    getWidgetColorTextureLayers,
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=60';
+} from '../../shared/GUIAsset.js?v=61';
 import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=1';
 
 function normalizeProjectRoot(projectRoot) {
@@ -42,7 +45,7 @@ function cloneValue(value) {
     return JSON.parse(JSON.stringify(value));
 }
 
-const WIDGET_SHARED_PROPERTY_CATEGORIES = new Set(['variables', 'scripts', 'logics']);
+const WIDGET_SHARED_PROPERTY_CATEGORIES = new Set(['variables', 'scripts', 'logics', 'bindings']);
 const PREFAB_IDENTITY_KEYS = new Set([
     'id', 'type', 'prefabId', 'prefabInstanceId', 'prefabNodeId', 'prefabRoot'
 ]);
@@ -60,6 +63,44 @@ function isWidgetAttachmentInCategory(entry, category) {
     if (category === 'logics') return isLogic;
     if (category === 'scripts') return !isLogic && (path.endsWith('.js') || path.endsWith('.py'));
     return false;
+}
+
+function getWidgetTextureLayerTransferName(layer = {}, index = 0) {
+    if (String(layer?.sourceType || '').trim().toLowerCase() === 'rgb') return 'rgb';
+    const texturePath = String(layer?.texturePath || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!texturePath) return `layer ${index + 1}`;
+    return texturePath.slice(texturePath.lastIndexOf('/') + 1).toLowerCase();
+}
+
+function getWidgetTextureLayerTransferMap(sourceLayers = [], targetLayers = []) {
+    if (sourceLayers.length !== targetLayers.length) return null;
+    const targetIndexesByName = new Map();
+    targetLayers.forEach((layer, index) => {
+        const name = getWidgetTextureLayerTransferName(layer, index);
+        const indexes = targetIndexesByName.get(name) || [];
+        indexes.push(index);
+        targetIndexesByName.set(name, indexes);
+    });
+    const indexMap = new Map();
+    for (let index = 0; index < sourceLayers.length; index += 1) {
+        const name = getWidgetTextureLayerTransferName(sourceLayers[index], index);
+        const targetIndexes = targetIndexesByName.get(name);
+        if (!targetIndexes || targetIndexes.length === 0) return null;
+        indexMap.set(index, targetIndexes.shift());
+    }
+    return indexMap;
+}
+
+function getWidgetPropertyBindingTransferTargetKey(binding = {}) {
+    const targetKind = String(binding.targetKind || 'property').trim().toLowerCase();
+    const targetPath = String(binding.targetPath || '').trim();
+    if (targetKind !== 'texture-layer') return `${targetKind}:${targetPath}`;
+    return [
+        targetKind,
+        String(binding.textureBindingKey || '').trim(),
+        String(binding.textureLayerId || '').trim() || `index=${Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0))}`,
+        targetPath
+    ].join(':');
 }
 
 export class ProjectGUIEditor {
@@ -1206,11 +1247,64 @@ export class ProjectGUIEditor {
         return updatedWidgets;
     }
 
+    createWidgetPropertyBindingsForTarget(sourceWidget, targetWidget) {
+        if (!sourceWidget || !targetWidget || sourceWidget.type !== targetWidget.type) return null;
+        const sourceBindings = normalizeWidgetPropertyBindings(sourceWidget.propertyBindings);
+        const layerMaps = new Map();
+        const transferred = [];
+
+        for (const sourceBinding of sourceBindings) {
+            const binding = cloneValue(sourceBinding);
+            if (binding.targetKind === 'texture-layer') {
+                const bindingKey = String(binding.textureBindingKey || '').trim();
+                if (!layerMaps.has(bindingKey)) {
+                    const sourceLayers = getWidgetColorTextureLayers(sourceWidget, bindingKey);
+                    const targetLayers = getWidgetColorTextureLayers(targetWidget, bindingKey);
+                    layerMaps.set(bindingKey, {
+                        sourceLayers,
+                        targetLayers,
+                        indexes: getWidgetTextureLayerTransferMap(sourceLayers, targetLayers)
+                    });
+                }
+                const layerMap = layerMaps.get(bindingKey);
+                if (!layerMap?.indexes) continue;
+                const sourceIndex = resolveWidgetTextureLayerBindingIndex(sourceWidget, binding);
+                const targetIndex = layerMap.indexes.get(sourceIndex);
+                const targetLayer = Number.isInteger(targetIndex)
+                    ? layerMap.targetLayers[targetIndex]
+                    : null;
+                const targetLayerId = String(targetLayer?.id || '').trim();
+                if (sourceIndex < 0 || !targetLayerId) continue;
+                binding.textureLayerId = targetLayerId;
+                binding.textureLayerIndex = targetIndex;
+            }
+            if (
+                binding.sourceScope === 'widget'
+                && (!binding.sourceWidgetId || binding.sourceWidgetId === sourceWidget.id)
+            ) {
+                binding.sourceWidgetId = '';
+            }
+            transferred.push(binding);
+        }
+        return normalizeWidgetPropertyBindings(transferred);
+    }
+
+    isWidgetPropertyBindingTransferCompatible(sourceWidget, targetWidget) {
+        if (!sourceWidget || !targetWidget || sourceWidget.type !== targetWidget.type) return false;
+        const sourceBindings = normalizeWidgetPropertyBindings(sourceWidget.propertyBindings);
+        if (sourceBindings.length === 0) return true;
+        const transferred = this.createWidgetPropertyBindingsForTarget(sourceWidget, targetWidget);
+        return Array.isArray(transferred) && transferred.length > 0;
+    }
+
     getWidgetSharedPropertyValues(widget, category) {
         const normalizedCategory = normalizeWidgetSharedPropertyCategory(category);
         if (!widget || !normalizedCategory) return [];
         if (normalizedCategory === 'variables') {
             return cloneValue(Array.isArray(widget.vars) ? widget.vars : []);
+        }
+        if (normalizedCategory === 'bindings') {
+            return cloneValue(normalizeWidgetPropertyBindings(widget.propertyBindings));
         }
         return cloneValue((Array.isArray(widget.scripts) ? widget.scripts : [])
             .filter((entry) => isWidgetAttachmentInCategory(entry, normalizedCategory)));
@@ -1260,6 +1354,22 @@ export class ProjectGUIEditor {
                             ...sourceValues
                         ])
                 };
+            } else if (normalizedCategory === 'bindings') {
+                const transferredBindings = this.createWidgetPropertyBindingsForTarget(sourceWidget, targetWidget);
+                if (!transferredBindings) return;
+                if (sourceValues.length > 0 && transferredBindings.length === 0) return;
+                const targetBindings = normalizeWidgetPropertyBindings(targetWidget.propertyBindings);
+                const sourceTargetKeys = new Set(transferredBindings.map(getWidgetPropertyBindingTransferTargetKey));
+                patch = {
+                    propertyBindings: normalizedMode === 'replace'
+                        ? cloneValue(transferredBindings)
+                        : cloneValue([
+                            ...targetBindings.filter((binding) => (
+                                !sourceTargetKeys.has(getWidgetPropertyBindingTransferTargetKey(binding))
+                            )),
+                            ...transferredBindings
+                        ])
+                };
             } else {
                 const targetAttachments = Array.isArray(targetWidget.scripts) ? targetWidget.scripts : [];
                 patch = {
@@ -1300,6 +1410,9 @@ export class ProjectGUIEditor {
             if (normalizedCategory === 'variables') {
                 if (!Array.isArray(targetWidget.vars) || targetWidget.vars.length === 0) return;
                 patch = { vars: [] };
+            } else if (normalizedCategory === 'bindings') {
+                if (!Array.isArray(targetWidget.propertyBindings) || targetWidget.propertyBindings.length === 0) return;
+                patch = { propertyBindings: [] };
             } else {
                 const targetAttachments = Array.isArray(targetWidget.scripts) ? targetWidget.scripts : [];
                 const nextAttachments = targetAttachments.filter((entry) => (
