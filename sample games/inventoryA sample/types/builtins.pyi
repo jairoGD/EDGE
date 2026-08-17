@@ -2563,9 +2563,12 @@ if sys.version_info >= (3, 13):
 
 # --- EDGE GLOBAL SCRIPT UTILITIES BEGIN ---
 from typing import TypeVar
+from edge import EdgeGameObject, EdgeStateMachineAPI
 
 _EdgeLerpT = TypeVar("_EdgeLerpT")
 
+self: EdgeGameObject
+state: EdgeStateMachineAPI
 
 def call(scriptPath: str) -> None: ...
 def sendMessage(messageName: str, targets: object = ..., content: object = ..., options: object = ...) -> object: ...

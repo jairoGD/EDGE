@@ -518,6 +518,43 @@ test('Engine exposes the official logic API to Python and JavaScript scripts', a
     assert.equal(Object.hasOwn(engine, 'edge'), false);
 });
 
+test('Engine shares the Transcrypt runtime before executing compiled Python modules', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    let registeredRuntime = null;
+    engine.logic = {
+        _registerPythonRuntime(runtime) {
+            if (!registeredRuntime) registeredRuntime = runtime;
+            return registeredRuntime;
+        }
+    };
+    engine.input = {};
+    engine.time = { deltaTime: 1 / 60 };
+    engine._createScriptScopeHelpers = () => ({});
+    engine._getRuntimeGlobalScope = () => ({});
+
+    const source = `
+const __edgePythonModules = Object.create(null);
+__edgePythonModules["copy.js"] = (() => ({ copy: (value) => value }))();
+__edgePythonModules["org.transcrypt.__runtime__.js"] = (() => {
+    const { copy } = __edgePythonModules["copy.js"];
+    const dict = function firstRuntimeDict(value) { return value; };
+    return { dict, copy };
+})();
+__edgePythonModules["game.js"] = (() => {
+    const { dict } = __edgePythonModules["org.transcrypt.__runtime__.js"];
+    return { dict };
+})();
+return __edgePythonModules["game.js"];
+`;
+    const firstModule = engine.runCompiledPythonSource({}, { path: 'scripts/first.py', state: {} }, source);
+    const secondModule = engine.runCompiledPythonSource({}, { path: 'scripts/second.py', state: {} }, source);
+
+    assert.equal(firstModule.dict, registeredRuntime.dict);
+    assert.equal(secondModule.dict, registeredRuntime.dict);
+    assert.equal(firstModule.dict, secondModule.dict);
+});
+
 test('Engine accepts JavaScript and Python assets as global scripts', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);

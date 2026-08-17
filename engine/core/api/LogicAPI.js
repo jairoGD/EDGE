@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=16';
+import { ObjectAPI } from './ObjectAPI.js?v=17';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
@@ -17,6 +17,8 @@ export class LogicAPI {
         this._globalVariableIndexLength = -1;
         this._globalVariableIndex = new Map();
         this._widgetVariableIndexes = new WeakMap();
+        this._pythonRuntime = null;
+        this._pythonPreparedValues = new WeakSet();
         this.globalvar = this._createGlobalVariableProxy();
         this._objects = new ObjectAPI(engine);
         this.Audio = new AudioAPI(engine);
@@ -197,6 +199,57 @@ export class LogicAPI {
         return this._getGlobalVariableIndex(true).get(name) || null;
     }
 
+    _registerPythonRuntime(runtime) {
+        if (!runtime || typeof runtime !== 'object' || typeof runtime.dict !== 'function') {
+            return runtime;
+        }
+        if (!this._pythonRuntime) this._pythonRuntime = runtime;
+        return this._pythonRuntime;
+    }
+
+    _preparePythonVariableValue(value, variableType = '') {
+        if (!this._pythonRuntime || !value || typeof value !== 'object') return value;
+        const type = String(variableType == null ? '' : variableType).trim().toLowerCase();
+        if (!['array', 'dictionary', 'dict', 'map', 'json', 'any'].includes(type)) return value;
+        return this._preparePythonContainer(value);
+    }
+
+    _preparePythonContainer(value) {
+        if (!value || typeof value !== 'object') return value;
+        if (this._pythonPreparedValues.has(value)) return value;
+
+        this._pythonPreparedValues.add(value);
+        if (Array.isArray(value)) {
+            for (let index = 0; index < value.length; index++) {
+                value[index] = this._preparePythonNestedValue(value[index]);
+            }
+            return value;
+        }
+
+        const prototype = Object.getPrototypeOf(value);
+        if (prototype !== Object.prototype && prototype !== null) return value;
+
+        const dictionaryFactory = this._pythonRuntime && this._pythonRuntime.dict;
+        let dictionary = value;
+        if (typeof dictionaryFactory === 'function' && value.__class__ !== dictionaryFactory) {
+            dictionary = dictionaryFactory(value);
+            if (dictionary !== value) this._pythonPreparedValues.add(dictionary);
+        }
+        Object.keys(dictionary).forEach((key) => {
+            dictionary[key] = this._preparePythonNestedValue(dictionary[key]);
+        });
+        return dictionary;
+    }
+
+    _preparePythonNestedValue(value) {
+        if (!value || typeof value !== 'object') return value;
+        if (Array.isArray(value)) return this._preparePythonContainer(value);
+        const prototype = Object.getPrototypeOf(value);
+        return prototype === Object.prototype || prototype === null
+            ? this._preparePythonContainer(value)
+            : value;
+    }
+
     getGlobalVariable(variableName, fallback = null) {
         const variable = this._findGlobalVariable(variableName);
         if (!variable) return fallback;
@@ -209,6 +262,7 @@ export class LogicAPI {
                 target: this.engine?.globalLogicHost || null
             });
         }
+        variable.value = this._preparePythonVariableValue(variable.value, variable.type);
         return variable.value;
     }
 
@@ -718,6 +772,7 @@ export class LogicAPI {
                 target: widget
             });
         }
+        variable.value = this._preparePythonVariableValue(variable.value, variable.type);
         return variable.value;
     }
 

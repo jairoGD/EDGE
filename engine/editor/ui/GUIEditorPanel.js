@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=50';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=51';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -13552,6 +13552,87 @@ def update():
         this.showContextMenu(clientX, clientY, items);
     }
 
+    applySelectedWidgetSharedProperties(
+        sourceInterfaceId,
+        sourceWidgetId,
+        targetWidgetRefs,
+        category,
+        mode
+    ) {
+        const categoryLabel = {
+            variables: 'Variables',
+            scripts: 'Scripts',
+            logics: 'Logics'
+        }[category] || 'Properties';
+        const modeLabel = mode === 'replace' ? 'Replace' : 'Copy';
+        const updatedWidgets = this.recordEditorMutation(
+            `GUI: ${modeLabel} Widget ${categoryLabel}`,
+            () => this.editor.applyWidgetSharedPropertiesAcrossInterfaces(
+                sourceInterfaceId,
+                sourceWidgetId,
+                targetWidgetRefs,
+                category,
+                mode
+            )
+        );
+        if (updatedWidgets.length > 0) this.renderAll();
+        return updatedWidgets;
+    }
+
+    clearSelectedWidgetSharedProperties(targetWidgetRefs, category) {
+        const categoryLabel = {
+            variables: 'Variables',
+            scripts: 'Scripts',
+            logics: 'Logics'
+        }[category] || 'Properties';
+        const updatedWidgets = this.recordEditorMutation(
+            `GUI: Clear Widget ${categoryLabel}`,
+            () => this.editor.clearWidgetSharedPropertiesAcrossInterfaces(targetWidgetRefs, category)
+        );
+        if (updatedWidgets.length > 0) this.renderAll();
+        return updatedWidgets;
+    }
+
+    createWidgetSharedPropertyTransferMenuItem(
+        label,
+        category,
+        sourceInterfaceId,
+        sourceWidgetId,
+        targetWidgetRefs
+    ) {
+        const sourceWidget = this.editor.getWidgetById(sourceInterfaceId, sourceWidgetId);
+        const sourceValues = this.editor.getWidgetSharedPropertyValues(sourceWidget, category);
+        const hasTargets = Array.isArray(targetWidgetRefs) && targetWidgetRefs.length > 0;
+        return {
+            label,
+            disabled: !hasTargets,
+            submenu: [
+                {
+                    label: 'Copy',
+                    disabled: !hasTargets || sourceValues.length === 0,
+                    action: () => this.applySelectedWidgetSharedProperties(
+                        sourceInterfaceId,
+                        sourceWidgetId,
+                        targetWidgetRefs,
+                        category,
+                        'copy'
+                    )
+                },
+                {
+                    label: 'Replace',
+                    disabled: !hasTargets,
+                    action: () => this.applySelectedWidgetSharedProperties(
+                        sourceInterfaceId,
+                        sourceWidgetId,
+                        targetWidgetRefs,
+                        category,
+                        'replace'
+                    )
+                }
+            ]
+        };
+    }
+
     showWidgetContextMenu(clientX, clientY, interfaceId, widgetId) {
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
         if (!widget) return;
@@ -13564,6 +13645,11 @@ def update():
                 if (ref.interfaceId === interfaceId && ref.widgetId === widgetId) return false;
                 return this.editor.getWidgetById(ref.interfaceId, ref.widgetId)?.type === widget.type;
             })
+            : [];
+        const sharedPropertyTargetRefs = isSourceSelected
+            ? selectedWidgetRefs.filter((ref) => !(
+                ref.interfaceId === interfaceId && ref.widgetId === widgetId
+            ))
             : [];
         const siblings = this.editor.getWidgets(interfaceId)
             .filter((entry) => (entry.parentId || null) === (widget.parentId || null));
@@ -13582,16 +13668,62 @@ def update():
                     this.copyWidgetToClipboard(interfaceId, widgetId);
                 }
             },
-            ...(isSourceSelected && selectedWidgetRefs.length > 1 ? [{
-                label: 'Copy Appearance',
-                disabled: appearanceTargetRefs.length === 0,
-                action: () => {
-                    const updatedWidgets = this.recordEditorMutation('GUI: Copy Widget Appearance', () => (
-                        this.editor.copyWidgetAppearanceAcrossInterfaces(interfaceId, widgetId, appearanceTargetRefs)
-                    ));
-                    if (updatedWidgets.length > 0) this.renderAll();
-                }
-            }] : []),
+            ...(isSourceSelected && selectedWidgetRefs.length > 1 ? [
+                { type: 'separator' },
+                {
+                    label: 'Copy Appearance',
+                    disabled: appearanceTargetRefs.length === 0,
+                    action: () => {
+                        const updatedWidgets = this.recordEditorMutation('GUI: Copy Widget Appearance', () => (
+                            this.editor.copyWidgetAppearanceAcrossInterfaces(interfaceId, widgetId, appearanceTargetRefs)
+                        ));
+                        if (updatedWidgets.length > 0) this.renderAll();
+                    }
+                },
+                this.createWidgetSharedPropertyTransferMenuItem(
+                    'Variables',
+                    'variables',
+                    interfaceId,
+                    widgetId,
+                    sharedPropertyTargetRefs
+                ),
+                this.createWidgetSharedPropertyTransferMenuItem(
+                    'Scripts',
+                    'scripts',
+                    interfaceId,
+                    widgetId,
+                    sharedPropertyTargetRefs
+                ),
+                this.createWidgetSharedPropertyTransferMenuItem(
+                    'Logics',
+                    'logics',
+                    interfaceId,
+                    widgetId,
+                    sharedPropertyTargetRefs
+                ),
+                {
+                    label: 'Clear',
+                    danger: true,
+                    submenu: [
+                        {
+                            label: 'Variables',
+                            danger: true,
+                            action: () => this.clearSelectedWidgetSharedProperties(selectedWidgetRefs, 'variables')
+                        },
+                        {
+                            label: 'Logics',
+                            danger: true,
+                            action: () => this.clearSelectedWidgetSharedProperties(selectedWidgetRefs, 'logics')
+                        },
+                        {
+                            label: 'Scripts',
+                            danger: true,
+                            action: () => this.clearSelectedWidgetSharedProperties(selectedWidgetRefs, 'scripts')
+                        }
+                    ]
+                },
+                { type: 'separator' }
+            ] : []),
             {
                 label: 'Paste Widget (Ctrl+V)',
                 disabled: !this.canPasteWidgetTemplate(),
@@ -13975,113 +14107,176 @@ def update():
 
     showContextMenu(clientX, clientY, items) {
         this.hideContextMenu();
-        const menu = createElement('div', {
-            position: 'fixed',
-            left: `${clientX}px`,
-            top: `${clientY}px`,
-            minWidth: '180px',
+        const createMenuSurface = (isSubmenu = false) => createElement('div', {
+            position: isSubmenu ? 'absolute' : 'fixed',
+            left: isSubmenu ? 'calc(100% + 4px)' : `${clientX}px`,
+            top: isSubmenu ? '-6px' : `${clientY}px`,
+            minWidth: '190px',
             background: 'var(--editor-input-bg-alt)',
             border: '1px solid #364055',
             borderRadius: '8px',
             boxShadow: '0 16px 36px rgba(0, 0, 0, 0.42)',
             padding: '6px',
-            zIndex: '50000'
+            zIndex: isSubmenu ? '1' : '50000',
+            display: isSubmenu ? 'none' : 'block'
         });
-        items.forEach((item) => {
-            if (item.type === 'separator') {
-                menu.appendChild(createElement('div', {
-                    height: '1px',
-                    background: '#2b3240',
-                    margin: '6px 2px'
-                }));
-                return;
-            }
-            const row = createElement('div', {
-                display: 'flex',
-                alignItems: 'stretch',
-                gap: '6px'
-            });
-            const button = createElement('button', {
-                width: '100%',
-                textAlign: 'left',
-                padding: '8px 10px',
-                border: 'none',
-                borderRadius: '6px',
-                background: 'transparent',
-                color: item.disabled ? '#6c788e' : '#eef2f8',
-                cursor: item.disabled ? 'default' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px'
-            });
-            button.type = 'button';
-            if (item.iconPath) {
-                const icon = createMaskedIcon(item.iconPath, {
-                    size: 14,
-                    color: item.disabled ? 'var(--editor-text-soft)' : 'var(--editor-text)'
+        const menu = createMenuSurface(false);
+
+        const appendMenuItems = (container, menuItems) => {
+            (Array.isArray(menuItems) ? menuItems : []).forEach((item) => {
+                if (item.type === 'separator') {
+                    container.appendChild(createElement('div', {
+                        height: '1px',
+                        background: '#2b3240',
+                        margin: '6px 2px'
+                    }));
+                    return;
+                }
+
+                const submenuItems = Array.isArray(item.submenu) ? item.submenu : [];
+                const hasSubmenu = submenuItems.length > 0;
+                const row = createElement('div', {
+                    display: 'flex',
+                    alignItems: 'stretch',
+                    gap: '6px',
+                    position: 'relative'
                 });
-                icon.style.opacity = item.disabled ? '0.6' : '0.95';
-                icon.style.pointerEvents = 'none';
-                button.appendChild(icon);
-            }
-            button.appendChild(createElement('span', {}, item.label || ''));
-            if (item.iconLabel) {
-                button.title = item.iconLabel;
-            }
-            if (!item.disabled) {
-                button.addEventListener('click', () => {
-                    this.hideContextMenu();
-                    item.action();
-                });
-                button.addEventListener('mouseenter', () => {
-                    button.style.background = '#223049';
-                });
-                button.addEventListener('mouseleave', () => {
-                    button.style.background = 'transparent';
-                });
-            }
-            if (item.secondaryAction && item.secondaryIconPath) {
-                const secondaryButton = createElement('button', {
-                    width: '32px',
-                    minWidth: '32px',
-                    padding: '0',
+                const button = createElement('button', {
+                    width: '100%',
+                    textAlign: 'left',
+                    padding: '8px 10px',
                     border: 'none',
                     borderRadius: '6px',
                     background: 'transparent',
-                    color: item.disabled ? '#6c788e' : '#f3b0b0',
+                    color: item.disabled ? '#6c788e' : (item.danger ? '#f0a8a8' : '#eef2f8'),
                     cursor: item.disabled ? 'default' : 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    flex: '0 0 32px'
+                    gap: '8px'
                 });
-                secondaryButton.type = 'button';
-                const secondaryIcon = createMaskedIcon(item.secondaryIconPath, {
-                    size: 14,
-                    color: item.disabled ? 'var(--editor-text-soft)' : '#f0a8a8'
-                });
-                secondaryIcon.style.opacity = item.disabled ? '0.6' : '0.95';
-                secondaryIcon.style.pointerEvents = 'none';
-                secondaryButton.appendChild(secondaryIcon);
-                secondaryButton.title = item.secondaryIconLabel || '';
+                button.type = 'button';
+                button.setAttribute('role', 'menuitem');
+                if (item.iconPath) {
+                    const icon = createMaskedIcon(item.iconPath, {
+                        size: 14,
+                        color: item.disabled ? 'var(--editor-text-soft)' : 'var(--editor-text)'
+                    });
+                    icon.style.opacity = item.disabled ? '0.6' : '0.95';
+                    icon.style.pointerEvents = 'none';
+                    button.appendChild(icon);
+                }
+                const label = createElement('span', { flex: '1', minWidth: '0' }, item.label || '');
+                button.appendChild(label);
+                if (hasSubmenu) {
+                    button.appendChild(createElement('span', {
+                        marginLeft: 'auto',
+                        color: item.disabled ? '#6c788e' : '#aebbd0',
+                        fontSize: '12px',
+                        pointerEvents: 'none'
+                    }, '\u25B8'));
+                    button.setAttribute('aria-haspopup', 'menu');
+                }
+                if (item.iconLabel) button.title = item.iconLabel;
+
+                let submenu = null;
+                const openSubmenu = () => {
+                    if (!submenu || item.disabled) return;
+                    submenu.style.display = 'block';
+                    submenu.style.left = 'calc(100% + 4px)';
+                    submenu.style.right = 'auto';
+                    submenu.style.top = '-6px';
+                    const rect = submenu.getBoundingClientRect();
+                    if (rect.right > window.innerWidth - 8) {
+                        submenu.style.left = 'auto';
+                        submenu.style.right = 'calc(100% + 4px)';
+                    }
+                    const adjustedRect = submenu.getBoundingClientRect();
+                    if (adjustedRect.bottom > window.innerHeight - 8) {
+                        submenu.style.top = `${-6 - (adjustedRect.bottom - window.innerHeight + 8)}px`;
+                    }
+                    const finalRect = submenu.getBoundingClientRect();
+                    if (finalRect.top < 8) {
+                        submenu.style.top = `${parseFloat(submenu.style.top || '-6') + (8 - finalRect.top)}px`;
+                    }
+                };
+
                 if (!item.disabled) {
-                    secondaryButton.addEventListener('click', async (event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        await item.secondaryAction();
+                    button.addEventListener('click', (event) => {
+                        if (hasSubmenu) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            openSubmenu();
+                            return;
+                        }
+                        this.hideContextMenu();
+                        if (typeof item.action === 'function') item.action();
                     });
-                    secondaryButton.addEventListener('mouseenter', () => {
-                        secondaryButton.style.background = '#4b2731';
+                    button.addEventListener('mouseenter', () => {
+                        button.style.background = item.danger ? '#4b2731' : '#223049';
+                        if (hasSubmenu) openSubmenu();
                     });
-                    secondaryButton.addEventListener('mouseleave', () => {
-                        secondaryButton.style.background = 'transparent';
+                    button.addEventListener('mouseleave', () => {
+                        button.style.background = 'transparent';
                     });
                 }
-                row.appendChild(secondaryButton);
-            }
-            row.appendChild(button);
-            menu.appendChild(row);
-        });
+
+                row.appendChild(button);
+                if (item.secondaryAction && item.secondaryIconPath) {
+                    const secondaryButton = createElement('button', {
+                        width: '32px',
+                        minWidth: '32px',
+                        padding: '0',
+                        border: 'none',
+                        borderRadius: '6px',
+                        background: 'transparent',
+                        color: item.disabled ? '#6c788e' : '#f3b0b0',
+                        cursor: item.disabled ? 'default' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flex: '0 0 32px'
+                    });
+                    secondaryButton.type = 'button';
+                    const secondaryIcon = createMaskedIcon(item.secondaryIconPath, {
+                        size: 14,
+                        color: item.disabled ? 'var(--editor-text-soft)' : '#f0a8a8'
+                    });
+                    secondaryIcon.style.opacity = item.disabled ? '0.6' : '0.95';
+                    secondaryIcon.style.pointerEvents = 'none';
+                    secondaryButton.appendChild(secondaryIcon);
+                    secondaryButton.title = item.secondaryIconLabel || '';
+                    if (!item.disabled) {
+                        secondaryButton.addEventListener('click', async (event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            await item.secondaryAction();
+                        });
+                        secondaryButton.addEventListener('mouseenter', () => {
+                            secondaryButton.style.background = '#4b2731';
+                        });
+                        secondaryButton.addEventListener('mouseleave', () => {
+                            secondaryButton.style.background = 'transparent';
+                        });
+                    }
+                    row.appendChild(secondaryButton);
+                }
+
+                if (hasSubmenu) {
+                    submenu = createMenuSurface(true);
+                    submenu.setAttribute('role', 'menu');
+                    appendMenuItems(submenu, submenuItems);
+                    row.appendChild(submenu);
+                    row.addEventListener('mouseenter', openSubmenu);
+                    row.addEventListener('mouseleave', () => {
+                        submenu.style.display = 'none';
+                    });
+                }
+                container.appendChild(row);
+            });
+        };
+
+        appendMenuItems(menu, items);
+        menu.setAttribute('role', 'menu');
         document.body.appendChild(menu);
         this.contextMenu = menu;
 

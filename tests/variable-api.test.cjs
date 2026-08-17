@@ -19,7 +19,14 @@ class CameraAPI { constructor() {} }
 class SystemAPI { constructor() {} }
 class CharacterAPI { constructor() {} }
 class AnimationAPI { constructor() {} }
-class GuiAPI { constructor() {} }
+class GuiAPI {
+    constructor(logic) { this.logic = logic; }
+    getWidget(ref) {
+        const widget = this.logic.engine.guiManager.getWidget(ref);
+        return this.logic._prepareWidgetVariableAccessors(widget);
+    }
+}
+class InputNodeExecutionService { constructor() {} }
 `;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
 }
@@ -232,6 +239,54 @@ test('logic.globalvar provides cached indexed global-variable access', async () 
     assert.deepEqual(Object.keys(globalvar), ['score', 'speed']);
     assert.equal(logic.globalvar, globalvar);
     assert.equal(logic._globalVariableIndex.get('score'), variables[0]);
+});
+
+test('Python receives configured dictionaries as native Transcrypt dictionaries without copying', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const nested = { enabled: true };
+    const dictionaryValue = { outfit_006: true, nested, entries: [{ id: 7 }] };
+    const variables = [{ name: 'unlockedOutfits', type: 'Dictionary', value: dictionaryValue }];
+    const engine = {
+        input: {},
+        globalLogicHost: { vars: variables },
+        _getCurrentGlobalLogicVariables: () => variables,
+        logicRunner: { _registerVariableValueOwner() {} }
+    };
+    const logic = new LogicAPI(engine);
+    const dict = (value = {}) => {
+        if (value.__class__ === dict) return value;
+        Object.defineProperties(value, {
+            __class__: { value: dict, enumerable: false },
+            py_get: {
+                value(key, fallback = null) {
+                    return this[key] === undefined ? fallback : this[key];
+                },
+                enumerable: false
+            },
+            py_keys: { value() { return Object.keys(this); }, enumerable: false }
+        });
+        return value;
+    };
+    const sharedRuntime = logic._registerPythonRuntime({ dict });
+
+    const prepared = logic.globalvar.unlockedOutfits;
+    assert.equal(sharedRuntime.dict, dict);
+    assert.equal(prepared, dictionaryValue);
+    assert.equal(prepared.py_get('outfit_006', false), true);
+    assert.equal(prepared.py_get('missing', false), false);
+    assert.equal(prepared.nested, nested);
+    assert.equal(prepared.nested.__class__, dict);
+    assert.equal(prepared.entries[0].__class__, dict);
+
+    prepared.outfit_007 = true;
+    assert.equal(variables[0].value.outfit_007, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(prepared)), {
+        outfit_006: true,
+        nested: { enabled: true },
+        entries: [{ id: 7 }],
+        outfit_007: true
+    });
+    assert.equal(logic.globalvar.unlockedOutfits, prepared);
 });
 
 test('Logic API reads and updates variables from any widget reference', async () => {

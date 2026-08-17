@@ -46,7 +46,7 @@ function py_deepcopy(obj) {
 })();
 __edgePythonModules["org.transcrypt.__runtime__.js"] = (() => {
     const {py_copy: _copy} = __edgePythonModules["copy.js"];
-// Transcrypt'ed from Python, 2026-07-27 21:28:42
+// Transcrypt'ed from Python, 2026-08-14 21:56:55
 
 var __name__ = 'org.transcrypt.__runtime__';
 var __envir__ = {};
@@ -2345,8 +2345,8 @@ var input = __terminal__.input;
     return {"__envir__": __envir__, "__nest__": __nest__, "__init__": __init__, "__get__": __get__, "__getcm__": __getcm__, "__getsm__": __getsm__, "py_metatype": py_metatype, "object": object, "__class__": __class__, "__pragma__": __pragma__, "__call__": __call__, "__kwargtrans__": __kwargtrans__, "__super__": __super__, "property": property, "__setproperty__": __setproperty__, "assert": assert, "__mergekwargtrans__": __mergekwargtrans__, "__mergefields__": __mergefields__, "__withblock__": __withblock__, "dir": dir, "setattr": setattr, "getattr": getattr, "hasattr": hasattr, "delattr": delattr, "__in__": __in__, "__specialattrib__": __specialattrib__, "len": len, "__i__": __i__, "__k__": __k__, "__t__": __t__, "float": float, "int": int, "bool": bool, "py_typeof": py_typeof, "issubclass": issubclass, "isinstance": isinstance, "callable": callable, "repr": repr, "chr": chr, "ord": ord, "max": max, "min": min, "bin": bin, "oct": oct, "hex": hex, "abs": abs, "round": round, "__jsUsePyNext__": __jsUsePyNext__, "__pyUseJsNext__": __pyUseJsNext__, "py_iter": py_iter, "py_next": py_next, "__PyIterator__": __PyIterator__, "__JsIterator__": __JsIterator__, "py_reversed": py_reversed, "zip": zip, "range": range, "any": any, "all": all, "sum": sum, "py_enumerate": py_enumerate, "list": list, "tuple": tuple, "set": set, "bytearray": bytearray, "bytes": bytes, "str": str, "dict": dict, "__jsmod__": __jsmod__, "__mod__": __mod__, "__pow__": __pow__, "pow": pow, "__neg__": __neg__, "__matmul__": __matmul__, "__mul__": __mul__, "__truediv__": __truediv__, "__floordiv__": __floordiv__, "__add__": __add__, "__sub__": __sub__, "__lshift__": __lshift__, "__rshift__": __rshift__, "__or__": __or__, "__xor__": __xor__, "__and__": __and__, "__eq__": __eq__, "__ne__": __ne__, "__lt__": __lt__, "__le__": __le__, "__gt__": __gt__, "__ge__": __ge__, "__imatmul__": __imatmul__, "__ipow__": __ipow__, "__ijsmod__": __ijsmod__, "__imod__": __imod__, "__imul__": __imul__, "__idiv__": __idiv__, "__iadd__": __iadd__, "__isub__": __isub__, "__ilshift__": __ilshift__, "__irshift__": __irshift__, "__ior__": __ior__, "__ixor__": __ixor__, "__iand__": __iand__, "__getitem__": __getitem__, "__setitem__": __setitem__, "__getslice__": __getslice__, "__setslice__": __setslice__, "BaseException": BaseException, "Exception": Exception, "IterableError": IterableError, "StopIteration": StopIteration, "ValueError": ValueError, "KeyError": KeyError, "AssertionError": AssertionError, "NotImplementedError": NotImplementedError, "IndexError": IndexError, "AttributeError": AttributeError, "py_TypeError": py_TypeError, "Warning": Warning, "UserWarning": UserWarning, "DeprecationWarning": DeprecationWarning, "RuntimeWarning": RuntimeWarning, "_sort": _sort, "sorted": sorted, "__sort__": __sort__, "map": map, "filter": filter, "divmod": divmod, "__Terminal__": __Terminal__, "__terminal__": __terminal__, "print": print, "input": input};
 })();
 __edgePythonModules["testePython.js"] = (() => {
-    const {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} = __edgePythonModules["org.transcrypt.__runtime__.js"];
-// Transcrypt'ed from Python, 2026-07-27 21:28:42
+    const {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} = __edgePythonModules["org.transcrypt.__runtime__.js"];
+// Transcrypt'ed from Python, 2026-08-14 21:56:55
 
 var __name__ = '__main__';
 var player = logic.getObjectByTag ('Player');
@@ -2358,25 +2358,4 @@ var update = function () {
 };
     return {"player": player, "start": start, "update": update};
 })();
-const __edgeScriptObject = __edgePythonModules["org.transcrypt.__runtime__.js"].object;
-if (__edgeScriptObject && gameObject) {
-    const __edgeObjectKeys = new Set();
-    let __edgeObjectCursor = gameObject;
-    while (__edgeObjectCursor && __edgeObjectCursor !== Object.prototype) {
-        Object.getOwnPropertyNames(__edgeObjectCursor).forEach((key) => __edgeObjectKeys.add(key));
-        __edgeObjectCursor = Object.getPrototypeOf(__edgeObjectCursor);
-    }
-    __edgeObjectKeys.forEach((key) => {
-        if (!key || key === 'constructor' || key.startsWith('_')) return;
-        Object.defineProperty(__edgeScriptObject, key, {
-            configurable: true,
-            enumerable: true,
-            get() {
-                const value = gameObject[key];
-                return typeof value === 'function' ? value.bind(gameObject) : value;
-            },
-            set(value) { gameObject[key] = value; }
-        });
-    });
-}
 return __edgePythonModules["testePython.js"];

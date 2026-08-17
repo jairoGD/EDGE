@@ -22,7 +22,7 @@ import { SpotLight } from './SpotLight.js?v=114';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=34';
+import { LogicAPI } from './api/LogicAPI.js?v=35';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -16595,7 +16595,7 @@ export class Engine {
                 'call',
                 ...helperNames,
                 'globalThis',
-                String(source || '')
+                this._prepareCompiledPythonSource(source)
             );
             const module = factory(
                 this.logic,
@@ -16613,6 +16613,27 @@ export class Engine {
             console.error(`[EDGE Error] Compiled Python script error in ${script.path}:`, error);
             return null;
         }
+    }
+
+    _prepareCompiledPythonSource(source) {
+        const compiledSource = String(source || '');
+        const runtimeKey = '__edgePythonModules["org.transcrypt.__runtime__.js"]';
+        const runtimeStart = compiledSource.indexOf(runtimeKey);
+        if (runtimeStart < 0) return compiledSource;
+
+        const runtimeTail = compiledSource.slice(runtimeStart);
+        const runtimeBoundary = /\r?\n\}\)\(\);\r?\n(?=__edgePythonModules\["[^"]+"\]\s*=)/.exec(runtimeTail);
+        if (!runtimeBoundary) return compiledSource;
+        const bridgeStart = runtimeStart + runtimeBoundary.index + runtimeBoundary[0].length;
+
+        const bridge = [
+            '',
+            `if (logic && typeof logic._registerPythonRuntime === 'function') {`,
+            `    ${runtimeKey} = logic._registerPythonRuntime(${runtimeKey});`,
+            '}',
+            ''
+        ].join('\n');
+        return compiledSource.slice(0, bridgeStart) + bridge + compiledSource.slice(bridgeStart);
     }
 
     _createGlobalLogicHost() {

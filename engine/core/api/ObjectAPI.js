@@ -1129,6 +1129,9 @@ export class ObjectAPI {
                 target
             });
         }
+        if (this.engine?.logic && typeof this.engine.logic._preparePythonVariableValue === 'function') {
+            variable.value = this.engine.logic._preparePythonVariableValue(variable.value, variable.type);
+        }
         return variable.value;
     }
 

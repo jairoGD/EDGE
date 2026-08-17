@@ -5,39 +5,38 @@
  * and basic JavaScript IntelliSense. It does not change runtime behavior.
  */
 
-/** Animation transition policy: `Smooth`, `Responsive`, or `Instant`. */
+/** Animation transition policy. `Instant` cuts the previous Replace action and ignores incoming blend-in. */
 type EdgeActionInterruptMode = 'Smooth' | 'Responsive' | 'Instant';
 
 /** Animation layer policy: `Replace`, `Overlay`, or `Additive`. */
 type EdgeActionPlaybackMode = 'Replace' | 'Overlay' | 'Additive';
 
+/** Common case-insensitive names accepted by the raw keyboard helpers. Custom `KeyboardEvent.key` values are also accepted. */
+type EdgeKeyboardKey =
+  | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M'
+  | 'N' | 'O' | 'P' | 'Q' | 'R' | 'S' | 'T' | 'U' | 'V' | 'W' | 'X' | 'Y' | 'Z'
+  | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
+  | 'Space' | 'Enter' | 'Tab' | 'Escape' | 'Backspace' | 'Delete' | 'Insert'
+  | 'Home' | 'End' | 'PageUp' | 'PageDown'
+  | 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
+  | 'Shift' | 'Control' | 'Alt' | 'AltGraph' | 'Meta'
+  | 'CapsLock' | 'NumLock' | 'ScrollLock' | 'Pause' | 'PrintScreen' | 'ContextMenu'
+  | 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'F8' | 'F9' | 'F10' | 'F11' | 'F12'
+  | 'F13' | 'F14' | 'F15' | 'F16' | 'F17' | 'F18' | 'F19' | 'F20' | 'F21' | 'F22' | 'F23' | 'F24';
+
 /** States emitted by GUI widgets and accepted by GUI event polling methods. */
 type EdgeGUIEventState =
-  | 'click' | 'hold' | 'released' | 'focus' | 'blur' | 'input' | 'change'
+  | 'click' | 'hold' | 'released' | 'over' | 'focus' | 'blur' | 'input' | 'change'
   | 'submit' | 'cancel' | 'focus-changed' | 'navigate' | 'widget-created' | 'widget-destroyed';
 
 /** Standard visual state names accepted by `gui.setWidgetStyleState()`. */
 type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 
-/**
- * Numeric channels accepted by `gui.getWidgetValue()` and `gui.setWidgetValue()`.
- *
- * - `position x`, `position y`: local GUI-pixel offsets relative to the widget anchor and parent.
- * - `width`, `height`: local GUI-pixel size, clamped to at least `1`.
- * - `rotation`: clockwise rotation in degrees.
- * - `scale x`, `scale y`: local scale, clamped to at least `0.01`.
- * - `opacity`: normalized `0..1`.
- * - `pivot x`, `pivot y`: normalized `0..1`.
- * - `value`: slider/progress value, clamped to the widget's configured minimum and maximum.
- * - `active tab`: zero-based tab index.
- * - `active option`: zero-based dropdown index; `-1` means no option.
- */
-type EdgeWidgetNumericValueType =
-  | 'position x' | 'position y' | 'width' | 'height' | 'rotation' | 'scale x' | 'scale y'
-  | 'opacity' | 'pivot x' | 'pivot y' | 'value' | 'active tab' | 'active option';
-
-/** All named channels accepted by `gui.getWidgetValue()` and `gui.setWidgetValue()`. */
-type EdgeWidgetValueType = EdgeWidgetNumericValueType | 'text' | 'checked';
+/** Widget kinds created by the GUI Editor and returned by GUI enumeration methods. */
+type EdgeWidgetType =
+  | 'button' | 'label' | 'panel' | 'sprite' | 'mask'
+  | 'grid-layout' | 'virtual-grid-layout'
+  | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'dropdown';
 
 /** Stable color fields accepted by `gui.setWidgetColor()`. Colors use CSS strings such as `#ff8800` or `rgba(...)`. */
 type EdgeWidgetColorField =
@@ -242,7 +241,7 @@ interface EdgeMeshView {
   toJSON(): EdgeMeshInfo | null;
 }
 
-/** Name/index-addressable collection returned by `object.meshes`. */
+/** Name/index-addressable collection returned by `self.meshes`. */
 interface EdgeMeshCollection extends Iterable<EdgeMeshView> {
   readonly length: number;
   readonly names: string[];
@@ -281,20 +280,20 @@ declare global {
    */
   const gui: GuiAPI;
 
-  /** The object that owns the current script. Global scripts use a virtual global host object. */
-  const gameObject: EdgeGameObject;
+  /** The object or widget that owns the current script. Global scripts use a virtual global host object. */
+  const self: EdgeGameObject;
 
-  /** Alias of gameObject. Prefer gameObject or getSelf() when DOM typings redefine the name `self`. */
-  const owner: EdgeGameObject;
-
-  /** Input manager exposed to scripts. */
-  const Input: EdgeInputAPI;
+  /** Input manager exposed to scripts. Use mapped actions or the documented raw keyboard/mouse state. */
+  const input: EdgeInputAPI;
 
   /** Time manager exposed to scripts. */
   const Time: EdgeTimeAPI;
 
   /** Persistent per-script state object. Use it for values that should survive between frames. */
   const State: Record<string, any>;
+
+  /** Native state machine isolated to the current script attachment. */
+  const state: EdgeStateMachineAPI;
 
   /** Delta time for the current frame, in seconds. */
   const deltaTime: number;
@@ -360,15 +359,22 @@ declare global {
   function lerp(start: EdgeVector3, end: EdgeVector3, amount: number): EdgeVector3;
 
   /**
-   * Returns true only once for a key until resetDoOnce() is called.
-   * Useful inside update() for one-shot code.
+   * Returns true once at the beginning of each continuous pulse.
+   * Calling it every frame keeps the key closed. If one or more engine frames pass
+   * without that key being called, the next call starts a new pulse and returns true.
+   * This is based on logical frames, not elapsed time, so FPS changes do not affect it.
+   *
+   * @example
+   * if (input.down("Interact") && doOnce("interact")) {
+   *   console.log("Runs once per key hold");
+   * }
    */
   function DoOnce(key?: string | number, options?: EdgeDoOnceOptions): boolean;
 
-  /** Lowercase alias for DoOnce(). ex: if (DoOnce("intro")){console.log("runs once");}*/
+  /** Lowercase alias for DoOnce(). */
   function doOnce(key?: string | number, options?: EdgeDoOnceOptions): boolean;
 
-  /** Resets a DoOnce key. */
+  /** Immediately rearms one key, or every key when omitted. */
   function resetDoOnce(key?: string | number): boolean;
 
   /**
@@ -426,11 +432,22 @@ declare global {
   function onMessage(message: EdgeLogicMessage): void;
 }
 
+/** Direct indexed access to typed Game Controller global variables. */
+interface EdgeGlobalVariableMap {
+  [variableName: string]: any;
+}
+
 interface LogicAPI {
   /** GUI namespace. Prefer `gui` in scripts; this property exists for code that needs an explicit reference. */
   readonly gui: GuiAPI;
-  /** Raw input API. Same object as the global Input. */
-  Input: EdgeInputAPI;
+  /** Input API. Same object as the global `input`. */
+  readonly input: EdgeInputAPI;
+  /**
+   * Fast indexed access to Game Controller global variables. Assignments preserve existing types;
+   * assigning a missing name creates an Auto-typed runtime variable.
+   * @example logic.globalvar['score'] += 1;
+   */
+  readonly globalvar: EdgeGlobalVariableMap;
 
   /** Audio API. */
   Audio: EdgeAudioAPI;
@@ -476,7 +493,11 @@ interface LogicAPI {
   /** Explicit alias for getOwner(), useful inside directly selected script functions. */
   getSelf(): EdgeGameObject | null;
 
-  /** Returns the currently active scene camera object, or null. */
+  /**
+   * Returns the currently active scene camera object, or null.
+   * @example
+   * const camera = logic.getActiveCamera();
+   */
   getActiveCamera(): EdgeGameObject | null;
 
   /** Finds one object by name, uuid, or object reference. */
@@ -485,19 +506,31 @@ interface LogicAPI {
   /** Returns all game objects in the current scene. */
   getObjects(): EdgeGameObject[];
 
-  /** Returns the first object with the given tag. */
+  /**
+   * Returns the first object with the given tag.
+   * @example
+   * const player = logic.getObjectByTag('player');
+   */
   getObjectByTag(tag: string): EdgeGameObject | null;
 
   /** Returns all objects with the given tag. */
   getObjectsByTag(tag: string): EdgeGameObject[];
 
-  /** Returns a Game Controller variable value, or fallback when it does not exist. */
+  /**
+   * Returns a Game Controller variable value, or fallback when it does not exist.
+   * @example
+   * const score = logic.getGlobalVariable('score', 0);
+   */
   getGlobalVariable(variableName: string, fallback?: any): any;
 
   /** Creates a runtime global variable. Omit variableType or use `Auto` to infer it from initialValue. */
   createGlobalVariable(variableName: string, initialValue?: any, variableType?: EdgeVariableType | 'Auto', options?: EdgeGlobalVariableOptions): boolean;
 
-  /** Updates an existing Game Controller variable, preserving its configured type. */
+  /**
+   * Updates an existing Game Controller variable, preserving its configured type.
+   * @example
+   * logic.setGlobalVariable('score', score + 10);
+   */
   setGlobalVariable(variableName: string, value: any): boolean;
 
   /** Returns true when the Game Controller defines the variable. */
@@ -597,7 +630,11 @@ interface LogicAPI {
   /** Returns all children. */
   getChildList(target: EdgeTargetRef): EdgeGameObject[];
 
-  /** Returns the distance between two objects or positions. */
+  /**
+   * Returns the distance between two objects or positions. Set is2D to true to ignore height.
+   * @example
+   * const distance = logic.getDistance(player, enemy);
+   */
   getDistance(a: EdgeTargetRef | EdgeVector3, b: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
 
   /** Returns an angle from one target to another. */
@@ -648,11 +685,15 @@ interface LogicAPI {
    * Plays a sound from the project's `sounds` folder.
    * Do not include `sounds/` in the recommended asset path.
    * @example
-   * logic.playSound('voice/fellatio1.mp3', null, { spatial: false, loop: true });
+   * logic.playSound('voice/attack.mp3', null, { spatial: false, loop: true });
    */
   playSound(soundPath: string, origin?: EdgeTargetRef | EdgeVector3 | null, options?: EdgeSoundOptions): any;
 
-  /** Spawns a prefab. */
+  /**
+   * Spawns a prefab from the project.
+   * @example
+   * const enemy = await logic.spawnPrefab('prefabs/enemy.prefab', { position: { x: 0, y: 0, z: 5 } });
+   */
   spawnPrefab(prefabPath: string, options?: EdgeSpawnPrefabOptions): EdgeGameObject | Promise<EdgeGameObject | null> | null;
 
   /** Saves the current game state. */
@@ -669,13 +710,54 @@ interface LogicAPI {
   /** Character ground check. */
   isGround(target: EdgeTargetRef, distance?: number): boolean;
 
-  /** Runs a third person camera controller. */
-  thirdPersonCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgeThirdPersonCameraOptions): any;
+  /**
+   * Runs the configurable player camera controller.
+   * `startAngle` uses degrees and is applied when the controller initializes or this value changes.
+   * @example logic.playerCamera('Main Camera', self, { startAngle: [-15, 180, 0] });
+   */
+  playerCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgePlayerCameraOptions): any;
+
+  /**
+   * Applies Mouse Look continuously to the root target. Only the root's local rotation is
+   * modified; a parented camera merely inherits the resulting world transform.
+   * @example logic.mouseLook(self, { startAngle: [-15, 180, 0], mouseSensitivity: 0.002 });
+   */
+  mouseLook(root: EdgeTargetRef, options?: EdgeMouseLookOptions): EdgeMouseLookResult | null;
 
   // GUI widgets and interfaces
 
+  /** Gets one GUI interface by id, name, or interface reference. */
+  getInterface(ref: EdgeInterfaceRef): EdgeGUIInterface | null;
+  /** Lists GUI interfaces. Returned references can be passed directly to interface methods. */
+  getInterfaceList(options?: EdgeInterfaceListOptions): EdgeGUIInterface[];
+  /** Counts GUI interfaces, optionally filtering by visibility. */
+  getInterfaceCount(options?: EdgeInterfaceListOptions): number;
+  /** Returns whether an interface currently participates in rendering. */
+  isInterfaceVisible(ref: EdgeInterfaceRef): boolean;
+  /** Shows or hides one interface without changing the visibility of the others. */
+  setInterfaceVisible(ref: EdgeInterfaceRef, visible: boolean): boolean;
   /** Gets a GUI widget by id, name, or widget reference. */
   getWidget(ref: EdgeWidgetRef): EdgeWidget | null;
+  /**
+   * Plays a .action on a widget. The arguments match EdgeGameObject.playAction().
+   * @example
+   * gui.playAction('score3', 'scoreAction', 1, true, 'Instant');
+   */
+  playAction(ref: EdgeWidgetRef, actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): boolean;
+  /** Lists widgets in one interface, or every interface when interfaceRef is omitted. */
+  getWidgetList(interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): EdgeWidget[];
+  /** Counts widgets using the same filters as getWidgetList(). */
+  getWidgetCount(interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): number;
+  /** Gets a zero-based widget from one interface. */
+  getWidgetByIndex(interfaceRef: EdgeInterfaceRef, index: number, options?: EdgeWidgetListOptions): EdgeWidget | null;
+  /** Gets a widget by id, logicName, or name within one interface. */
+  getWidgetByName(interfaceRef: EdgeInterfaceRef, name: string, options?: EdgeWidgetListOptions): EdgeWidget | null;
+  /** Lists widgets of an exact GUI Editor type. */
+  getWidgetsByType(type: EdgeWidgetType, interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): EdgeWidget[];
+  /** Returns the exact GUI Editor widget type, or an empty string when missing. */
+  getWidgetType(ref: EdgeWidgetRef): EdgeWidgetType | '';
+  /** Tests the exact GUI Editor widget type. */
+  isWidgetType(ref: EdgeWidgetRef, type: EdgeWidgetType): boolean;
   /** Returns an Inspector variable from a widget, or fallback when it does not exist. */
   getWidgetVariable(ref: EdgeWidgetRef, variableName: string, fallback?: any): any;
   /** Updates an existing widget Inspector variable while preserving its configured type. */
@@ -726,7 +808,7 @@ interface LogicAPI {
   /**
    * Stores cloned runtime metadata on a widget.
    * This does not change position, size, text, colors, or any visual property.
-   * Use `setWidgetValue()`, `setWidgetText()`, or `setWidgetColor()` for visible changes.
+   * Assign properties on `gui.getWidget(ref)` or use `setWidgetColor()` for visible changes.
    */
   setWidgetData(ref: EdgeWidgetRef, key: string, value: any): boolean;
   /** Reads metadata previously stored by `setWidgetData()`. */
@@ -740,15 +822,24 @@ interface LogicAPI {
   bindWidgetField(ref: EdgeWidgetRef, sourceKey: string, targetField: EdgeWidgetDataTargetField): boolean;
   /**
    * Applies fields immediately, or follows bindings created with `bindWidgetField()`.
-   * This is intended for content/state data; use `setWidgetValue()` for position and size.
+   * This is intended for content/state data; assign `widget.position` or `widget.size` for layout.
    */
   applyDataToWidget(ref: EdgeWidgetRef, data: EdgeWidgetDataPatch): boolean;
+  /** Reads any appearance value. Dotted paths such as `buttonStates.over.backgroundColor` are supported. */
+  getWidgetAppearance(ref: EdgeWidgetRef, propertyPath: string, fallback?: any): any;
+  /** Updates any appearance value and refreshes the rendered widget immediately. */
+  setWidgetAppearance(ref: EdgeWidgetRef, propertyPath: string, value: any): boolean;
+  /** Returns a live, indexable Texture Layer collection for one color/appearance field. */
+  getWidgetTextureLayers(ref: EdgeWidgetRef, propertyPath?: string): EdgeWidgetTextureLayerCollection;
+  setWidgetTextureLayers(ref: EdgeWidgetRef, propertyPath: string, layers: Record<string, any>[]): boolean;
+  getWidgetTextureLayerProperty(ref: EdgeWidgetRef, propertyPath: string, layerIndex: number, propertyName: string, fallback?: any): any;
+  setWidgetTextureLayerProperty(ref: EdgeWidgetRef, propertyPath: string, layerIndex: number, propertyName: string, value: any): boolean;
+  addWidgetTextureLayer(ref: EdgeWidgetRef, propertyPath: string, layer?: Record<string, any>): EdgeWidgetTextureLayer | null;
+  removeWidgetTextureLayer(ref: EdgeWidgetRef, propertyPath: string, layerIndex?: number): boolean;
   /** Selects a runtime visual state: `normal`, `over`, `click`, `idle`, `on`, or `off`. */
   setWidgetStyleState(ref: EdgeWidgetRef, state: EdgeWidgetStyleState): boolean;
   /** Changes a supported color field using a CSS color string. */
   setWidgetColor(ref: EdgeWidgetRef, field: EdgeWidgetColorField, color: string): boolean;
-  /** Sets normalized opacity in the `0..1` range. */
-  setWidgetOpacity(ref: EdgeWidgetRef, opacity: number): boolean;
   setSpriteWidgetTint(ref: EdgeWidgetRef, color: EdgeColor): any;
   setWidgetClass(ref: EdgeWidgetRef, className: string): any;
   /** Animates position, opacity, and/or scale from their current values. */
@@ -761,9 +852,13 @@ interface LogicAPI {
   setFocusScope(ref?: EdgeWidgetRef | null): any;
   getFocusScope(): EdgeWidget | null;
   isWidgetFocused(ref: EdgeWidgetRef): boolean;
-  /** Returns true during the script frame in which the widget emitted the requested state. */
+  /** Returns true during the requested event frame. The `over` state remains true while the cursor is over the widget. */
   widgetEvent(ref: EdgeWidgetRef, state?: EdgeGUIEventState): boolean;
-  /** Returns true during the script frame in which the widget emitted `state` (default: `click`). */
+  /**
+   * Polls `click`, `hold`, `released`, or `over` (default: `click`). `over` is continuous while hovered.
+   * @example
+   * if (gui.widgetClicked('btn_attack', 'click')) self.playAction('Player/attack', 1, false, 'Instant');
+   */
   widgetClicked(ref: EdgeWidgetRef, state?: EdgeGUIEventState): boolean;
   /** Returns true during the script frame in which the widget was released. */
   widgetReleased(ref: EdgeWidgetRef): boolean;
@@ -784,34 +879,6 @@ interface LogicAPI {
   popUiContext(expectedName?: string): any;
   getActiveUiContext(): string;
   lockWidgetGroup(ref?: EdgeWidgetRef | null): any;
-  setWidgetText(ref: EdgeWidgetRef, text: string): boolean;
-  getWidgetText(ref: EdgeWidgetRef): string;
-  /** Reads widget text. */
-  getWidgetValue(ref: EdgeWidgetRef, valueType: 'text'): string;
-  /** Reads switch state as `1` or `0`. */
-  getWidgetValue(ref: EdgeWidgetRef, valueType: 'checked'): number;
-  /** Reads a numeric layout, transform, range, tab, or dropdown channel. */
-  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetNumericValueType): number;
-  /** Reads a channel when its exact literal is only known at runtime. */
-  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType): string | number;
-  /** Sets widget text. */
-  setWidgetValue(ref: EdgeWidgetRef, valueType: 'text', value: string): boolean;
-  /** Sets switch state. Values greater than `0.5`, including `true`, are checked. */
-  setWidgetValue(ref: EdgeWidgetRef, valueType: 'checked', value: boolean | number): boolean;
-  /** Sets one numeric widget channel. Position and size are local to the widget's anchor and parent. */
-  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetNumericValueType, value: number): boolean;
-  /** Sets a channel when its exact literal is only known at runtime. */
-  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: string | number | boolean): boolean;
-  /** Shows or hides the widget and its rendered content. */
-  setWidgetVisible(ref: EdgeWidgetRef, visible: boolean): boolean;
-  /** Enables or disables the widget state. Disabled widgets do not emit normal interaction events. */
-  setWidgetEnabled(ref: EdgeWidgetRef, enabled: boolean): boolean;
-  /** Enables or disables pointer/focus interaction without necessarily changing its visual style. */
-  setWidgetInteractive(ref: EdgeWidgetRef, interactive: boolean): boolean;
-  /** Returns the checked state of a switch widget. */
-  getSwitchWidgetValue(ref: EdgeWidgetRef): boolean;
-  /** Sets the checked state of a switch widget. */
-  setSwitchWidgetValue(ref: EdgeWidgetRef, checked: boolean): boolean;
   /** Returns slider position normalized to `0..1`, independent of its configured range. */
   getSliderWidgetPercent(ref: EdgeWidgetRef): number;
   /** Sets slider position from normalized `0..1`. */
@@ -839,13 +906,13 @@ interface LogicAPI {
   setProgressBarWidgetMax(ref: EdgeWidgetRef, maxValue: number): boolean;
 
   /** Replaces the active GUI interface. */
-  setInterface(ref: string): any;
+  setInterface(ref: EdgeInterfaceRef): any;
 
   /** Adds an interface on top of the current GUI stack. */
-  addInterface(ref: string): any;
+  addInterface(ref: EdgeInterfaceRef): any;
 
   /** Removes an interface from the GUI stack. */
-  removeInterface(ref: string): any;
+  removeInterface(ref: EdgeInterfaceRef): any;
 
   /** Shows or hides the mouse cursor. */
   setCursorVisible(visible: boolean): any;
@@ -866,18 +933,21 @@ interface LogicAPI {
  * object APIs from `logic`.
  */
 type GuiAPI = Pick<LogicAPI,
-  | 'getWidget' | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
+  | 'getInterface' | 'getInterfaceList' | 'getInterfaceCount' | 'isInterfaceVisible' | 'setInterfaceVisible'
+  | 'getWidget' | 'getWidgetList' | 'getWidgetCount' | 'getWidgetByIndex' | 'getWidgetByName' | 'getWidgetsByType' | 'getWidgetType' | 'isWidgetType' | 'playAction'
+  | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
   | 'createWidget' | 'createWidgetFromTemplate' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
   | 'setVirtualGridItemCount' | 'setVirtualGridStartIndex' | 'setVirtualGridInteractive' | 'scrollVirtualGrid' | 'getVirtualGridVisibleRange' | 'getVirtualGridSlotRect' | 'getVirtualGridItemRect' | 'refreshWidgetLayout'
-  | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget' | 'setWidgetStyleState' | 'setWidgetColor' | 'setWidgetOpacity' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
+  | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget'
+  | 'getWidgetAppearance' | 'setWidgetAppearance' | 'getWidgetTextureLayers' | 'setWidgetTextureLayers' | 'getWidgetTextureLayerProperty' | 'setWidgetTextureLayerProperty' | 'addWidgetTextureLayer' | 'removeWidgetTextureLayer'
+  | 'setWidgetStyleState' | 'setWidgetColor' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
   | 'setFocusedWidget' | 'getFocusedWidget' | 'clearGuiFocus' | 'setDefaultFocus' | 'setFocusNavigation' | 'setFocusScope' | 'getFocusScope' | 'isWidgetFocused' | 'getFocusNeighbor' | 'moveGuiFocus' | 'activateFocusedWidget'
   | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
-  | 'setWidgetText' | 'getWidgetText' | 'getWidgetValue' | 'setWidgetValue' | 'setWidgetVisible' | 'setWidgetEnabled' | 'setWidgetInteractive'
-  | 'getSwitchWidgetValue' | 'setSwitchWidgetValue' | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
+  | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
   | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
   | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
   | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
@@ -1039,8 +1109,7 @@ interface EdgeCharacterAPI {
   jump(target: EdgeTargetRef, jumpForce?: number, maxJumps?: number): any;
   controller(target: EdgeTargetRef, options?: EdgeCharacterControllerOptions): any;
   characterController(target: EdgeTargetRef, options?: EdgeCharacterControllerOptions): any;
-  thirdPersonCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgeThirdPersonCameraOptions): any;
-  thirdPerson(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgeThirdPersonCameraOptions): any;
+  playerCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgePlayerCameraOptions): any;
 }
 
 interface EdgeAnimationAPI {
@@ -1052,14 +1121,20 @@ interface EdgeAnimationAPI {
 }
 
 interface EdgeInputAPI {
-  /** True while an action/key is held down. */
-  down(name: string): boolean;
+  /**
+   * True while an Input Mapping action is held. This expects an action name, not a physical key.
+   * @example if (input.down('Fire')) { ... }
+   */
+  down(actionName: string): boolean;
 
-  /** True on the frame an action/key is pressed. */
-  pressed(name: string): boolean;
+  /**
+   * True only during the frame an Input Mapping action starts. This expects an action name.
+   * @example if (input.pressed('Jump')) self.jump();
+   */
+  pressed(actionName: string): boolean;
 
-  /** True on the frame an action/key is released. */
-  released(name: string): boolean;
+  /** True only during the frame an Input Mapping action is released. This expects an action name. */
+  released(actionName: string): boolean;
 
   /** True while any input is held down. */
   anyDown(): boolean;
@@ -1070,26 +1145,60 @@ interface EdgeInputAPI {
   /** True on the frame any input is released. */
   anyReleased(): boolean;
 
-  /** Reads a named axis from Input Mapping. */
+  /** Reads a named axis from Input Mapping and returns a value from -1 to 1. */
   axis(name: string): number;
 
-  /** Reads a named 2D axis from Input Mapping. */
+  /** Reads a named 2D axis from Input Mapping. Example: `const move = input.axis2('Move');`. */
   axis2(name: string): EdgeVector2;
+
+  /** True while one physical keyboard key is held. Unlike `down()`, this does not use Input Mapping. */
+  keyboardDown(key: EdgeKeyboardKey | (string & {})): boolean;
+
+  /** True only on the frame a physical key is pressed. Unlike `pressed()`, this does not use Input Mapping. */
+  keyboardPressed(key: EdgeKeyboardKey | (string & {})): boolean;
+
+  /** True only on the frame a physical key is released. Unlike `released()`, this does not use Input Mapping. */
+  keyboardReleased(key: EdgeKeyboardKey | (string & {})): boolean;
+
+  /** True while a raw mouse button is held: 0 left, 1 middle, 2 right. */
+  mouseDown(button?: number): boolean;
+
+  /** True only on the frame a raw mouse button is pressed: 0 left, 1 middle, 2 right. */
+  mousePressed(button?: number): boolean;
+
+  /** True only on the frame a raw mouse button is released: 0 left, 1 middle, 2 right. */
+  mouseReleased(button?: number): boolean;
 
   /** Requests pointer lock when supported. */
   requestPointerLock?(): void;
 
-  /** Current mouse data. */
-  mouse: {
-    x: number;
-    y: number;
-    deltaX?: number;
-    deltaY?: number;
-    left?: boolean;
-    middle?: boolean;
-    right?: boolean;
-    [key: string]: any;
-  };
+  /** Raw key state. Prefer keyboardDown/keyboardPressed/keyboardReleased unless direct collection access is required. */
+  readonly keys: ReadonlyMap<string, boolean>;
+  readonly keysPressed: ReadonlySet<string>;
+  readonly keysReleased: ReadonlySet<string>;
+
+  /** Current raw mouse state. Frame-based fields reset after every engine update. */
+  readonly mouse: EdgeMouseState;
+}
+
+interface EdgeMouseState {
+  /** Canvas-relative cursor position in pixels. */
+  x: number;
+  y: number;
+  /** Mouse movement accumulated during the current frame; resets to zero after the frame. */
+  readonly dx: number;
+  readonly dy: number;
+  /** Native wheel delta accumulated during the current frame: negative is up, positive is down. */
+  readonly wheel: number;
+  /** True only during a frame that received upward/downward wheel movement. */
+  readonly wheelUp: boolean;
+  readonly wheelDown: boolean;
+  /** True while the game canvas owns pointer lock. */
+  readonly locked: boolean;
+  /** Raw button state collections. Button numbers: 0 left, 1 middle, 2 right. */
+  readonly buttons: ReadonlyMap<number, boolean>;
+  readonly buttonsPressed: ReadonlySet<number>;
+  readonly buttonsReleased: ReadonlySet<number>;
 }
 
 interface EdgeTimeAPI {
@@ -1103,10 +1212,43 @@ interface EdgeTimeAPI {
   scale?: number;
 }
 
+interface EdgeStateMachineAPI {
+  /** True after `start()` and before `stop()`. */
+  readonly active: boolean;
+  /** Current state name without the `state_` prefix. */
+  readonly current: string | null;
+  /** Previous state name, or null before the first transition. */
+  readonly previous: string | null;
+  /** Seconds spent in the current state. */
+  readonly elapsed: number;
+  /** Number of completed executions of the current state. */
+  readonly frames: number;
+
+  /** Activates the machine and selects `state_<initialState>`. */
+  start(initialState: string): boolean;
+  /** Stops execution without deleting the current state name. */
+  stop(): boolean;
+  /** Queues a transition after the current state function finishes. */
+  change(nextState: string): boolean;
+  /** Executes the current `state_<name>` function once. Call from `update()`. */
+  run(): boolean;
+  /** True only during the first execution after entering the current state. */
+  entered(): boolean;
+  /** Tests the current state name. */
+  isCurrent(stateName: string): boolean;
+  /** Tests whether `state_<stateName>` exists in this script. */
+  has(stateName: string): boolean;
+  /** Lists every detected `state_...` function in this script. */
+  available(): string[];
+}
+
 interface EdgeGameObject {
+  /** Inspector variables support direct indexed access: `self['Health'] += 1` or `logic.getObject('Player')['Health'] = 100`. */
+  [variableName: string]: any;
   uuid?: string;
   name?: string;
   type?: string;
+  /** Enables or disables runtime processing, physics, scripts, and rendering. */
   enabled?: boolean;
   invisible?: boolean;
   runtimeInvisible?: boolean;
@@ -1118,12 +1260,12 @@ interface EdgeGameObject {
   body?: any;
   /** Internal Three.js root. Loaded mesh names are also exposed as read-only bracket shortcuts. */
   mesh?: any;
-  /** Canonical live mesh collection: `object.meshes['Body']`. */
+  /** Canonical live mesh collection: `self.meshes['Body']`. */
   readonly meshes: EdgeMeshCollection | null;
   readonly meshCount: number;
   readonly meshNames: string[];
-  /** Effective whole-object visibility, including enabled/invisible runtime flags. */
-  readonly visible: boolean;
+  /** Effective whole-object visibility. Assign directly to show or hide this object. */
+  visible: boolean;
   /** True after the object has been removed from the engine. */
   readonly invalid: boolean;
   /** Flat read-only snapshot of all descendants. */
@@ -1132,7 +1274,15 @@ interface EdgeGameObject {
   rotation?: EdgeVector3;
   scale?: EdgeVector3;
   physicsType?: 'NONE' | 'STATIC' | 'DYNAMIC' | 'KINEMATIC' | 'CHARACTER' | string;
-  move(x: number, y: number, z: number, isGlobal?: boolean): boolean;
+  /**
+   * Applies direct transform movement in units per second, multiplied by `Time.deltaTime`.
+   * This does not apply force, velocity, or collision-resolved physics movement.
+   * Use `setVelocity()` or `applyForce()` when physics should drive the object.
+   * @param isGlobal `true` for world axes; `false` for the object's local axes.
+   * @example
+   * self.applyMovement(0, 0, -4, false);
+   */
+  applyMovement(x: number, y: number, z: number, isGlobal?: boolean): boolean;
   rotate(x: number, y: number, z: number, isGlobal?: boolean): boolean;
   setPosition(x: number, y: number, z: number): any;
   setPosition(value: Partial<EdgeVector3> | null, options?: EdgeSetTransformOptions): any;
@@ -1148,7 +1298,11 @@ interface EdgeGameObject {
   isOnScreen(options?: EdgeOnScreenOptions): boolean;
   /** Alias for isOnScreen(). */
   onScreen(options?: EdgeOnScreenOptions): boolean;
-  /** Distance from this object to another object or world position. In 2D mode Y is ignored. */
+  /**
+   * Distance from this object to another object or world position. In 2D mode Y is ignored.
+   * @example
+   * const distance = self.getDistance(enemy);
+   */
   getDistance(targetOrPosition: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
   /** Facing angle in degrees from this object to another object. */
   getAngleBy(target: EdgeTargetRef, options?: Record<string, any>): number;
@@ -1169,7 +1323,8 @@ interface EdgeGameObject {
   clearParent(options?: EdgeParentOptions): boolean;
   /**
    * Rotates this object toward another object/name/world position.
-   * Example: `gameObject.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 })`.
+   * @example
+   * self.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 });
    */
   lookAt(targetOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
   /** Horizontal-plane-only look-at; changes yaw without pitching up/down. */
@@ -1189,10 +1344,21 @@ interface EdgeGameObject {
   getMeshVertex(meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getMeshIndices(meshReference?: EdgeMeshReference): number[];
   getMeshPolygon(meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
+  /**
+   * Shows or hides one model mesh by its exact mesh name, UUID, index, or mesh view.
+   * @example
+   * self.setMeshVisible('Helmet', false);
+   */
   setMeshVisible(meshReference?: EdgeMeshReference, visible?: boolean): boolean;
   setMeshVertex(meshReference: EdgeMeshReference, vertexIndex: number, value: Partial<EdgeVector3>, options?: Omit<EdgeMeshVertexWriteOptions, 'start'>): boolean;
   setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;
   replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
+  /**
+   * Plays an imported action. `Instant` cuts the previous Replace action, cancels active fades,
+   * ignores `blendIn`, and samples the new pose in the same frame.
+   * @example
+   * self.playAction('Player/attack', 1, false, 'Instant');
+   */
   playAction(actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): any;
   stopAction(actionName?: string, fadeTime?: number): boolean;
   setActionSpeed(actionName?: string, speed?: number): boolean;
@@ -1310,13 +1476,181 @@ interface EdgeBone {
   [key: string]: any;
 }
 
+interface EdgeGUIInterface {
+  readonly id: string;
+  readonly name: string;
+  readonly layer: number;
+  readonly visible: boolean;
+  /** When true, setInterface() preserves this interface's current visibility. */
+  readonly keep: boolean;
+  readonly interactive: boolean;
+  readonly widgetCount: number;
+  readonly rootWidgetCount: number;
+}
+
+interface EdgeInterfaceListOptions {
+  /** Includes only currently visible interfaces. */
+  visibleOnly?: boolean;
+  /** Includes only currently hidden interfaces. */
+  hiddenOnly?: boolean;
+}
+
+interface EdgeWidgetListOptions {
+  /** Includes only this exact GUI Editor widget type. */
+  type?: EdgeWidgetType;
+  visibleOnly?: boolean;
+  enabledOnly?: boolean;
+  interactiveOnly?: boolean;
+  /** Includes only widgets without a parent. */
+  rootOnly?: boolean;
+}
+
+type EdgeWidgetTextureBlendMode =
+  | 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten'
+  | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light'
+  | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
+
+interface EdgeWidgetTextureLayer {
+  readonly index: number;
+  readonly propertyPath: string;
+  id: string;
+  texturePath: string;
+  path: string;
+  blendMode: EdgeWidgetTextureBlendMode;
+  scaleX: number;
+  scaleY: number;
+  opacity: number;
+  animateTexture: boolean;
+  spriteColumns: number;
+  spriteRows: number;
+  columns: number;
+  rows: number;
+  spritePlayback: 'loop' | 'fixed';
+  loopPlayback: boolean;
+  spriteFps: number;
+  fps: number;
+  spriteFrame: number;
+  frameIndex: number;
+  spriteStartFrame: number;
+  startFrame: number;
+  spriteEndFrame: number;
+  endFrame: number;
+  moveTexture: boolean;
+  moveSpeedX: number;
+  moveSpeedY: number;
+  moveRotation: number;
+  nineSliceEnabled: boolean;
+  nineSliceBorders: number[];
+  textureWidth: number;
+  textureHeight: number;
+  get(propertyName: string, fallback?: any): any;
+  set(propertyName: string, value: any): boolean;
+  toJSON(): Record<string, any> | null;
+  [propertyName: string]: any;
+}
+
+interface EdgeWidgetTextureLayerCollection extends Iterable<EdgeWidgetTextureLayer> {
+  readonly propertyPath: string;
+  readonly length: number;
+  readonly [index: number]: EdgeWidgetTextureLayer | null;
+  /** All properties below are first-layer shortcuts, equivalent to `[0].property`. */
+  id: string;
+  texturePath: string;
+  path: string;
+  blendMode: EdgeWidgetTextureBlendMode;
+  scaleX: number;
+  scaleY: number;
+  opacity: number;
+  animateTexture: boolean;
+  spriteColumns: number;
+  spriteRows: number;
+  columns: number;
+  rows: number;
+  spritePlayback: 'loop' | 'fixed';
+  loopPlayback: boolean;
+  spriteFps: number;
+  fps: number;
+  spriteFrame: number;
+  frameIndex: number;
+  spriteStartFrame: number;
+  startFrame: number;
+  spriteEndFrame: number;
+  endFrame: number;
+  moveTexture: boolean;
+  moveSpeedX: number;
+  moveSpeedY: number;
+  moveRotation: number;
+  nineSliceEnabled: boolean;
+  nineSliceBorders: number[];
+  textureWidth: number;
+  textureHeight: number;
+  get(index?: number): EdgeWidgetTextureLayer | null;
+  set(index: number, layer: Record<string, any>): boolean;
+  add(layer?: Record<string, any>): EdgeWidgetTextureLayer | null;
+  remove(index?: number): boolean;
+  clear(): boolean;
+  toArray(): EdgeWidgetTextureLayer[];
+  toJSON(): Record<string, any>[];
+}
+
+interface EdgeWidgetAppearanceField {
+  readonly propertyPath: string;
+  value: any;
+  readonly textureLayers: EdgeWidgetTextureLayerCollection;
+}
+
+interface EdgeWidgetAppearance {
+  get(propertyPath: string, fallback?: any): any;
+  set(propertyPath: string, value: any): boolean;
+  field(propertyPath: string): EdgeWidgetAppearanceField;
+  textureLayers(propertyPath?: string): EdgeWidgetTextureLayerCollection;
+}
+
 interface EdgeWidget {
   id?: string;
+  logicName?: string;
   name?: string;
-  type?: string;
+  type?: EdgeWidgetType;
+  interfaceId?: string;
+  interfaceName?: string;
+  parentId?: string;
+  /** Live pointer/focus interaction state. Assign directly. */
+  interactive?: boolean;
+  childCount?: number;
+  /** Live displayed text. */
   text?: string;
+  /** Live visibility state. */
   visible?: boolean;
+  /** Live enabled state. */
   enabled?: boolean;
+  /** Local GUI-pixel position relative to the anchor and parent. */
+  position: EdgeVector2;
+  x: number;
+  y: number;
+  /** Local size. Width and height are clamped to at least 1. */
+  size: EdgeVector2;
+  width: number;
+  height: number;
+  /** Clockwise rotation in degrees. */
+  rotation: number;
+  /** Local two-axis scale, clamped to at least 0.01. */
+  scale: EdgeVector2;
+  scaleX: number;
+  scaleY: number;
+  /** Label-only: scales the label when its parent widget is resized or animated. */
+  parentScale: boolean;
+  /** Normalized 0..1 opacity. */
+  opacity: number;
+  /** Normalized 0..1 transform pivot. */
+  pivot: EdgeVector2;
+  pivotX: number;
+  pivotY: number;
+  /** Slider/progress value, clamped to the configured range. */
+  value: number;
+  /** Switch checked state. */
+  checked: boolean;
+  activeTabIndex: number;
+  activeOptionIndex: number;
   children?: EdgeWidget[];
   parent?: EdgeWidget | null;
   data?: Record<string, any>;
@@ -1326,7 +1660,26 @@ interface EdgeWidget {
   virtualItemCount?: number;
   virtualStartIndex?: number;
   virtualSlotCount?: number;
-  [key: string]: any;
+  /** Generic access to any Inspector appearance property, including dotted button-state paths. */
+  readonly appearance: EdgeWidgetAppearance;
+  /** Normal/background field. Buttons resolve this to `buttonStates.normal.backgroundColor`. */
+  readonly background: EdgeWidgetAppearanceField;
+  readonly hoverColor: EdgeWidgetAppearanceField;
+  readonly clickColor: EdgeWidgetAppearanceField;
+  readonly textColor: EdgeWidgetAppearanceField;
+  readonly border: EdgeWidgetAppearanceField;
+  getAppearance(propertyPath: string, fallback?: any): any;
+  setAppearance(propertyPath: string, value: any): boolean;
+  getTextureLayers(propertyPath?: string): EdgeWidgetTextureLayerCollection;
+  getTextureLayer(propertyPath?: string, layerIndex?: number): EdgeWidgetTextureLayer | null;
+  /**
+   * Plays a .action on this widget using the same call shape as game objects.
+   * @example
+   * gui.getWidget('score3')?.playAction('scoreAction', 1, true, 'Instant');
+   */
+  playAction(actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): boolean;
+  /** Inspector variables support direct indexed access: `widget['percent'] = 0.5`. */
+  [variableName: string]: any;
 }
 
 interface EdgeWidgetDataPatch {
@@ -1406,6 +1759,7 @@ type EdgeColor = string | number | EdgeColorObject | [number, number, number] | 
 type EdgeTargetRef = string | EdgeGameObject | EdgeBone;
 /** Object/name reference or explicit world-space position accepted as a look-at focus. */
 type EdgeLookAtTarget = EdgeTargetRef | EdgeVector3;
+type EdgeInterfaceRef = string | EdgeGUIInterface;
 type EdgeWidgetRef = string | EdgeWidget;
 type EdgeFocusDirection = 'up' | 'down' | 'left' | 'right' | 'next' | 'previous' | string;
 
@@ -1475,10 +1829,10 @@ interface EdgeWidgetMessageResult {
 }
 
 interface EdgeDoOnceOptions {
-  /** If true, resets the key and returns false. */
+  /** If true, immediately rearms the key and returns false. */
   reset?: boolean;
 
-  /** If true, the key starts closed and will not fire until reset. */
+  /** If true, suppresses the first pulse. A later pulse can fire normally. */
   startClosed?: boolean;
 }
 
@@ -1634,7 +1988,7 @@ interface EdgeCharacterControllerOptions {
   [key: string]: any;
 }
 
-interface EdgeThirdPersonCameraOptions {
+interface EdgePlayerCameraOptions {
   target?: EdgeTargetRef;
   distance?: number;
   height?: number;
@@ -1653,7 +2007,55 @@ interface EdgeThirdPersonCameraOptions {
   invY?: boolean;
   colTag?: string;
   collisionDistance?: number;
+  /** Initial orbit rotation in degrees: X = pitch, Y = yaw, Z = camera roll. Applied when controller state initializes or this value changes. */
+  startAngle?: [number, number, number] | EdgeVector3;
   [key: string]: any;
+}
+
+interface EdgeMouseLookOptions {
+  /** Input mapping name or numeric horizontal look value. */
+  axisX?: string | number;
+  /** Input mapping name or numeric vertical look value. */
+  axisY?: string | number;
+  /** Reads raw mouse movement. Default: true. */
+  mouseEnabled?: boolean;
+  /** Requires pointer lock before reading mouse movement. Default: true. */
+  requireLock?: boolean;
+  /** Reads axisX/axisY as controller or analog input. Default: true. */
+  stickEnabled?: boolean;
+  /** Mouse radians per pixel. Default: 0.002. */
+  mouseSensitivity?: number;
+  /** Analog radians per second. Default: 3.0. */
+  stickSensitivity?: number;
+  /** Analog deadzone from 0 to 0.99. Default: 0.05. */
+  deadzone?: number;
+  invertX?: boolean;
+  invertY?: boolean;
+  /** Minimum pitch in radians. Default: -1.2. */
+  minPitch?: number;
+  /** Maximum pitch in radians. Default: 1.2. */
+  maxPitch?: number;
+  /** Initial rotation in degrees: X = pitch, Y = yaw, Z = roll. Applied when controller state initializes, this value changes, or reset is true. */
+  startAngle?: [number, number, number] | EdgeVector3;
+  /** Reinitializes yaw and pitch from the current transforms. */
+  reset?: boolean;
+  /** Collision tag used by camera anti-clipping. */
+  colTag?: string;
+  /** Camera collision clearance. Default: 0.3. */
+  collisionDistance?: number;
+  /** Separates persistent state when the same targets use multiple controllers. */
+  controlId?: string;
+  [key: string]: any;
+}
+
+interface EdgeMouseLookResult {
+  yaw: number;
+  pitch: number;
+  roll: number;
+  deltaX: number;
+  deltaY: number;
+  active: boolean;
+  collision: boolean;
 }
 
 interface EdgeCreateWidgetOptions {
