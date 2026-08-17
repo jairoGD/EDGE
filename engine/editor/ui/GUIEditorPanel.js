@@ -35,8 +35,12 @@ import {
     normalizeScriptFunctionName,
     SCRIPT_EXECUTION_MODES
 } from '../../shared/ScriptAttachment.js?v=1';
+import {
+    buildGUIOutlinerRangeSelection,
+    getGUIOutlinerWidgetRefKey
+} from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v75';
+const GUI_EDITOR_VERSION = 'v76';
 const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
@@ -825,6 +829,8 @@ class GUIEditorPanelController {
         this.widgetClipboard = null;
         this.inspectorLiveFields = {};
         this.outlinerSearchQuery = String(this.panel.state.guiOutlinerSearchQuery || '');
+        this.outlinerSelectionAnchorRef = null;
+        this.outlinerVisibleWidgetRefs = [];
         this.guiFontItemsCache = null;
         this.guiFontItemsCacheRoot = '';
         this.guiFontItemsLoadingPromise = null;
@@ -1340,6 +1346,32 @@ class GUIEditorPanelController {
         );
     }
 
+    selectOutlinerWidgetRange(interfaceId, widgetId, additive = false) {
+        const selectableWidget = this.resolveSelectableWidget(interfaceId, widgetId);
+        if (!selectableWidget) return [];
+
+        const clickedRef = { interfaceId, widgetId: selectableWidget.id };
+        const visibleRefs = Array.isArray(this.outlinerVisibleWidgetRefs)
+            ? this.outlinerVisibleWidgetRefs
+            : [];
+        const anchorKey = getGUIOutlinerWidgetRefKey(this.outlinerSelectionAnchorRef);
+        const anchorIsVisible = !!anchorKey && visibleRefs.some((ref) => (
+            getGUIOutlinerWidgetRefKey(ref) === anchorKey
+        ));
+        const nextRefs = buildGUIOutlinerRangeSelection(
+            visibleRefs,
+            this.outlinerSelectionAnchorRef,
+            clickedRef,
+            this.getSelectedWidgetRefs(),
+            additive
+        );
+
+        if (!anchorIsVisible) this.outlinerSelectionAnchorRef = clickedRef;
+        const selectedRefs = this.setWidgetSelectionRefs(nextRefs, clickedRef);
+        this.syncTabsForSelectedWidget(clickedRef.interfaceId, clickedRef.widgetId);
+        return selectedRefs;
+    }
+
     selectWidgetAndSyncTabs(interfaceId, widgetId) {
         const selectableWidget = this.resolveSelectableWidget(interfaceId, widgetId);
         if (!selectableWidget) return null;
@@ -1347,6 +1379,7 @@ class GUIEditorPanelController {
         const widget = this.editor.selectWidget(interfaceId, selectableWidget.id);
         if (!widget) return null;
         this.setWidgetSelection(interfaceId, [widget.id], widget.id);
+        this.outlinerSelectionAnchorRef = { interfaceId, widgetId: widget.id };
         this.syncTabsForSelectedWidget(interfaceId, widget.id);
         return widget;
     }
@@ -1358,6 +1391,7 @@ class GUIEditorPanelController {
     clearStageSelection() {
         this.ensureEditorSelectionState();
         this.editor.clearSelection();
+        this.outlinerSelectionAnchorRef = null;
         this.stageSelectionMode = 'none';
     }
 
@@ -2060,6 +2094,7 @@ class GUIEditorPanelController {
 
     renderOutliner() {
         this.outlinerContent.innerHTML = '';
+        this.outlinerVisibleWidgetRefs = [];
         const searchQuery = this.normalizeOutlinerSearchQuery(this.outlinerSearchQuery);
         const searchActive = searchQuery.length > 0;
         let renderedCount = 0;
@@ -2095,6 +2130,7 @@ class GUIEditorPanelController {
             header.addEventListener('click', () => {
                 this.editor.selectInterface(guiInterface.id);
                 this.editor.clearSelection();
+                this.outlinerSelectionAnchorRef = null;
                 this.showInterfaceSelection();
                 this.renderAll();
             });
@@ -2283,6 +2319,7 @@ class GUIEditorPanelController {
         const hasChildren = children.length > 0;
         const forceExpanded = !!options.forceExpanded;
         const isCollapsed = hasChildren && !forceExpanded && this.collapsedWidgetIds.has(widget.id);
+        this.outlinerVisibleWidgetRefs.push({ interfaceId, widgetId: widget.id });
 
         const item = createElement('div', {
             display: 'flex',
@@ -2295,9 +2332,15 @@ class GUIEditorPanelController {
         });
         item.draggable = true;
         item.addEventListener('click', (event) => {
-            const additiveSelection = !!(event.ctrlKey || event.metaKey || event.shiftKey);
-            if (additiveSelection) {
+            const commandSelection = !!(event.ctrlKey || event.metaKey);
+            if (event.shiftKey) {
+                this.selectOutlinerWidgetRange(interfaceId, widget.id, commandSelection);
+            } else if (commandSelection) {
                 this.toggleWidgetSelection(interfaceId, widget.id);
+                const selectableWidget = this.resolveSelectableWidget(interfaceId, widget.id);
+                this.outlinerSelectionAnchorRef = selectableWidget
+                    ? { interfaceId, widgetId: selectableWidget.id }
+                    : null;
                 this.syncTabsForSelectedWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
             } else {
                 this.selectWidgetAndSyncTabs(interfaceId, widget.id);
