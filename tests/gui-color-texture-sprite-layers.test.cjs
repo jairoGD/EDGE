@@ -81,6 +81,47 @@ test('GUI rotated texture layers expand to cover non-square widgets', async () =
     assert.ok(diagonalTurn.width > 282 && diagonalTurn.height > 282);
 });
 
+test('GUI moving texture rotation adds angular motion without replacing static layer rotation', async () => {
+    const {
+        getColorTextureLayerRotation,
+        getRotatingColorLayerCoverMetrics
+    } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+
+    assert.equal(getColorTextureLayerRotation({
+        rotation: 15,
+        moveTexture: true,
+        moveRotation: 30
+    }, 2), 75);
+    assert.equal(getColorTextureLayerRotation({
+        rotation: 15,
+        moveTexture: false,
+        moveRotation: 30
+    }, 2), 15);
+
+    const cover = getRotatingColorLayerCoverMetrics({ width: 100, height: 300 });
+    assert.ok(Math.abs(cover.width - Math.hypot(100, 300)) < 0.0001);
+    assert.equal(cover.height, cover.width);
+});
+
+test('GUI moving texture scroll axes remain independent from angular speed', async () => {
+    const { getWidgetColorTextureLayerStyle } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const style = getWidgetColorTextureLayerStyle({
+        colorTextureLayers: {
+            backgroundColor: [createSpriteLayer({
+                animateTexture: false,
+                moveTexture: true,
+                moveSpeedX: 10,
+                moveSpeedY: 5,
+                moveRotation: 90
+            })]
+        },
+        __colorLayerTimeSeconds: 2
+    }, 'backgroundColor', (texturePath) => texturePath, { width: 100, height: 50 });
+
+    assert.equal(style.backgroundPosition, '20.000px 10.000px');
+    assert.equal(style.animated, true);
+});
+
 test('GUI color texture sprite layers crop a fixed zero-based frame', async () => {
     const { getWidgetColorTextureLayerStyle } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
     const style = getWidgetColorTextureLayerStyle({
@@ -220,6 +261,7 @@ test('GUI color texture layer editor exposes sprite sheet controls', () => {
     assert.match(editorSource, /Animate texture/);
     assert.match(editorSource, /addTransformInput\('Position', 'X', 'positionX'/);
     assert.match(editorSource, /addTransformInput\('Rotation', 'Z', 'rotation'/);
+    assert.match(editorSource, /Rotation \(deg\/s\)/);
     assert.match(editorSource, /Loop playback/);
     assert.match(editorSource, /Animation FPS/);
     assert.match(editorSource, /Frame Index/);
@@ -238,4 +280,5 @@ test('GUI color texture layer editor exposes sprite sheet controls', () => {
     assert.match(editorSource, /spriteRows/);
     assert.match(runtimeSource, /resolveInterfaceSpriteTextureUrl/);
     assert.match(runtimeSource, /overflow: 'hidden'/);
+    assert.match(runtimeSource, /getColorTextureLayerRotation/);
 });

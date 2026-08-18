@@ -118,10 +118,6 @@ export class SceneObject {
         return this._getObjectAPI()?.isOnScreen(this, options) ?? false;
     }
 
-    onScreen(options = {}) {
-        return this.isOnScreen(options);
-    }
-
     getDistance(targetOrPosition, is2D = false) {
         return this._getObjectAPI()?.getDistance(this, targetOrPosition, is2D) ?? 0;
     }
@@ -176,10 +172,6 @@ export class SceneObject {
 
     lookAt2D(targetOrOptions = {}, options = {}) {
         return this._getObjectAPI()?.lookAt2D(this, targetOrOptions, options) ?? false;
-    }
-
-    faceTarget(targetOrOptions = {}, options = {}) {
-        return this.lookAt2D(targetOrOptions, options);
     }
 
     getBone(name) {

@@ -118,21 +118,18 @@ test('selected functions receive a stable self through script helpers', async ()
     const engine = Object.create(Engine.prototype);
     const previousOwner = { name: 'Previous' };
     const gameObject = { name: 'Player' };
-    const activeCamera = { name: 'Main Camera' };
     engine.logic = {
-        _activeScriptOwner: previousOwner,
-        getActiveCamera: () => activeCamera,
-        System: {
-            sendMessage: () => ({}),
-            receiveMessage: () => false
-        }
+        _activeScriptOwner: previousOwner
     };
 
     const helpers = engine._createScriptScopeHelpers(gameObject, { path: 'scripts/player.py', state: {} });
     assert.equal(helpers.self, gameObject);
     assert.equal(helpers.owner, undefined);
-    assert.equal(helpers.getSelf(), gameObject);
-    assert.equal(helpers.getActiveCamera(), activeCamera);
+    assert.equal(helpers.getSelf, undefined);
+    assert.equal(helpers.getActiveCamera, undefined);
+    assert.equal(helpers.sendMessage, undefined);
+    assert.equal(helpers.receiveMessage, undefined);
+    assert.equal(helpers.DoOnce, undefined);
     assert.equal(helpers.lerp(10, 20, 0.25), 12.5);
     assert.equal(helpers.lerp(10, 20, 1.5), 25);
 
@@ -182,11 +179,6 @@ test('JavaScript and compiled Python scripts receive global lerp', async () => {
     const owner = { name: 'Player' };
     engine.logic = {
         gui: {},
-        getActiveCamera: () => null,
-        System: {
-            sendMessage: () => ({}),
-            receiveMessage: () => false
-        },
         setLogicState: () => true,
         getLogicState: () => '',
         setGlobalLogicState: () => true,

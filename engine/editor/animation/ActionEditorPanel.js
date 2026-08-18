@@ -3,16 +3,16 @@ import {
     estimateActionFrameRate,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=5';
-import { ActionTimelineView } from './ActionTimelineView.js?v=14';
+} from './ActionClipModel.js?v=7';
+import { ActionTimelineView } from './ActionTimelineView.js?v=17';
 import {
     applyActionTargetPreview,
     buildActionTargetChannels,
     captureActionTargetState,
     restoreActionTargetState,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=5';
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=58';
+} from './ActionTargetBinding.js?v=6';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=59';
 
 const STYLE_ID = 'edge-action-editor-styles';
 
@@ -160,6 +160,7 @@ export function createActionEditorPanelContent(panel) {
     let playbackFrame = null;
     let playbackLastTimestamp = null;
     let playbackTime = 0;
+    let playbackReferenceFps = 60;
     let isPlaying = false;
     let availableChannels = [];
     let targetPickerMenu = null;
@@ -780,6 +781,11 @@ export function createActionEditorPanelContent(panel) {
         return Math.max(0, Number(model.document?.duration) || 0);
     }
 
+    function getPlaybackRate() {
+        const selectedFps = Math.max(1, Number(fpsInput.value) || playbackReferenceFps);
+        return selectedFps / Math.max(1, playbackReferenceFps);
+    }
+
     function updatePlaybackControls() {
         playButton.textContent = isPlaying ? 'Stop' : 'Play';
         playButton.title = isPlaying ? 'Stop action playback (Alt+A)' : 'Play the action from the current frame (Alt+A)';
@@ -810,7 +816,7 @@ export function createActionEditorPanelContent(panel) {
         if (playbackLastTimestamp === null) playbackLastTimestamp = timestamp;
         const delta = Math.max(0, Math.min(0.25, (timestamp - playbackLastTimestamp) / 1000));
         playbackLastTimestamp = timestamp;
-        playbackTime += delta;
+        playbackTime += delta * getPlaybackRate();
         if (playbackTime >= duration) {
             if (loopInput.checked) {
                 playbackTime %= duration;
@@ -927,7 +933,7 @@ export function createActionEditorPanelContent(panel) {
             snap: snapInput.checked,
             availableChannels,
             onSelectionChange: updateUi,
-            onChange: updateUi,
+            onChange: () => renderAfterMutation({ resetTimelineEnd: true }),
             onScrubStart: stopPlayback,
             onCurrentTimeChange: (time) => {
                 currentFrameInput.value = String(Math.round(time * Number(fpsInput.value || 60)));
@@ -967,6 +973,7 @@ export function createActionEditorPanelContent(panel) {
                 refreshBoundTargetChannels(false);
             }
             const fps = estimateActionFrameRate(model.document);
+            playbackReferenceFps = fps;
             fpsInput.value = String(fps);
             currentFrameInput.value = '0';
             createTimeline();
@@ -1007,9 +1014,13 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
-    function renderAfterMutation() {
+    function renderAfterMutation(options = {}) {
         stopPlayback();
+        restoreBoundTargetPreview();
         refreshBoundTargetChannels(false);
+        if (options.resetTimelineEnd === true) {
+            timelineView?.resetTimelineEnd({ clampCurrentTime: true });
+        }
         previewBoundTargetAtTime(timelineView?.currentTime || 0);
         updateUi();
     }
@@ -1044,13 +1055,13 @@ export function createActionEditorPanelContent(panel) {
         if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();
     });
     deleteButton.addEventListener('click', () => {
-        if (model.deleteKeys()) renderAfterMutation();
+        if (model.deleteKeys()) renderAfterMutation({ resetTimelineEnd: true });
     });
     frameButton.addEventListener('click', () => timelineView?.frameSelection());
     cleanRepeatedButton.addEventListener('click', () => {
         const removedCount = model.removeConsecutiveDuplicateKeys(selectedTrackIndices());
         if (removedCount > 0) {
-            renderAfterMutation();
+            renderAfterMutation({ resetTimelineEnd: true });
             if (typeof window.showToast === 'function') {
                 window.showToast(`${removedCount} repeated keyframe${removedCount === 1 ? '' : 's'} removed.`, 'success');
             }
@@ -1160,7 +1171,7 @@ export function createActionEditorPanelContent(panel) {
             if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();
         } else if (key === 'delete' || key === 'backspace') {
             consumeShortcut();
-            if (model.deleteKeys()) renderAfterMutation();
+            if (model.deleteKeys()) renderAfterMutation({ resetTimelineEnd: true });
         } else if (key === 'f') {
             consumeShortcut();
             timelineView?.frameSelection();

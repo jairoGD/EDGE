@@ -30,18 +30,13 @@ logic.playSound('voice/fellatio1.mp3');
 
 You can use audio through:
 
-- `logic.playSound(...)` (shortcut)
-- `logic.Audio.play(...)`
+- `logic.playSound(...)`
 - `logic.Audio.stop(...)`
 - `logic.Audio.stopAll()`
 
 ## 1. Play Sound
 
 ### `logic.playSound(soundPath, origin = null, options = {})`
-
-Alias to `logic.Audio.play(...)`.
-
-### `logic.Audio.play(soundPath, origin = null, options = {})`
 
 Plays a sound and returns a sound handle when successful.
 
@@ -136,7 +131,7 @@ logic.playSound('weapons/shot.wav', 'Player', {
 ### Looping engine sound, replacing previous loop
 
 ```js
-logic.Audio.play('vehicles/engine_loop.wav', 'Car', {
+logic.playSound('vehicles/engine_loop.wav', 'Car', {
   spatial: true,
   loop: true,
   stopPrevious: true,

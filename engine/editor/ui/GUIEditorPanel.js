@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=58';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=59';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -10,7 +10,9 @@ import {
     getWidgetAnchorPreset,
     getWidgetColorTextureLayers,
     getWidgetColorTextureLayerStyle,
+    getColorTextureLayerRotation,
     getRotatedColorLayerCoverMetrics,
+    getRotatingColorLayerCoverMetrics,
     getSpriteSilhouetteFilter,
     getWidgetResizeRectFromOpposite,
     getWidgetLocalRect as computeWidgetLocalRect,
@@ -29,7 +31,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=62';
+} from '../../shared/GUIAsset.js?v=63';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -42,7 +44,7 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v80';
+const GUI_EDITOR_VERSION = 'v81';
 const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
@@ -3451,7 +3453,11 @@ class GUIEditorPanelController {
 
         let animated = false;
         layers.forEach((layer, index) => {
-            const coverMetrics = getRotatedColorLayerCoverMetrics(targetMetrics, layer.rotation);
+            const rotationSpeed = layer.moveTexture ? Number(layer.moveRotation) || 0 : 0;
+            const layerRotation = getColorTextureLayerRotation(layer, widget?.__colorLayerTimeSeconds);
+            const coverMetrics = Math.abs(rotationSpeed) > 0.0001
+                ? getRotatingColorLayerCoverMetrics(targetMetrics)
+                : getRotatedColorLayerCoverMetrics(targetMetrics, layerRotation);
             const layerWidget = {
                 ...widget,
                 colorTextureLayers: {
@@ -3472,7 +3478,7 @@ class GUIEditorPanelController {
                 opacity: String(clamp(Number(layer.opacity), 0, 1)),
                 mixBlendMode: String(layer.blendMode || 'normal'),
                 transformOrigin: '50% 50%',
-                transform: `translate(-50%, -50%) translate(${Number(layer.positionX) || 0}px, ${Number(layer.positionY) || 0}px) rotate(${Number(layer.rotation) || 0}deg)`,
+                transform: `translate(-50%, -50%) translate(${Number(layer.positionX) || 0}px, ${Number(layer.positionY) || 0}px) rotate(${layerRotation}deg)`,
                 backgroundImage: layerStyle.backgroundImage,
                 backgroundSize: layerStyle.backgroundSize,
                 backgroundPosition: layerStyle.backgroundPosition,
@@ -3531,7 +3537,10 @@ class GUIEditorPanelController {
             }
             return this.buildAssetUrl(normalizedPath);
         };
-        const hasRotatedLayer = sourceLayers.some((layer) => Math.abs(Number(layer?.rotation) || 0) > 0.0001);
+        const hasRotatedLayer = sourceLayers.some((layer) => (
+            Math.abs(Number(layer?.rotation) || 0) > 0.0001
+            || (layer?.moveTexture && Math.abs(Number(layer?.moveRotation) || 0) > 0.0001)
+        ));
         if (hasRotatedLayer) {
             this.syncAnimatedGifColorLayerHost(target, []);
             const animated = this.syncRotatedColorLayerHost(
@@ -10125,7 +10134,7 @@ class GUIEditorPanelController {
 
                 moveGrid.appendChild(createDetailsField('Speed X', speedXInput, 'moveSpeedX'));
                 moveGrid.appendChild(createDetailsField('Speed Y', speedYInput, 'moveSpeedY'));
-                const rotationField = createDetailsField('Rotation', rotationInput, 'moveRotation');
+                const rotationField = createDetailsField('Rotation (deg/s)', rotationInput, 'moveRotation');
                 rotationField.style.gridColumn = '1 / -1';
                 moveGrid.appendChild(rotationField);
                 detailsPane.appendChild(moveGrid);

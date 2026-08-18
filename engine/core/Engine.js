@@ -13,25 +13,25 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=108'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=136';
-import { Camera } from './Camera.js?v=115';
-import { DirectionalLight } from './DirectionalLight.js?v=114';
+import { GameObject } from './GameObject.js?v=137';
+import { Camera } from './Camera.js?v=116';
+import { DirectionalLight } from './DirectionalLight.js?v=115';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=114';
-import { SpotLight } from './SpotLight.js?v=114';
+import { PointLight } from './PointLight.js?v=115';
+import { SpotLight } from './SpotLight.js?v=115';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=37';
+import { LogicAPI } from './api/LogicAPI.js?v=38';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=254';
+import { LogicRunner } from './LogicRunner.js?v=255';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=143';
+import { GUIManager } from './GUIManager.js?v=144';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     SCRIPT_EXECUTION_MODES,
@@ -16785,17 +16785,17 @@ export class Engine {
         host._widget = widget;
         host.vars = widget.vars;
         host.getVariable = (variableName, fallback = null) => {
-            if (!this.logic || typeof this.logic.getWidgetVariable !== 'function') return fallback;
-            return this.logic.getWidgetVariable(host._widget, variableName, fallback);
+            if (!this.logic?.gui || typeof this.logic.gui.getWidgetVariable !== 'function') return fallback;
+            return this.logic.gui.getWidgetVariable(host._widget, variableName, fallback);
         };
         host.setVariable = (variableName, value) => (
-            this.logic?.setWidgetVariable(host._widget, variableName, value) ?? false
+            this.logic?.gui?.setWidgetVariable(host._widget, variableName, value) ?? false
         );
         host.hasVariable = (variableName) => (
-            this.logic?.hasWidgetVariable(host._widget, variableName) ?? false
+            this.logic?.gui?.hasWidgetVariable(host._widget, variableName) ?? false
         );
         host.getVariableNames = () => (
-            this.logic?.getWidgetVariableNames(host._widget) ?? []
+            this.logic?.gui?.getWidgetVariableNames(host._widget) ?? []
         );
         const previousAccessorKeys = host._widgetVariableAccessorKeys instanceof Set
             ? host._widgetVariableAccessorKeys
@@ -18702,19 +18702,7 @@ export class Engine {
         return {
             self: gameObject,
             state: this._getScriptStateMachineApi(gameObject, script),
-            getSelf: () => gameObject,
-            getActiveCamera: () => this.logic.getActiveCamera(),
             lerp: (start, end, amount) => this._scriptLerp(start, end, amount),
-            sendMessage: (...args) => this.logic.System.sendMessage(...args),
-            receiveMessage: (...args) => this.logic.System.receiveMessage(...args),
-            DoOnce: (key, options = {}) => this._scriptDoOnce(
-                script,
-                key,
-                options,
-                key === undefined || key === null || key === '' || (key && typeof key === 'object' && !Array.isArray(key))
-                    ? new Error().stack
-                    : ''
-            ),
             doOnce: (key, options = {}) => this._scriptDoOnce(
                 script,
                 key,

@@ -42,9 +42,9 @@ export class AudioNodeExecutionService {
                 const stopPrevious = runtime.resolveData(node, 'stopPrevious');
                 const offset = runtime.resolveData(node, 'offset');
                 const origin = runtime.resolveTargetFromInput(node, 'origin', originInput, true);
-                const audioApi = this.engine && this.engine.logic ? this.engine.logic.Audio : null;
-                if (audioApi && typeof audioApi.play === 'function') {
-                    audioApi.play(soundPath, origin, {
+                const logicApi = this.engine && this.engine.logic ? this.engine.logic : null;
+                if (logicApi && typeof logicApi.playSound === 'function') {
+                    logicApi.playSound(soundPath, origin, {
                         spatial: !!spatial,
                         volume: Number(volume),
                         loop: !!loop,
@@ -63,7 +63,7 @@ export class AudioNodeExecutionService {
                         }
                     });
                 } else {
-                    this._emitUnavailableApi(runtime, node, 'logic.Audio.play');
+                    this._emitUnavailableApi(runtime, node, 'logic.playSound');
                 }
             } else {
                 this._emitMissingSoundPath(runtime, node);

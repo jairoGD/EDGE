@@ -50,6 +50,23 @@ test('ActionClipModel moves keys transactionally and supports undo', async () =>
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
 });
 
+test('ActionClipModel shrinks duration when the final keyframe moves earlier', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Move final key',
+        duration: 2,
+        tracks: [{ name: '.x', type: 'number', times: [0, 2], values: [0, 10] }]
+    });
+    const finalKey = [{ trackIndex: 0, keyIndex: 1, componentIndex: null }];
+
+    model.beginTransaction();
+    model.previewTransaction((clip) => model.moveKeys(finalKey, -1, { fps: 60, snap: true }, clip));
+    assert.equal(model.commitTransaction(), true);
+
+    assert.deepEqual(model.document.tracks[0].times, [0, 1]);
+    assert.equal(model.document.duration, 1);
+});
+
 test('ActionClipModel copies, pastes, and deletes complete key values', async () => {
     const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const model = new ActionClipModel(makeClip());
@@ -61,6 +78,28 @@ test('ActionClipModel copies, pastes, and deletes complete key values', async ()
     assert.deepEqual(model.document.tracks[0].values.slice(-3), [1, 2, 3]);
     assert.equal(model.deleteKeys(), true);
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+});
+
+test('ActionClipModel shrinks duration after deleting the final keyframe', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Shrinking action',
+        duration: 2,
+        tracks: [
+            { name: '.position', type: 'vector', times: [0, 2], values: [0, 0, 0, 2, 2, 2] },
+            { name: '.scale', type: 'vector', times: [0, 1], values: [1, 1, 1, 2, 2, 2] }
+        ]
+    });
+
+    assert.equal(model.deleteKeys([{ trackIndex: 0, keyIndex: 1, componentIndex: null }]), true);
+    assert.equal(model.document.duration, 1);
+});
+
+test('ActionClipModel preserves uncommon external animation sample rates', async () => {
+    const { estimateActionFrameRate } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const times = Array.from({ length: 14 }, (_entry, index) => Math.fround(index / 65));
+
+    assert.equal(estimateActionFrameRate({ tracks: [{ times }] }), 65);
 });
 
 test('ActionClipModel removes consecutive duplicate keys from selected tracks with undo support', async () => {

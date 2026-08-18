@@ -165,12 +165,12 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function state_gameplay() {
     setGameplayLocks(false);
-    if (doOnce(String(Math.random()))){logic.System.sendMessage("unlockPlayer")}// desbloqueia os movimentos do player
+    if (doOnce(String(Math.random()))){logic.sendMessage("unlockPlayer")}// desbloqueia os movimentos do player
   }
 
   function state_dialog() {
     setGameplayLocks(true);
-    if (doOnce(String(Math.random()))){logic.System.sendMessage("lockPlayer")}// bloqueia os movimentos do player
+    if (doOnce(String(Math.random()))){logic.sendMessage("lockPlayer")}// bloqueia os movimentos do player
   
 
 
@@ -186,7 +186,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function state_inventory() {
     setGameplayLocks(true);
-    if (doOnce(String(Math.random()))){logic.System.sendMessage("lockPlayer")}// bloqueia os movimentos do player
+    if (doOnce(String(Math.random()))){logic.sendMessage("lockPlayer")}// bloqueia os movimentos do player
 
     const inventory = getInventoryCore();
     if (!inventory || !inventory.isActive()) {
@@ -200,7 +200,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function state_shop() {
     setGameplayLocks(true);
-    if (doOnce(String(Math.random()))){logic.System.sendMessage("lockPlayer")}// bloqueia os movimentos do player
+    if (doOnce(String(Math.random()))){logic.sendMessage("lockPlayer")}// bloqueia os movimentos do player
 
     const shop = getShopCore();
     if (!shop || !shop.isActive()) {
@@ -214,7 +214,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function state_craft() {
     setGameplayLocks(true);
-    if (doOnce(String(Math.random()))){logic.System.sendMessage("lockPlayer")}// bloqueia os movimentos do player
+    if (doOnce(String(Math.random()))){logic.sendMessage("lockPlayer")}// bloqueia os movimentos do player
 
     const craft = getCraftCore();
     if (!craft || !craft.isActive()) {
@@ -509,8 +509,8 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
   function sendSoundMessage(messageName, content = null) {
     const safeMessage = String(messageName || "").trim();
     if (!safeMessage) return false;
-    if (!logic || !logic.System || typeof logic.System.sendMessage !== "function") return false;
-    logic.System.sendMessage(safeMessage, undefined, content);
+    if (!logic || !logic.System || typeof logic.sendMessage !== "function") return false;
+    logic.sendMessage(safeMessage, undefined, content);
     return true;
   }
 
@@ -549,7 +549,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function applyCursorLock(locked) {
     if (!CONFIG.showCursorWhenInterfaceOpen) return;
-    logic.setCursorVisible(locked);
+    gui.setCursorVisible(locked);
   }
 
   function applyTimeScaleLock(locked) {

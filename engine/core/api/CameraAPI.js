@@ -35,7 +35,7 @@ export class CameraAPI {
         });
     }
 
-    getActive() {
+    _getActive() {
         const engine = this.engine;
         if (!engine) return null;
 
@@ -58,7 +58,4 @@ export class CameraAPI {
 
     }
 
-    getActiveCamera() {
-        return this.getActive();
-    }
 }

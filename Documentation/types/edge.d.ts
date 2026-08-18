@@ -313,45 +313,6 @@ declare global {
    */
   function call(scriptPath: string): void;
 
-  /** Returns the object/widget host that owns the currently executing script. */
-  function getSelf(): EdgeGameObject;
-
-  /** Returns the currently active scene camera object, or null. */
-  function getActiveCamera(): EdgeGameObject | null;
-
-  /**
-   * Sends a logic message.
-   *
-   * By default this broadcasts to every object/global logic that can receive messages.
-   * Pass a target object, object name, or array of targets to send only to specific receivers.
-   */
-  function sendMessage(
-    messageName: string,
-    targets?: EdgeTargetRef | EdgeTargetRef[] | null,
-    content?: any,
-    options?: EdgeMessageOptions
-  ): EdgeMessageResult;
-
-  /**
-   * Helper for filtering messages inside onMessage().
-   *
-   * Example:
-   * function onMessage(message) {
-   *   receiveMessage(message, "OpenDoor", (content) => { ... });
-   * }
-   */
-  function receiveMessage(
-    message: EdgeLogicMessage,
-    messageName?: string,
-    handler?: (content: any, message: EdgeLogicMessage) => void
-  ): boolean;
-
-  /** Receives any message and calls the handler. */
-  function receiveMessage(
-    message: EdgeLogicMessage,
-    handler: (content: any, message: EdgeLogicMessage) => void
-  ): boolean;
-
   /** Linearly interpolates numbers. Values outside the 0-1 amount range extrapolate. */
   function lerp(start: number, end: number, amount: number): number;
 
@@ -378,9 +339,6 @@ declare global {
    *   console.log("Runs once per key hold");
    * }
    */
-  function DoOnce(key?: string | number, options?: EdgeDoOnceOptions): boolean;
-
-  /** Lowercase alias for DoOnce(). */
   function doOnce(key?: string | number, options?: EdgeDoOnceOptions): boolean;
 
   /** Immediately rearms one key, or every key when omitted. */
@@ -431,7 +389,7 @@ declare global {
   function onGUIClick(event: EdgeGUIEvent): void;
 
   /**
-   * Receives messages sent with logic.System.sendMessage().
+   * Receives messages sent with logic.sendMessage().
    *
    * Example:
    * function onMessage(message) {
@@ -446,7 +404,7 @@ interface EdgeGlobalVariableMap {
   [variableName: string]: any;
 }
 
-interface LogicAPI {
+interface LogicAPIInternal {
   /** GUI namespace. Prefer `gui` in scripts; this property exists for code that needs an explicit reference. */
   readonly gui: GuiAPI;
   /** Input API. Same object as the global `input`. */
@@ -491,16 +449,7 @@ interface LogicAPI {
   /** Returns true when a target is visible on screen. */
   isOnScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
 
-  /** Alias for isOnScreen(). */
-  onScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
-
   // Object lookup and hierarchy
-
-  /** Returns the object that owns the current script. */
-  getOwner(): EdgeGameObject | null;
-
-  /** Explicit alias for getOwner(), useful inside directly selected script functions. */
-  getSelf(): EdgeGameObject | null;
 
   /**
    * Returns the currently active scene camera object, or null.
@@ -657,9 +606,6 @@ interface LogicAPI {
    * Use "global" or no target for the global logic graph.
    * Use an object as target to execute logic attached to that object.
    */
-  runlogic(targetOrScope?: 'global' | EdgeTargetRef | null, logicName?: string, options?: Record<string, any>): boolean;
-
-  /** CamelCase alias for runlogic(). */
   runLogic(targetOrScope?: 'global' | EdgeTargetRef | null, logicName?: string, options?: Record<string, any>): boolean;
 
   /** Changes the active state of a .logic attached to a target object. */
@@ -680,13 +626,7 @@ interface LogicAPI {
   // Materials and colors
 
   /** Gets a material slot color. */
-  getMaterialColor(obj: EdgeGameObject, slotIndex: number): EdgeColor | null;
-
-  /** Alias for getMaterialColor(). */
   getColor(target: EdgeTargetRef, slotIndex?: number): EdgeColor | null;
-
-  /** Returns the current action for a target. */
-  getCurrentAction(target: EdgeTargetRef): any;
 
   // Audio, prefabs, save/load
 
@@ -747,12 +687,6 @@ interface LogicAPI {
   setInterfaceVisible(ref: EdgeInterfaceRef, visible: boolean): boolean;
   /** Gets a GUI widget by id, name, or widget reference. */
   getWidget(ref: EdgeWidgetRef): EdgeWidget | null;
-  /**
-   * Plays a .action on a widget. The arguments match EdgeGameObject.playAction().
-   * @example
-   * gui.playAction('score3', 'scoreAction', 1, true, 'Instant');
-   */
-  playAction(ref: EdgeWidgetRef, actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): boolean;
   /** Lists widgets in one interface, or every interface when interfaceRef is omitted. */
   getWidgetList(interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): EdgeWidget[];
   /** Counts widgets using the same filters as getWidgetList(). */
@@ -941,9 +875,9 @@ interface LogicAPI {
  * interface, cursor, and widget-event methods; it deliberately excludes world
  * object APIs from `logic`.
  */
-type GuiAPI = Pick<LogicAPI,
+type GuiAPI = Pick<LogicAPIInternal,
   | 'getInterface' | 'getInterfaceList' | 'getInterfaceCount' | 'isInterfaceVisible' | 'setInterfaceVisible'
-  | 'getWidget' | 'getWidgetList' | 'getWidgetCount' | 'getWidgetByIndex' | 'getWidgetByName' | 'getWidgetsByType' | 'getWidgetType' | 'isWidgetType' | 'playAction'
+  | 'getWidget' | 'getWidgetList' | 'getWidgetCount' | 'getWidgetByIndex' | 'getWidgetByName' | 'getWidgetsByType' | 'getWidgetType' | 'isWidgetType'
   | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
@@ -965,42 +899,9 @@ type GuiAPI = Pick<LogicAPI,
   sendWidgetMessage(widget: EdgeWidgetRef, messageName: string, content?: any, options?: EdgeMessageOptions): EdgeWidgetMessageResult;
 };
 
+type LogicAPI = Omit<LogicAPIInternal, keyof GuiAPI | 'gui'>;
+
 interface EdgeSystemAPI {
-  /**
-   * Sends a message to every script/logic receiver by default.
-   *
-   * Pass a target object, object name, or array of targets to send only to specific receivers.
-   * Receiver scripts should implement:
-   * function onMessage(message) { ... }
-   */
-  sendMessage(
-    messageName: string,
-    targets?: EdgeTargetRef | EdgeTargetRef[] | null,
-    content?: any,
-    options?: EdgeMessageOptions
-  ): EdgeMessageResult;
-
-  /** Helper for filtering messages inside onMessage(). */
-  receiveMessage(
-    message: EdgeLogicMessage,
-    messageName?: string,
-    handler?: (content: any, message: EdgeLogicMessage) => void
-  ): boolean;
-
-  /** Receives any message and calls the handler. */
-  receiveMessage(
-    message: EdgeLogicMessage,
-    handler: (content: any, message: EdgeLogicMessage) => void
-  ): boolean;
-
-  /** Sends a message to scripts attached to a GUI widget. */
-  sendWidgetMessage(
-    widget: EdgeWidgetRef,
-    messageName: string,
-    content?: any,
-    options?: EdgeMessageOptions
-  ): EdgeWidgetMessageResult;
-
   /** Returns the current scene path. */
   getCurrentScenePath(): string;
 
@@ -1095,9 +996,6 @@ interface EdgeObjectAPI {
 }
 
 interface EdgeAudioAPI {
-  /** Plays a sound file. */
-  play(soundPath: string, origin?: EdgeTargetRef | EdgeVector3 | null, options?: EdgeSoundOptions): any;
-
   /** Stops sounds matching the provided options. */
   stop(options?: Record<string, any>): any;
 
@@ -1108,12 +1006,6 @@ interface EdgeAudioAPI {
 interface EdgeCameraAPI {
   /** Sets the active camera. */
   setActive(target: EdgeTargetRef, options?: Record<string, any>): any;
-
-  /** Gets the active camera object when available. */
-  getActive(): EdgeGameObject | null;
-
-  /** Explicit alias for getActive(). */
-  getActiveCamera(): EdgeGameObject | null;
 }
 
 interface EdgeCharacterAPI {
@@ -1122,14 +1014,6 @@ interface EdgeCharacterAPI {
   controller(target: EdgeTargetRef, options?: EdgeCharacterControllerOptions): any;
   characterController(target: EdgeTargetRef, options?: EdgeCharacterControllerOptions): any;
   playerCamera(camera: EdgeTargetRef, player: EdgeTargetRef, options?: EdgePlayerCameraOptions): any;
-}
-
-interface EdgeAnimationAPI {
-  getCurrentAction(target: EdgeTargetRef): any;
-  stopAction(target: EdgeTargetRef, actionName?: string, fadeTime?: number): any;
-  setActionSpeed(target: EdgeTargetRef, actionName?: string, speed?: number): any;
-  setActionLoop(target: EdgeTargetRef, actionName?: string, loop?: boolean): any;
-  setActionPlayback(target: EdgeTargetRef, actionName?: string, isPlaying?: boolean): any;
 }
 
 interface EdgeInputAPI {
@@ -1308,8 +1192,6 @@ interface EdgeGameObject {
   raycast(options?: EdgeRaycastOptions): EdgeRaycastResult | null;
   getScreenPosition(): EdgeVector2 | null;
   isOnScreen(options?: EdgeOnScreenOptions): boolean;
-  /** Alias for isOnScreen(). */
-  onScreen(options?: EdgeOnScreenOptions): boolean;
   /**
    * Distance from this object to another object or world position. In 2D mode Y is ignored.
    * @example
@@ -1341,8 +1223,6 @@ interface EdgeGameObject {
   lookAt(targetOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
   /** Horizontal-plane-only look-at; changes yaw without pitching up/down. */
   lookAt2D(targetOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
-  /** Alias for lookAt2D(). */
-  faceTarget(targetOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
   setMaterial(slotIndex: number, materialRef: string): boolean;
   setMaterialSlot(slotIndex: number, materialRef: string): boolean;
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
@@ -1912,7 +1792,7 @@ interface EdgeLookAtOptions {
   [key: string]: any;
 }
 
-/** Options accepted by lookAt2D()/faceTarget(). Rotation is restricted to the horizontal plane. */
+/** Options accepted by lookAt2D(). Rotation is restricted to the horizontal plane. */
 interface EdgeLookAt2DOptions {
   /** Object, object name, bone, or world position to look toward. */
   target?: EdgeLookAtTarget;

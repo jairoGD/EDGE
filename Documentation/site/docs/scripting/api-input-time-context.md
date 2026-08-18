@@ -8,7 +8,6 @@ When a script runs, these names are available:
 
 - `logic`
 - `self` (current script owner)
-- `getSelf()` (explicit current-owner helper)
 - `getActiveCamera()` (active camera GameObject or `null`)
 - `input`
 - `Time`
@@ -19,7 +18,6 @@ When a script runs, these names are available:
 
 - `logic`: engine gameplay API (objects, animation, audio, GUI, etc.).
 - `self`: current object running the script.
-- `getSelf()`: returns the same owner, especially useful when the Inspector runs one selected function directly.
 - `getActiveCamera()`: current active camera object.
 - `input`: mapped action/axis and raw keyboard, mouse, wheel, and pointer-lock helpers.
 - `Time`: global time object (`deltaTime`, `elapsedTime`, `scale`).

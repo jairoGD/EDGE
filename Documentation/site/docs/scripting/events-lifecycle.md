@@ -76,18 +76,16 @@ The Inspector can execute one top-level function instead of the complete script:
 - Object attachment: `Start` or `Update`.
 - Widget attachment: `Start`, `Update`, or `On Click`.
 
-The selected function is called without arguments. It still receives `logic`, `gui`, `self`, `getSelf()`, `getActiveCamera()`, `input`, `Time`, and `State` through script scope.
+The selected function is called without arguments. It still receives `logic`, `gui`, `self`, `input`, `Time`, and `State` through script scope.
 
 ```js
 function initializeWeapon() {
-  const self = getSelf();
   self.setVariable('Ammo', 30);
 }
 
 function updateEnemyAim() {
-  const enemy = getSelf();
   const player = logic.getObject('Player');
-  if (player) enemy.lookAt(player, { front: '-Z Axis', turnSpeed: 240 });
+  if (player) self.lookAt(player, { front: '-Z Axis', turnSpeed: 240 });
 }
 ```
 

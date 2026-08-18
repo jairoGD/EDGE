@@ -434,7 +434,7 @@ test('widget script owner exposes the widget Inspector variable API', async () =
         logicName: 'button_one',
         vars: [{ name: 'newVar', type: 'Float', value: 69 }]
     };
-    engine.logic = {
+    engine.logic = { gui: {
         getWidgetVariable(target, variableName, fallback) {
             const variable = target.vars.find((entry) => entry.name === variableName);
             return variable ? variable.value : fallback;
@@ -442,7 +442,7 @@ test('widget script owner exposes the widget Inspector variable API', async () =
         setWidgetVariable(target, variableName, value) {
             const variable = target.vars.find((entry) => entry.name === variableName);
             if (!variable) return false;
-            variable.value = Number(value);
+            variable.value = variable.type === 'Float' ? Number(value) : value;
             return true;
         },
         hasWidgetVariable(target, variableName) {
@@ -451,7 +451,7 @@ test('widget script owner exposes the widget Inspector variable API', async () =
         getWidgetVariableNames(target) {
             return target.vars.map((entry) => entry.name);
         }
-    };
+    } };
 
     const host = engine._createWidgetLogicHost('hud', widget);
     assert.equal(host.vars, widget.vars);

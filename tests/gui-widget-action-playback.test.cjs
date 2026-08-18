@@ -45,6 +45,37 @@ test('repeated Instant play pulses do not restart the same widget action', async
     assert.equal(current.time, 0.75);
 });
 
+test('widget actions loaded from scripts stay in the engine preloader cache', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const cache = new Map();
+    const absolutePath = 'C:/project/actions/logoAnim.action';
+    manager.engine = {
+        absolutizePath: () => absolutePath,
+        preloader: {
+            cache,
+            getAsset(key) { return cache.get(key) || null; }
+        }
+    };
+    manager.widgetActionLoads = new Map();
+    const clip = { name: 'logoAnim', duration: 2, tracks: [] };
+    const originalFetch = globalThis.fetch;
+    let fetchCount = 0;
+    globalThis.fetch = async () => {
+        fetchCount += 1;
+        return { ok: true, json: async () => clip };
+    };
+
+    try {
+        assert.equal(await manager.loadWidgetActionClip('logoAnim'), clip);
+        assert.equal(manager.getWidgetActionClip('logoAnim'), clip);
+        assert.equal(await manager.loadWidgetActionClip('logoAnim'), clip);
+        assert.equal(fetchCount, 1);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
 test('widget action playback avoids full GUI rendering per transform frame', async () => {
     const [guiSource, engineSource, registrySource] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8'),

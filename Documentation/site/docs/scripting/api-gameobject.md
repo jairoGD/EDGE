@@ -5,8 +5,7 @@ This page documents the GameObject-related JavaScript API exposed by `logic`, fo
 ## Quick Start
 
 ```js
-// getSelf() always returns the current script owner.
-const self = getSelf();
+// self is always the current script owner.
 const player = logic.getObject('Player');
 
 if (player && self) {
@@ -32,7 +31,7 @@ In runtime scripts (`start()`, `update()`), the engine injects:
 
 - `logic`
 - `self` (current script owner)
-- `getSelf()` (explicit helper that returns the current script owner)
+- `self` (the current script owner)
 - `getActiveCamera()` (returns the active camera GameObject or `null`)
 
 ### Return behavior
@@ -224,7 +223,7 @@ Planar facing helper (commonly character yaw facing). It changes yaw without pit
 - `turnSpeed` (degrees/s)
 - `front` (planar forward axis)
 
-`self.faceTarget(...)` remains an alias of `self.lookAt2D(...)`.
+Use `self.lookAt2D(...)` for horizontal-plane aiming.
 
 ### `logic.getAxisVector(targetOrAxis, axisName = '+X Axis')`
 
@@ -526,10 +525,6 @@ Options:
 - `target`
 - `checkType`: `Point/Axis` (default) or `Mesh`
 - `mode`: `Visible Only` (occlusion-aware) or `X-Ray` (frustum-only)
-
-### `logic.onScreen(targetOrOptions, options = {})`
-
-Alias of `isOnScreen`.
 
 ## Armatures and Bones
 

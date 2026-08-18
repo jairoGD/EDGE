@@ -1,6 +1,6 @@
 # Dynamic GUI Widgets
 
-This page documents how to create, style, and manipulate GUI widgets entirely through runtime scripting. New scripts should use the dedicated `gui` namespace; the older `logic` widget methods shown in some complete examples remain aliases of the same runtime API.
+This page documents how to create, style, and manipulate GUI widgets entirely through runtime scripting. Use the dedicated `gui` namespace for every widget, interface, focus, cursor, and layout operation.
 
 ## Quick Start
 

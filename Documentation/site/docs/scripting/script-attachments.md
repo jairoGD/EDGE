@@ -35,13 +35,11 @@ Only top-level function declarations and top-level function/arrow assignments ap
 
 ```js
 function initializeEnemy() {
-  const self = getSelf();
   self.setVariable('Health', 100);
   self.playAction('enemy_idle', 1, true, 'Instant');
 }
 
 function followPlayer() {
-  const self = getSelf();
   const player = logic.getObject('Player');
   if (!player) return;
   self.lookAt2D(player, { front: '-Z Axis', turnSpeed: 240 });
@@ -52,16 +50,13 @@ The selected function is called without arguments. Use the injected script conte
 
 ## Getting the Attachment Owner
 
-JavaScript provides three practical forms:
+JavaScript provides one canonical reference:
 
 ```js
-const a = self;
-const b = getSelf();
+self.setVariable('Health', 100);
 ```
 
-`getSelf()` is recommended in reusable isolated functions because it clearly means “the object or widget host that owns this attachment.” `logic.getSelf()` is also available.
-
-Python normally uses `object` or `getSelf()`; see [Python Context, Lifecycle and Functions](/python/context-lifecycle).
+Use `self` in both complete scripts and isolated functions. Python follows the same rule; see [Python Context, Lifecycle and Functions](/python/context-lifecycle).
 
 ## Widget On Click
 

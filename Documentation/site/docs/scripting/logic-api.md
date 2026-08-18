@@ -8,8 +8,6 @@ Inside script execution (`start()`, `update()`, `fixedUpdate()`), the engine pro
 
 - `logic`
 - `self` (current script owner/host)
-- `getSelf()` (returns the same owner, including directly selected functions)
-- `getActiveCamera()` (active camera GameObject or `null`)
 - `input`
 - `Time`
 - `State`
@@ -49,8 +47,8 @@ When a `.js` script is attached directly to a GUI widget:
 
 | Feature | JavaScript entry point |
 | --- | --- |
-| Current script owner | `self`, `getSelf()`, `logic.getSelf()` |
-| Active camera | `getActiveCamera()`, `logic.getActiveCamera()`, `logic.Camera.getActiveCamera()` |
+| Current script owner | `self` |
+| Active camera | `logic.getActiveCamera()` |
 | 3D and planar aiming | `self.lookAt(...)`, `self.lookAt2D(...)` |
 | Global/object variables | `logic.globalvar[name]`, `logic.getGlobalVariable(...)`, `self.getVariable(...)` and setters |
 | Model mesh inspection | `self.getMeshes()`, `self.getMeshNames()`, `self.getMeshVertices()` |

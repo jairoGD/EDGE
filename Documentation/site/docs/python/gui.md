@@ -246,7 +246,7 @@ gui.animateWidget("pause_panel", {
 
 ## Widget Inspector Variables
 
-When the script is attached to the widget itself, `self` and `getSelf()` read that widget's Inspector variables:
+When the script is attached to the widget itself, `self` reads that widget's Inspector variables:
 
 ```python
 from edge import self

@@ -1,6 +1,6 @@
-const GUI_LOGIC_METHODS = Object.freeze([
+export const GUI_API_METHODS = Object.freeze([
     'getInterface', 'getInterfaceList', 'getInterfaceCount', 'isInterfaceVisible', 'setInterfaceVisible',
-    'getWidget', 'getWidgetList', 'getWidgetCount', 'getWidgetByIndex', 'getWidgetByName', 'getWidgetsByType', 'getWidgetType', 'isWidgetType', 'playAction',
+    'getWidget', 'getWidgetList', 'getWidgetCount', 'getWidgetByIndex', 'getWidgetByName', 'getWidgetsByType', 'getWidgetType', 'isWidgetType',
     'getWidgetParent', 'getWidgetChildCount', 'getWidgetChildByIndex', 'getWidgetChildByName', 'getWidgetChildList',
     'getWidgetVariable', 'setWidgetVariable', 'hasWidgetVariable', 'getWidgetVariableNames',
     'getWidgetRect', 'getWidgetScreenRect', 'getWidgetChildRect', 'getWidgetChildRects', 'getPanelChildRect', 'getGridLayoutChildRect',
@@ -30,15 +30,16 @@ const GUI_LOGIC_METHODS = Object.freeze([
 export class GuiAPI {
     constructor(logic) {
         this._logic = logic;
-        GUI_LOGIC_METHODS.forEach((methodName) => {
-            this[methodName] = (...args) => this._logic[methodName](...args);
+        GUI_API_METHODS.forEach((methodName) => {
+            const handler = this._logic[methodName];
+            this[methodName] = (...args) => handler.call(this._logic, ...args);
         });
     }
 
     sendWidgetMessage(widget, messageName, content = undefined, options = {}) {
         const system = this._logic && this._logic.System;
-        return system && typeof system.sendWidgetMessage === 'function'
-            ? system.sendWidgetMessage(widget, messageName, content, options)
+        return system && typeof system._sendWidgetMessage === 'function'
+            ? system._sendWidgetMessage(widget, messageName, content, options)
             : { success: false, count: 0, payloads: [] };
     }
 }

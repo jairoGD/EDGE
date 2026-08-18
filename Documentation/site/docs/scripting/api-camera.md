@@ -41,7 +41,7 @@ if (!ok) {
 }
 ```
 
-## `logic.Camera.getActive()`
+## `logic.getActiveCamera()`
 
 Returns the currently active camera GameObject.
 
@@ -53,17 +53,13 @@ Return:
 Example:
 
 ```js
-const activeCam = logic.Camera.getActive();
+const activeCam = logic.getActiveCamera();
 if (activeCam) {
   console.log('Active camera:', logic.getName(activeCam));
 }
 ```
 
-Aliases available in script scope:
-
-- `logic.Camera.getActiveCamera()`
-- `logic.getActiveCamera()`
-- `getActiveCamera()`
+This is the only camera getter. Camera activation remains `logic.Camera.setActive(...)`.
 
 ## 2. Player Camera Helper (Gameplay)
 

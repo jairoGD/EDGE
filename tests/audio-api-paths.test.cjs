@@ -41,8 +41,8 @@ test('playSound stubs and docs show project-relative sound paths', async () => {
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-audio.md'), 'utf8')
     ]);
 
-    assert.match(javascriptStub, /logic\.playSound\('voice\/fellatio1\.mp3'/);
-    assert.match(pythonStub, /logic\.playSound\("voice\/fellatio1\.mp3"/);
+    assert.match(javascriptStub, /logic\.playSound\('voice\/attack\.mp3'/);
+    assert.match(pythonStub, /logic\.playSound\("voice\/attack\.mp3"/);
     assert.match(audioDocs, /sounds\/voice\/fellatio1\.mp3/);
     assert.match(audioDocs, /logic\.playSound\('voice\/fellatio1\.mp3'\)/);
 });

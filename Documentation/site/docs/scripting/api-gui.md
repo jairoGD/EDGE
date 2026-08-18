@@ -293,8 +293,8 @@ Inside a script attached to the widget itself, the script owner exposes the same
 
 ```js
 function showPrice() {
-  const price = getSelf().getVariable('Price', 0);
-  getSelf().setVariable('Price', price + 1);
+  const price = self.getVariable('Price', 0);
+  self.setVariable('Price', price + 1);
 }
 ```
 

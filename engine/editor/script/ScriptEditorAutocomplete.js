@@ -10,10 +10,7 @@ const SCRIPT_API_CONSTANTS = [
 
 const SCRIPT_API_FALLBACKS = [
     { value: 'lerp', caption: 'lerp(start, end, amount)', meta: 'number | Vector2 | Vector3' },
-    { value: 'getSelf', caption: 'getSelf()', meta: 'EDGE API' },
-    { value: 'getActiveCamera', caption: 'getActiveCamera()', meta: 'EDGE API' },
     { value: 'wait', caption: 'wait(timeMs, key?, options?)', meta: 'EDGE API' },
-    { value: 'DoOnce', caption: 'DoOnce(key?, options?)', meta: 'EDGE API' },
     { value: 'doOnce', caption: 'doOnce(key?, options?)', meta: 'EDGE API' },
     { value: 'call', caption: 'call(scriptPath)', meta: 'EDGE API' }
 ];

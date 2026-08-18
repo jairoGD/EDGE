@@ -15,7 +15,7 @@ function start() {
 
 Main namespace:
 
-- `logic.System.sendMessage(...)`
+- `logic.sendMessage(...)`
 - `logic.System.getCurrentScenePath()`
 - `logic.System.setScene(...)`
 - `logic.System.reloadScene(...)`
@@ -27,7 +27,7 @@ Main namespace:
 
 ## 1. Runtime Messaging
 
-### `logic.System.sendMessage(targetReference, messageName, content, options = {})`
+### `logic.sendMessage(messageName, targetReference, content, options = {})`
 
 Sends a logic message to scripts (`onMessage`) on target object or broadcast recipients.
 
@@ -48,13 +48,13 @@ Return:
 Example:
 
 ```js
-logic.System.sendMessage('Door_A', 'open', { source: 'switch_01' });
+logic.sendMessage('open', 'Door_A', { source: 'switch_01' });
 ```
 
 Broadcast example:
 
 ```js
-logic.System.sendMessage(null, 'alarm', { level: 2 }, { broadcast: true });
+logic.sendMessage('alarm', null, { level: 2 }, { broadcast: true });
 ```
 
 ## 2. Scene Control

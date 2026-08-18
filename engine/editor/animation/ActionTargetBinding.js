@@ -1,4 +1,4 @@
-import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=5';
+import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=7';
 import {
     hasActionCurveHandles,
     sampleActionCurveSegment

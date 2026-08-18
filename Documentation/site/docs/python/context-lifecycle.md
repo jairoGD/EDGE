@@ -14,8 +14,6 @@ from edge import (
     Time,
     State,
     self,
-    getSelf,
-    getActiveCamera,
 )
 ```
 
@@ -23,18 +21,17 @@ The compiler removes this import before Transcrypt runs. These names are supplie
 
 ## Getting Self / Script Owner
 
-`self` is the direct reference to the object or widget that owns the current script. `getSelf()` returns the same reference:
+`self` is the direct reference to the object or widget that owns the current script:
 
 ```python
-from edge import self, getSelf
+from edge import self
 
 
 def start():
     print(self.name)
-    print(getSelf().name)
 ```
 
-Both references point to the object that owns the current attachment. Prefer the injected `self` value for direct access and use `getSelf()` when passing the lookup as a helper.
+Use this same reference in complete scripts and isolated functions.
 
 For widget attachments, the owner is an internal widget script host. Manipulate the visible widget through `gui` and its `logicName` or id.
 
@@ -68,20 +65,18 @@ Entire scripts may also define `onMessage`, `onGUIClick`, collision hooks, and t
 The attachment can execute one top-level `def` instead of the complete script:
 
 ```python
-from edge import logic, getSelf
+from edge import logic, self
 
 
 def initialize_enemy():
-    enemy = getSelf()
-    enemy.setVariable("Health", 100)
-    enemy.playAction("enemy_idle", 1.0, True, "Instant")
+    self.setVariable("Health", 100)
+    self.playAction("enemy_idle", 1.0, True, "Instant")
 
 
 def update_enemy_aim():
-    enemy = getSelf()
     player = logic.getObject("Player")
     if player:
-        enemy.lookAt2D(player, {
+        self.lookAt2D(player, {
             "front": "-Z Axis",
             "turnSpeed": 240,
         })
@@ -94,7 +89,7 @@ In the Inspector:
 
 Widget attachments additionally support `On Click`.
 
-The selected function receives no positional arguments. Use `self`, `getSelf()`, `logic`, `gui`, `input`, `Time`, and `State` directly.
+The selected function receives no positional arguments. Use `self`, `logic`, `gui`, `input`, `Time`, and `State` directly.
 
 Selecting a function disables full lifecycle/event dispatch for that attachment. Clear the function picker to return to **Entire script**.
 
@@ -148,12 +143,10 @@ See [Native Script State Machine](/scripting/state-machine) for the complete API
 
 These helpers are injected globally and may also be imported for autocomplete:
 
-- `sendMessage`, `receiveMessage`
-- `DoOnce`, `doOnce`, `resetDoOnce`
+- `doOnce`, `resetDoOnce`
 - `wait`, `resetWait`
 - `setLogicState`, `getLogicState`
 - `setGlobalLogicState`, `getGlobalLogicState`
-- `getSelf`, `getActiveCamera`
 
 ```python
 def update():

@@ -5,16 +5,16 @@ import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=18';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=10';
-import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
+import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=5';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=5';
-import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=3';
+import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=4';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=10';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=2';
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
-import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
+import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=3';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=8';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
@@ -3044,7 +3044,7 @@ export class LogicRunner {
     const soundPathText = soundPathValue == null ? '' : String(soundPathValue).trim();
     if (soundPathText) {
         const originTarget = __resolveTarget(${origin}, ${allowSelfFallback});
-        logic.Audio.play(soundPathText, originTarget, {
+        logic.playSound(soundPathText, originTarget, {
             spatial: !!${spatial},
             volume: parseFloat(${volume}),
             loop: !!${loop},

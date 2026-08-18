@@ -1120,8 +1120,8 @@ function createDialogCore() {
 
     const payload = parseDialogueMessageContent(content);
     try {
-      if (typeof logic !== "undefined" && logic.System && typeof logic.System.sendMessage === "function") {
-        logic.System.sendMessage(safeMessage, undefined, payload);
+      if (typeof logic !== "undefined" && logic.System && typeof logic.sendMessage === "function") {
+        logic.sendMessage(safeMessage, undefined, payload);
         return true;
       }
 
@@ -1215,8 +1215,8 @@ function createDialogCore() {
       return;
     }
 
-    if (logic.setSpriteWidgetTexture) {
-      logic.setSpriteWidgetTexture(UI.speakerImage, imagePath);
+    if (gui.setSpriteWidgetTexture) {
+      gui.setSpriteWidgetTexture(UI.speakerImage, imagePath);
     }
     logic.setWidgetVisible(UI.speakerImage, true);
   }
@@ -1256,25 +1256,25 @@ function createDialogCore() {
   }
 
   function getWidgetPositionX(ref) {
-    if (logic.getWidgetValue) {
-      const value = Number(logic.getWidgetValue(ref, "position x"));
+    if (gui.getWidgetValue) {
+      const value = Number(gui.getWidgetValue(ref, "position x"));
       if (Number.isFinite(value)) return value;
     }
 
-    if (logic.getWidget) {
-      const widget = logic.getWidget(ref);
+    if (gui.getWidget) {
+      const widget = gui.getWidget(ref);
       const value = Number(widget && widget.x);
       if (Number.isFinite(value)) return value;
     }
 
-    const rect = logic.getWidgetRect ? logic.getWidgetRect(ref) : null;
+    const rect = gui.getWidgetRect ? gui.getWidgetRect(ref) : null;
     const rectX = Number(rect && rect.x);
     return Number.isFinite(rectX) ? rectX : Number.NaN;
   }
 
   function widgetExists(ref) {
     if (!ref) return false;
-    if (logic.getWidget) return !!logic.getWidget(ref);
+    if (gui.getWidget) return !!gui.getWidget(ref);
     return true;
   }
 
@@ -1297,8 +1297,8 @@ function createDialogCore() {
       if (!visible) continue;
 
       logic.setWidgetText(optionName, wrapText(options[i], OPTION_WRAP_COLS));
-      logic.setWidgetColor(optionName, "backgroundColor", "rgba(255,255,255,0)");
-      logic.setWidgetColor(optionName, "borderColor", "rgba(255,255,255,0)");
+      gui.setWidgetColor(optionName, "backgroundColor", "rgba(255,255,255,0)");
+      gui.setWidgetColor(optionName, "borderColor", "rgba(255,255,255,0)");
     }
 
     refreshOptionCursor(optionCount);
@@ -1320,7 +1320,7 @@ function createDialogCore() {
     const visible = !!(state.active && safeCount > 0 && typewriterDone());
 
     logic.setWidgetVisible(UI.optionCursor, visible);
-    if (!visible || !logic.applyDataToWidget) return;
+    if (!visible || !gui.applyDataToWidget) return;
 
     const rect = getOptionRect(safeIndex);
     if (!isValidRect(rect)) {
@@ -1330,13 +1330,13 @@ function createDialogCore() {
 
     const cursorWidth = Math.max(1, Number(rect.width) || 1);
     const cursorHeight = Math.max(1, Number(rect.height) || 1);
-    const parentRect = logic.getWidgetRect ? logic.getWidgetRect(UI.optionsOverlay) : null;
+    const parentRect = gui.getWidgetRect ? gui.getWidgetRect(UI.optionsOverlay) : null;
     const parentWidth = Math.max(1, Number(parentRect && parentRect.width) || 1);
     const parentHeight = Math.max(1, Number(parentRect && parentRect.height) || 1);
     const x = Number(rect.x) + cursorWidth / 2 - parentWidth / 2;
     const y = Number(rect.y) + cursorHeight / 2 - parentHeight / 2;
 
-    logic.applyDataToWidget(UI.optionCursor, {
+    gui.applyDataToWidget(UI.optionCursor, {
       x,
       y,
       width: cursorWidth,
@@ -1351,18 +1351,18 @@ function createDialogCore() {
   }
 
   function getOptionRect(index) {
-    if (logic.getGridLayoutChildRect) {
-      const rect = logic.getGridLayoutChildRect(UI.optionsPanel, index, UI.optionsPanel);
+    if (gui.getGridLayoutChildRect) {
+      const rect = gui.getGridLayoutChildRect(UI.optionsPanel, index, UI.optionsPanel);
       if (isValidRect(rect)) return rect;
     }
 
-    if (logic.getWidgetChildRect) {
-      const rect = logic.getWidgetChildRect(UI.optionsPanel, UI.optionPrefix + index, UI.optionsPanel);
+    if (gui.getWidgetChildRect) {
+      const rect = gui.getWidgetChildRect(UI.optionsPanel, UI.optionPrefix + index, UI.optionsPanel);
       if (isValidRect(rect)) return rect;
     }
 
-    if (logic.getWidgetRect) {
-      const rect = logic.getWidgetRect(UI.optionPrefix + index);
+    if (gui.getWidgetRect) {
+      const rect = gui.getWidgetRect(UI.optionPrefix + index);
       if (isValidRect(rect)) return rect;
     }
 
@@ -1381,7 +1381,7 @@ function createDialogCore() {
 
   function showInterface() {
     restoreDialogTextPosition();
-    if (logic.addInterface) logic.addInterface(INTERFACE);
+    if (gui.addInterface) gui.addInterface(INTERFACE);
     logic.setWidgetVisible(UI.window, true);
     logic.setWidgetVisible(UI.namePanel, false);
     if (widgetExists(UI.speakerImage)) logic.setWidgetVisible(UI.speakerImage, false);
@@ -1393,7 +1393,7 @@ function createDialogCore() {
     if (widgetExists(UI.speakerImage)) logic.setWidgetVisible(UI.speakerImage, false);
     logic.setWidgetVisible(UI.namePanel, false);
     logic.setWidgetVisible(UI.window, false);
-    if (logic.removeInterface) logic.removeInterface(INTERFACE);
+    if (gui.removeInterface) gui.removeInterface(INTERFACE);
   }
 
   function restoreDialogTextPosition() {
@@ -1624,7 +1624,7 @@ function createDialogCore() {
       if (isValidPoint(point)) return point;
     }
 
-    const mouse = logic && logic.getMousePosition ? logic.getMousePosition() : null;
+    const mouse = logic && gui.getMousePosition ? gui.getMousePosition() : null;
     const runtimeRect = manager && typeof manager.getRuntimeContainerRect === "function"
       ? manager.getRuntimeContainerRect()
       : null;

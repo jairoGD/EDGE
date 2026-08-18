@@ -1,9 +1,9 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=158';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=149';
+import { LogicSystem } from '../logic/LogicSystem.js?v=159';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=150';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=6';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
-import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=30';
+import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=34';
 import {
     editorConsoleEntryMatchesFilter,
     getEditorConsoleAutoClearOnPlay,
@@ -35,7 +35,7 @@ import {
     getMaterialShaderColorRampStopSocket,
     isMaterialShaderColorRampStopSocket
 } from '../../shared/MaterialShaderColorRamp.js?v=1';
-import { installScriptEditorAutocomplete } from '../script/ScriptEditorAutocomplete.js?v=4';
+import { installScriptEditorAutocomplete } from '../script/ScriptEditorAutocomplete.js?v=5';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';

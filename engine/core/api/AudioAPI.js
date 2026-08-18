@@ -21,7 +21,7 @@ export class AudioAPI {
         return null;
     }
 
-    play(soundPath, origin = null, options = {}) {
+    _play(soundPath, origin = null, options = {}) {
         const engine = this.engine;
         if (!engine || typeof engine.playSound !== 'function') return null;
 

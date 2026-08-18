@@ -217,9 +217,9 @@ export class ObjectQueryNodeExecutionService {
 
         if (node.type === 'EDGE-get-active-camera') {
             const data = this._ensureNodeData(node);
-            const cameraApi = this.engine && this.engine.logic ? this.engine.logic.Camera : null;
-            data.output = (cameraApi && typeof cameraApi.getActive === 'function')
-                ? cameraApi.getActive()
+            const logicApi = this.engine && this.engine.logic ? this.engine.logic : null;
+            data.output = (logicApi && typeof logicApi.getActiveCamera === 'function')
+                ? logicApi.getActiveCamera()
                 : null;
             return { handled: true, stop: false };
         }

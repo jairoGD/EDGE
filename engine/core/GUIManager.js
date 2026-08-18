@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=62';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=63';
 
 import {
     createWidget,
@@ -7,7 +7,9 @@ import {
     sanitizeWidget,
     getWidgetColorTextureLayers,
     getWidgetColorTextureLayerStyle,
+    getColorTextureLayerRotation,
     getRotatedColorLayerCoverMetrics,
+    getRotatingColorLayerCoverMetrics,
     getSpriteSilhouetteFilter,
     getGridLayoutChildLocalRects,
     normalizeGridLayoutSettings,
@@ -28,7 +30,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=62';
+} from '../shared/GUIAsset.js?v=63';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -563,7 +565,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '49';
+        this.runtimeVersion = '50';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetLogicRevision = 0;
@@ -2975,7 +2977,11 @@ export class GUIManager {
 
         let animated = false;
         layers.forEach((layer, index) => {
-            const coverMetrics = getRotatedColorLayerCoverMetrics(targetMetrics, layer.rotation);
+            const rotationSpeed = layer.moveTexture ? Number(layer.moveRotation) || 0 : 0;
+            const layerRotation = getColorTextureLayerRotation(layer, widget?.__colorLayerTimeSeconds);
+            const coverMetrics = Math.abs(rotationSpeed) > 0.0001
+                ? getRotatingColorLayerCoverMetrics(targetMetrics)
+                : getRotatedColorLayerCoverMetrics(targetMetrics, layerRotation);
             const layerWidget = {
                 ...widget,
                 colorTextureLayers: {
@@ -2996,7 +3002,7 @@ export class GUIManager {
                 opacity: String(clamp(Number(layer.opacity), 0, 1)),
                 mixBlendMode: String(layer.blendMode || 'normal'),
                 transformOrigin: '50% 50%',
-                transform: `translate(-50%, -50%) translate(${Number(layer.positionX) || 0}px, ${Number(layer.positionY) || 0}px) rotate(${Number(layer.rotation) || 0}deg)`,
+                transform: `translate(-50%, -50%) translate(${Number(layer.positionX) || 0}px, ${Number(layer.positionY) || 0}px) rotate(${layerRotation}deg)`,
                 backgroundImage: layerStyle.backgroundImage,
                 backgroundSize: layerStyle.backgroundSize,
                 backgroundPosition: layerStyle.backgroundPosition,
@@ -3056,7 +3062,10 @@ export class GUIManager {
             }
             return this.getButtonSpriteTextureUrl(texturePath);
         };
-        const hasRotatedLayer = sourceLayers.some((layer) => Math.abs(Number(layer?.rotation) || 0) > 0.0001);
+        const hasRotatedLayer = sourceLayers.some((layer) => (
+            Math.abs(Number(layer?.rotation) || 0) > 0.0001
+            || (layer?.moveTexture && Math.abs(Number(layer?.moveRotation) || 0) > 0.0001)
+        ));
         if (hasRotatedLayer) {
             this.syncAnimatedGifColorLayerHost(target, []);
             const animated = this.syncRotatedColorLayerHost(
@@ -8738,8 +8747,8 @@ export class GUIManager {
         const absolutePath = typeof this.engine?.absolutizePath === 'function'
             ? this.engine.absolutizePath(path)
             : path;
-        return this.engine?.assetPreloader?.getAsset?.(absolutePath)
-            || this.engine?.assetPreloader?.getAsset?.(path)
+        return this.engine?.preloader?.getAsset?.(absolutePath)
+            || this.engine?.preloader?.getAsset?.(path)
             || null;
     }
 
@@ -8757,7 +8766,7 @@ export class GUIManager {
             .then((response) => (response.ok ? response.json() : null))
             .then((clip) => {
                 if (clip && Array.isArray(clip.tracks)) {
-                    this.engine?.assetPreloader?.cache?.set?.(absolutePath, clip);
+                    this.engine?.preloader?.cache?.set?.(absolutePath, clip);
                     return clip;
                 }
                 return null;

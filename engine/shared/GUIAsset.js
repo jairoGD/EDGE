@@ -1447,6 +1447,23 @@ export function getRotatedColorLayerCoverMetrics(targetMetrics = null, rotationD
     };
 }
 
+export function getRotatingColorLayerCoverMetrics(targetMetrics = null) {
+    const width = Math.max(0, Number(targetMetrics?.width) || 0);
+    const height = Math.max(0, Number(targetMetrics?.height) || 0);
+    if (width <= 0 || height <= 0) return { width, height };
+    const diagonal = Math.max(1, Math.hypot(width, height));
+    return { width: diagonal, height: diagonal };
+}
+
+export function getColorTextureLayerRotation(layer = {}, timeSeconds = 0) {
+    const baseRotation = clampNumber(layer?.rotation, 0, -360000, 360000);
+    if (!normalizeBoolean(layer?.moveTexture, false)) return baseRotation;
+    const rotationSpeed = clampNumber(layer?.moveRotation, 0, -360000, 360000);
+    const parsedTime = Number(timeSeconds);
+    const safeTimeSeconds = Number.isFinite(parsedTime) ? parsedTime : 0;
+    return baseRotation + (rotationSpeed * safeTimeSeconds);
+}
+
 export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', resolveTexturePath = null, targetMetrics = null) {
     const layers = getWidgetColorTextureLayers(widget, bindingKey);
     if (layers.length === 0) return null;
@@ -1562,13 +1579,8 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
         const speedX = clampNumber(layer?.moveSpeedX, 0, -4096, 4096);
         const speedY = clampNumber(layer?.moveSpeedY, 0, -4096, 4096);
         const moveRotation = clampNumber(layer?.moveRotation, 0, -360000, 360000);
-        const angle = (moveRotation * Math.PI) / 180;
-        const cos = Math.cos(angle);
-        const sin = Math.sin(angle);
-        const rotatedSpeedX = speedX * cos - speedY * sin;
-        const rotatedSpeedY = speedX * sin + speedY * cos;
-        const offsetX = moveTexture ? rotatedSpeedX * safeTimeSeconds : 0;
-        const offsetY = moveTexture ? rotatedSpeedY * safeTimeSeconds : 0;
+        const offsetX = moveTexture ? speedX * safeTimeSeconds : 0;
+        const offsetY = moveTexture ? speedY * safeTimeSeconds : 0;
 
         const useNineSlice = !animateTexture && normalizeBoolean(layer?.nineSliceEnabled, false);
         const canUseNineSliceImage = useNineSlice && /^(?:data:)/i.test(String(resolvedPath || ''));
@@ -1614,7 +1626,10 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
         blendParts.push(blendMode);
         if (animateTexture && spritePlayback === 'loop' && spriteFrameSpan > 1) {
             hasAnimatedLayer = true;
-        } else if (!useTargetFillImage && moveTexture && (Math.abs(rotatedSpeedX) > 0.0001 || Math.abs(rotatedSpeedY) > 0.0001)) {
+        } else if (moveTexture && (
+            (!useTargetFillImage && (Math.abs(speedX) > 0.0001 || Math.abs(speedY) > 0.0001))
+            || Math.abs(moveRotation) > 0.0001
+        )) {
             hasAnimatedLayer = true;
         }
     }

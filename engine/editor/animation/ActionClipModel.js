@@ -204,10 +204,7 @@ export function estimateActionFrameRate(clip) {
     deltas.sort((left, right) => left - right);
     const median = deltas[Math.floor(deltas.length / 2)];
     const estimated = Math.round(1 / median);
-    const commonRates = [12, 15, 20, 24, 25, 30, 48, 50, 60, 90, 120];
-    return commonRates.reduce((best, candidate) => (
-        Math.abs(candidate - estimated) < Math.abs(best - estimated) ? candidate : best
-    ), commonRates[0]);
+    return Math.max(1, Math.min(240, estimated || DEFAULT_FPS));
 }
 
 export function getTrackInterpolation(track) {
@@ -265,8 +262,7 @@ function areTrackKeyValuesEqual(track, leftKeyIndex, rightKeyIndex, tolerance = 
 }
 
 function updateClipDurationAfterEdit(clip) {
-    const maximumKeyTime = calculateActionDuration(clip);
-    clip.duration = Math.max(maximumKeyTime, finiteNumber(clip.duration));
+    clip.duration = calculateActionDuration(clip);
 }
 
 function normalizeKeyRefs(refs) {

@@ -117,7 +117,6 @@ test('SceneObject look-at helpers accept a direct focus and preserve options', a
 
     assert.equal(sceneObject.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 }), true);
     assert.equal(sceneObject.lookAt2D('Enemy', { front: '+X Axis', influence: 0.5 }), true);
-    assert.equal(sceneObject.faceTarget({ x: 4, y: 0, z: 2 }), true);
     assert.deepEqual(calls, [
         {
             method: 'lookAt',
@@ -130,12 +129,6 @@ test('SceneObject look-at helpers accept a direct focus and preserve options', a
             target: sceneObject,
             focus: 'Enemy',
             options: { front: '+X Axis', influence: 0.5 }
-        },
-        {
-            method: 'lookAt2D',
-            target: sceneObject,
-            focus: { x: 4, y: 0, z: 2 },
-            options: {}
         }
     ]);
 });
@@ -170,7 +163,7 @@ test('SceneObject exposes spatial queries directly on object instances', async (
 
     assert.deepEqual(sceneObject.getAxisVector('+Z Axis'), { x: 0, y: 0, z: 1 });
     assert.deepEqual(sceneObject.getScreenPosition(), { x: 320, y: 180 });
-    assert.equal(sceneObject.onScreen({ margin: 12 }), true);
+    assert.equal(sceneObject.isOnScreen({ margin: 12 }), true);
     assert.equal(sceneObject.getDistance(target, true), 4.25);
     assert.equal(sceneObject.getAngleBy('Enemy', { front: '+X Axis' }), 90);
     assert.deepEqual(calls, [
@@ -261,7 +254,7 @@ test('look-at and script-context contracts are explicit in JavaScript and Python
 
     for (const source of [javascriptStub, pythonStub]) {
         assert.match(source, /lookAt2D/);
-        assert.match(source, /getSelf/);
+        assert.doesNotMatch(source, /(?:function|def) getSelf/);
         assert.match(source, /getActiveCamera/);
         assert.match(source, /turnSpeed/);
         assert.match(source, /rotationAxis/);

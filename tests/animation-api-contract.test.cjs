@@ -130,16 +130,17 @@ test('playAction exposes interrupt mode as its fourth argument', async () => {
     assert.match(gameObjectSource, /async playAction\(name, speed = 1\.0, loop = true, interruptMode = 'Smooth', blendIn = 0\.2/);
     assert.match(guiManagerSource, /widgetRef\.playAction = \(\.\.\.args\) => this\.playWidgetAction\(widgetRef, \.\.\.args\)/);
     assert.match(guiManagerSource, /playWidgetAction\(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0\.2, blendOut = 0\.2, influence = 1, playbackMode = 'Replace'\)/);
-    assert.match(guiApiSource, /'isWidgetType', 'playAction'/);
+    assert.doesNotMatch(guiApiSource, /'isWidgetType', 'playAction'/);
     assert.match(actionNodeSource, /target\.playAction\(actionName, speed, loopEnabled, finalInterruptMode, blendIn, blendOut, influence, finalMode\)/);
     assert.match(logicRunnerSource, /target\.playAction\(playActionName,[\s\S]*?__playActionLoop_\$\{nid\}, resolvedInterruptMode, parseFloat/);
 
     assert.match(javascriptStub, /type EdgeActionInterruptMode = 'Smooth' \| 'Responsive' \| 'Instant';/);
     assert.match(javascriptStub, /playAction\(actionName: string, speed\?: number, loop\?: boolean, interruptMode\?: EdgeActionInterruptMode/);
-    assert.match(javascriptStub, /playAction\(ref: EdgeWidgetRef, actionName: string, speed\?: number, loop\?: boolean, interruptMode\?: EdgeActionInterruptMode/);
+    const guiTypeBlock = javascriptStub.match(/type GuiAPI = Pick<LogicAPIInternal,[\s\S]*?^>;?/m)?.[0] || '';
+    assert.doesNotMatch(guiTypeBlock, /'playAction'/);
     assert.match(pythonStub, /EdgeActionInterruptMode = Literal\["Smooth", "Responsive", "Instant"\]/);
     assert.match(pythonStub, /def playAction\(self, actionName: str, speed: float = \.\.\., loop: bool = \.\.\., interruptMode: EdgeActionInterruptMode/);
-    assert.match(pythonStub, /def playAction\(self, ref: EdgeWidgetRef, actionName: str, speed: float = \.\.\., loop: bool = \.\.\., interruptMode: EdgeActionInterruptMode/);
+    assert.doesNotMatch(pythonStub.match(/class GuiAPI\(Protocol\):[\s\S]*?\n\nlogic:/)?.[0] || '', /def playAction\(self, ref:/);
 });
 
 test('Instant replace cuts the previous action and samples the new pose immediately', async () => {

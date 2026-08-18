@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { ObjectAPI } from './ObjectAPI.js?v=17';
-import { AudioAPI } from './AudioAPI.js?v=1';
-import { CameraAPI } from './CameraAPI.js?v=5';
-import { SystemAPI } from './SystemAPI.js?v=2';
+import { AudioAPI } from './AudioAPI.js?v=2';
+import { CameraAPI } from './CameraAPI.js?v=6';
+import { SystemAPI } from './SystemAPI.js?v=3';
 import { CharacterAPI } from './CharacterAPI.js?v=10';
-import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { GuiAPI } from './GuiAPI.js?v=7';
+import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=9';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=10';
-import { resolveActionPlaybackArguments } from '../ActionPlaybackArguments.js?v=1';
+
+const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);
 
 export class LogicAPI {
     constructor(engine) {
@@ -25,19 +25,30 @@ export class LogicAPI {
         this.Camera = new CameraAPI(engine);
         this.System = new SystemAPI(engine);
         this._character = new CharacterAPI(engine);
-        this._animation = new AnimationAPI(engine);
         this._inputNodeExecution = new InputNodeExecutionService(engine);
         this._mouseLookStates = new Map();
-        this.gui = new GuiAPI(this);
+        const guiLogic = new Proxy(this, {
+            get(target, property, receiver) {
+                if (GUI_API_METHOD_SET.has(property)) {
+                    const handler = LogicAPI.prototype[property];
+                    if (typeof handler === 'function') return handler.bind(receiver);
+                }
+                return Reflect.get(target, property, receiver);
+            }
+        });
+        this.gui = new GuiAPI(guiLogic);
+        GUI_API_METHODS.forEach((methodName) => {
+            Object.defineProperty(this, methodName, {
+                configurable: false,
+                enumerable: false,
+                get: () => undefined
+            });
+        });
 
         // --- SCRATCH / POOL OBJECTS (Minimize GC pressure) ---
         this._tmpThreeVec = new THREE.Vector3();
         this._tmpThreeQuat = new THREE.Quaternion();
         this._tmpOffsetVec = new THREE.Vector3();
-    }
-
-    getCurrentAction(targetReference) {
-        return this._animation.getCurrentAction(targetReference);
     }
 
     getPosition(obj) {
@@ -74,15 +85,8 @@ export class LogicAPI {
         };
     }
 
-    getMaterialColor(obj, slotIndex) {
-        if (!this.engine || typeof this.engine.getGameObjectMaterialSlotColor !== 'function') {
-            return { x: 0, y: 0, z: 0 };
-        }
-        return this.engine.getGameObjectMaterialSlotColor(obj, slotIndex);
-    }
-
     playSound(soundPath, origin = null, options = {}) {
-        return this.Audio.play(soundPath, origin, options);
+        return this.Audio._play(soundPath, origin, options);
     }
 
     spawnPrefab(prefabPath, options = {}) {
@@ -97,16 +101,8 @@ export class LogicAPI {
         return this._objects.getColor(target, slotIndex);
     }
 
-    getOwner() {
-        return this._objects.getOwner();
-    }
-
-    getSelf() {
-        return this.getOwner();
-    }
-
     getActiveCamera() {
-        return this.Camera.getActive();
+        return this.Camera._getActive();
     }
 
     getObject(reference) {
@@ -421,14 +417,14 @@ export class LogicAPI {
     }
 
     sendMessage(messageName, targetReference = undefined, content = undefined, options = {}) {
-        return this.System.sendMessage(messageName, targetReference, content, options);
+        return this.System._sendMessage(messageName, targetReference, content, options);
     }
 
     receiveMessage(message, messageNameOrHandler = '', handler = null) {
-        return this.System.receiveMessage(message, messageNameOrHandler, handler);
+        return this.System._receiveMessage(message, messageNameOrHandler, handler);
     }
 
-    runlogic(targetOrScope = 'global', logicName = '', options = {}) {
+    runLogic(targetOrScope = 'global', logicName = '', options = {}) {
         if (!this.engine?.logicRunner) return false;
 
         const safeOptions = options && typeof options === 'object' ? options : {};
@@ -457,10 +453,6 @@ export class LogicAPI {
         return this._runFirstLogicFromObject(target, safeOptions);
     }
 
-    runLogic(targetOrScope = 'global', logicName = '', options = {}) {
-        return this.runlogic(targetOrScope, logicName, options);
-    }
-
     getAxisVector(targetOrAxis, axisName = '+X Axis') {
         return this._objects.getAxisVector(targetOrAxis, axisName);
     }
@@ -479,10 +471,6 @@ export class LogicAPI {
 
     isOnScreen(targetOrOptions, options = {}) {
         return this._objects.isOnScreen(targetOrOptions, options);
-    }
-
-    onScreen(targetOrOptions, options = {}) {
-        return this._objects.onScreen(targetOrOptions, options);
     }
 
     isValid(target) {
@@ -543,7 +531,7 @@ export class LogicAPI {
     }
 
     mouseLook(pivot, options = {}) {
-        let pivotReference = pivot == null ? this.getOwner() : pivot;
+        let pivotReference = pivot;
         let resolvedOptions = options;
 
         if (!this._isMouseLookOptions(options)) {
@@ -622,22 +610,6 @@ export class LogicAPI {
         return this._prepareWidgetVariableAccessors(
             this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null
         );
-    }
-
-    playAction(ref, actionName = '', speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1, playbackMode = 'Replace') {
-        const resolvedArguments = resolveActionPlaybackArguments(arguments, ['ref']);
-        ref = resolvedArguments.ref === undefined ? ref : resolvedArguments.ref;
-        actionName = resolvedArguments.actionName === undefined ? '' : resolvedArguments.actionName;
-        speed = resolvedArguments.speed === undefined ? 1 : resolvedArguments.speed;
-        loop = resolvedArguments.loop === undefined ? true : resolvedArguments.loop;
-        interruptMode = resolvedArguments.interruptMode === undefined ? 'Smooth' : resolvedArguments.interruptMode;
-        blendIn = resolvedArguments.blendIn === undefined ? 0.2 : resolvedArguments.blendIn;
-        blendOut = resolvedArguments.blendOut === undefined ? 0.2 : resolvedArguments.blendOut;
-        influence = resolvedArguments.influence === undefined ? 1 : resolvedArguments.influence;
-        playbackMode = resolvedArguments.playbackMode === undefined ? 'Replace' : resolvedArguments.playbackMode;
-        return this.engine.guiManager
-            ? this.engine.guiManager.playWidgetAction(ref, actionName, speed, loop, interruptMode, blendIn, blendOut, influence, playbackMode)
-            : false;
     }
 
     getInterface(ref) {
@@ -740,14 +712,14 @@ export class LogicAPI {
         variables.forEach((entry) => {
             const variableName = String(entry?.name || '').trim();
             if (!variableName || variableName in widgetRef) return;
-            const getter = () => this.getWidgetVariable(widget, variableName, undefined);
+            const getter = () => this.gui.getWidgetVariable(widget, variableName, undefined);
             getter.__edgeWidgetVariableAccessor = true;
             Object.defineProperty(widgetRef, variableName, {
                 configurable: true,
                 enumerable: false,
                 get: getter,
                 set: (value) => {
-                    this.setWidgetVariable(widget, variableName, value);
+                    this.gui.setWidgetVariable(widget, variableName, value);
                 }
             });
         });
@@ -1383,7 +1355,7 @@ export class LogicAPI {
         runner.execute(globalHost, logicData, 'start', {
             ...(options.context && typeof options.context === 'object' ? options.context : {}),
             script: runtimeScript,
-            invokedByApi: 'logic.runlogic'
+            invokedByApi: 'logic.runLogic'
         });
         return true;
     }
@@ -1393,12 +1365,12 @@ export class LogicAPI {
         if (!runner || !target || !logicName || typeof runner._runLogicAssetFromNode !== 'function') return false;
 
         return !!runner._runLogicAssetFromNode({
-            nodeId: options.nodeId || 'api-runlogic',
+            nodeId: options.nodeId || 'api-run-logic',
             logicPath: logicName,
             target,
             context: {
                 ...(options.context && typeof options.context === 'object' ? options.context : {}),
-                invokedByApi: 'logic.runlogic'
+                invokedByApi: 'logic.runLogic'
             }
         });
     }
@@ -1418,7 +1390,7 @@ export class LogicAPI {
             this.engine.logicRunner.execute(target, logicData, 'start', {
                 ...(options.context && typeof options.context === 'object' ? options.context : {}),
                 script,
-                invokedByApi: 'logic.runlogic'
+                invokedByApi: 'logic.runLogic'
             });
             return true;
         }

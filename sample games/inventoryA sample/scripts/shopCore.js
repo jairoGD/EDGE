@@ -349,7 +349,7 @@ function createShopCore() {
     state.actionOpen = true;
     state.actionIndex = 0;
     state.actionQty = 1;
-    if (logic.addInterface) logic.addInterface(CONFIG.actionInterface);
+    if (gui.addInterface) gui.addInterface(CONFIG.actionInterface);
     if (logic.setWidgetVisible) logic.setWidgetVisible(UI.actionRoot, true);
     refresh();
     return true;
@@ -360,7 +360,7 @@ function createShopCore() {
     state.actionIndex = 0;
     state.actionQty = 1;
     if (logic.setWidgetVisible) logic.setWidgetVisible(UI.actionRoot, false);
-    if (logic.removeInterface) logic.removeInterface(CONFIG.actionInterface);
+    if (gui.removeInterface) gui.removeInterface(CONFIG.actionInterface);
     refresh();
   }
 
@@ -550,11 +550,11 @@ function createShopCore() {
   // ---------------------------------------------------------------------------
 
   function showInterface() {
-    if (logic.addInterface) logic.addInterface(CONFIG.interface);
-    if (logic.removeInterface) logic.removeInterface(CONFIG.actionInterface);
+    if (gui.addInterface) gui.addInterface(CONFIG.interface);
+    if (gui.removeInterface) gui.removeInterface(CONFIG.actionInterface);
     logic.setWidgetVisible(UI.root, true);
     setShopListInteractive(true);
-    logic.clearGuiFocus && logic.clearGuiFocus();
+    gui.clearGuiFocus && gui.clearGuiFocus();
   }
 
   function hideInterface() {
@@ -564,9 +564,9 @@ function createShopCore() {
       logic.setWidgetVisible(UI.modalBlocker, false);
       logic.setWidgetVisible(UI.root, false);
     }
-    if (logic.removeInterface) {
-      logic.removeInterface(CONFIG.actionInterface);
-      logic.removeInterface(CONFIG.interface);
+    if (gui.removeInterface) {
+      gui.removeInterface(CONFIG.actionInterface);
+      gui.removeInterface(CONFIG.interface);
     }
   }
 
@@ -587,8 +587,8 @@ function createShopCore() {
   }
 
   function setShopListInteractive(interactive) {
-    if (logic.setVirtualGridInteractive) {
-      logic.setVirtualGridInteractive(UI.listGrid, !!interactive);
+    if (gui.setVirtualGridInteractive) {
+      gui.setVirtualGridInteractive(UI.listGrid, !!interactive);
       return;
     }
     if (logic.setWidgetInteractive) {
@@ -602,11 +602,11 @@ function createShopCore() {
     state.scrollIndex = startIndex;
 
     let applied = false;
-    if (logic.setVirtualGridItemCount && logic.setVirtualGridStartIndex) {
-      applied = logic.setVirtualGridItemCount(UI.listGrid, itemCount) !== false;
-      applied = logic.setVirtualGridStartIndex(UI.listGrid, startIndex) !== false && applied;
-    } else if (logic.setGridLayoutSettings) {
-      applied = logic.setGridLayoutSettings(UI.listGrid, {
+    if (gui.setVirtualGridItemCount && gui.setVirtualGridStartIndex) {
+      applied = gui.setVirtualGridItemCount(UI.listGrid, itemCount) !== false;
+      applied = gui.setVirtualGridStartIndex(UI.listGrid, startIndex) !== false && applied;
+    } else if (gui.setGridLayoutSettings) {
+      applied = gui.setGridLayoutSettings(UI.listGrid, {
         itemCount,
         startIndex,
         slotCount: CONFIG.visibleSlots,
@@ -631,10 +631,10 @@ function createShopCore() {
 
       logic.setWidgetVisible(row, true);
       logic.setWidgetText(row, "");
-      logic.setWidgetColor(row, "backgroundColor", selected ? "rgba(115, 145, 205, 0.58)" : "rgba(60, 88, 145, 0.20)");
-      logic.setWidgetColor(row, "borderColor", selected ? "#f5dc8a" : "rgba(154, 177, 228, 0.28)");
+      gui.setWidgetColor(row, "backgroundColor", selected ? "rgba(115, 145, 205, 0.58)" : "rgba(60, 88, 145, 0.20)");
+      gui.setWidgetColor(row, "borderColor", selected ? "#f5dc8a" : "rgba(154, 177, 228, 0.28)");
       logic.setWidgetVisible(UI.iconPrefix + i, !!item);
-      logic.applyDataToWidget && logic.applyDataToWidget(UI.iconPrefix + i, { texture: item ? item.icon : "" });
+      gui.applyDataToWidget && gui.applyDataToWidget(UI.iconPrefix + i, { texture: item ? item.icon : "" });
       logic.setWidgetText(UI.namePrefix + i, item ? item.name : "");
       logic.setWidgetText(UI.ownedPrefix + i, item ? formatOwnedAmount(item) : "");
       logic.setWidgetText(UI.pricePrefix + i, item ? `${CONFIG.coinIcon} ${state.mode === "sell" ? getSellPrice(item) : getBuyPrice(item)}` : "");
@@ -653,7 +653,7 @@ function createShopCore() {
     );
 
     if (logic.setWidgetVisible) logic.setWidgetVisible(UI.slotCursor, visible);
-    if (!visible || !logic.applyDataToWidget) return;
+    if (!visible || !gui.applyDataToWidget) return;
 
     const rect = getSelectedSlotRect(visibleIndex);
     if (!rect) {
@@ -662,12 +662,12 @@ function createShopCore() {
     }
     const cursorWidth = Math.max(1, Number(rect.width) || 1);
     const cursorHeight = Math.max(1, Number(rect.height) || 1);
-    const parentRect = logic.getWidgetRect ? logic.getWidgetRect(UI.listPanel) : null;
+    const parentRect = gui.getWidgetRect ? gui.getWidgetRect(UI.listPanel) : null;
     const parentWidth = Math.max(1, Number(parentRect && parentRect.width) || 1);
     const parentHeight = Math.max(1, Number(parentRect && parentRect.height) || 1);
     const x = Number(rect.x) + cursorWidth / 2 - parentWidth / 2;
     const y = Number(rect.y) + cursorHeight / 2 - parentHeight / 2;
-    logic.applyDataToWidget(UI.slotCursor, {
+    gui.applyDataToWidget(UI.slotCursor, {
       x,
       y,
       width: cursorWidth,
@@ -682,16 +682,16 @@ function createShopCore() {
   }
 
   function getSelectedSlotRect(visibleIndex) {
-    if (logic.getVirtualGridItemRect) {
-      const rect = logic.getVirtualGridItemRect(UI.listGrid, state.selectedIndex, UI.listPanel);
+    if (gui.getVirtualGridItemRect) {
+      const rect = gui.getVirtualGridItemRect(UI.listGrid, state.selectedIndex, UI.listPanel);
       if (isValidRect(rect)) return rect;
     }
-    if (logic.getVirtualGridSlotRect) {
-      const rect = logic.getVirtualGridSlotRect(UI.listGrid, visibleIndex, UI.listPanel);
+    if (gui.getVirtualGridSlotRect) {
+      const rect = gui.getVirtualGridSlotRect(UI.listGrid, visibleIndex, UI.listPanel);
       if (isValidRect(rect)) return rect;
     }
-    if (logic.getWidgetRect) {
-      const rect = logic.getWidgetRect(UI.slotPrefix + visibleIndex);
+    if (gui.getWidgetRect) {
+      const rect = gui.getWidgetRect(UI.slotPrefix + visibleIndex);
       if (isValidRect(rect)) return rect;
     }
     return null;
@@ -715,14 +715,14 @@ function createShopCore() {
   function refreshActionMenu() {
     const item = getSelectedItem();
     const visible = !!(state.actionOpen && item);
-    if (visible && logic.addInterface) logic.addInterface(CONFIG.actionInterface);
-    if (!visible && logic.removeInterface) logic.removeInterface(CONFIG.actionInterface);
+    if (visible && gui.addInterface) gui.addInterface(CONFIG.actionInterface);
+    if (!visible && gui.removeInterface) gui.removeInterface(CONFIG.actionInterface);
     if (logic.setWidgetVisible) logic.setWidgetVisible(UI.actionRoot, visible);
     if (!visible) return;
 
     clampActionQty();
     logic.setWidgetText(UI.actionName, item.name || "");
-    logic.applyDataToWidget && logic.applyDataToWidget(UI.actionIcon, { texture: item.icon || "" });
+    gui.applyDataToWidget && gui.applyDataToWidget(UI.actionIcon, { texture: item.icon || "" });
     logic.setWidgetVisible(UI.actionIcon, !!item.icon);
     logic.setWidgetText(UI.actionConfirm, `${state.mode === "sell" ? "Sell" : "Buy"} ${state.actionQty} x`);
     logic.setWidgetText(UI.actionCancel, "Cancel");
@@ -738,14 +738,14 @@ function createShopCore() {
     logic.setWidgetVisible && logic.setWidgetVisible(menu.cursor, cursorVisible);
     buttons.forEach((buttonName, index) => {
       const selected = cursorVisible && index === safeIndex;
-      logic.setWidgetColor(buttonName, "backgroundColor", selected ? menu.selectedBackground : menu.normalBackground);
-      logic.setWidgetColor(buttonName, "borderColor", selected ? menu.selectedBorder : menu.normalBorder);
-      logic.setWidgetColor(buttonName, "color", selected ? "#ffffff" : "#f4f6fb");
+      gui.setWidgetColor(buttonName, "backgroundColor", selected ? menu.selectedBackground : menu.normalBackground);
+      gui.setWidgetColor(buttonName, "borderColor", selected ? menu.selectedBorder : menu.normalBorder);
+      gui.setWidgetColor(buttonName, "color", selected ? "#ffffff" : "#f4f6fb");
     });
 
-    if (!cursorVisible || !logic.applyDataToWidget) return;
+    if (!cursorVisible || !gui.applyDataToWidget) return;
     const y = menu.y + safeIndex * (menu.height + menu.spacing);
-    logic.applyDataToWidget(menu.cursor, {
+    gui.applyDataToWidget(menu.cursor, {
       x: menu.x,
       y,
       width: menu.width,
@@ -866,7 +866,7 @@ function createShopCore() {
   }
 
   function getMouseClientPoint() {
-    const mouse = logic && logic.getMousePosition ? logic.getMousePosition() : (Input && Input.mouse ? Input.mouse : null);
+    const mouse = logic && gui.getMousePosition ? gui.getMousePosition() : (Input && Input.mouse ? Input.mouse : null);
     if (!mouse) return null;
     if (Number.isFinite(Number(mouse.clientX)) && Number.isFinite(Number(mouse.clientY))) {
       return { x: Number(mouse.clientX), y: Number(mouse.clientY) };
@@ -993,8 +993,8 @@ function createShopCore() {
   }
 
   function syncVirtualGridScroll() {
-    if (!logic.getVirtualGridVisibleRange) return;
-    const range = logic.getVirtualGridVisibleRange(UI.listGrid);
+    if (!gui.getVirtualGridVisibleRange) return;
+    const range = gui.getVirtualGridVisibleRange(UI.listGrid);
     const startIndex = Number(range && range.startIndex);
     if (!Number.isFinite(startIndex)) return;
     const nextScrollIndex = clampScrollIndex(startIndex);
@@ -1128,8 +1128,8 @@ function createShopCore() {
       : safeMessage;
 
     if (typeof logic !== "undefined" && logic) {
-      if (logic.System && typeof logic.System.sendMessage === "function") {
-        logic.System.sendMessage("warning", undefined, payload);
+      if (logic.System && typeof logic.sendMessage === "function") {
+        logic.sendMessage("warning", undefined, payload);
         return true;
       }
       if (typeof logic.sendMessage === "function") {

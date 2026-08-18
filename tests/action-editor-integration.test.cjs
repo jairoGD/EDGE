@@ -60,7 +60,7 @@ test('Action Editor supports playhead scrubbing, snapping, arrows, and channel s
 test('Action Graph Editor supports wheel zoom from the left edge and free middle-button pan', () => {
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
 
-    assert.match(timeline, /if \(this\.mode !== 'graph' \|\| !allowHorizontalZoom\) return;/);
+    assert.match(timeline, /if \(!allowHorizontalZoom\) return;/);
     assert.match(timeline, /const leftEdgeTime = this\.canvasScroll\.scrollLeft \/ oldPixelsPerSecond;/);
     assert.match(timeline, /leftEdgeTime \* this\.pixelsPerSecond/);
     assert.match(timeline, /event\.button === 1/);
@@ -68,6 +68,96 @@ test('Action Graph Editor supports wheel zoom from the left edge and free middle
     assert.match(timeline, /this\.drag\.startScrollLeft - deltaX/);
     assert.match(timeline, /const valueOffset = \(deltaY \/ viewportHeight\) \* this\.drag\.rangeSpan;/);
     assert.match(timeline, /this\.graphRangeManual = true;/);
+});
+
+test('Action Dope Sheet supports horizontal wheel zoom', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = { document: { duration: 1, tracks: [] } };
+    view.currentTime = 0;
+    view.timelineExtent = 1;
+    view.fps = 60;
+    view.rowHeight = 24;
+    view.rows = [];
+    view.pixelsPerSecond = 180;
+    view.canvasScroll = { scrollLeft: 90, clientWidth: 800, clientHeight: 400 };
+    view.renderCanvas = () => {};
+    view._drawRuler = () => {};
+    let prevented = false;
+
+    view._onTimelineWheel({
+        ctrlKey: false,
+        metaKey: false,
+        deltaY: -120,
+        preventDefault() { prevented = true; }
+    }, true);
+
+    assert.equal(prevented, true);
+    assert.ok(view.pixelsPerSecond > 180);
+    assert.ok(view.canvasScroll.scrollLeft > 90);
+});
+
+test('Action Dope Sheet caps zoom before the canvas exceeds browser limits', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = { document: { duration: 120, tracks: [] } };
+    view.currentTime = 0;
+    view.timelineExtent = 120;
+    view.fps = 24;
+    view.rowHeight = 24;
+    view.rows = Array.from({ length: 80 }, () => ({}));
+    view.pixelsPerSecond = 1200;
+    view.canvasScroll = { scrollLeft: 0, clientWidth: 1600, clientHeight: 500 };
+    view.renderCanvas = () => {};
+    view._drawRuler = () => {};
+
+    view._onTimelineWheel({
+        ctrlKey: false,
+        metaKey: false,
+        deltaY: -1000,
+        preventDefault() {}
+    }, true);
+
+    const metrics = view._getCanvasMetrics();
+    assert.ok(Math.ceil(metrics.duration * view.pixelsPerSecond) <= metrics.maximumWidth);
+    assert.ok(metrics.maximumWidth <= 32760);
+    assert.ok(metrics.maximumWidth * metrics.height <= 16_777_216);
+});
+
+test('Action playhead snaps exactly to imported key times', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const importedKeyTime = Math.fround(1 / 65);
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = { document: { tracks: [{ times: [0, importedKeyTime] }] } };
+    view.fps = 60;
+    view.snap = true;
+
+    assert.equal(view._snapTime(importedKeyTime), importedKeyTime);
+});
+
+test('Action timeline resets its cached end after final key deletion', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = { document: { duration: 1, tracks: [] } };
+    view.currentTime = 2;
+    view.timelineExtent = 5;
+    view.renderCanvas = () => {};
+    let notifiedTime = null;
+    view.onCurrentTimeChange = (time) => { notifiedTime = time; };
+
+    view.resetTimelineEnd({ clampCurrentTime: true });
+
+    assert.equal(view.currentTime, 1);
+    assert.equal(view.timelineExtent, 1);
+    assert.equal(notifiedTime, 1);
+});
+
+test('Action Editor resets playback end after completing a keyframe drag', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /onChange: \(\) => renderAfterMutation\(\{ resetTimelineEnd: true \}\)/);
 });
 
 test('Action Editor supports vertical timeline zoom and a Dope Sheet summary channel', async () => {
@@ -273,6 +363,15 @@ test('Action Editor provides Play and Loop timeline playback', () => {
     assert.match(panel, /timelineView\.setCurrentTime\(duration, \{ snap: false \}\)/);
     assert.match(panel, /onScrubStart: stopPlayback/);
     assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        loopLabel') >= 0);
+});
+
+test('Action Editor FPS controls preview playback speed', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /let playbackReferenceFps = 60;/);
+    assert.match(panel, /return selectedFps \/ Math\.max\(1, playbackReferenceFps\);/);
+    assert.match(panel, /playbackTime \+= delta \* getPlaybackRate\(\);/);
+    assert.match(panel, /playbackReferenceFps = fps;/);
 });
 
 test('Action Editor target picker keeps its search field above the filtered list', () => {

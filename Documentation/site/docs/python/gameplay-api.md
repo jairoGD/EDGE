@@ -5,13 +5,13 @@ Python uses the same runtime objects and methods as JavaScript. This page focuse
 ## Find Objects and the Active Camera
 
 ```python
-from edge import logic, getActiveCamera
+from edge import logic
 
 
 def start():
     player = logic.getObject("Player")
     enemies = logic.getObjectsByTag("Enemy")
-    camera = getActiveCamera()
+    camera = logic.getActiveCamera()
 
     if player:
         print("Player:", player.name)
@@ -20,17 +20,12 @@ def start():
         print("Active camera:", camera.name)
 ```
 
-Camera aliases:
-
-- `getActiveCamera()`
-- `logic.getActiveCamera()`
-- `logic.Camera.getActiveCamera()`
-- `logic.Camera.getActive()`
+Use `logic.getActiveCamera()` to read the active camera and `logic.Camera.setActive(...)` to change it.
 
 ## Look At in 3D
 
 ```python
-from edge import logic, getSelf
+from edge import logic, self
 
 
 def update():
@@ -38,7 +33,7 @@ def update():
     if not target:
         return
 
-    getSelf().lookAt(target, {
+    self.lookAt(target, {
         "front": "-Z Axis",
         "rotAxis": "All Axis",
         "weight": 1.0,
@@ -51,7 +46,7 @@ def update():
 The focus may be an object, object name, bone, or world position dictionary:
 
 ```python
-getSelf().lookAt({"x": 0, "y": 2, "z": 8}, {
+self.lookAt({"x": 0, "y": 2, "z": 8}, {
     "front": "+Z Axis",
     "turnSpeed": 90,
 })
@@ -65,14 +60,14 @@ Use `lookAt2D()` when a character should rotate only on the horizontal plane:
 def face_player():
     player = logic.getObject("Player")
     if player:
-        getSelf().lookAt2D(player, {
+        self.lookAt2D(player, {
             "front": "-Z Axis",
             "influence": 1.0,
             "turnSpeed": 240,
         })
 ```
 
-`faceTarget()` is an alias of `lookAt2D()`.
+Use `lookAt2D()` to rotate an object toward a target on the horizontal plane.
 
 ## Play Actions and Interrupt Modes
 
@@ -83,11 +78,11 @@ The fourth `playAction()` parameter controls how the previous action is interrup
 - `Instant`: previous Replace action is cut immediately, active fades are cancelled, `blendIn` is ignored, and the new pose is sampled in the same frame.
 
 ```python
-from edge import getSelf
+from edge import self
 
 
 def play_idle():
-    getSelf().playAction(
+    self.playAction(
         "hero_idle",  # action name
         1.0,          # speed
         True,         # loop
@@ -100,7 +95,7 @@ def play_idle():
 
 
 def play_hit():
-    getSelf().playAction("hero_hit", 1.0, False, "Instant", 0.0, 0.08, 1.0, "Overlay")
+    self.playAction("hero_hit", 1.0, False, "Instant", 0.0, 0.08, 1.0, "Overlay")
 ```
 
 ## Global and Object Variables
@@ -193,21 +188,21 @@ logic.getObjectVariableNames("Player")
 A mesh reference is an exact mesh name, UUID, or zero-based index returned by the mesh API. Scene-object names and parent group names are not valid mesh references.
 
 ```python
-from edge import getSelf
+from edge import self
 
 
 def print_meshes():
-    model = getSelf()
+    model = self
     for mesh in model.getMeshes():
         print(mesh["index"], mesh["name"], mesh["vertexCount"], mesh["visible"])
 
 
 def hide_hair():
-    getSelf().setMeshVisible("Hair", False)
+    self.setMeshVisible("Hair", False)
 
 
 def show_hair():
-    getSelf().setMeshVisible("Hair", True)
+    self.setMeshVisible("Hair", True)
 ```
 
 Useful methods:
@@ -222,7 +217,7 @@ Useful methods:
 
 ```python
 def inspect_vertices():
-    vertices = getSelf().getMeshVertices("Body", {
+    vertices = self.getMeshVertices("Body", {
         "space": "world",
         "start": 0,
         "count": 10,
@@ -232,7 +227,7 @@ def inspect_vertices():
 
 
 def move_first_vertex():
-    getSelf().setMeshVertex("Body", 0, {
+    self.setMeshVertex("Body", 0, {
         "x": 0,
         "y": 1,
         "z": 0,
@@ -245,7 +240,7 @@ Vertex edits clone the selected mesh geometry first, preventing changes from aff
 
 ```python
 def rotate_head():
-    head = getSelf().getBone("Head")
+    head = self.getBone("Head")
     if head:
         head.setLocalRotation(0.15, 0, 0)
         print(head.getWorldPosition())
@@ -256,17 +251,17 @@ Bone rotations use radians. Bone references expose local/world transforms, hiera
 ## Movement and Physics
 
 ```python
-from edge import input, getSelf
+from edge import input, self
 
 
 def update_movement():
     horizontal = input.axis("Horizontal")
     vertical = input.axis("Vertical")
-    getSelf().applyMovement(horizontal * 4.0, 0, -vertical * 4.0, True)
+    self.applyMovement(horizontal * 4.0, 0, -vertical * 4.0, True)
 
 
 def jump():
-    getSelf().jump(6.5, 1)
+    self.jump(6.5, 1)
 ```
 
 ## See Also

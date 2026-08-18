@@ -64,7 +64,7 @@ export class SystemAPI {
         };
     }
 
-    sendMessage(firstArg, secondArg = undefined, thirdArg = undefined, fourthArg = undefined) {
+    _sendMessage(firstArg, secondArg = undefined, thirdArg = undefined, fourthArg = undefined) {
         const engine = this.engine;
         if (!engine || typeof engine.sendLogicMessage !== 'function') {
             return { success: false, count: 0, payloads: [], broadcast: false };
@@ -111,7 +111,7 @@ export class SystemAPI {
         };
     }
 
-    receiveMessage(message, messageNameOrHandler = '', handler = null) {
+    _receiveMessage(message, messageNameOrHandler = '', handler = null) {
         if (!message || typeof message !== 'object') return false;
 
         let messageName = '';
@@ -132,7 +132,7 @@ export class SystemAPI {
         return true;
     }
 
-    sendWidgetMessage(widgetReference, messageName, content, options = {}) {
+    _sendWidgetMessage(widgetReference, messageName, content, options = {}) {
         const engine = this.engine;
         if (!engine || typeof engine.sendWidgetLogicMessage !== 'function') {
             return { success: false, count: 0, payloads: [] };

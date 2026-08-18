@@ -206,16 +206,16 @@ Attach this script to an enemy, select `updateAim` in the function picker, then 
 
 ```js
 function initializeHealth() {
-  getSelf().setVariable('Health', 100);
+  self.setVariable('Health', 100);
 }
 
 function updateAim() {
   const player = logic.getObject('Player');
-  if (player) getSelf().lookAt2D(player, { front: '-Z Axis', turnSpeed: 180 });
+  if (player) self.lookAt2D(player, { front: '-Z Axis', turnSpeed: 180 });
 }
 
 function hideHair() {
-  getSelf().setMeshVisible('Hair', false);
+  self.setMeshVisible('Hair', false);
 }
 ```
 

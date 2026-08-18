@@ -3,9 +3,8 @@ export class EventNodeExecutionService {
         this.engine = engine;
     }
 
-    _getEdgeSystemApi() {
-        const edge = this.engine && this.engine.logic ? this.engine.logic : null;
-        return edge && edge.System ? edge.System : null;
+    _getEdgeApi() {
+        return this.engine && this.engine.logic ? this.engine.logic : null;
     }
 
     _ensureNodeData(node) {
@@ -213,10 +212,10 @@ export class EventNodeExecutionService {
         const target = runtime.resolveTargetFromInput(node, 'target', targetInput, false);
         const messageName = runtime.resolveData(node, 'messageName');
         const content = runtime.resolveData(node, 'content');
-        const systemApi = this._getEdgeSystemApi();
+        const logicApi = this._getEdgeApi();
 
-        if (systemApi && typeof systemApi.sendMessage === 'function') {
-            systemApi.sendMessage(
+        if (logicApi && typeof logicApi.sendMessage === 'function') {
+            logicApi.sendMessage(
                 messageName,
                 targetMode === 'all objects' ? null : target,
                 content,
@@ -227,7 +226,7 @@ export class EventNodeExecutionService {
             );
         } else {
             runtime.emitLogicDiagnostic('warn', 'logic.api.unavailable', {
-                api: 'logic.System.sendMessage'
+                api: 'logic.sendMessage'
             }, {
                 nodeLabel: runtime.describeNode(node)
             });
@@ -241,11 +240,11 @@ export class EventNodeExecutionService {
         const widgetId = runtime.resolveData(node, 'widgetId');
         const messageName = runtime.resolveData(node, 'messageName');
         const content = runtime.resolveData(node, 'content');
-        const systemApi = this._getEdgeSystemApi();
+        const guiApi = this._getEdgeApi()?.gui || null;
         const data = this._ensureNodeData(node);
 
-        if (systemApi && typeof systemApi.sendWidgetMessage === 'function') {
-            const result = systemApi.sendWidgetMessage(widgetId, messageName, content, {
+        if (guiApi && typeof guiApi.sendWidgetMessage === 'function') {
+            const result = guiApi.sendWidgetMessage(widgetId, messageName, content, {
                 sender: runtime.gameObject || null
             }) || {};
             data.success = !!result.success;
@@ -254,7 +253,7 @@ export class EventNodeExecutionService {
             data.success = false;
             data.count = 0;
             runtime.emitLogicDiagnostic('warn', 'logic.api.unavailable', {
-                api: 'logic.System.sendWidgetMessage'
+                api: 'gui.sendWidgetMessage'
             }, {
                 nodeLabel: runtime.describeNode(node)
             });

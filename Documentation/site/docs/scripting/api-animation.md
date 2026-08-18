@@ -1,6 +1,6 @@
 # Animation API Reference
 
-This page covers runtime 3D action control through `logic` for GameObjects with animation clips/actions.
+This page covers runtime 3D action control directly on GameObjects and widgets.
 
 ## Quick Start
 
@@ -26,7 +26,7 @@ function update() {
 
 - Actions are loaded by name from your project `actions` folder.
 - `self.playAction(...)` is called directly on the current script owner.
-- Control methods like `stopAction`, `setActionSpeed`, `setActionLoop`, and `setActionPlayback` accept object references (name, UUID, or object instance).
+- Control methods like `stopAction`, `setActionSpeed`, `setActionLoop`, and `setActionPlayback` run on the target itself.
 
 ## How Blending Works in Practice
 
@@ -101,7 +101,7 @@ player.playAction('player_attack', 1.0, false, 'Instant', 0, 0.08, 1.0, 'Overlay
 
 ## 2. Query Current Action
 
-### `logic.getCurrentAction(targetReference)`
+### `target.getCurrentActionName()`
 
 Returns current active action name as string.
 
@@ -163,19 +163,7 @@ Accepted values:
 
 Return: `true` on success, otherwise `false`.
 
-## 7. Using `logic.Animation.*` Namespace
-
-These methods are also available under `logic.Animation`:
-
-- `logic.Animation.getCurrentAction(...)`
-- `logic.Animation.stopAction(...)`
-- `logic.Animation.setActionSpeed(...)`
-- `logic.Animation.setActionLoop(...)`
-- `logic.Animation.setActionPlayback(...)`
-
-Both styles are valid. Use one style consistently in your scripts.
-
-## 8. Practical Patterns
+## 7. Practical Patterns
 
 ### Idle -> Run switching
 
@@ -218,7 +206,7 @@ if (!boss) return;
 boss.setActionSpeed('boss_attack', 0.5);
 ```
 
-## 9. Common Mistakes
+## 8. Common Mistakes
 
 - Calling `playAction` before resolving the object with `logic.getObject(...)`.
 - Calling control methods before the object/action is valid.

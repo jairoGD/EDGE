@@ -3,7 +3,7 @@ import {
     getTrackComponents,
     getTrackInterpolation,
     getTrackStride
-} from './ActionClipModel.js?v=5';
+} from './ActionClipModel.js?v=7';
 import {
     getActionCurveControlPoint,
     hasActionCurveHandles
@@ -13,6 +13,8 @@ const ROW_HEIGHT = 24;
 const RULER_HEIGHT = 28;
 const KEY_HIT_RADIUS = 8;
 const HANDLE_HIT_RADIUS = 7;
+const MAX_CANVAS_DIMENSION = 32760;
+const MAX_CANVAS_AREA = 16_777_216;
 const GRAPH_COLORS = ['#ff6b6b', '#67d47b', '#62a8ff', '#d78cff', '#f7c45c', '#52d4d8'];
 
 function clamp(value, minimum, maximum) {
@@ -211,7 +213,21 @@ export class ActionTimelineView {
 
     _snapTime(time) {
         const value = Number(time) || 0;
-        return this.snap ? Math.round(value * this.fps) / this.fps : value;
+        if (!this.snap) return value;
+        let snappedTime = Math.round(value * this.fps) / this.fps;
+        let closestDistance = Math.abs(value - snappedTime);
+        (this.model.document?.tracks || []).forEach((track) => {
+            (track.times || []).forEach((keyTime) => {
+                const numericTime = Number(keyTime);
+                if (!Number.isFinite(numericTime)) return;
+                const distance = Math.abs(value - numericTime);
+                if (distance <= closestDistance + 1e-9) {
+                    snappedTime = numericTime;
+                    closestDistance = distance;
+                }
+            });
+        });
+        return snappedTime;
     }
 
     setCurrentTime(time, options = {}) {
@@ -226,6 +242,37 @@ export class ActionTimelineView {
         const frames = Number(frameDelta) || 0;
         if (!frames) return;
         this.setCurrentTime(this.currentTime + frames / this.fps);
+    }
+
+    resetTimelineEnd(options = {}) {
+        const duration = Math.max(0, Number(this.model.document?.duration) || 0);
+        const shouldClamp = options.clampCurrentTime === true && this.currentTime > duration;
+        if (shouldClamp) this.currentTime = duration;
+        this.timelineExtent = Math.max(duration, this.currentTime);
+        this.renderCanvas();
+        if (shouldClamp) this.onCurrentTimeChange(this.currentTime);
+    }
+
+    _getCanvasMetrics() {
+        const clipDuration = Math.max(0, Number(this.model.document?.duration) || 0);
+        const extent = Math.max(this.timelineExtent || 0, clipDuration, this.currentTime || 0);
+        const trailingDuration = Math.max(2, 120 / this.fps);
+        const duration = Math.max(extent + trailingDuration, 1 / this.fps);
+        const minimumWidth = Math.max(1, (Number(this.canvasScroll.clientWidth) || 1) - 2);
+        const rowHeight = Math.max(1, Number(this.rowHeight) || ROW_HEIGHT);
+        const requestedHeight = this.mode === 'dope'
+            ? Math.max((this.rows?.length || 0) * rowHeight, (Number(this.canvasScroll.clientHeight) || 1) - 2, rowHeight)
+            : Math.max((Number(this.canvasScroll.clientHeight) || 1) - 2, 360);
+        const height = Math.min(
+            MAX_CANVAS_DIMENSION,
+            Math.max(1, Math.floor(MAX_CANVAS_AREA / minimumWidth)),
+            Math.max(1, Math.floor(requestedHeight))
+        );
+        const maximumWidth = Math.max(minimumWidth, Math.min(
+            MAX_CANVAS_DIMENSION,
+            Math.floor(MAX_CANVAS_AREA / height)
+        ));
+        return { duration, minimumWidth, height, maximumWidth };
     }
 
     _onTimelineWheel(event, allowHorizontalZoom) {
@@ -253,12 +300,15 @@ export class ActionTimelineView {
             this.treeScroll.scrollTop = this.canvasScroll.scrollTop;
             return;
         }
-        if (this.mode !== 'graph' || !allowHorizontalZoom) return;
+        if (!allowHorizontalZoom) return;
         event.preventDefault();
         const oldPixelsPerSecond = this.pixelsPerSecond;
         const leftEdgeTime = this.canvasScroll.scrollLeft / oldPixelsPerSecond;
         const zoomFactor = Math.exp(-event.deltaY * 0.0015);
-        this.pixelsPerSecond = clamp(oldPixelsPerSecond * zoomFactor, 35, 1200);
+        const metrics = this._getCanvasMetrics();
+        const maximumZoom = Math.min(1200, metrics.maximumWidth / metrics.duration);
+        const minimumZoom = Math.min(35, maximumZoom);
+        this.pixelsPerSecond = clamp(oldPixelsPerSecond * zoomFactor, minimumZoom, maximumZoom);
         this.renderCanvas();
         this.canvasScroll.scrollLeft = Math.max(0, leftEdgeTime * this.pixelsPerSecond);
         this._drawRuler();
@@ -507,15 +557,15 @@ export class ActionTimelineView {
 
     renderCanvas() {
         if (!this.model.document) return;
-        const clipDuration = Math.max(0, Number(this.model.document.duration) || 0);
-        this.timelineExtent = Math.max(this.timelineExtent, clipDuration, this.currentTime);
-        const trailingDuration = Math.max(2, 120 / this.fps);
-        const duration = Math.max(this.timelineExtent + trailingDuration, 1 / this.fps);
-        const minimumWidth = Math.max(1, this.canvasScroll.clientWidth - 2);
-        const width = Math.max(minimumWidth, Math.ceil(duration * this.pixelsPerSecond));
-        const height = this.mode === 'dope'
-            ? Math.max(this.rows.length * this.rowHeight, this.canvasScroll.clientHeight - 2, this.rowHeight)
-            : Math.max(this.canvasScroll.clientHeight - 2, 360);
+        this.timelineExtent = Math.max(this.timelineExtent, Number(this.model.document.duration) || 0, this.currentTime);
+        const metrics = this._getCanvasMetrics();
+        const maximumZoom = Math.min(1200, metrics.maximumWidth / metrics.duration);
+        this.pixelsPerSecond = Math.min(this.pixelsPerSecond, maximumZoom);
+        const width = Math.min(metrics.maximumWidth, Math.max(
+            metrics.minimumWidth,
+            Math.ceil(metrics.duration * this.pixelsPerSecond)
+        ));
+        const height = metrics.height;
         if (this.canvas.width !== width) this.canvas.width = width;
         if (this.canvas.height !== height) this.canvas.height = height;
         this.canvas.style.width = `${width}px`;

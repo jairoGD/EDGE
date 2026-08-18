@@ -18,9 +18,22 @@ class AudioAPI { constructor() {} }
 class CameraAPI { constructor() {} }
 class SystemAPI { constructor() {} }
 class CharacterAPI { constructor() {} }
-class AnimationAPI { constructor() {} }
+const GUI_API_METHODS = [
+    'getWidgetVariable',
+    'setWidgetVariable',
+    'hasWidgetVariable',
+    'getWidgetVariableNames',
+    'widgetEvent',
+    'widgetClicked'
+];
 class GuiAPI {
-    constructor(logic) { this.logic = logic; }
+    constructor(logic) {
+        this.logic = logic;
+        for (const methodName of GUI_API_METHODS) {
+            const handler = logic[methodName];
+            this[methodName] = (...args) => handler.call(logic, ...args);
+        }
+    }
     getWidget(ref) {
         const widget = this.logic.engine.guiManager.getWidget(ref);
         return this.logic._prepareWidgetVariableAccessors(widget);
@@ -317,13 +330,34 @@ test('Logic API reads and updates variables from any widget reference', async ()
     };
     const logic = new LogicAPI(engine);
 
-    assert.equal(logic.getWidgetVariable('button_one', 'newVar'), 69);
-    assert.equal(logic.getWidgetVariable('button_one', 'missing', 'fallback'), 'fallback');
-    assert.equal(logic.hasWidgetVariable(widget, 'count'), true);
-    assert.deepEqual(logic.getWidgetVariableNames('button_one'), ['newVar', 'count']);
-    assert.equal(logic.setWidgetVariable('button_one', 'count', 8.9), true);
+    assert.equal(logic.getWidgetVariable, undefined);
+    assert.equal(logic.gui.getWidgetVariable('button_one', 'newVar'), 69);
+    assert.equal(logic.gui.getWidgetVariable('button_one', 'missing', 'fallback'), 'fallback');
+    assert.equal(logic.gui.hasWidgetVariable(widget, 'count'), true);
+    assert.deepEqual(logic.gui.getWidgetVariableNames('button_one'), ['newVar', 'count']);
+    assert.equal(logic.gui.setWidgetVariable('button_one', 'count', 8.9), true);
     assert.equal(widget.vars[1].value, 8);
-    assert.equal(logic.setWidgetVariable('button_one', 'missing', 1), false);
+    assert.equal(logic.gui.setWidgetVariable('button_one', 'missing', 1), false);
+});
+
+test('GUI namespace can call one GUI method from another while logic keeps them hidden', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const calls = [];
+    const engine = {
+        input: {},
+        guiManager: {
+            hasWidgetEvent(ref, state) {
+                calls.push([ref, state]);
+                return ref === 'playButton' && state === 'click';
+            }
+        }
+    };
+    const logic = new LogicAPI(engine);
+
+    assert.equal(logic.widgetEvent, undefined);
+    assert.equal(logic.widgetClicked, undefined);
+    assert.equal(logic.gui.widgetClicked('playButton'), true);
+    assert.deepEqual(calls, [['playButton', 'click']]);
 });
 
 test('GUI widget references expose configured variables through direct indexed access', async () => {
