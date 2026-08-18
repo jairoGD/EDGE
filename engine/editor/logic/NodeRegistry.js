@@ -3051,7 +3051,7 @@ export class NodeRegistry {
                         label: 'Type',
                         type: 'select',
                         inline: true,
-                        options: ['panel', 'button', 'label', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'],
+                        options: ['panel', 'button', 'label', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'],
                         defaultValue: 'panel'
                     },
                     { id: 'parent', label: 'Parent', type: 'object' },

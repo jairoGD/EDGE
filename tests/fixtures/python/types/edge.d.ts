@@ -36,7 +36,7 @@ type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 type EdgeWidgetType =
   | 'button' | 'label' | 'panel' | 'sprite' | 'mask'
   | 'grid-layout' | 'virtual-grid-layout'
-  | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'dropdown';
+  | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'popover' | 'dropdown';
 
 /** Stable color fields accepted by `gui.setWidgetColor()`. Colors use CSS strings such as `#ff8800` or `rgba(...)`. */
 type EdgeWidgetColorField =

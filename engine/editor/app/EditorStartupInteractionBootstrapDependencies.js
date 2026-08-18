@@ -5,7 +5,7 @@ import { createAssetPanelsBootstrapController } from '../assets/AssetPanelsBoots
 import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=30';
 import { createAssetSidebarController } from '../assets/AssetSidebarController.js?v=12';
 import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=3';
-import { createPilotCameraController } from '../camera/PilotCameraController.js?v=2';
+import { createPilotCameraController } from '../camera/PilotCameraController.js?v=3';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
 import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=16';
 import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=32';

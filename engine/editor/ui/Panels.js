@@ -1,9 +1,9 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=157';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=148';
+import { LogicSystem } from '../logic/LogicSystem.js?v=158';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=149';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=6';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
-import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=29';
+import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=30';
 import {
     editorConsoleEntryMatchesFilter,
     getEditorConsoleAutoClearOnPlay,

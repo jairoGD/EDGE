@@ -11,7 +11,7 @@ export const GUI_ASSET_VERSION = 3;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
-const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown']);
+const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
 const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
@@ -839,6 +839,7 @@ function normalizeWidgetType(value, fallback = 'panel') {
     const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
     if (raw === 'checkbox' || raw === 'toggle') return 'switch';
     if (raw === 'textinput' || raw === 'input-text') return 'text-input';
+    if (raw === 'pop-over' || raw === 'popup' || raw === 'popup-menu') return 'popover';
     if (raw === 'drop-down' || raw === 'dropdown' || raw === 'dropdownmenu') return 'dropdown';
     if (raw === 'sprite-mask' || raw === 'imagemask') return 'mask';
     if (WIDGET_TYPES.has(raw)) return raw;
@@ -2254,11 +2255,11 @@ function getWidgetDefaults(type) {
             textStrokeWidth: 0
         };
     }
-    if (type === 'dropdown') {
-        return {
+    if (type === 'popover' || type === 'dropdown') {
+        const popupDefaults = {
             width: 240,
             height: 40,
-            text: 'Select...',
+            text: type === 'popover' ? 'Popover' : 'Select...',
             color: '#f4f6fb',
             backgroundColor: '#1a2333',
             borderColor: '#8db8ff',
@@ -2270,14 +2271,23 @@ function getWidgetDefaults(type) {
             scaleX: 1,
             scaleY: 1,
             opacity: 1,
-            activeOptionIndex: -1,
-            dropdownArrowColor: '#dce8ff',
             textShadowColor: 'rgba(0, 0, 0, 0)',
             textShadowX: 0,
             textShadowY: 0,
             textShadowBlur: 0,
             textStrokeColor: 'rgba(0, 0, 0, 0)',
             textStrokeWidth: 0
+        };
+        if (type === 'popover') {
+            return {
+                ...popupDefaults,
+                popoverArrowColor: '#dce8ff'
+            };
+        }
+        return {
+            ...popupDefaults,
+            activeOptionIndex: -1,
+            dropdownArrowColor: '#dce8ff'
         };
     }
     return {
@@ -3000,6 +3010,8 @@ export function sanitizeWidget(raw = {}) {
             0,
             1000000
         );
+    } else if (type === 'popover') {
+        sanitized.popoverArrowColor = normalizeColor(raw.popoverArrowColor, defaults.popoverArrowColor);
     } else if (type === 'dropdown') {
         sanitized.activeOptionIndex = clampInteger(
             raw.activeOptionIndex,
@@ -3215,7 +3227,8 @@ export function createWidget(type = 'panel', overrides = {}) {
         tabInactiveColor: overrides.tabInactiveColor ?? overrides.inactiveTabColor ?? defaults.tabInactiveColor,
         tabTextColor: overrides.tabTextColor ?? defaults.tabTextColor,
         activeOptionIndex: overrides.activeOptionIndex ?? defaults.activeOptionIndex,
-        dropdownArrowColor: overrides.dropdownArrowColor ?? defaults.dropdownArrowColor
+        dropdownArrowColor: overrides.dropdownArrowColor ?? defaults.dropdownArrowColor,
+        popoverArrowColor: overrides.popoverArrowColor ?? defaults.popoverArrowColor
     });
 }
 

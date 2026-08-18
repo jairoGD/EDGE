@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=57';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=58';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -29,7 +29,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=61';
+} from '../../shared/GUIAsset.js?v=62';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -42,8 +42,8 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v79';
-const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
+const GUI_EDITOR_VERSION = 'v80';
+const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
     button: 'engine/editor/ui/icons/button.svg',
@@ -58,6 +58,7 @@ const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     switch: 'engine/editor/ui/icons/toggle.svg',
     tabs: 'engine/editor/ui/icons/tabs.svg',
     'text-input': 'engine/editor/ui/icons/textInput.svg',
+    popover: 'engine/editor/ui/icons/dropdown.svg',
     dropdown: 'engine/editor/ui/icons/dropdown.svg'
 });
 const GROUP_SELECTION_ICON_PATH = 'engine/editor/ui/icons/group.svg';
@@ -4993,7 +4994,7 @@ class GUIEditorPanelController {
         return fallback || 'Select...';
     }
 
-    isDropdownPreviewExpanded(interfaceId, widget) {
+    isPopupPreviewExpanded(interfaceId, widget) {
         if (!interfaceId || !widget?.id) return false;
         let currentId = this.editor.selectedWidgetId || '';
         const visited = new Set();
@@ -5007,7 +5008,7 @@ class GUIEditorPanelController {
         return false;
     }
 
-    getDropdownPreviewChildRects(interfaceId, widget, optionChildren, localRect = null) {
+    getPopupPreviewChildRects(interfaceId, widget, optionChildren, localRect = null) {
         const parentRect = localRect || this.getWidgetLocalRect(interfaceId, widget) || {
             width: Math.max(1, Number(widget?.width) || 1),
             height: Math.max(1, Number(widget?.height) || 1)
@@ -5481,9 +5482,14 @@ class GUIEditorPanelController {
             return;
         }
 
-        if (widget.type === 'dropdown') {
-            const label = this.getDropdownPreviewLabel(widget, tabPageChildren);
-            const arrowColor = widget.dropdownArrowColor || '#dce8ff';
+        if (widget.type === 'popover' || widget.type === 'dropdown') {
+            const isDropdown = widget.type === 'dropdown';
+            const label = isDropdown
+                ? this.getDropdownPreviewLabel(widget, tabPageChildren)
+                : (String(widget.text || '').trim() || 'Popover');
+            const arrowColor = isDropdown
+                ? (widget.dropdownArrowColor || '#dce8ff')
+                : (widget.popoverArrowColor || '#dce8ff');
             wrapper.style.display = 'flex';
             wrapper.style.alignItems = 'center';
             wrapper.style.justifyContent = 'space-between';
@@ -5589,7 +5595,7 @@ class GUIEditorPanelController {
     isWidgetManagedByManagedParent(interfaceId, widget) {
         if (!widget?.parentId) return false;
         const parentWidget = this.editor.getWidgetById(interfaceId, widget.parentId);
-        return !!(parentWidget && (parentWidget.type === 'grid-layout' || parentWidget.type === 'virtual-grid-layout' || parentWidget.type === 'dropdown'));
+        return !!(parentWidget && (parentWidget.type === 'grid-layout' || parentWidget.type === 'virtual-grid-layout' || parentWidget.type === 'popover' || parentWidget.type === 'dropdown'));
     }
 
     getStageInteractionOwner(interfaceId, widget) {
@@ -6263,14 +6269,14 @@ class GUIEditorPanelController {
 
         const children = visibleChildren;
         const isGridLayout = widget.type === 'grid-layout' || widget.type === 'virtual-grid-layout';
-        const isDropdown = widget.type === 'dropdown';
+        const isPopup = widget.type === 'popover' || widget.type === 'dropdown';
         const childRectsById = isGridLayout
             ? getGridLayoutChildLocalRects(widget, children, safeRect.width, safeRect.height)
-            : (isDropdown
-                ? this.getDropdownPreviewChildRects(interfaceId, widget, children, safeRect)
+            : (isPopup
+                ? this.getPopupPreviewChildRects(interfaceId, widget, children, safeRect)
                 : null);
-        const dropdownExpanded = isDropdown && this.isDropdownPreviewExpanded(interfaceId, widget);
-        if (dropdownExpanded) {
+        const popupExpanded = isPopup && this.isPopupPreviewExpanded(interfaceId, widget);
+        if (popupExpanded) {
             wrapper.style.overflow = 'visible';
             wrapper.style.zIndex = this.isWidgetSelected(interfaceId, widget.id) ? '1000' : '950';
         }
@@ -6280,8 +6286,8 @@ class GUIEditorPanelController {
             const activeTabIndex = clampInt(Number(widget.activeTabIndex), 0, Math.max(0, tabs.length - 1), 0);
             const activeChild = allChildren[activeTabIndex] || null;
             orderedChildren = (activeChild && activeChild.visible) ? [activeChild] : [];
-        } else if (isDropdown) {
-            orderedChildren = dropdownExpanded ? children.slice() : [];
+        } else if (isPopup) {
+            orderedChildren = popupExpanded ? children.slice() : [];
         } else if (isGridLayout) {
             orderedChildren = children;
         } else {
@@ -6371,7 +6377,7 @@ class GUIEditorPanelController {
     }
 
     renderWidgetInspector(widget) {
-        const supportsFontControls = widget.type === 'button' || widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'dropdown';
+        const supportsFontControls = widget.type === 'button' || widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'popover' || widget.type === 'dropdown';
         if (supportsFontControls) this.ensureFontItemsLoadedForInspector();
 
         this.inspectorContent.appendChild(this.createInspectorTitle(formatWidgetTypeLabel(widget.type)));
@@ -6431,7 +6437,7 @@ class GUIEditorPanelController {
         const parentWidget = widget.parentId
             ? this.editor.getWidgetById(this.editor.selectedInterfaceId, widget.parentId)
             : null;
-        const managedByParentLayout = parentWidget?.type === 'grid-layout' || parentWidget?.type === 'virtual-grid-layout' || parentWidget?.type === 'dropdown';
+        const managedByParentLayout = parentWidget?.type === 'grid-layout' || parentWidget?.type === 'virtual-grid-layout' || parentWidget?.type === 'popover' || parentWidget?.type === 'dropdown';
         if (managedByParentLayout) {
             identityBlock.body.appendChild(createElement('div', {
                 marginBottom: '12px',
@@ -6444,7 +6450,9 @@ class GUIEditorPanelController {
                 lineHeight: '1.4'
             }, parentWidget?.type === 'dropdown'
                 ? 'This widget is auto-positioned as an option by parent Dropdown.'
-                : 'This widget is auto-positioned by parent Grid Layout.'));
+                : (parentWidget?.type === 'popover'
+                    ? 'This widget is auto-positioned inside its parent Popover.'
+                    : 'This widget is auto-positioned by parent Grid Layout.')));
         }
         genericBody.appendChild(identityBlock.container);
 
@@ -6805,6 +6813,9 @@ class GUIEditorPanelController {
         if (widget.type === 'dropdown') {
             this.renderDropdownWidgetInspector(widget, typeTab);
         }
+        if (widget.type === 'popover') {
+            this.renderPopoverWidgetInspector(widget, typeTab);
+        }
 
         if (widget.type === 'button') {
             this.renderButtonAppearanceInspector(widget, appearanceTab);
@@ -6850,7 +6861,7 @@ class GUIEditorPanelController {
             });
             this.renderStage();
         }), { marginBottom: '6px' }));
-        const supportsDirectFontFields = ['button', 'label', 'switch', 'tabs', 'text-input', 'dropdown'].includes(widget.type);
+        const supportsDirectFontFields = ['button', 'label', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'].includes(widget.type);
         if (supportsDirectFontFields) {
             const textMetrics = createElement('div', {
                 display: 'grid',
@@ -7094,21 +7105,23 @@ class GUIEditorPanelController {
             styleBody.appendChild(inputStyleBlock.container);
         }
 
-        if (widget.type === 'dropdown') {
-            const dropdownStyleBlock = this.createInspectorSubgroup('Dropdown', { marginBottom: '0' });
-            dropdownStyleBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(
+        if (widget.type === 'popover' || widget.type === 'dropdown') {
+            const isDropdown = widget.type === 'dropdown';
+            const arrowProperty = isDropdown ? 'dropdownArrowColor' : 'popoverArrowColor';
+            const popupStyleBlock = this.createInspectorSubgroup(isDropdown ? 'Dropdown' : 'Popover', { marginBottom: '0' });
+            popupStyleBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(
                 widget.id,
-                'dropdownArrowColor',
+                arrowProperty,
                 'Arrow',
-                widget.dropdownArrowColor || '#dce8ff',
+                widget[arrowProperty] || '#dce8ff',
                 (value) => {
-                    this.recordEditorMutation('GUI: Dropdown Arrow Color', () => {
-                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { dropdownArrowColor: value });
+                    this.recordEditorMutation(`GUI: ${isDropdown ? 'Dropdown' : 'Popover'} Arrow Color`, () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { [arrowProperty]: value });
                     });
                     this.renderStage();
                 }
             ), { marginBottom: '0px' }));
-            styleBody.appendChild(dropdownStyleBlock.container);
+            styleBody.appendChild(popupStyleBlock.container);
         }
 
         if (isScrollableGUIWidgetType(widget.type)) {
@@ -7127,7 +7140,7 @@ class GUIEditorPanelController {
             }
         }
 
-        if (widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'dropdown') {
+        if (widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'popover' || widget.type === 'dropdown') {
             const textFxBlock = this.createInspectorSubgroup('Text Effects', { marginBottom: '0' });
             const textFxColorGrid = createElement('div', {
                 display: 'grid',
@@ -8085,6 +8098,23 @@ class GUIEditorPanelController {
         }
         body.appendChild(pagesBlock.container);
 
+    }
+
+    renderPopoverWidgetInspector(widget, targetContainer = this.inspectorContent) {
+        const section = this.createInspectorSectionCard('Popover', 'widget-popover-settings');
+        const nameField = this.createTextField('Popover Name', widget.text || '', (value) => {
+            this.recordEditorMutation('GUI: Popover Name', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
+            });
+            this.renderStage();
+        });
+        this.attachWidgetPropertyBinding(nameField, {
+            widgetId: widget.id,
+            targetPath: 'text',
+            label: 'Popover Name'
+        });
+        section.body.appendChild(this.compactifyField(nameField, { marginBottom: '0px' }));
+        targetContainer.appendChild(section.section);
     }
 
     renderDropdownWidgetInspector(widget, targetContainer = this.inspectorContent) {
@@ -14244,6 +14274,7 @@ def update():
             switch: { width: 200, height: 38 },
             tabs: { width: 360, height: 220 },
             'text-input': { width: 280, height: 40 },
+            popover: { width: 240, height: 40 },
             dropdown: { width: 240, height: 40 }
         }[type] || { width: 200, height: 80 };
 

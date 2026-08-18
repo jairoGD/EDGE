@@ -6,7 +6,7 @@ The GUI Editor is where you build all game UI: HUD, menus, popups, and interacti
 
 - Gameplay HUD (`HP`, ammo, stamina, objective text).
 - Menus (pause, options, inventory, settings).
-- Interactive UI (buttons, tabs, sliders, dropdowns, text input).
+- Interactive UI (buttons, tabs, sliders, popovers, dropdowns, text input).
 
 ## Main Areas
 
@@ -70,6 +70,7 @@ Important behavior:
 - `switch`
 - `tabs`
 - `text-input`
+- `popover`
 - `dropdown`
 
 ## Quick Start

@@ -188,7 +188,7 @@ EdgeWidgetStyleState = Literal['normal', 'over', 'click', 'idle', 'on', 'off']
 EdgeWidgetType = Literal[
     'button', 'label', 'panel', 'sprite', 'mask',
     'grid-layout', 'virtual-grid-layout',
-    'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'
+    'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'
 ]
 EdgeWidgetColorField = Literal[
     'backgroundColor', 'background', 'color', 'text', 'borderColor', 'fillColor',

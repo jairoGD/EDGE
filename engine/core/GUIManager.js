@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=61';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=62';
 
 import {
     createWidget,
@@ -28,7 +28,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=61';
+} from '../shared/GUIAsset.js?v=62';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -515,7 +515,8 @@ const GUI_TEXTURE_LAYER_PROPERTY_ALIASES = Object.freeze({
     color: 'rgbColor'
 });
 
-const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'slider', 'switch', 'tabs', 'text-input', 'dropdown']);
+const POPUP_WIDGET_TYPES = new Set(['popover', 'dropdown']);
+const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
 
 function isScrollableGUIWidgetType(type) {
     return type === 'panel' || type === 'grid-layout' || type === 'virtual-grid-layout';
@@ -562,7 +563,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '45';
+        this.runtimeVersion = '49';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetLogicRevision = 0;
@@ -599,7 +600,7 @@ export class GUIManager {
         this.runtimeContainerKey = '';
         this.runtimeContainerElement = null;
         this.runtimeContainerRectResolver = null;
-        this.expandedDropdownWidgetId = null;
+        this.expandedPopupWidgetId = null;
         this.focusedWidgetId = '';
         this.defaultFocusWidgetId = '';
         this.focusScopeWidgetId = '';
@@ -1261,12 +1262,17 @@ export class GUIManager {
     handlePointerDown(event) {
         // Avoid pointer lock when user is interacting with a GUI button.
         // Non-interactive GUI areas can still lock for gameplay.
-        const hitRecord = this.getWidgetRecordFromTarget(event ? event.target : null);
-        const expandedDropdownId = String(this.expandedDropdownWidgetId || '').trim();
-        if (expandedDropdownId) {
+        // While pointer lock is active, browser pointer events target the canvas rather
+        // than the widget under EDGE's virtual cursor. Resolve the virtual hit first so
+        // expanded popups do not treat their own descendants as outside clicks.
+        const hitRecord = this.isPointerLockedToCanvas()
+            ? this.getWidgetRecordAtCursor()
+            : this.getWidgetRecordFromTarget(event ? event.target : null);
+        const expandedPopupId = String(this.expandedPopupWidgetId || '').trim();
+        if (expandedPopupId) {
             const hitWidgetId = String(hitRecord?.widget?.id || '').trim();
-            if (!this.isWidgetInsideDropdown(hitWidgetId, expandedDropdownId)) {
-                if (this.setExpandedDropdown(null)) this.render();
+            if (!this.isWidgetInsidePopup(hitWidgetId, expandedPopupId)) {
+                if (this.setExpandedPopup(null)) this.render();
             }
         }
         if (hitRecord && hitRecord.widget && hitRecord.widget.enabled) {
@@ -2022,10 +2028,15 @@ export class GUIManager {
             return;
         }
 
-        if (record.widget.type === 'dropdown') {
-            const nextExpanded = this.isDropdownExpanded(record.widget) ? null : record.widget.id;
-            this.setExpandedDropdown(nextExpanded);
-            this.render();
+        if (POPUP_WIDGET_TYPES.has(record.widget.type)) {
+            const expanded = this.isPopupExpanded(record.widget);
+            if (record.widget.type === 'dropdown') {
+                this.setExpandedPopup(expanded ? null : record.widget.id);
+                this.render();
+            } else if (!expanded) {
+                this.setExpandedPopup(record.widget.id);
+                this.render();
+            }
             this.emitWidgetEvent(record.interfaceId, record.widget, record, 'click');
             this.emitWidgetEvent(record.interfaceId, record.widget, record, 'released');
         }
@@ -3695,7 +3706,7 @@ export class GUIManager {
         return fallback || 'Select...';
     }
 
-    getDropdownOptionRects(widget, optionChildren = null, layoutRect = null) {
+    getPopupChildRects(widget, optionChildren = null, layoutRect = null) {
         const children = Array.isArray(optionChildren) ? optionChildren.filter(Boolean) : [];
         const parentWidth = Math.max(1, Number(layoutRect?.width) || Number(widget?.width) || 1);
         const parentHeight = Math.max(1, Number(layoutRect?.height) || Number(widget?.height) || 1);
@@ -3715,42 +3726,57 @@ export class GUIManager {
         return rects;
     }
 
-    isDropdownExpanded(widgetOrId) {
+    isPopupExpanded(widgetOrId) {
         const widgetId = typeof widgetOrId === 'object'
             ? String(widgetOrId?.id || '').trim()
             : String(widgetOrId || '').trim();
-        return !!widgetId && widgetId === String(this.expandedDropdownWidgetId || '').trim();
+        return !!widgetId && widgetId === String(this.expandedPopupWidgetId || '').trim();
     }
 
-    setExpandedDropdown(widgetOrId = null) {
+    setExpandedPopup(widgetOrId = null) {
         const nextId = widgetOrId
             ? (typeof widgetOrId === 'object' ? String(widgetOrId?.id || '').trim() : String(widgetOrId).trim())
             : '';
         const normalizedNextId = nextId || null;
-        if (this.expandedDropdownWidgetId === normalizedNextId) return false;
-        this.expandedDropdownWidgetId = normalizedNextId;
+        if (this.expandedPopupWidgetId === normalizedNextId) return false;
+        this.expandedPopupWidgetId = normalizedNextId;
         return true;
     }
 
-    isWidgetInsideDropdown(widgetOrId, dropdownId) {
+    isWidgetInsidePopup(widgetOrId, popupId) {
+        const ownerId = String(popupId || '').trim();
+        if (!ownerId) return false;
+        const ownership = this.resolveWidgetPopupOwnership(widgetOrId);
+        return String(ownership?.popup?.id || '').trim() === ownerId;
+    }
+
+    resolveWidgetPopupOwnership(widgetOrId) {
         const targetId = typeof widgetOrId === 'object'
             ? String(widgetOrId?.id || '').trim()
             : String(widgetOrId || '').trim();
-        const ownerId = String(dropdownId || '').trim();
-        if (!targetId || !ownerId) return false;
-        if (targetId === ownerId) return true;
+        if (!targetId) return null;
 
-        let current = this.resolveWidgetInAsset(targetId);
+        let current = (typeof widgetOrId === 'object' && widgetOrId?.id)
+            ? widgetOrId
+            : (this.widgetRecordsById.get(targetId)?.widget || this.resolveWidgetInAsset(targetId));
+        let directOption = null;
         const visited = new Set();
-        while (current && current.parentId) {
+        while (current) {
             if (visited.has(current.id)) break;
             visited.add(current.id);
+            if (POPUP_WIDGET_TYPES.has(current.type)) {
+                return {
+                    popup: current,
+                    popupRecord: this.widgetRecordsById.get(current.id) || null,
+                    directOption
+                };
+            }
             const parentId = String(current.parentId || '').trim();
             if (!parentId) break;
-            if (parentId === ownerId) return true;
-            current = this.resolveWidgetInAsset(parentId);
+            directOption = current;
+            current = this.widgetRecordsById.get(parentId)?.widget || this.resolveWidgetInAsset(parentId);
         }
-        return false;
+        return null;
     }
 
     resolveButtonVisualState(widget, stateKey = 'normal') {
@@ -5282,20 +5308,26 @@ export class GUIManager {
         contentElement.appendChild(tabBar);
     }
 
-    applyDropdownWidgetStyles(record) {
+    applyPopupWidgetStyles(record) {
         const { widget, contentElement, layoutRect, element } = record;
-        const labels = this.getDropdownOptionLabels(widget, record?.dropdownOptionChildren);
-        const activeIndex = clampInt(widget.activeOptionIndex, -1, Math.max(-1, labels.length - 1), -1);
-        widget.activeOptionIndex = activeIndex;
-        const expanded = this.isDropdownExpanded(widget);
+        const isDropdown = widget.type === 'dropdown';
+        const popupChildren = record?.popupChildren || [];
+        if (isDropdown) {
+            const labels = this.getDropdownOptionLabels(widget, popupChildren);
+            widget.activeOptionIndex = clampInt(widget.activeOptionIndex, -1, Math.max(-1, labels.length - 1), -1);
+        }
+        const expanded = this.isPopupExpanded(widget);
 
         const borderWidth = Math.max(0, Number(widget.borderWidth) || 0);
         const borderColor = typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff';
         const backgroundColor = typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#1a2333';
         const textColor = typeof widget.color === 'string' ? widget.color : '#f4f6fb';
-        const arrowColor = typeof widget.dropdownArrowColor === 'string' ? widget.dropdownArrowColor : '#dce8ff';
+        const arrowColorProperty = isDropdown ? 'dropdownArrowColor' : 'popoverArrowColor';
+        const arrowColor = typeof widget[arrowColorProperty] === 'string' ? widget[arrowColorProperty] : '#dce8ff';
         const radius = Math.max(0, Number(widget.radius) || 0);
-        const label = this.getDropdownLabel(widget, record?.dropdownOptionChildren);
+        const label = isDropdown
+            ? this.getDropdownLabel(widget, popupChildren)
+            : (String(widget.text || '').trim() || 'Popover');
 
         this.applyColorLayerBackground(element, widget, 'backgroundColor', backgroundColor);
         element.style.border = borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none';
@@ -5789,17 +5821,19 @@ export class GUIManager {
     emitWidgetEvent(guiInterfaceId, widget, record, state = 'click') {
         if (!widget || !widget.enabled) return;
 
-        if (state === 'click' && widget.parentId) {
-            const parentRecord = this.widgetRecordsById.get(widget.parentId) || null;
-            const parentWidget = parentRecord?.widget || this.resolveWidgetInAsset(widget.parentId);
-            if (parentWidget?.type === 'dropdown' && widget.type !== 'text-input') {
-                const optionChildren = parentRecord?.dropdownOptionChildren || this.getTabPageChildrenFromAsset(parentWidget);
-                const nextIndex = optionChildren.findIndex((entry) => entry?.id === widget.id);
+        let dropdownToClose = null;
+        if (state === 'click' && widget.type !== 'text-input') {
+            const ownership = this.resolveWidgetPopupOwnership(widget);
+            const dropdownWidget = ownership?.popup?.type === 'dropdown' ? ownership.popup : null;
+            const directOption = ownership?.directOption || null;
+            if (dropdownWidget && directOption) {
+                const optionChildren = ownership.popupRecord?.dropdownOptionChildren
+                    || this.getTabPageChildrenFromAsset(dropdownWidget);
+                const nextIndex = optionChildren.findIndex((entry) => entry?.id === directOption.id);
                 if (nextIndex >= 0) {
-                    parentWidget.activeOptionIndex = nextIndex;
+                    dropdownWidget.activeOptionIndex = nextIndex;
                 }
-                this.setExpandedDropdown(null);
-                this.render();
+                if (this.isPopupExpanded(dropdownWidget)) dropdownToClose = dropdownWidget;
             }
         }
 
@@ -5814,7 +5848,11 @@ export class GUIManager {
             widget: this.createWidgetRef(record)
         };
         this.recordWidgetEvent(widget, event);
-        if (this.engine?.triggerGUIEvent) this.engine.triggerGUIEvent(event);
+        try {
+            if (this.engine?.triggerGUIEvent) this.engine.triggerGUIEvent(event);
+        } finally {
+            if (dropdownToClose && this.setExpandedPopup(null)) this.render();
+        }
     }
 
     recordWidgetEvent(widget, event) {
@@ -6157,8 +6195,8 @@ export class GUIManager {
         this.widgetLogicRevision = (Number(this.widgetLogicRevision) || 0) + 1;
         this.syncViewportFrameToCanvas();
         this.runtimeContainerKey = this.getRuntimeContainerKey();
-        if (this.expandedDropdownWidgetId && !this.resolveWidgetInAsset(this.expandedDropdownWidgetId)) {
-            this.expandedDropdownWidgetId = null;
+        if (this.expandedPopupWidgetId && !this.resolveWidgetInAsset(this.expandedPopupWidgetId)) {
+            this.expandedPopupWidgetId = null;
         }
 
         this.viewportFrame.innerHTML = '';
@@ -6498,6 +6536,7 @@ export class GUIManager {
             panelScrollbarStartHovered: false,
             panelScrollbarEndHovered: false,
             dropdownOptionChildren: null,
+            popupChildren: null,
             siblingZIndex
         };
         this.widgetRecordsById.set(widget.id, record);
@@ -6509,6 +6548,7 @@ export class GUIManager {
             .filter((child) => child.parentId === widget.id);
         const visibleDirectChildren = allDirectChildren.filter((child) => child.visible);
         record.tabPageChildren = widget.type === 'tabs' ? allDirectChildren.slice() : null;
+        record.popupChildren = POPUP_WIDGET_TYPES.has(widget.type) ? allDirectChildren.slice() : null;
         record.dropdownOptionChildren = widget.type === 'dropdown' ? allDirectChildren.slice() : null;
 
         this.applyWidgetStyles(record);
@@ -6624,13 +6664,18 @@ export class GUIManager {
             });
         }
 
-        if (widget.type === 'dropdown') {
+        if (POPUP_WIDGET_TYPES.has(widget.type)) {
             content.addEventListener('pointerdown', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                const nextExpanded = this.isDropdownExpanded(widget) ? null : widget.id;
-                this.setExpandedDropdown(nextExpanded);
-                this.render();
+                const expanded = this.isPopupExpanded(widget);
+                if (widget.type === 'dropdown') {
+                    this.setExpandedPopup(expanded ? null : widget.id);
+                    this.render();
+                } else if (!expanded) {
+                    this.setExpandedPopup(widget.id);
+                    this.render();
+                }
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
             });
@@ -6746,11 +6791,11 @@ export class GUIManager {
         record.virtualGridState = virtualState;
         record.virtualGridVisibleChildren = children;
         const isGridLayout = widget.type === 'grid-layout' || isVirtualGridLayout;
-        const isDropdown = widget.type === 'dropdown';
+        const isPopup = POPUP_WIDGET_TYPES.has(widget.type);
         const childLayoutById = isGridLayout
             ? getGridLayoutChildLocalRects(widget, children, layoutRect.width, layoutRect.height)
-            : (isDropdown
-                ? this.getDropdownOptionRects(widget, children, layoutRect)
+            : (isPopup
+                ? this.getPopupChildRects(widget, children, layoutRect)
                 : null);
 
         let orderedChildren = [];
@@ -6760,8 +6805,8 @@ export class GUIManager {
             widget.activeTabIndex = activeTabIndex;
             const activeChild = allDirectChildren[activeTabIndex] || null;
             orderedChildren = (activeChild && activeChild.visible) ? [activeChild] : [];
-        } else if (isDropdown) {
-            orderedChildren = this.isDropdownExpanded(widget) ? children.slice() : [];
+        } else if (isPopup) {
+            orderedChildren = this.isPopupExpanded(widget) ? children.slice() : [];
         } else if (isGridLayout) {
             orderedChildren = children;
         } else {
@@ -7018,12 +7063,12 @@ export class GUIManager {
             return;
         }
 
-        if (widget.type === 'dropdown') {
+        if (POPUP_WIDGET_TYPES.has(widget.type)) {
             this.animatedButtonRecords.delete(record);
             this.animatedSwitchSpriteRecords.delete(record);
             this.animatedSpriteWidgetRecords.delete(record);
             this.animatedDefaultButtonScaleRecords.delete(record);
-            this.applyDropdownWidgetStyles(record);
+            this.applyPopupWidgetStyles(record);
             return;
         }
 

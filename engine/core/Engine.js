@@ -31,7 +31,7 @@ import { LogicRunner } from './LogicRunner.js?v=254';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=139';
+import { GUIManager } from './GUIManager.js?v=143';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     SCRIPT_EXECUTION_MODES,
@@ -7588,6 +7588,10 @@ export class Engine {
         if (window.isPilotingCamera && window.pilotCameraTarget) {
             const go = window.pilotCameraTarget;
             if (go && go.mesh) {
+                if (typeof window.syncPilotCameraProjection === 'function') {
+                    window.syncPilotCameraProjection();
+                }
+
                 // To allow piloting the camera with OrbitControls, we let the user move the editor camera normally,
                 // and we force the Scene Camera to match the editor camera. This is correct for "piloting".
                 // HOWEVER, if the user modifies the Scene Camera directly (e.g. via transform gizmos),

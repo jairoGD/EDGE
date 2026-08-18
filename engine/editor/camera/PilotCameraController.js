@@ -45,6 +45,42 @@ export function createPilotCameraController(options = {}) {
         return documentRef.getElementById('inp-editor-fov');
     }
 
+    function getCameraFov(go) {
+        if (!go) return null;
+
+        const cameraComponent = go.cameraComponent;
+        if (cameraComponent && cameraComponent.isPerspectiveCamera) {
+            return Number.isFinite(cameraComponent.fov) ? cameraComponent.fov : null;
+        }
+
+        const fov = Number(go.fov);
+        return Number.isFinite(fov) ? fov : null;
+    }
+
+    function syncPilotCameraProjection() {
+        if (!windowRef.isPilotingCamera || !windowRef.pilotCameraTarget) return false;
+
+        const engine = getEngine();
+        if (!engine || !engine.camera) return false;
+
+        const sceneFov = getCameraFov(windowRef.pilotCameraTarget);
+        if (!Number.isFinite(sceneFov)) return false;
+
+        if (engine.camera.fov !== sceneFov) {
+            engine.camera.fov = sceneFov;
+            if (typeof engine.camera.updateProjectionMatrix === 'function') {
+                engine.camera.updateProjectionMatrix();
+            }
+        }
+
+        const fovInput = getFovInput();
+        if (fovInput) {
+            fovInput.value = sceneFov;
+            fovInput.disabled = true;
+        }
+        return true;
+    }
+
     if (typeof windowRef.isPilotingCamera !== 'boolean') windowRef.isPilotingCamera = false;
     if (typeof windowRef.pilotCameraTarget === 'undefined') windowRef.pilotCameraTarget = null;
     if (typeof windowRef.prePilotCameraState === 'undefined') windowRef.prePilotCameraState = null;
@@ -75,21 +111,13 @@ export function createPilotCameraController(options = {}) {
                 return;
             }
 
+            const fovInput = getFovInput();
             windowRef.prePilotCameraState = {
                 target: ec.targetEnd.clone(),
                 spherical: ec.sphericalEnd.clone(),
-                fov: engine.camera.fov
+                fov: engine.camera.fov,
+                fovInputDisabled: fovInput ? fovInput.disabled : false
             };
-
-            const sceneFov = go.fov || (go.cameraComponent ? go.cameraComponent.fov : 75);
-            engine.camera.fov = sceneFov;
-            engine.camera.updateProjectionMatrix();
-
-            const fovInput = getFovInput();
-            if (fovInput) {
-                fovInput.value = sceneFov;
-                fovInput.disabled = true;
-            }
 
             const sceneCamPos = new THREERef.Vector3();
             go.mesh.getWorldPosition(sceneCamPos);
@@ -113,10 +141,9 @@ export function createPilotCameraController(options = {}) {
             windowRef.pilotCameraTarget = go;
             windowRef.pilotLockFrames = 2;
             windowRef.isPilotingCamera = true;
+            syncPilotCameraProjection();
 
             windowRef.prePilotCameraState.pilotedGO = go;
-            windowRef.prePilotCameraState.editorUnpickable = go.editorUnpickable;
-            go.editorUnpickable = true;
 
             if (typeof go.setEditorPilotViewSuppressed === 'function') {
                 go.setEditorPilotViewSuppressed(true);
@@ -141,14 +168,14 @@ export function createPilotCameraController(options = {}) {
             ec.sphericalEnd.copy(windowRef.prePilotCameraState.spherical);
             ec.spherical.copy(windowRef.prePilotCameraState.spherical);
 
-            if (windowRef.prePilotCameraState.fov) {
+            if (Number.isFinite(windowRef.prePilotCameraState.fov)) {
                 engine.camera.fov = windowRef.prePilotCameraState.fov;
                 engine.camera.updateProjectionMatrix();
 
                 const fovInput = getFovInput();
                 if (fovInput) {
                     fovInput.value = windowRef.prePilotCameraState.fov;
-                    fovInput.disabled = false;
+                    fovInput.disabled = windowRef.prePilotCameraState.fovInputDisabled === true;
                 }
             }
 
@@ -156,21 +183,23 @@ export function createPilotCameraController(options = {}) {
         }
 
         if (windowRef.prePilotCameraState && windowRef.prePilotCameraState.pilotedGO) {
-            windowRef.prePilotCameraState.pilotedGO.editorUnpickable = windowRef.prePilotCameraState.editorUnpickable || false;
             if (typeof windowRef.prePilotCameraState.pilotedGO.setEditorPilotViewSuppressed === 'function') {
                 windowRef.prePilotCameraState.pilotedGO.setEditorPilotViewSuppressed(false);
             } else if (windowRef.prePilotCameraState.pilotedGO.editorHelper) {
                 windowRef.prePilotCameraState.pilotedGO.editorHelper.visible = true;
             }
         }
+        windowRef.prePilotCameraState = null;
 
         console.log('Stopped selected camera view.');
     }
 
     const controller = {
         togglePilotCamera,
+        syncPilotCameraProjection,
         installGlobals() {
             windowRef.togglePilotCamera = togglePilotCamera;
+            windowRef.syncPilotCameraProjection = syncPilotCameraProjection;
             return controller;
         }
     };

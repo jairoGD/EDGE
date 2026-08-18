@@ -22,7 +22,7 @@ Use this workflow to build a UI screen from layout to gameplay integration.
 - `label` for text.
 - `button` for actions.
 - `progress-bar`/`slider`/`switch` for values.
-- `tabs`, `dropdown`, `text-input` only when needed.
+- `tabs`, `popover`, `dropdown`, `text-input` only when needed.
 
 5. Style interaction states
 - Make hover/pressed/disabled clearly different.

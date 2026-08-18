@@ -29,7 +29,10 @@ Use for on/off settings (fullscreen, invert Y, vibration).
 Use to split content into sections inside one screen.
 
 - `dropdown`
-Use when there are many options and space is limited.
+Use for single-value selection. It shows the selected direct child and closes when an option is chosen.
+
+- `popover`
+Use for an expandable floating menu that contains arbitrary interactive widgets. It stays open while its children are used and closes only when the pointer clicks outside.
 
 - `text-input`
 Use for text entry (player name, search, custom seed).
