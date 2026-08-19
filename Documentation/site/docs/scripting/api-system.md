@@ -131,6 +131,12 @@ self.applyMovement(speed, 0, 0, false);
 
 Requests runtime display mode change.
 
+In the Electron preview and exported Windows player, `fullscreen` controls the
+native game window. The complete canvas and GUI remain visible, and `Escape`
+is still available to game input instead of closing fullscreen. Browser-only
+builds use the browser Fullscreen API; browsers may reserve `Escape` for their
+own fullscreen exit behavior.
+
 Accepted modes:
 
 - `windowed`
@@ -157,6 +163,8 @@ Common failure reasons:
 - `window-unavailable`
 - `fullscreen-unavailable`
 - `api-unavailable`
+- `display-mode-request-rejected`
+- `display-mode-request-failed`
 
 Example:
 

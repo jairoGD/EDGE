@@ -137,7 +137,9 @@ direction = progress.getAppearance("progressDirection", "clockwise")
 
 ## Switch
 
-The Switch Inspector field **Checked** is the live boolean `checked` property:
+The Switch Inspector field **Checked** is the live boolean `checked` property.
+It is `True` while the Switch is activated/on and `False` while it is
+deactivated/off.
 
 ```python
 switch_widget = gui.getWidget("fullscreen_switch")
@@ -146,8 +148,33 @@ if switch_widget is not None:
     switch_widget.checked = not switch_enabled
 ```
 
-Use `gui.widgetEvent(ref, "change")` when code should react only after the user
-changes the Switch. Reading `checked` is safe on every `update()` frame.
+The string passed to `getWidget()` must match the widget's **Logic Name**, Name,
+or ID. Prefer assigning a unique Logic Name in the Inspector. A missing widget
+returns `None`, so do not chain `.checked` without checking the result.
+
+Use `gui.widgetEvent(ref, "change")` when code should perform an action only
+after the user toggles the Switch. Reading `checked` is safe on every
+`update()` frame, but repeatedly calling an action such as
+`logic.System.setDisplayMode()` every frame is not:
+
+```python
+from edge import gui, logic
+
+
+def update():
+    fullscreen_switch = gui.getWidget("fullscreen_switch")
+    if fullscreen_switch is None:
+        return
+
+    if gui.widgetEvent(fullscreen_switch, "change"):
+        display_mode = "fullscreen" if fullscreen_switch.checked else "windowed"
+        logic.System.setDisplayMode(display_mode)
+```
+
+A pointer activation, including the locked game cursor, that toggles a Switch
+emits both `"click"` and `"change"`. Assigning `.checked` from Python updates
+the state and appearance directly; it does not pretend to be a user input
+event.
 
 ## Button, Label, and Text Input
 

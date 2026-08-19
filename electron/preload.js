@@ -1,4 +1,4 @@
-const { contextBridge, clipboard } = require('electron');
+const { contextBridge, clipboard, ipcRenderer } = require('electron');
 
 function readClipboardImagePngDataUrl() {
     try {
@@ -13,6 +13,7 @@ function readClipboardImagePngDataUrl() {
 
 contextBridge.exposeInMainWorld('edgeHost', {
     platform: process.platform,
+    setDisplayMode: (mode) => ipcRenderer.invoke('edge-host:set-display-mode', mode),
     versions: {
         chrome: process.versions.chrome,
         electron: process.versions.electron,

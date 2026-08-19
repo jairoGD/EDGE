@@ -2028,6 +2028,7 @@ export class GUIManager {
             record.widget.checked = !record.widget.checked;
             this.applyWidgetStyles(record);
             this.emitWidgetEvent(record.interfaceId, record.widget, record, 'click');
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
             this.emitWidgetEvent(record.interfaceId, record.widget, record, 'released');
             return;
         }
@@ -6660,6 +6661,7 @@ export class GUIManager {
                 widget.checked = !widget.checked;
                 this.applyWidgetStyles(record);
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
             });
         }
@@ -7710,6 +7712,15 @@ export class GUIManager {
         const nextHeight = Math.max(1, Number(height) || 1);
         const nextOffsetX = Number(offsetX) || 0;
         const nextOffsetY = Number(offsetY) || 0;
+        const positionChanged = (
+            Math.abs((Number(runtimeLayout.offset.x) || 0) - nextOffsetX) > 0.000001
+            || Math.abs((Number(runtimeLayout.offset.y) || 0) - nextOffsetY) > 0.000001
+        );
+        const sizeChanged = (
+            Math.abs((Number(runtimeLayout.localRect.width) || 1) - nextWidth) > 0.000001
+            || Math.abs((Number(runtimeLayout.localRect.height) || 1) - nextHeight) > 0.000001
+        );
+        if (!positionChanged && !sizeChanged) return true;
         const nextLocalRect = getWidgetLocalRectFromOffsetXY(
             widget,
             runtimeLayout.containerWidth,
@@ -7734,6 +7745,15 @@ export class GUIManager {
         widget.height = nextHeight;
         widget.x = nextOffsetX;
         widget.y = nextOffsetY;
+
+        if (!sizeChanged) {
+            // Position-only changes do not affect descendant layout. Updating the
+            // existing record keeps unrelated action players and animated widget
+            // DOM nodes intact instead of rebuilding the entire GUI for one move.
+            this.applyWidgetStyles(record);
+            return true;
+        }
+
         this.render();
         return true;
     }

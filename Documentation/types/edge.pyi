@@ -732,7 +732,7 @@ class EdgeWidget(Protocol):
     pivotX: float
     pivotY: float
     value: float  # Slider/Progress Bar actual Inspector Value, not normalized percent.
-    checked: bool  # Switch Inspector Checked field.
+    checked: bool  # Live Switch state: True when activated/on, False when deactivated/off.
     activeTabIndex: int  # Tabs selected index, zero-based.
     activeOptionIndex: int  # Dropdown/Popover selected index; -1 means none.
     children: Optional[List[EdgeWidget]]
@@ -1399,6 +1399,9 @@ class _LogicAPIInternal(Protocol):
         Example: ``logic.mouseLook(self, {"startAngle": (-15.0, 180.0, 0.0), "mouseSensitivity": 0.002})``
         """
         ...
+    def setMouseLookAngle(self, root: EdgeTargetRef, angle: Optional[Union[Tuple[float, float, float], EdgeVector3]] = ..., controlId: str = ...) -> bool:
+        """Set ``(pitch, yaw, roll)`` in degrees, or omit ``angle`` to reapply ``startAngle`` on the next Mouse Look call."""
+        ...
     def getInterface(self, ref: EdgeInterfaceRef) -> Optional[EdgeGUIInterface]: ...
     def getInterfaceList(self, options: Optional[EdgeInterfaceListOptions] = ...) -> List[EdgeGUIInterface]:
         """List interfaces. Returned values can be passed directly to interface methods."""
@@ -1606,6 +1609,7 @@ class LogicAPI(Protocol):
     def isGround(self, target: EdgeTargetRef, distance: float = ...) -> bool: ...
     def playerCamera(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgePlayerCameraOptions] = ...) -> Any: ...
     def mouseLook(self, root: EdgeTargetRef, options: Optional[EdgeMouseLookOptions] = ...) -> Optional[EdgeMouseLookResult]: ...
+    def setMouseLookAngle(self, root: EdgeTargetRef, angle: Optional[Union[Tuple[float, float, float], EdgeVector3]] = ..., controlId: str = ...) -> bool: ...
 
 
 class GuiAPI(Protocol):

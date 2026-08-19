@@ -6814,7 +6814,7 @@ class GUIEditorPanelController {
             this.renderProgressBarWidgetInspector(widget, typeTab);
         }
         if (widget.type === 'switch') {
-            this.renderSwitchWidgetInspector(widget, typeTab);
+            this.renderSwitchWidgetInspector(widget, typeTab, appearanceTab);
         }
         if (widget.type === 'tabs') {
             this.renderTabsWidgetInspector(widget, typeTab);
@@ -7853,14 +7853,30 @@ class GUIEditorPanelController {
         body.appendChild(visualBlock.container);
     }
 
-    renderSwitchWidgetInspector(widget, targetContainer = this.inspectorContent) {
-        const section = this.createInspectorSectionCard('Appearance', 'widget-switch-settings');
-        const body = section.body;
-        targetContainer.appendChild(section.section);
+    renderSwitchWidgetInspector(
+        widget,
+        targetContainer = this.inspectorContent,
+        appearanceContainer = targetContainer
+    ) {
+        const stateSection = this.createInspectorSectionCard('Switch', 'widget-switch-settings');
+        targetContainer.appendChild(stateSection.section);
         const appearance = normalizeSwitchAppearance(widget.switchAppearance, 'toggle');
 
-        const stateBlock = this.createInspectorSubgroup('State', { marginBottom: '7px' });
-        stateBlock.body.appendChild(this.compactifyField(this.createSelectField(
+        const checkedField = this.createCheckboxField('Checked', !!widget.checked, (checked) => {
+            this.recordEditorMutation('GUI: Switch Checked', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { checked });
+            });
+            this.renderStage();
+        });
+        this.attachWidgetPropertyBinding(checkedField, { widgetId: widget.id, targetPath: 'checked', label: 'Checked' });
+        stateSection.body.appendChild(this.compactifyCheckboxField(checkedField, { marginBottom: '0px' }));
+
+        const appearanceSection = this.createInspectorSectionCard('Switch Appearance', 'widget-switch-appearance-settings');
+        const body = appearanceSection.body;
+        appearanceContainer.appendChild(appearanceSection.section);
+
+        const modeBlock = this.createInspectorSubgroup('Mode', { marginBottom: '7px' });
+        modeBlock.body.appendChild(this.compactifyField(this.createSelectField(
             'Appearance',
             appearance,
             SWITCH_APPEARANCE_OPTIONS,
@@ -7873,16 +7889,8 @@ class GUIEditorPanelController {
                 this.renderStage();
                 this.renderInspector();
             }
-        ), { marginBottom: '6px' }));
-        const checkedField = this.createCheckboxField('Checked', !!widget.checked, (checked) => {
-            this.recordEditorMutation('GUI: Switch Checked', () => {
-                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { checked });
-            });
-            this.renderStage();
-        });
-        this.attachWidgetPropertyBinding(checkedField, { widgetId: widget.id, targetPath: 'checked', label: 'Checked' });
-        stateBlock.body.appendChild(this.compactifyCheckboxField(checkedField, { marginBottom: '0px' }));
-        body.appendChild(stateBlock.container);
+        ), { marginBottom: '0px' }));
+        body.appendChild(modeBlock.container);
 
         const commitSwitchPatch = (label, patch = {}, rerenderInspector = false) => {
             this.recordEditorMutation(label, () => {

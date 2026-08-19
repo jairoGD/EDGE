@@ -701,6 +701,12 @@ interface LogicAPIInternal {
    */
   mouseLook(root: EdgeTargetRef, options?: EdgeMouseLookOptions): EdgeMouseLookResult | null;
 
+  /**
+   * Sets one Mouse Look controller angle in degrees as `[pitch, yaw, roll]`.
+   * Omit `angle` to clear the controller so its next call reapplies `startAngle`.
+   */
+  setMouseLookAngle(root: EdgeTargetRef, angle?: [number, number, number] | EdgeVector3 | null, controlId?: string): boolean;
+
   // GUI widgets and interfaces
 
   /** Gets one GUI interface by id, name, or interface reference. */
@@ -1597,7 +1603,7 @@ interface EdgeWidget {
    * const value = gui.getWidget('volume_slider')?.value;
    */
   value: number;
-  /** Live Switch Inspector Checked field. */
+  /** Live Switch state: `true` when activated/on and `false` when deactivated/off. */
   checked: boolean;
   /** Live Tabs selected index, zero-based. */
   activeTabIndex: number;

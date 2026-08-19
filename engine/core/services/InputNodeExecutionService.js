@@ -205,6 +205,7 @@ export class InputNodeExecutionService {
         const minPitch = this._coerceNumber(runtime.resolveData(node, 'minPitch'), -1.2);
         const maxPitch = this._coerceNumber(runtime.resolveData(node, 'maxPitch'), 1.2);
         const startAngle = runtime.resolveData(node, 'startAngle');
+        const setAngle = runtime.resolveData(node, '_setAngle');
         const collisionTag = String(runtime.resolveData(node, 'colTag') || '').trim();
         const collisionDistance = Math.max(0, this._coerceNumber(runtime.resolveData(node, 'collisionDistance'), 0.3));
         const lowerPitch = Math.min(minPitch, maxPitch);
@@ -224,17 +225,27 @@ export class InputNodeExecutionService {
         const startAngleSignature = hasStartAngle
             ? startAngleValues.map((value) => Number.isFinite(value) ? value : '').join('|')
             : '';
+        const setAngleIsSequence = Array.isArray(setAngle);
+        const setAngleValues = setAngle && typeof setAngle === 'object'
+            ? [
+                Number(setAngleIsSequence ? setAngle[0] : setAngle.x),
+                Number(setAngleIsSequence ? setAngle[1] : setAngle.y),
+                Number(setAngleIsSequence ? setAngle[2] : setAngle.z)
+            ]
+            : [];
+        const hasSetAngle = setAngleValues.length === 3
+            && setAngleValues.every((value) => Number.isFinite(value));
         let state = data[stateKey];
         const startAngleChanged = !!startAngleSignature && state?.startAngleSignature !== startAngleSignature;
-        if (!state || typeof state !== 'object' || state.targetId !== currentTargetId || resetRequested || startAngleChanged) {
+        if (!state || typeof state !== 'object' || state.targetId !== currentTargetId || resetRequested || startAngleChanged || hasSetAngle) {
             const yawSource = pivotMesh || cameraMesh;
             const pitchSource = (pivotMesh && cameraMesh && pivotMesh !== cameraMesh) ? cameraMesh : (targetMesh || cameraMesh);
             const initialPitch = this._coerceNumber(pitchSource && pitchSource.rotation && pitchSource.rotation.x, 0);
             const initialYaw = this._coerceNumber(yawSource && yawSource.rotation && yawSource.rotation.y, 0);
             const degreesToRadians = Math.PI / 180;
-            const configuredPitchDegrees = startAngleValues[0];
-            const configuredYawDegrees = startAngleValues[1];
-            const configuredRollDegrees = startAngleValues[2];
+            const configuredPitchDegrees = hasSetAngle ? setAngleValues[0] : startAngleValues[0];
+            const configuredYawDegrees = hasSetAngle ? setAngleValues[1] : startAngleValues[1];
+            const configuredRollDegrees = hasSetAngle ? setAngleValues[2] : startAngleValues[2];
             state = {
                 targetId: currentTargetId,
                 yaw: Number.isFinite(configuredYawDegrees) ? configuredYawDegrees * degreesToRadians : initialYaw,

@@ -199,6 +199,54 @@ Return value:
 - `collision`: whether camera collision correction was applied
 - `null`: the root reference could not be resolved
 
+`mouseLook()` keeps its accumulated angle even when another state temporarily
+stops calling it. Use `logic.setMouseLookAngle(rootReference, angle=None,
+controlId="")` to change or clear that stored angle. Angles use degrees in the
+same `(pitch, yaw, roll)` order as `startAngle`.
+
+Omit `angle` when a state should start from `startAngle` again:
+
+```python
+from edge import logic, state
+
+
+def state_Game():
+    if state.entered():
+        logic.setMouseLookAngle(self)
+
+    logic.mouseLook(self, {
+        "startAngle": (0, 180, 0),
+        "mouseSensitivity": 0.002
+    })
+```
+
+Pass a Vector3/tuple to choose a new angle explicitly. This example looks 90
+degrees to the right with no pitch or roll:
+
+```python
+logic.setMouseLookAngle(self, (0, 90, 0))
+```
+
+Passing `(0, 0, 0)` explicitly sets all three angles to zero; it is different
+from omitting the argument. The object rotates immediately when an angle is
+provided, and the next `mouseLook()` call continues from that angle. Normal
+input deltas and pitch limits are still applied by that next call.
+
+If `mouseLook()` uses a custom `controlId`, pass it as the third argument:
+
+```python
+# Reset this controller to its configured startAngle.
+logic.setMouseLookAngle(self, None, "game_camera")
+
+# Set this controller to pitch=-10, yaw=180, roll=0 degrees.
+logic.setMouseLookAngle(self, (-10, 180, 0), "game_camera")
+```
+
+When `angle` is omitted, the call does not rotate the object immediately. It
+clears the stored controller angle, and the next `mouseLook()` call initializes
+from its `startAngle`. The existing `reset` option remains available when a
+per-call boolean is more convenient.
+
 ## 4. Practical Tips
 
 - Keep only one script controlling camera position per frame to avoid jitter/conflicts.

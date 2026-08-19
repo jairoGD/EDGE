@@ -22,16 +22,16 @@ import { SpotLight } from './SpotLight.js?v=115';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=40';
+import { LogicAPI } from './api/LogicAPI.js?v=43';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=256';
+import { LogicRunner } from './LogicRunner.js?v=257';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=145';
+import { GUIManager } from './GUIManager.js?v=147';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     SCRIPT_EXECUTION_MODES,
@@ -2330,12 +2330,44 @@ export class Engine {
             return { success: false, mode: normalizedMode, reason: 'editor-mode' };
         }
 
-        if (typeof document === 'undefined' || typeof window === 'undefined') {
+        if (typeof window === 'undefined') {
             this._displayMode = normalizedMode;
             return { success: false, mode: normalizedMode, reason: 'window-unavailable' };
         }
 
-        const rootElement = this.canvas || document.documentElement || document.body;
+        const desktopBridge = (
+            window.edgeDesktop && typeof window.edgeDesktop.setDisplayMode === 'function'
+                ? window.edgeDesktop
+                : (window.edgeHost && typeof window.edgeHost.setDisplayMode === 'function' ? window.edgeHost : null)
+        );
+        if (desktopBridge) {
+            try {
+                const bridgeResult = await Promise.resolve(desktopBridge.setDisplayMode(normalizedMode));
+                const success = bridgeResult !== false && bridgeResult?.success !== false;
+                if (success) this._displayMode = normalizedMode;
+                this.onResize();
+                if (typeof window.requestAnimationFrame === 'function') {
+                    window.requestAnimationFrame(() => this.onResize());
+                }
+                return {
+                    success,
+                    mode: normalizedMode,
+                    ...(success ? {} : { reason: bridgeResult?.reason || 'display-mode-request-rejected' })
+                };
+            } catch (_error) {
+                return { success: false, mode: normalizedMode, reason: 'display-mode-request-failed' };
+            }
+        }
+
+        if (typeof document === 'undefined') {
+            this._displayMode = normalizedMode;
+            return { success: false, mode: normalizedMode, reason: 'window-unavailable' };
+        }
+
+        // The runtime GUI root is attached to document.body, beside the canvas.
+        // Fullscreening only the canvas excludes every GUI widget from the
+        // fullscreen subtree, so use the complete document whenever possible.
+        const rootElement = document.documentElement || document.body || this.canvas;
         const fullscreenElement = document.fullscreenElement || null;
         const wasFullscreen = !!fullscreenElement;
 

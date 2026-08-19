@@ -129,8 +129,27 @@ if progress is not None:
     progress.value = 80
 
 if switch_widget is not None:
-    switch_enabled = switch_widget.checked
+    switch_enabled = switch_widget.checked  # True = on; False = off
     switch_widget.checked = False
+```
+
+Use a unique **Logic Name** in the GUI Inspector as the `getWidget()` reference.
+If no widget matches the Logic Name, Name, or ID, `getWidget()` returns `None`.
+For actions that should run once when a Switch is toggled, poll its `"change"`
+event instead of repeating the action on every `update()` frame:
+
+```python
+from edge import gui, logic
+
+
+def update():
+    fullscreen_switch = gui.getWidget("fullscreen_switch")
+    if fullscreen_switch is None:
+        return
+
+    if gui.widgetEvent(fullscreen_switch, "change"):
+        mode = "fullscreen" if fullscreen_switch.checked else "windowed"
+        logic.System.setDisplayMode(mode)
 ```
 
 `getSliderWidgetPercent()` and `getProgressBarWidgetPercent()` return a

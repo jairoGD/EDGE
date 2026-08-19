@@ -5,7 +5,7 @@ import { CameraAPI } from './CameraAPI.js?v=6';
 import { SystemAPI } from './SystemAPI.js?v=3';
 import { CharacterAPI } from './CharacterAPI.js?v=10';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=10';
-import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=10';
+import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=11';
 
 const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);
 
@@ -644,13 +644,62 @@ export class LogicAPI {
             this._mouseLookStates.set(stateKey, stateData);
         }
 
-        return this._inputNodeExecution.applyMouseLook(
+        const pendingAngle = stateData._pendingMouseLookAngle;
+        const appliedSettings = Array.isArray(pendingAngle)
+            ? { ...settings, _setAngle: pendingAngle }
+            : settings;
+        const result = this._inputNodeExecution.applyMouseLook(
             pivotObject,
             null,
-            settings,
+            appliedSettings,
             stateData,
             THREE
         );
+        delete stateData._pendingMouseLookAngle;
+        return result;
+    }
+
+    setMouseLookAngle(pivot, angle = null, controlId = '') {
+        const pivotObject = this._resolveMouseLookTarget(pivot);
+        if (!pivotObject) return false;
+
+        const requestedControlId = String(controlId || '').trim();
+        const stateKey = requestedControlId || this._getMouseLookTargetId(pivotObject);
+        if (angle == null) {
+            this._mouseLookStates.delete(stateKey);
+            return true;
+        }
+
+        const isSequence = Array.isArray(angle);
+        const angleValues = angle && typeof angle === 'object'
+            ? [
+                Number(isSequence ? angle[0] : angle.x),
+                Number(isSequence ? angle[1] : angle.y),
+                Number(isSequence ? angle[2] : angle.z)
+            ]
+            : [];
+        if (angleValues.length !== 3 || angleValues.some((value) => !Number.isFinite(value))) {
+            console.warn('[EDGE] setMouseLookAngle() expects angle as [pitch, yaw, roll] or { x, y, z }, in degrees.');
+            return false;
+        }
+
+        let stateData = this._mouseLookStates.get(stateKey);
+        if (!stateData || typeof stateData !== 'object') {
+            stateData = {};
+            this._mouseLookStates.set(stateKey, stateData);
+        }
+        stateData._pendingMouseLookAngle = angleValues;
+
+        const mesh = pivotObject.mesh || pivotObject;
+        if (mesh?.rotation) {
+            const degreesToRadians = Math.PI / 180;
+            mesh.rotation.order = 'YXZ';
+            mesh.rotation.x = angleValues[0] * degreesToRadians;
+            mesh.rotation.y = angleValues[1] * degreesToRadians;
+            mesh.rotation.z = angleValues[2] * degreesToRadians;
+            if (typeof mesh.updateMatrixWorld === 'function') mesh.updateMatrixWorld(true);
+        }
+        return true;
     }
 
     _resolveMouseLookTarget(reference) {

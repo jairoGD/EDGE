@@ -108,6 +108,62 @@ test('Mouse Look applies startAngle once and preserves it as controller state', 
     assert.equal(pivot.mesh.rotation.z, first.roll);
 });
 
+test('Mouse Look keeps paused state until setMouseLookAngle changes or clears it', async () => {
+    const { LogicAPI } = await loadEsmModuleFromRepo('engine/core/api/LogicAPI.js');
+    const engine = {
+        _animationIntentFrame: 1,
+        input: { mouse: { dx: 10, dy: 0, locked: true } },
+        time: { deltaTime: 1 / 60 }
+    };
+    const logic = new LogicAPI(engine);
+    const pivot = { uuid: 'mouse-look-root', mesh: makeMesh() };
+    const options = {
+        mouseEnabled: true,
+        requireLock: true,
+        stickEnabled: false,
+        mouseSensitivity: 0.01,
+        startAngle: [0, 90, 0]
+    };
+
+    const first = logic.mouseLook(pivot, options);
+    engine._animationIntentFrame = 4;
+    const resumedWithoutReset = logic.mouseLook(pivot, options);
+    logic._mouseLookStates.set('secondary-camera', { _mouseLookState: { yaw: 3 } });
+
+    const startYaw = Math.PI / 2;
+    assert.ok(Math.abs(first.yaw - (startYaw + 0.1)) < 1e-10);
+    assert.ok(Math.abs(resumedWithoutReset.yaw - (startYaw + 0.2)) < 1e-10);
+    assert.equal(logic.setMouseLookAngle(pivot), true);
+    assert.equal(logic._mouseLookStates.has('mouse-look-root'), false);
+    assert.equal(logic._mouseLookStates.has('secondary-camera'), true);
+    const afterReset = logic.mouseLook(pivot, options);
+    assert.ok(Math.abs(afterReset.yaw - (startYaw + 0.1)) < 1e-10);
+
+    assert.equal(logic.setMouseLookAngle(pivot, [10, 25, 5]), true);
+    assert.ok(Math.abs(pivot.mesh.rotation.x - (Math.PI / 18)) < 1e-10);
+    assert.ok(Math.abs(pivot.mesh.rotation.y - (25 * Math.PI / 180)) < 1e-10);
+    assert.ok(Math.abs(pivot.mesh.rotation.z - (Math.PI / 36)) < 1e-10);
+    const afterSet = logic.mouseLook(pivot, options);
+    assert.ok(Math.abs(afterSet.pitch - (Math.PI / 18)) < 1e-10);
+    assert.ok(Math.abs(afterSet.yaw - ((25 * Math.PI / 180) + 0.1)) < 1e-10);
+    assert.ok(Math.abs(afterSet.roll - (Math.PI / 36)) < 1e-10);
+    const afterSetPersists = logic.mouseLook(pivot, options);
+    assert.ok(Math.abs(afterSetPersists.yaw - ((25 * Math.PI / 180) + 0.2)) < 1e-10);
+
+    assert.equal(logic.setMouseLookAngle(pivot, null, 'secondary-camera'), true);
+    assert.equal(logic._mouseLookStates.has('secondary-camera'), false);
+    assert.equal(logic.setMouseLookAngle(pivot, [0, 0, 0]), true);
+    assert.equal(pivot.mesh.rotation.x, 0);
+    assert.equal(pivot.mesh.rotation.y, 0);
+    assert.equal(pivot.mesh.rotation.z, 0);
+    assert.equal(logic.setMouseLookAngle(pivot, { x: -5, y: 180, z: 2 }), true);
+    assert.ok(Math.abs(pivot.mesh.rotation.x - (-5 * Math.PI / 180)) < 1e-10);
+    assert.ok(Math.abs(pivot.mesh.rotation.y - Math.PI) < 1e-10);
+    assert.ok(Math.abs(pivot.mesh.rotation.z - (2 * Math.PI / 180)) < 1e-10);
+    assert.equal(logic.setMouseLookAngle(pivot, [0, 0]), false);
+    assert.equal(logic.setMouseLookAngle(null), false);
+});
+
 test('mouseLook is exposed in JS and Python stubs with explicit options and result', async () => {
     const [logicSource, dts, pyi] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/core/api/LogicAPI.js'), 'utf8'),
@@ -119,9 +175,11 @@ test('mouseLook is exposed in JS and Python stubs with explicit options and resu
     assert.match(dts, /interface EdgeMouseLookOptions/);
     assert.match(dts, /startAngle\?: \[number, number, number\] \| EdgeVector3/);
     assert.match(dts, /mouseLook\(root: EdgeTargetRef, options\?: EdgeMouseLookOptions\): EdgeMouseLookResult \| null/);
+    assert.match(dts, /setMouseLookAngle\(root: EdgeTargetRef, angle\?: \[number, number, number\] \| EdgeVector3 \| null, controlId\?: string\): boolean/);
     assert.match(pyi, /class EdgeMouseLookOptions\(TypedDict, total=False\)/);
     assert.match(pyi, /startAngle: Union\[Tuple\[float, float, float\], EdgeVector3\]/);
     assert.match(pyi, /def mouseLook\(self, root: EdgeTargetRef, options: Optional\[EdgeMouseLookOptions\]/);
+    assert.match(pyi, /def setMouseLookAngle\(self, root: EdgeTargetRef, angle: Optional\[Union\[Tuple\[float, float, float\], EdgeVector3\]\]/);
 });
 
 test('mouseLook ignores legacy camera arguments and always runs root-only', async () => {

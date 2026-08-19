@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, Menu } = require('electron');
+const { app, BrowserWindow, dialog, Menu, ipcMain } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const http = require('node:http');
 const path = require('node:path');
@@ -13,8 +13,52 @@ let mainWindow = null;
 let serverProcess = null;
 let serverManagedByElectron = false;
 let packagedRuntimeRootDir = null;
+const windowedBoundsByWindow = new WeakMap();
 
 app.commandLine.appendSwitch('disable-http-cache');
+
+function normalizeDisplayMode(mode) {
+    const normalized = String(mode || '').trim().toLowerCase();
+    if (normalized === 'fullscreen') return 'fullscreen';
+    if (normalized === 'borderless') return 'borderless';
+    return 'windowed';
+}
+
+function applyNativeDisplayMode(windowRef, requestedMode) {
+    if (!windowRef || windowRef.isDestroyed()) {
+        return { success: false, mode: normalizeDisplayMode(requestedMode), reason: 'window-unavailable' };
+    }
+
+    const mode = normalizeDisplayMode(requestedMode);
+    const wasFullscreen = windowRef.isFullScreen();
+    if (mode === 'fullscreen') {
+        if (!wasFullscreen) {
+            windowedBoundsByWindow.set(windowRef, windowRef.getNormalBounds());
+            windowRef.setFullScreen(true);
+        }
+        return { success: true, mode };
+    }
+
+    const applyWindowedState = () => {
+        if (!windowRef || windowRef.isDestroyed()) return;
+        if (mode === 'borderless') {
+            windowRef.maximize();
+            return;
+        }
+        if (windowRef.isMaximized()) windowRef.unmaximize();
+        const bounds = windowedBoundsByWindow.get(windowRef) || windowRef.getNormalBounds();
+        if (bounds) windowRef.setBounds(bounds);
+    };
+
+    if (wasFullscreen) windowRef.once('leave-full-screen', applyWindowedState);
+    windowRef.setFullScreen(false);
+    if (!wasFullscreen) applyWindowedState();
+    return { success: true, mode };
+}
+
+ipcMain.handle('edge-host:set-display-mode', (event, mode) => (
+    applyNativeDisplayMode(BrowserWindow.fromWebContents(event.sender), mode)
+));
 
 const PACKAGED_RUNTIME_ITEMS = [
     'index.html',
@@ -292,6 +336,19 @@ function createMainWindow() {
     });
 
     mainWindow.setMenuBarVisibility(false);
+    mainWindow.webContents.setWindowOpenHandler(() => ({
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+            autoHideMenuBar: true,
+            backgroundColor: '#000000',
+            webPreferences: {
+                preload: path.join(__dirname, 'preload.js'),
+                nodeIntegration: false,
+                contextIsolation: true,
+                sandbox: false
+            }
+        }
+    }));
 
     mainWindow.once('ready-to-show', () => {
         mainWindow.show();
