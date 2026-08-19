@@ -707,7 +707,14 @@ interface LogicAPIInternal {
   isInterfaceVisible(ref: EdgeInterfaceRef): boolean;
   /** Shows or hides one interface without changing the visibility of the others. */
   setInterfaceVisible(ref: EdgeInterfaceRef, visible: boolean): boolean;
-  /** Gets a GUI widget by id, name, or widget reference. */
+  /**
+   * Gets a live GUI widget by id, logicName, name, or widget reference.
+   * Read Inspector fields directly: Slider/Progress Bar `widget.value`, Switch
+   * `widget.checked`, Text Input `widget.text`, Tabs `widget.activeTabIndex`,
+   * and Dropdown `widget.activeOptionIndex`.
+   * @example
+   * const sliderValue = gui.getWidget('volume_slider')?.value;
+   */
   getWidget(ref: EdgeWidgetRef): EdgeWidget | null;
   /** Lists widgets in one interface, or every interface when interfaceRef is omitted. */
   getWidgetList(interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): EdgeWidget[];
@@ -844,7 +851,10 @@ interface LogicAPIInternal {
   popUiContext(expectedName?: string): any;
   getActiveUiContext(): string;
   lockWidgetGroup(ref?: EdgeWidgetRef | null): any;
-  /** Returns slider position normalized to `0..1`, independent of its configured range. */
+  /**
+   * Returns Slider position normalized to `0..1`, independent of its configured range.
+   * To read the actual Inspector Value field, use `gui.getWidget(ref).value`.
+   */
   getSliderWidgetPercent(ref: EdgeWidgetRef): number;
   /** Sets slider position from normalized `0..1`. */
   setSliderWidgetPercent(ref: EdgeWidgetRef, percent: number): boolean;
@@ -861,7 +871,10 @@ interface LogicAPIInternal {
   setSpriteWidgetFrame(ref: EdgeWidgetRef, frame: number, options?: Record<string, any>): any;
   stopSpriteWidgetAnimation(ref: EdgeWidgetRef, animationName: string): any;
   setSpriteWidgetPlayback(ref: EdgeWidgetRef, isPlaying: boolean, options?: Record<string, any>): any;
-  /** Returns progress normalized to `0..1`, independent of its configured range. */
+  /**
+   * Returns Progress Bar fill normalized to `0..1`, independent of its range.
+   * To read the actual Inspector Value field, use `gui.getWidget(ref).value`.
+   */
   getProgressBarWidgetPercent(ref: EdgeWidgetRef): number;
   /** Sets progress from normalized `0..1`. */
   setProgressBarWidgetPercent(ref: EdgeWidgetRef, percent: number): boolean;
@@ -1521,6 +1534,7 @@ interface EdgeWidgetAppearance {
 }
 
 interface EdgeWidget {
+  /** Live widget reference returned by `gui.getWidget()` and widget-list methods. */
   id?: string;
   logicName?: string;
   name?: string;
@@ -1531,7 +1545,7 @@ interface EdgeWidget {
   /** Live pointer/focus interaction state. Assign directly. */
   interactive?: boolean;
   childCount?: number;
-  /** Live displayed text. */
+  /** Live Text field. Also contains the entered content of a Text Input. */
   text?: string;
   /** Live visibility state. */
   visible?: boolean;
@@ -1559,11 +1573,18 @@ interface EdgeWidget {
   pivot: EdgeVector2;
   pivotX: number;
   pivotY: number;
-  /** Slider/progress value, clamped to the configured range. */
+  /**
+   * Live Slider or Progress Bar Inspector Value field, clamped to its configured range.
+   * This is the actual ranged value, not the normalized percent helper result.
+   * @example
+   * const value = gui.getWidget('volume_slider')?.value;
+   */
   value: number;
-  /** Switch checked state. */
+  /** Live Switch Inspector Checked field. */
   checked: boolean;
+  /** Live Tabs selected index, zero-based. */
   activeTabIndex: number;
+  /** Live Dropdown/Popover selected index; `-1` means no selection. */
   activeOptionIndex: number;
   children?: EdgeWidget[];
   parent?: EdgeWidget | null;
@@ -1582,7 +1603,12 @@ interface EdgeWidget {
   readonly clickColor: EdgeWidgetAppearanceField;
   readonly textColor: EdgeWidgetAppearanceField;
   readonly border: EdgeWidgetAppearanceField;
+  /**
+   * Reads an Inspector-backed property path not exposed by a direct live shortcut.
+   * Examples: `minValue`, `maxValue`, `step`, `placeholder`, or `switchAppearance`.
+   */
   getAppearance(propertyPath: string, fallback?: any): any;
+  /** Updates an Inspector-backed property path and refreshes the widget. */
   setAppearance(propertyPath: string, value: any): boolean;
   getTextureLayers(propertyPath?: string): EdgeWidgetTextureLayerCollection;
   getTextureLayer(propertyPath?: string, layerIndex?: number): EdgeWidgetTextureLayer | null;

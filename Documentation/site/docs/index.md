@@ -52,6 +52,7 @@ This site is modular and page-based, so each topic can evolve independently with
 - [Native Script State Machine](/scripting/state-machine)
 - [Gameplay API Examples](/python/gameplay-api)
 - [GUI and Widgets](/python/gui)
+- [Widget Property Reference](/python/widget-properties)
 
 ## Assets and Runtime Behavior
 

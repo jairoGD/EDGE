@@ -6,11 +6,12 @@ const { test } = require('./harness.cjs');
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 test('GUI live properties and runtime data semantics are explicit in JavaScript and Python stubs', async () => {
-    const [javascriptStub, pythonStub, javascriptDocs, pythonDocs, dynamicDocs, guiManagerSource, guiApiSource] = await Promise.all([
+    const [javascriptStub, pythonStub, javascriptDocs, pythonDocs, propertyDocs, dynamicDocs, guiManagerSource, guiApiSource] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-gui.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/python/gui.md'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/python/widget-properties.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-gui-dynamic-widgets.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'engine/core/api/GuiAPI.js'), 'utf8')
@@ -41,6 +42,24 @@ test('GUI live properties and runtime data semantics are explicit in JavaScript 
 
     assert.match(javascriptDocs, /panel\.position = \{ x: 120, y: 48 \}/);
     assert.match(pythonDocs, /panel\.position = \{"x": 120, "y": 48\}/);
+    assert.match(pythonDocs, /slider_value = slider\.value\s+# Actual Slider Value field/);
+    assert.match(pythonDocs, /progress_value = progress\.value\s+# Actual Progress Bar Value field/);
+    assert.match(pythonDocs, /switch_enabled = switch_widget\.checked/);
+    assert.match(propertyDocs, /Quick Answer: Slider Value/);
+    assert.match(propertyDocs, /slider_value = slider\.value\s+# Read the Inspector Value field/);
+    assert.match(propertyDocs, /progress_value = progress\.value/);
+    assert.match(propertyDocs, /switch_enabled = switch_widget\.checked/);
+    assert.match(propertyDocs, /slider_min = slider\.getAppearance\("minValue", 0\)/);
+    assert.match(propertyDocs, /progressFillMode/);
+    assert.match(propertyDocs, /placeholder = name_input\.getAppearance/);
+    assert.match(propertyDocs, /Button, Label, and Text Input/);
+    assert.match(propertyDocs, /Tabs, Dropdown, and Popover/);
+    assert.match(propertyDocs, /Panel, Grid Layout, and Virtual Grid Layout/);
+    assert.match(propertyDocs, /Appearance Fields Specific to Each Widget/);
+    assert.match(javascriptStub, /actual Inspector Value field/);
+    assert.match(pythonStub, /actual Inspector Value/);
+    assert.match(javascriptStub, /Examples: `minValue`, `maxValue`, `step`, `placeholder`, or `switchAppearance`/);
+    assert.match(pythonStub, /Inspector-backed path such as minValue, maxValue, step, placeholder, or switchAppearance/);
     assert.match(javascriptDocs, /setWidgetData[\s\S]*does \*\*not\*\* change position/);
     assert.match(pythonDocs, /setWidgetData\(\)[\s\S]*does not alter position/);
     assert.doesNotMatch(dynamicDocs, /setWidgetValue\(/);

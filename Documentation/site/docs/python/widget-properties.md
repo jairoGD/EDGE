@@ -1,0 +1,290 @@
+# Python Widget Property Reference
+
+This page shows how GUI Editor fields are exposed to Python at runtime. The
+main rule is simple: call `gui.getWidget()` once, then read or assign the live
+property on the returned widget.
+
+## Quick Answer: Slider Value
+
+The Slider Inspector field named **Value** is the live `value` property:
+
+```python
+from edge import gui
+
+
+def update():
+    slider = gui.getWidget("volume_slider")
+    if slider is None:
+        return
+
+    slider_value = slider.value       # Read the Inspector Value field
+    slider.value = slider_value + 1   # Write it; the configured range clamps it
+```
+
+Use the Slider percent helpers only when you want a normalized `0.0..1.0`
+position independent of the Slider's configured Min and Max:
+
+```python
+slider_value = gui.getWidget("volume_slider").value       # Actual range value
+slider_percent = gui.getSliderWidgetPercent("volume_slider")  # Always 0.0..1.0
+gui.setSliderWidgetPercent("volume_slider", 0.5)          # Move to 50%
+```
+
+## Reading and Writing a Property
+
+`gui.getWidget(ref)` accepts a widget `id`, `logicName`, name, or an existing
+widget reference. It returns `None` when the widget cannot be found.
+
+```python
+widget = gui.getWidget("widget_logic_name")
+if widget is not None:
+    current_value = widget.value
+    widget.value = 75
+```
+
+Properties on this page are live. Assigning them updates the rendered widget;
+you do not need to call a separate refresh method.
+
+## Properties Shared by Widgets
+
+| GUI Editor field | Python property | Type / units |
+| --- | --- | --- |
+| Position X / Y | `widget.x`, `widget.y` or `widget.position.x`, `.y` | GUI pixels |
+| Width / Height | `widget.width`, `widget.height` or `widget.size.x`, `.y` | GUI pixels |
+| Rotation | `widget.rotation` | Clockwise degrees |
+| Scale X / Y | `widget.scaleX`, `widget.scaleY` or `widget.scale.x`, `.y` | Scale factor |
+| Opacity | `widget.opacity` | `0.0..1.0` |
+| Pivot X / Y | `widget.pivotX`, `widget.pivotY` or `widget.pivot.x`, `.y` | `0.0..1.0` |
+| Visible | `widget.visible` | `bool` |
+| Enabled | `widget.enabled` | `bool` |
+| Interactive | `widget.interactive` | `bool` |
+| Text | `widget.text` | `str` |
+| Type | `widget.type` | Widget type string, read-only identity |
+| Name / Logic Name | `widget.name`, `widget.logicName` | Identity strings |
+
+```python
+panel = gui.getWidget("inventory_panel")
+if panel is not None:
+    panel.position = {"x": 120, "y": 48}
+    panel.size = {"x": 420, "y": 260}
+    panel.opacity = 0.9
+    panel.visible = True
+```
+
+## Slider
+
+| What you need | Python |
+| --- | --- |
+| Read the actual **Value** field | `value = slider.value` |
+| Set the actual **Value** field | `slider.value = 35` |
+| Read normalized position | `gui.getSliderWidgetPercent(ref)` |
+| Set normalized position | `gui.setSliderWidgetPercent(ref, percent)` |
+| Detect a user edit | `gui.widgetEvent(ref, "change")` or `"input"` |
+
+```python
+def update():
+    slider = gui.getWidget("volume_slider")
+    if slider is None:
+        return
+
+    if gui.widgetEvent(slider, "change"):
+        print("Slider Value:", slider.value)
+```
+
+`slider.value` uses the Min/Max range configured in the Inspector. The percent
+helpers always use `0.0..1.0`; they are not the same value unless the Slider
+range itself is `0..1`.
+
+Read range configuration fields through the widget's Inspector-property
+accessor:
+
+```python
+slider_min = slider.getAppearance("minValue", 0)
+slider_max = slider.getAppearance("maxValue", 1)
+slider_step = slider.getAppearance("step", 0)
+```
+
+## Progress Bar
+
+| What you need | Python |
+| --- | --- |
+| Read the actual **Value** field | `value = progress.value` |
+| Set the actual **Value** field | `progress.value = 75` |
+| Read normalized fill | `gui.getProgressBarWidgetPercent(ref)` |
+| Set normalized fill | `gui.setProgressBarWidgetPercent(ref, percent)` |
+| Change configured minimum | `gui.setProgressBarWidgetMin(ref, min_value)` |
+| Change configured maximum | `gui.setProgressBarWidgetMax(ref, max_value)` |
+| Read fill endpoint | `gui.getProgressBarWidgetFillEnd(ref)` |
+
+```python
+progress = gui.getWidget("health_bar")
+if progress is not None:
+    progress_value = progress.value
+    progress.value = 80
+
+percent = gui.getProgressBarWidgetPercent("health_bar")
+```
+
+As with Slider, `progress.value` is the actual ranged value and the percent
+helper returns a normalized `0.0..1.0` fill.
+
+```python
+progress_min = progress.getAppearance("minValue", 0)
+progress_max = progress.getAppearance("maxValue", 1)
+fill_mode = progress.getAppearance("progressFillMode", "linear")
+direction = progress.getAppearance("progressDirection", "clockwise")
+```
+
+## Switch
+
+The Switch Inspector field **Checked** is the live boolean `checked` property:
+
+```python
+switch_widget = gui.getWidget("fullscreen_switch")
+if switch_widget is not None:
+    switch_enabled = switch_widget.checked
+    switch_widget.checked = not switch_enabled
+```
+
+Use `gui.widgetEvent(ref, "change")` when code should react only after the user
+changes the Switch. Reading `checked` is safe on every `update()` frame.
+
+## Button, Label, and Text Input
+
+| Widget | Main content/state properties | Related methods/events |
+| --- | --- | --- |
+| Button | `text`, `enabled`, `interactive`, `visible` | `widgetClicked`, `widgetHeld`, `widgetReleased`, `isWidgetHovered` |
+| Label | `text`, `parentScale`, `visible`, `opacity` | Direct property access |
+| Text Input | `text`, `enabled`, `interactive` | `widgetEvent(ref, "input")`, `"change"`, `"submit"`, `"cancel"` |
+
+```python
+name_input = gui.getWidget("player_name")
+if name_input is not None and gui.widgetEvent(name_input, "input"):
+    typed_text = name_input.text
+
+gui.getWidget("status_label").text = "Ready"
+gui.getWidget("confirm_button").enabled = True
+```
+
+For Text Input, the entered content is `widget.text`, not `widget.value`.
+
+Configuration-only fields can also be inspected:
+
+```python
+placeholder = name_input.getAppearance("placeholder", "")
+max_length = name_input.getAppearance("maxLength", 0)
+```
+
+## Tabs, Dropdown, and Popover
+
+| Widget | Property | Meaning |
+| --- | --- | --- |
+| Tabs | `activeTabIndex` | Selected tab, zero-based |
+| Dropdown | `activeOptionIndex` | Selected option, zero-based; `-1` means none |
+| Popover | `activeOptionIndex` | Active option when the widget uses selectable options |
+
+```python
+tabs = gui.getWidget("settings_tabs")
+dropdown = gui.getWidget("resolution_dropdown")
+
+if tabs is not None:
+    current_tab = tabs.activeTabIndex
+    tabs.activeTabIndex = 1
+
+if dropdown is not None:
+    selected_option = dropdown.activeOptionIndex
+```
+
+Use `gui.getTabsPageRect(...)` and `gui.getDropdownOptionRect(...)` when the
+screen or GUI rectangle of a child page/option is needed.
+
+## Panel, Grid Layout, and Virtual Grid Layout
+
+These widgets primarily expose hierarchy, layout, and scrolling rather than a
+single content value.
+
+| Widget | Read operations | Write/control operations |
+| --- | --- | --- |
+| Panel | `getWidgetChildList`, `getWidgetScroll`, `getVisibleChildRange` | `setWidgetScroll`, `scrollWidgetBy`, `scrollWidgetToChild` |
+| Grid Layout | `getGridLayoutWidgetChildCount`, `getGridLayoutWidgetChildByIndex`, `getGridLayoutWidgetChildByName` | `setGridLayoutSettings` |
+| Virtual Grid Layout | `getVirtualGridVisibleRange`, `getVirtualGridSlotRect`, `getVirtualGridItemRect` | `setVirtualGridItemCount`, `setVirtualGridStartIndex`, `scrollVirtualGrid` |
+
+All of them still support the shared properties such as `position`, `size`,
+`visible`, and `opacity`.
+
+## Sprite and Mask
+
+Sprite-specific runtime controls are methods because changing animation/frame
+state requires more work than assigning a plain field:
+
+```python
+gui.setSpriteWidgetTexture("portrait", "textures/gui/portrait.png")
+gui.setSpriteWidgetAnimation("portrait", "idle")
+frame = gui.getSpriteWidgetCurrentFrame("portrait", "idle")
+gui.setSpriteWidgetFrame("portrait", 3)
+gui.setSpriteWidgetPlayback("portrait", True)
+```
+
+Sprite and Mask still expose common layout/visibility properties. Their image
+and sprite-sheet Inspector fields can be read through appearance properties as
+described below.
+
+## Appearance Fields Specific to Each Widget
+
+Use `widget.appearance.get(path, fallback)` to read an Inspector appearance
+field and `widget.appearance.set(path, value)` to update it immediately.
+The equivalent shortcuts are `widget.getAppearance(...)` and
+`widget.setAppearance(...)`. These path accessors can also read Inspector
+configuration fields without a direct live shortcut, such as `minValue`,
+`maxValue`, `step`, `placeholder`, `progressFillMode`, or `switchAppearance`.
+
+```python
+slider = gui.getWidget("volume_slider")
+fill_color = slider.appearance.get("fillColor", "#ffffff")
+slider.appearance.set("handleColor", "#66ccff")
+
+progress = gui.getWidget("health_bar")
+progress.appearance.set("fillColor", "#e5484d")
+
+switch_widget = gui.getWidget("fullscreen_switch")
+switch_widget.appearance.set("onColor", "#45c46b")
+switch_mode = switch_widget.getAppearance("switchAppearance", "toggle")
+```
+
+Common appearance paths for every widget are `color`, `backgroundColor`,
+`borderColor`, `borderWidth`, and `radius`. Frequently used type-specific paths:
+
+| Widget type | Type-specific appearance paths |
+| --- | --- |
+| Button | `buttonStates`, `appearanceMode`, `clickScale`, typography fields |
+| Label | `fontSize`, `fontWeight`, `fontPath`, `textAlign`, text shadow/stroke fields |
+| Panel / Grid layouts | `panelScrollbarTrackColor`, `panelScrollbarThumbColor`, scrollbar style fields |
+| Sprite / Mask | `texturePath`, `flipX`, `flipY`, `spriteSheetColumns`, `spriteSheetRows`, `spriteAnimations` |
+| Slider | `fillColor`, `handleColor`, `sliderHandleSize`, `sliderHandleRadius`, handle border/shadow fields |
+| Progress Bar | `fillColor` |
+| Switch | `switchAppearance`, `checkedBackgroundColor`, `onColor`, `offColor`, `thumbColor`, track/thumb/checkmark fields |
+| Tabs | `tabBarBackgroundColor`, `tabActiveColor`, `tabInactiveColor`, `tabTextColor` |
+| Text Input | `placeholderColor`, `maxLength`, typography and text effect fields |
+| Dropdown | `dropdownArrowColor`, typography and text effect fields |
+
+For color pickers with Texture Layers, use the field's `textureLayers`
+collection or the `gui.getWidgetTextureLayerProperty(...)` helpers.
+
+## Inspector Variables Are Different
+
+Properties such as Slider `value` and Switch `checked` are built-in widget
+fields. Variables created manually in the widget Inspector use brackets or the
+widget-variable helpers instead:
+
+```python
+widget = gui.getWidget("inventory_slot")
+rarity = widget["rarity"]
+widget["rarity"] = "legendary"
+
+amount = gui.getWidgetVariable("inventory_slot", "amount", 0)
+gui.setWidgetVariable("inventory_slot", "amount", amount + 1)
+```
+
+Do not use `getWidgetData()` for visible Inspector properties. Widget Data is
+separate runtime metadata and does not change `value`, `checked`, text, layout,
+or appearance.

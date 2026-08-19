@@ -266,11 +266,31 @@ gui.animateWidget('pause_panel', {
 
 ## Specific Widgets
 
-- Switch: read or assign `gui.getWidget(ref).checked`.
-- Slider: `gui.getSliderWidgetPercent(ref)` / `gui.setSliderWidgetPercent(ref, percent)` using `0..1`.
-- Progress bar: `gui.getProgressBarWidgetPercent(ref)`, `gui.setProgressBarWidgetPercent(ref, percent)`, `gui.setProgressBarWidgetMin(...)`, and `gui.setProgressBarWidgetMax(...)`.
+- Slider: the Inspector **Value** field is `gui.getWidget(ref).value`. Use
+  `getSliderWidgetPercent()` / `setSliderWidgetPercent()` only for a normalized
+  `0..1` position.
+- Progress Bar: the Inspector **Value** field is `gui.getWidget(ref).value`.
+  Normalized fill uses `getProgressBarWidgetPercent()` /
+  `setProgressBarWidgetPercent()`; range setters are
+  `setProgressBarWidgetMin()` and `setProgressBarWidgetMax()`.
+- Switch: the Inspector **Checked** field is `gui.getWidget(ref).checked`.
+- Text Input: entered content is `gui.getWidget(ref).text`.
+- Tabs: selection is the zero-based `gui.getWidget(ref).activeTabIndex`.
+- Dropdown: selection is the zero-based `activeOptionIndex`; `-1` means none.
 - Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.
 - Grid and virtual grid: child helpers, `gui.setGridLayoutSettings(...)`, `gui.setVirtualGridItemCount(...)`, `gui.scrollVirtualGrid(...)`, and visible-range/rect queries.
+
+```js
+const slider = gui.getWidget('volume_slider');
+const actualValue = slider.value;
+const normalizedPercent = gui.getSliderWidgetPercent(slider);
+
+const switchWidget = gui.getWidget('music_switch');
+const checked = switchWidget.checked;
+```
+
+For Python examples and the complete per-type property table, see
+[Python Widget Property Reference](/python/widget-properties).
 
 ## Creation, Layout, and Focus
 
@@ -311,4 +331,5 @@ leftBar['locked'] = true;
 
 Widget references returned by `gui.getWidget()` and the widget list/hierarchy functions expose configured Inspector variables directly through brackets. Reads and writes use a cached variable-name lookup and preserve the configured type. Setters and indexed access only update variables already defined in the widget Inspector. If a variable name conflicts with a native widget property such as `name`, use `getWidgetVariable()` and `setWidgetVariable()` explicitly.
 
-For Python syntax and widget examples, see [Python: GUI and Widgets](/python/gui).
+For Python syntax and widget examples, see [Python: GUI and Widgets](/python/gui)
+and [Python Widget Property Reference](/python/widget-properties).

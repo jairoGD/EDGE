@@ -108,6 +108,40 @@ gui.getWidget("music_toggle").checked = True
 gui.setSliderWidgetPercent("volume_slider", 0.5)
 ```
 
+## Reading Inspector Fields
+
+`gui.getWidget()` returns a live widget object. Read an Inspector content/state
+field directly from that object. For example, the Slider and Progress Bar field
+named **Value** is `.value`, and the Switch field named **Checked** is
+`.checked`:
+
+```python
+slider = gui.getWidget("volume_slider")
+progress = gui.getWidget("health_bar")
+switch_widget = gui.getWidget("music_switch")
+
+if slider is not None:
+    slider_value = slider.value       # Actual Slider Value field
+    slider.value = 75
+
+if progress is not None:
+    progress_value = progress.value   # Actual Progress Bar Value field
+    progress.value = 80
+
+if switch_widget is not None:
+    switch_enabled = switch_widget.checked
+    switch_widget.checked = False
+```
+
+`getSliderWidgetPercent()` and `getProgressBarWidgetPercent()` return a
+normalized `0.0..1.0` position. They are different from `.value` when the
+Inspector range is not `0..1`.
+
+See the dedicated [Python Widget Property Reference](/python/widget-properties)
+for common properties and a per-widget table covering Slider, Progress Bar,
+Switch, Button, Label, Text Input, Tabs, Dropdown, layouts, Sprite, Mask, and
+their type-specific appearance fields.
+
 ## Position, Size, and Generic Values
 
 `getWidget()` returns a live reference. Assign its fields directly:
