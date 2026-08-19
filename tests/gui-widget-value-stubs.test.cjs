@@ -5,7 +5,7 @@ const { test } = require('./harness.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-test('GUI live properties and runtime data semantics are explicit in JavaScript and Python stubs', async () => {
+test('GUI Logic Node value operations and live properties are public in JavaScript and Python', async () => {
     const [javascriptStub, pythonStub, javascriptDocs, pythonDocs, propertyDocs, dynamicDocs, guiManagerSource, guiApiSource] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8'),
@@ -29,7 +29,14 @@ test('GUI live properties and runtime data semantics are explicit in JavaScript 
     assert.match(guiManagerSource, /defineLiveProperty\('visible'/);
     assert.match(guiManagerSource, /defineLiveProperty\('position'/);
     assert.doesNotMatch(guiApiSource, /'setWidgetVisible'/);
-    assert.doesNotMatch(guiApiSource, /'setWidgetValue'/);
+    assert.match(guiApiSource, /'getWidgetValue', 'setWidgetValue'/);
+    assert.match(javascriptStub, /type EdgeWidgetValueType[\s\S]*'Position X'[\s\S]*'Active Option'/);
+    assert.match(javascriptStub, /getWidgetValue\(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType\): any/);
+    assert.match(javascriptStub, /setWidgetValue\(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: any\): boolean/);
+    assert.match(pythonStub, /EdgeWidgetValueType = Literal\[[\s\S]*'Position X'[\s\S]*'Active Option'/);
+    const pythonGuiApi = pythonStub.match(/class GuiAPI\(Protocol\):[\s\S]*?\n\nlogic:/)?.[0] || '';
+    assert.match(pythonGuiApi, /def getWidgetValue\(self, ref: EdgeWidgetRef, valueType: EdgeWidgetValueType\) -> Any/);
+    assert.match(pythonGuiApi, /def setWidgetValue\(self, ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: Any\) -> bool/);
 
     assert.match(javascriptStub, /This does not change position, size, text, colors, or any visual property/);
     assert.match(pythonStub, /Store cloned runtime metadata\. This does not change layout, text, colors, or appearance/);
@@ -41,7 +48,12 @@ test('GUI live properties and runtime data semantics are explicit in JavaScript 
     assert.match(pythonStub, /def getProgressBarWidgetFillEnd\(self, ref: EdgeWidgetRef\) -> EdgeVector2/);
 
     assert.match(javascriptDocs, /panel\.position = \{ x: 120, y: 48 \}/);
+    assert.match(javascriptDocs, /script equivalent of the \*\*GET WIDGET VALUE\*\* and \*\*SET WIDGET VALUE\*\* Logic Nodes/);
+    assert.match(javascriptDocs, /gui\.setWidgetValue\('inventory_panel', 'Position X', 120\)/);
+    assert.match(javascriptDocs, /gui\.getWidgetValue\('inventory_panel', 'Opacity'\)/);
     assert.match(pythonDocs, /panel\.position = \{"x": 120, "y": 48\}/);
+    assert.match(pythonDocs, /gui\.setWidgetValue\("inventory_panel", "Position X", 120\)/);
+    assert.match(pythonDocs, /gui\.getWidgetValue\("inventory_panel", "Opacity"\)/);
     assert.match(pythonDocs, /slider_value = slider\.value\s+# Actual Slider Value field/);
     assert.match(pythonDocs, /progress_value = progress\.value\s+# Actual Progress Bar Value field/);
     assert.match(pythonDocs, /switch_enabled = switch_widget\.checked/);

@@ -9,6 +9,18 @@ export class GuiNodeExecutionService {
         return this.engine && this.engine.logic ? this.engine.logic : null;
     }
 
+    _getGuiApi(methodName = '') {
+        const edge = this._getEdgeApi();
+        if (
+            edge
+            && edge.gui
+            && (!methodName || typeof edge.gui[methodName] === 'function')
+        ) {
+            return edge.gui;
+        }
+        return edge;
+    }
+
     _ensureNodeData(node) {
         if (!node.data) node.data = {};
         return node.data;
@@ -992,11 +1004,13 @@ export class GuiNodeExecutionService {
     }
 
     _handleGetWidgetValue(node, runtime) {
-        const edge = this._getEdgeApi();
+        const gui = this._getGuiApi('getWidgetValue');
         const widgetRef = this._resolveWidgetRef(node, runtime);
         const valueType = runtime.resolveData(node, 'valueType');
         const data = this._ensureNodeData(node);
-        data.value = edge ? edge.getWidgetValue(widgetRef, valueType) : 0;
+        data.value = gui && typeof gui.getWidgetValue === 'function'
+            ? gui.getWidgetValue(widgetRef, valueType)
+            : 0;
         return { handled: true, stop: false };
     }
 
@@ -1208,11 +1222,13 @@ export class GuiNodeExecutionService {
     }
 
     _handleSetWidgetValue(node, runtime) {
-        const edge = this._getEdgeApi();
+        const gui = this._getGuiApi('setWidgetValue');
         const widgetRef = this._resolveWidgetRef(node, runtime);
         const valueType = runtime.resolveData(node, 'valueType');
         const value = runtime.resolveData(node, 'value');
-        if (edge) edge.setWidgetValue(widgetRef, valueType, value);
+        if (gui && typeof gui.setWidgetValue === 'function') {
+            gui.setWidgetValue(widgetRef, valueType, value);
+        }
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }

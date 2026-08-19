@@ -730,7 +730,35 @@ class Audio extends Object3D {
 	 */
 	setVolume( value ) {
 
-		this.gain.gain.setTargetAtTime( value, this.context.currentTime, 0.01 );
+		const gain = this.gain.gain;
+		const currentTime = this.context.currentTime;
+
+		if ( this.isPlaying === true ) {
+
+			gain.setTargetAtTime( value, currentTime, 0.01 );
+
+		} else {
+
+			// A new GainNode starts at 1. Ramping from that default before play()
+			// leaks a short full-volume transient, which is especially noticeable
+			// when the requested initial volume is zero.
+			if ( typeof gain.cancelScheduledValues === 'function' ) {
+
+				gain.cancelScheduledValues( currentTime );
+
+			}
+
+			if ( typeof gain.setValueAtTime === 'function' ) {
+
+				gain.setValueAtTime( value, currentTime );
+
+			} else {
+
+				gain.value = value;
+
+			}
+
+		}
 
 		return this;
 

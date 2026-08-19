@@ -1394,6 +1394,20 @@ export class GUIManager {
         return this.getLockedCursorClientPoint();
     }
 
+    syncCursorFromPointerEvent(event = null) {
+        if (this.isPointerLockedToCanvas()) return false;
+
+        const clientX = Number(event?.clientX);
+        const clientY = Number(event?.clientY);
+        if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+
+        const rect = this.getRuntimeContainerRect();
+        return this.setCursorPosition(clientX - rect.left, clientY - rect.top, {
+            syncInput: true,
+            refresh: true
+        });
+    }
+
     getWidgetRecordDepth(record) {
         let depth = 0;
         let current = record;
@@ -6732,6 +6746,10 @@ export class GUIManager {
 
         if (widget.type === 'slider') {
             const applyPointerValue = (event, emitState = null) => {
+                // Pointer capture keeps slider drags reliable outside the thumb, but it can
+                // bypass the normal canvas mouse update. Keep the in-game cursor and input
+                // coordinates synchronized with the captured pointer on every drag event.
+                this.syncCursorFromPointerEvent(event);
                 const rect = content.getBoundingClientRect();
                 const width = Math.max(1, Number(rect.width) || 1);
                 const pointerX = Number(event?.clientX);

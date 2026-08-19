@@ -111,7 +111,34 @@ Related helpers are `getInterfaceCount()`, `isInterfaceVisible()`, `getWidgetCou
 
 ## Widget Values and Layout
 
-`gui.getWidget()` returns a live reference. Assign its fields directly; changes immediately update layout, rendering, and interaction state.
+The script equivalent of the **GET WIDGET VALUE** and **SET WIDGET VALUE** Logic Nodes is:
+
+```js
+gui.setWidgetValue('inventory_panel', 'Position X', 120);
+gui.setWidgetValue('inventory_panel', 'Scale X', 1.2);
+gui.setWidgetValue('inventory_panel', 'Opacity', 0.9);
+
+const x = gui.getWidgetValue('inventory_panel', 'Position X');
+const opacity = gui.getWidgetValue('inventory_panel', 'Opacity');
+```
+
+The field name is the same string shown in the Logic Node. Autocomplete accepts these exact names:
+
+| Logic Node field | Direct live property | Value |
+| --- | --- | --- |
+| `Position X`, `Position Y` | `x`, `y` or `position.x`, `position.y` | Local GUI pixels |
+| `Width`, `Height` | `width`, `height` or `size.x`, `size.y` | Local GUI pixels, minimum `1` |
+| `Rotation` | `rotation` | Clockwise degrees |
+| `Scale X`, `Scale Y` | `scaleX`, `scaleY` or `scale.x`, `scale.y` | Local scale, minimum `0.01` |
+| `Opacity` | `opacity` | Normalized `0..1` |
+| `Pivot X`, `Pivot Y` | `pivotX`, `pivotY` or `pivot.x`, `pivot.y` | Normalized `0..1` |
+| `Text` | `text` | Text string |
+| `Value` | `value` | Slider/Progress Bar value, clamped to its configured range |
+| `Checked` | `checked` | Switch state; the generic getter returns `0` or `1` |
+| `Active Tab` | `activeTabIndex` | Zero-based tab index |
+| `Active Option` | `activeOptionIndex` | Zero-based dropdown option; `-1` clears it |
+
+`gui.getWidget()` is the shorter alternative. It returns a live reference whose assignments immediately update layout, rendering, and interaction state.
 
 | Property | Meaning |
 | --- | --- |
@@ -137,6 +164,8 @@ panel.opacity = 0.9;
 const x = panel.position.x;
 const rect = gui.getWidgetRect('inventory_panel');
 ```
+
+Both forms call the same runtime behavior. Use `setWidgetValue()` when translating a Logic Node directly or when the field is selected dynamically; use live properties for ordinary scripts.
 
 `getWidgetRect()` returns GUI reference-viewport coordinates. `getWidgetScreenRect()` returns actual browser/window pixel coordinates.
 

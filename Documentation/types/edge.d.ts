@@ -41,6 +41,12 @@ type EdgeWidgetType =
   | 'grid-layout' | 'virtual-grid-layout'
   | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'popover' | 'dropdown';
 
+/** Exact field names shared by the Get/Set Widget Value Logic Nodes and the scripting API. */
+type EdgeWidgetValueType =
+  | 'Position X' | 'Position Y' | 'Width' | 'Height' | 'Rotation'
+  | 'Scale X' | 'Scale Y' | 'Opacity' | 'Pivot X' | 'Pivot Y'
+  | 'Text' | 'Value' | 'Checked' | 'Active Tab' | 'Active Option';
+
 /** Stable color fields accepted by `gui.setWidgetColor()`. Colors use CSS strings such as `#ff8800` or `rgba(...)`. */
 type EdgeWidgetColorField =
   | 'backgroundColor' | 'background'
@@ -730,6 +736,16 @@ interface LogicAPIInternal {
   getWidgetType(ref: EdgeWidgetRef): EdgeWidgetType | '';
   /** Tests the exact GUI Editor widget type. */
   isWidgetType(ref: EdgeWidgetRef, type: EdgeWidgetType): boolean;
+  /**
+   * Reads a field using the same names and behavior as the Get Widget Value Logic Node.
+   * For example: `gui.getWidgetValue('volume_slider', 'Value')`.
+   */
+  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType): any;
+  /**
+   * Updates a field using the same names and behavior as the Set Widget Value Logic Node.
+   * For example: `gui.setWidgetValue('panel', 'Position X', 120)`.
+   */
+  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: any): boolean;
   /** Returns an Inspector variable from a widget, or fallback when it does not exist. */
   getWidgetVariable(ref: EdgeWidgetRef, variableName: string, fallback?: any): any;
   /** Updates an existing widget Inspector variable while preserving its configured type. */
@@ -913,6 +929,7 @@ interface LogicAPIInternal {
 type GuiAPI = Pick<LogicAPIInternal,
   | 'getInterface' | 'getInterfaceList' | 'getInterfaceCount' | 'isInterfaceVisible' | 'setInterfaceVisible'
   | 'getWidget' | 'getWidgetList' | 'getWidgetCount' | 'getWidgetByIndex' | 'getWidgetByName' | 'getWidgetsByType' | 'getWidgetType' | 'isWidgetType'
+  | 'getWidgetValue' | 'setWidgetValue'
   | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'

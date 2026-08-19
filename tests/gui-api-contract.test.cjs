@@ -15,6 +15,14 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
             calls.push(['getWidgetVariable', ref, variableName, fallback]);
             return 69;
         },
+        getWidgetValue(ref, valueType) {
+            calls.push(['getWidgetValue', ref, valueType]);
+            return 120;
+        },
+        setWidgetValue(ref, valueType, value) {
+            calls.push(['setWidgetValue', ref, valueType, value]);
+            return true;
+        },
         System: {
             _sendWidgetMessage(widget, messageName, content, options) {
                 calls.push(['sendWidgetMessage', widget, messageName, content, options]);
@@ -27,11 +35,15 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
     assert.equal(gui.widgetClicked('btn_pause', 'hold'), true);
     assert.equal(gui.setWidgetText, undefined);
     assert.equal(gui.getWidgetVariable('btn_pause', 'newVar', 0), 69);
+    assert.equal(gui.getWidgetValue('pause_panel', 'Position X'), 120);
+    assert.equal(gui.setWidgetValue('pause_panel', 'Opacity', 0.5), true);
     assert.equal(gui.playAction, undefined);
     assert.deepEqual(gui.sendWidgetMessage('btn_pause', 'PauseChanged', { open: true }), { success: true, count: 1, payloads: [] });
     assert.deepEqual(calls, [
         ['widgetClicked', 'btn_pause', 'hold'],
         ['getWidgetVariable', 'btn_pause', 'newVar', 0],
+        ['getWidgetValue', 'pause_panel', 'Position X'],
+        ['setWidgetValue', 'pause_panel', 'Opacity', 0.5],
         ['sendWidgetMessage', 'btn_pause', 'PauseChanged', { open: true }, {}]
     ]);
 });

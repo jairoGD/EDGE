@@ -324,6 +324,59 @@ test('GUI widget nodes do not fall back to current widget when a connected widge
     assert.deepEqual(calls, [{ ref: '', visible: false }]);
 });
 
+test('Get and Set Widget Value nodes use the public gui namespace', async () => {
+    const { GuiNodeExecutionService } = await loadGuiNodeExecutionServiceForTest();
+    const calls = [];
+    const service = new GuiNodeExecutionService({
+        logic: {
+            gui: {
+                getWidgetValue(ref, valueType) {
+                    calls.push(['getWidgetValue', ref, valueType]);
+                    return 0.65;
+                },
+                setWidgetValue(ref, valueType, value) {
+                    calls.push(['setWidgetValue', ref, valueType, value]);
+                    return true;
+                }
+            }
+        }
+    });
+
+    const getNode = {
+        type: 'EDGE-get-widget-value',
+        data: { widgetId: 'fade', valueType: 'Opacity' }
+    };
+    const getRuntime = createWidgetVariableRuntime();
+    service.handleNode(getNode, getRuntime);
+
+    const setNode = {
+        type: 'EDGE-set-widget-value',
+        data: { widgetId: 'fade', valueType: 'Opacity', value: 0.25 }
+    };
+    const setRuntime = createWidgetVariableRuntime();
+    service.handleNode(setNode, setRuntime);
+
+    assert.equal(getNode.data.value, 0.65);
+    assert.deepEqual(setRuntime.followed, ['execOut']);
+    assert.deepEqual(calls, [
+        ['getWidgetValue', 'fade', 'Opacity'],
+        ['setWidgetValue', 'fade', 'Opacity', 0.25]
+    ]);
+
+    const legacyCalls = [];
+    const legacyService = new GuiNodeExecutionService({
+        logic: {
+            gui: {},
+            setWidgetValue(ref, valueType, value) {
+                legacyCalls.push([ref, valueType, value]);
+                return true;
+            }
+        }
+    });
+    legacyService.handleNode(setNode, createWidgetVariableRuntime());
+    assert.deepEqual(legacyCalls, [['fade', 'Opacity', 0.25]]);
+});
+
 test('Widget variable nodes read, update, and create widget vars', async () => {
     const { GuiNodeExecutionService } = await loadGuiNodeExecutionServiceForTest();
     const widget = {

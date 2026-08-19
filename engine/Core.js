@@ -74,7 +74,7 @@ export { AudioListener } from './audio/AudioListener.js';
 export { PositionalAudio } from './audio/PositionalAudio.js';
 export { AudioContext } from './audio/AudioContext.js';
 export { AudioAnalyser } from './audio/AudioAnalyser.js';
-export { Audio } from './audio/Audio.js';
+export { Audio } from './audio/Audio.js?v=1';
 export { VectorKeyframeTrack } from './animation/tracks/VectorKeyframeTrack.js';
 export { StringKeyframeTrack } from './animation/tracks/StringKeyframeTrack.js';
 export { QuaternionKeyframeTrack } from './animation/tracks/QuaternionKeyframeTrack.js';

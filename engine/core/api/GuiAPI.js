@@ -1,6 +1,7 @@
 export const GUI_API_METHODS = Object.freeze([
     'getInterface', 'getInterfaceList', 'getInterfaceCount', 'isInterfaceVisible', 'setInterfaceVisible',
     'getWidget', 'getWidgetList', 'getWidgetCount', 'getWidgetByIndex', 'getWidgetByName', 'getWidgetsByType', 'getWidgetType', 'isWidgetType',
+    'getWidgetValue', 'setWidgetValue',
     'getWidgetParent', 'getWidgetChildCount', 'getWidgetChildByIndex', 'getWidgetChildByName', 'getWidgetChildList',
     'getWidgetVariable', 'setWidgetVariable', 'hasWidgetVariable', 'getWidgetVariableNames',
     'getWidgetRect', 'getWidgetScreenRect', 'getWidgetChildRect', 'getWidgetChildRects', 'getPanelChildRect', 'getGridLayoutChildRect',

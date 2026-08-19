@@ -184,7 +184,7 @@ test('compiled Python update calls keep one non-spatial loop end BGM', async () 
     assert.ok(sounds.every((sound) => sound === first));
     assert.equal(first.loop, true);
     assert.equal(first.playCount, 1);
-    assert.equal(first.parent, engine.camera);
+    assert.equal(first.parent, engine.scene);
     assert.equal(first.userData.__EDGEAudioMeta.spatial, false);
     assert.deepEqual(Array.from(engine.activeAudioNodes), [first]);
 
@@ -380,6 +380,35 @@ test('playSound mode loop end reuses the current loop across continuous pulses',
     assert.equal(first.distanceModel, 'exponential');
     assert.deepEqual(first.cone, { inner: 120, outer: 240, gain: 0.2 });
     assert.deepEqual(first.offset, { x: 3, y: 2, z: 1 });
+});
+
+test('non-spatial loop end survives active camera changes without overlapping', async () => {
+    const engine = await createAudioEngine();
+
+    const first = await engine.playSound({
+        path: 'BGM.mp3',
+        mode: 'loop end',
+        spatial: false,
+        volume: 0.8
+    });
+    const firstCamera = engine.camera;
+    engine.camera = createAudioHost('game-camera');
+    engine.camera.add(engine.audioListener);
+
+    const afterCameraChange = await engine.playSound({
+        path: 'BGM.mp3',
+        mode: 'loop end',
+        spatial: false,
+        volume: 0.35
+    });
+
+    assert.equal(afterCameraChange, first);
+    assert.equal(first.playCount, 1);
+    assert.equal(first.volume, 0.35);
+    assert.equal(first.parent, engine.scene);
+    assert.equal(firstCamera.children.includes(first), false);
+    assert.deepEqual(Array.from(engine.activeAudioNodes), [first]);
+    assert.equal(engine._getLoopEndAudioRequests().size, 1);
 });
 
 test('PLAY SOUND node and both execution paths expose the three playback modes', async () => {

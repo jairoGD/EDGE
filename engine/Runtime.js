@@ -1,4 +1,4 @@
-export * from './Core.js';
+export * from './Core.js?v=1';
 
 export { WebGLRenderer } from './renderers/WebGLRenderer.js?v=2';
 export { ShaderLib } from './renderers/shaders/ShaderLib.js';

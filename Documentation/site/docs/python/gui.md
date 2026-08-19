@@ -144,7 +144,39 @@ their type-specific appearance fields.
 
 ## Position, Size, and Generic Values
 
-`getWidget()` returns a live reference. Assign its fields directly:
+Python exposes the same generic operations as the **GET WIDGET VALUE** and
+**SET WIDGET VALUE** Logic Nodes. Pass exactly the field name shown by the node:
+
+```python
+from edge import gui
+
+
+def start():
+    gui.setWidgetValue("inventory_panel", "Position X", 120)
+    gui.setWidgetValue("inventory_panel", "Scale X", 1.2)
+    gui.setWidgetValue("inventory_panel", "Opacity", 0.9)
+
+    x = gui.getWidgetValue("inventory_panel", "Position X")
+    opacity = gui.getWidgetValue("inventory_panel", "Opacity")
+```
+
+Accepted names and their direct-property equivalents:
+
+| Logic Node field | Live widget property | Value |
+| --- | --- | --- |
+| `Position X`, `Position Y` | `x`, `y` or `position.x`, `position.y` | Local GUI pixels |
+| `Width`, `Height` | `width`, `height` or `size.x`, `size.y` | Local GUI pixels, minimum `1` |
+| `Rotation` | `rotation` | Clockwise degrees |
+| `Scale X`, `Scale Y` | `scaleX`, `scaleY` or `scale.x`, `scale.y` | Local scale, minimum `0.01` |
+| `Opacity` | `opacity` | Normalized `0..1` |
+| `Pivot X`, `Pivot Y` | `pivotX`, `pivotY` or `pivot.x`, `pivot.y` | Normalized `0..1` |
+| `Text` | `text` | Text string |
+| `Value` | `value` | Slider/Progress Bar value, clamped to its range |
+| `Checked` | `checked` | Switch state; the generic getter returns `0` or `1` |
+| `Active Tab` | `activeTabIndex` | Zero-based tab index |
+| `Active Option` | `activeOptionIndex` | Zero-based dropdown option; `-1` clears it |
+
+`getWidget()` is the shorter alternative and returns a live reference. Assign its fields directly:
 
 - `position.x`, `position.y` or `x`, `y`: local GUI-pixel offsets.
 - `size.x`, `size.y` or `width`, `height`: local size.
@@ -168,6 +200,10 @@ def start():
     rect = gui.getWidgetRect("inventory_panel")
     print(x, rect.width)
 ```
+
+Both forms use the same runtime behavior. Prefer `setWidgetValue()` when
+translating the Logic Node directly or choosing a field dynamically; prefer
+live properties for ordinary scripts.
 
 `getWidgetRect()` uses GUI reference-viewport coordinates. `getWidgetScreenRect()` uses actual browser/window pixels.
 

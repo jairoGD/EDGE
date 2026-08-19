@@ -44,7 +44,7 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v81';
+const GUI_EDITOR_VERSION = 'v82';
 const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
@@ -6188,15 +6188,15 @@ class GUIEditorPanelController {
         );
         if (isSelected) {
             wrapper.style.overflow = 'visible';
-            wrapper.style.zIndex = isPrimarySelected ? '1000' : '995';
+            // Selection must not change the widget's hit-test order. Raising the whole
+            // wrapper made large selected widgets cover their siblings, so Ctrl+click
+            // could only toggle the current widget instead of adding the clicked one.
             wrapper.style.outline = '2px solid var(--editor-accent)';
             wrapper.style.outlineOffset = '2px';
             wrapper.style.boxShadow = '0 0 0 1px rgba(255, 189, 99, 0.32), 0 8px 24px rgba(0, 0, 0, 0.35)';
             if (!managedByParentLayout && isPrimarySelected) {
                 wrapper.appendChild(this.createWidgetGizmoOverlay(interfaceId, widget, safeRect));
             }
-        } else {
-            wrapper.style.zIndex = String(siblingZIndex);
         }
 
         const chip = createElement('div', {
@@ -6287,7 +6287,7 @@ class GUIEditorPanelController {
         const popupExpanded = isPopup && this.isPopupPreviewExpanded(interfaceId, widget);
         if (popupExpanded) {
             wrapper.style.overflow = 'visible';
-            wrapper.style.zIndex = this.isWidgetSelected(interfaceId, widget.id) ? '1000' : '950';
+            wrapper.style.zIndex = '950';
         }
         let orderedChildren = [];
         if (widget.type === 'tabs') {

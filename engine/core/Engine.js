@@ -22,16 +22,16 @@ import { SpotLight } from './SpotLight.js?v=115';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=39';
+import { LogicAPI } from './api/LogicAPI.js?v=40';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=255';
+import { LogicRunner } from './LogicRunner.js?v=256';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=144';
+import { GUIManager } from './GUIManager.js?v=145';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     SCRIPT_EXECUTION_MODES,
@@ -19707,7 +19707,10 @@ export class Engine {
         const resolvedHost = this._resolveSoundHost(opts.origin);
         const attachmentHost = useSpatial
             ? (resolvedHost || this.camera || this.scene)
-            : (this.camera || this.scene);
+            // Global audio must not inherit the active camera identity. Otherwise
+            // changing cameras makes `loop end` create another request while the
+            // previous non-spatial sound keeps playing on the old camera.
+            : (this.scene || this.camera);
 
         if (!attachmentHost || typeof attachmentHost.add !== 'function') {
             console.warn('[Audio] No valid host found for sound:', rawPath);
