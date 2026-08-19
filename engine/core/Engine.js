@@ -22,7 +22,7 @@ import { SpotLight } from './SpotLight.js?v=115';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=38';
+import { LogicAPI } from './api/LogicAPI.js?v=39';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -524,6 +524,9 @@ export class Engine {
         this.audioBufferCache = new Map();
         this.pendingAudioBufferLoads = new Map();
         this.activeAudioNodes = new Set();
+        this.loopEndAudioRequests = new Map();
+        this._loopEndAudioHostIds = new WeakMap();
+        this._nextLoopEndAudioHostId = 1;
         this._audioListenerWorldPos = new THREE.Vector3();
         this._audioSoundWorldPos = new THREE.Vector3();
         try {
@@ -19409,10 +19412,147 @@ export class Engine {
         return null;
     }
 
+    _normalizeSoundPlaybackMode(options = {}) {
+        const opts = options && typeof options === 'object' ? options : {};
+        const hasExplicitMode = opts.mode !== undefined && opts.mode !== null && String(opts.mode).trim() !== '';
+        const token = hasExplicitMode
+            ? String(opts.mode).trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ')
+            : '';
+
+        if (token === 'loop end' || token === 'loopend') return 'loop end';
+        if (token === 'loop') return 'loop';
+        if (token === 'play') return 'play';
+
+        // Keep the old boolean options useful for scripts created before playback modes.
+        if (!hasExplicitMode && opts.loop === true) {
+            return opts.stopPrevious === true ? 'loop' : 'loop end';
+        }
+        return 'play';
+    }
+
+    _findManagedLoop(pathKey, attachmentHost, useSpatial) {
+        if (!this.activeAudioNodes || !pathKey || !attachmentHost) return null;
+        const hostUuid = attachmentHost.uuid || null;
+        for (const sound of this.activeAudioNodes) {
+            const meta = sound && sound.userData ? sound.userData.__EDGEAudioMeta : null;
+            if (!meta || meta.disposed === true || meta.pathKey !== pathKey) continue;
+            const sameHost = meta.host === attachmentHost || (
+                hostUuid !== null && meta.hostUuid === hostUuid
+            );
+            if (!sameHost || meta.spatial !== useSpatial || sound.loop !== true) continue;
+            if (sound.isPlaying || meta.starting === true) return sound;
+        }
+        return null;
+    }
+
+    _getLoopEndAudioRequestKey(pathKey, attachmentHost, useSpatial) {
+        if (!pathKey || !attachmentHost) return '';
+        let hostId = attachmentHost.uuid ? String(attachmentHost.uuid) : '';
+        if (!hostId) {
+            if (!this._loopEndAudioHostIds) this._loopEndAudioHostIds = new WeakMap();
+            hostId = this._loopEndAudioHostIds.get(attachmentHost) || '';
+            if (!hostId) {
+                const nextId = Math.max(1, Number(this._nextLoopEndAudioHostId) || 1);
+                this._nextLoopEndAudioHostId = nextId + 1;
+                hostId = `host-${nextId}`;
+                this._loopEndAudioHostIds.set(attachmentHost, hostId);
+            }
+        }
+        return `${pathKey}::${useSpatial ? 'spatial' : 'global'}::${hostId}`;
+    }
+
+    _getLoopEndAudioRequests() {
+        if (!this.loopEndAudioRequests) this.loopEndAudioRequests = new Map();
+        return this.loopEndAudioRequests;
+    }
+
+    _isReusableLoopEndSound(sound) {
+        if (!sound || !this.activeAudioNodes || !this.activeAudioNodes.has(sound)) return false;
+        const meta = sound.userData && sound.userData.__EDGEAudioMeta;
+        return !!(
+            meta &&
+            meta.disposed !== true &&
+            sound.loop === true &&
+            (sound.isPlaying || meta.starting === true)
+        );
+    }
+
+    _syncManagedLoopSoundOptions(sound, options = {}) {
+        if (!sound) return sound;
+        const opts = options && typeof options === 'object' ? options : {};
+        const meta = sound.userData && sound.userData.__EDGEAudioMeta;
+        if (!meta || meta.disposed === true) return sound;
+
+        const parseNumber = (value, fallback) => {
+            const number = Number(value);
+            return Number.isFinite(number) ? number : fallback;
+        };
+
+        const volume = Math.max(0, parseNumber(opts.volume, 1.0));
+        const playbackRate = Math.max(0.01, parseNumber(opts.playbackRate ?? opts.pitch, 1.0));
+        if (typeof sound.setVolume === 'function') sound.setVolume(volume);
+        if (typeof sound.setLoop === 'function') sound.setLoop(true);
+        if (typeof sound.setPlaybackRate === 'function') sound.setPlaybackRate(playbackRate);
+        meta.baseVolume = volume;
+
+        if (meta.spatial === true) {
+            const refDistance = Math.max(0.01, parseNumber(opts.refDistance, 2.0));
+            const maxDistance = Math.max(refDistance, parseNumber(opts.maxDistance, 30.0));
+            const rolloffFactor = Math.max(0.01, parseNumber(opts.rolloffFactor, 1.0));
+            const distanceModel = ['linear', 'inverse', 'exponential'].includes(String(opts.distanceModel || '').toLowerCase())
+                ? String(opts.distanceModel).toLowerCase()
+                : 'inverse';
+            const coneInner = Math.max(0, Math.min(360, parseNumber(opts.coneInner, 360.0)));
+            const coneOuter = Math.max(0, Math.min(360, parseNumber(opts.coneOuter, 360.0)));
+            const coneOuterGain = Math.max(0, Math.min(1, parseNumber(opts.coneOuterGain, 0.0)));
+
+            if (typeof sound.setRefDistance === 'function') sound.setRefDistance(refDistance);
+            if (typeof sound.setMaxDistance === 'function') sound.setMaxDistance(maxDistance);
+            if (typeof sound.setRolloffFactor === 'function') sound.setRolloffFactor(rolloffFactor);
+            if (typeof sound.setDistanceModel === 'function') sound.setDistanceModel(distanceModel);
+            if (typeof sound.setDirectionalCone === 'function') {
+                sound.setDirectionalCone(coneInner, coneOuter, coneOuterGain);
+            }
+
+            const offset = opts.offset;
+            const ox = offset && typeof offset === 'object' ? Number(offset.x) : 0;
+            const oy = offset && typeof offset === 'object' ? Number(offset.y) : 0;
+            const oz = offset && typeof offset === 'object' ? Number(offset.z) : 0;
+            if (sound.position && typeof sound.position.set === 'function') {
+                sound.position.set(
+                    Number.isFinite(ox) ? ox : 0,
+                    Number.isFinite(oy) ? oy : 0,
+                    Number.isFinite(oz) ? oz : 0
+                );
+            }
+            meta.maxDistance = maxDistance;
+        }
+
+        return sound;
+    }
+
+    _clearLoopEndAudioRequest(sound) {
+        const meta = sound && sound.userData ? sound.userData.__EDGEAudioMeta : null;
+        const requestKey = meta && meta.loopEndRequestKey ? meta.loopEndRequestKey : '';
+        if (!requestKey || !this.loopEndAudioRequests) return;
+        const request = this.loopEndAudioRequests.get(requestKey);
+        if (!request || request.sound !== sound) return;
+        this.loopEndAudioRequests.delete(requestKey);
+        request.pending = false;
+        if (typeof request.resolve === 'function') request.resolve(null);
+    }
+
     _disposeManagedSound(sound) {
         if (!sound) return;
 
         this.activeAudioNodes.delete(sound);
+
+        const meta = sound.userData && sound.userData.__EDGEAudioMeta;
+        if (meta) {
+            meta.starting = false;
+            meta.disposed = true;
+        }
+        this._clearLoopEndAudioRequest(sound);
 
         try {
             if (sound.isPlaying && typeof sound.stop === 'function') {
@@ -19459,6 +19599,17 @@ export class Engine {
         if (hasPathFilter) {
             const normalizedPath = this._normalizeSoundPath(opts.path ?? opts.soundPath);
             pathKey = normalizedPath ? normalizedPath.cacheKey : null;
+        }
+
+        if (this.loopEndAudioRequests) {
+            for (const [requestKey, request] of this.loopEndAudioRequests) {
+                if (!request || request.pending !== true) continue;
+                if (hasOriginFilter && request.hostUuid !== hostUuid) continue;
+                if (hasPathFilter && request.pathKey !== pathKey) continue;
+                this.loopEndAudioRequests.delete(requestKey);
+                request.pending = false;
+                if (typeof request.resolve === 'function') request.resolve(null);
+            }
         }
 
         const sounds = Array.from(this.activeAudioNodes);
@@ -19531,6 +19682,7 @@ export class Engine {
         const rawPath = opts.path ?? opts.soundPath ?? '';
         const normalizedPath = this._normalizeSoundPath(rawPath);
         if (!normalizedPath) return null;
+        const playbackMode = this._normalizeSoundPlaybackMode(opts);
 
         if (!this.audioListener) {
             try {
@@ -19551,11 +19703,6 @@ export class Engine {
             }
         }
 
-        const buffer = await this._loadSoundBuffer(rawPath, {
-            ignoreMissing: opts.ignoreMissing === true
-        });
-        if (!buffer) return null;
-
         const useSpatial = opts.spatial !== undefined ? !!opts.spatial : true;
         const resolvedHost = this._resolveSoundHost(opts.origin);
         const attachmentHost = useSpatial
@@ -19567,8 +19714,92 @@ export class Engine {
             return null;
         }
 
-        if (opts.stopPrevious) {
-            this.stopSounds({ origin: resolvedHost || attachmentHost, path: rawPath });
+        let loopEndRequestKey = '';
+        let loopEndRequest = null;
+        if (playbackMode === 'loop end') {
+            loopEndRequestKey = this._getLoopEndAudioRequestKey(
+                normalizedPath.cacheKey,
+                attachmentHost,
+                useSpatial
+            );
+            const requests = this._getLoopEndAudioRequests();
+            const existingRequest = requests.get(loopEndRequestKey);
+            if (existingRequest) {
+                if (!existingRequest.options) existingRequest.options = {};
+                Object.assign(existingRequest.options, opts);
+                if (existingRequest.pending === true) {
+                    if (this._isReusableLoopEndSound(existingRequest.sound)) {
+                        this._syncManagedLoopSoundOptions(existingRequest.sound, existingRequest.options);
+                    }
+                    return existingRequest.promise;
+                }
+                if (this._isReusableLoopEndSound(existingRequest.sound)) {
+                    return this._syncManagedLoopSoundOptions(existingRequest.sound, existingRequest.options);
+                }
+                requests.delete(loopEndRequestKey);
+                if (existingRequest.sound) this._disposeManagedSound(existingRequest.sound);
+            }
+
+            const activeLoop = this._findManagedLoop(normalizedPath.cacheKey, attachmentHost, useSpatial);
+            if (activeLoop) {
+                const settledRequest = {
+                    pending: false,
+                    sound: activeLoop,
+                    promise: Promise.resolve(activeLoop),
+                    resolve: null,
+                    options: { ...opts }
+                };
+                requests.set(loopEndRequestKey, settledRequest);
+                const activeMeta = activeLoop.userData && activeLoop.userData.__EDGEAudioMeta;
+                if (activeMeta) activeMeta.loopEndRequestKey = loopEndRequestKey;
+                return this._syncManagedLoopSoundOptions(activeLoop, settledRequest.options);
+            }
+
+            let resolveRequest = null;
+            const requestPromise = new Promise((resolve) => {
+                resolveRequest = resolve;
+            });
+            loopEndRequest = {
+                pending: true,
+                sound: null,
+                promise: requestPromise,
+                resolve: resolveRequest,
+                pathKey: normalizedPath.cacheKey,
+                hostUuid: attachmentHost.uuid || null,
+                options: { ...opts }
+            };
+            requests.set(loopEndRequestKey, loopEndRequest);
+        }
+
+        const finishLoopEndRequest = (sound) => {
+            if (!loopEndRequest) return sound;
+            const requests = this._getLoopEndAudioRequests();
+            const isCurrentRequest = requests.get(loopEndRequestKey) === loopEndRequest;
+            loopEndRequest.pending = false;
+            if (isCurrentRequest && sound) {
+                loopEndRequest.sound = sound;
+                loopEndRequest.resolve(sound);
+                return sound;
+            }
+            if (isCurrentRequest) requests.delete(loopEndRequestKey);
+            loopEndRequest.resolve(null);
+            return null;
+        };
+
+        const buffer = await this._loadSoundBuffer(rawPath, {
+            ignoreMissing: opts.ignoreMissing === true
+        });
+        if (!buffer) return finishLoopEndRequest(null);
+        if (
+            loopEndRequest &&
+            this._getLoopEndAudioRequests().get(loopEndRequestKey) !== loopEndRequest
+        ) {
+            return finishLoopEndRequest(null);
+        }
+        const playbackOptions = loopEndRequest ? loopEndRequest.options : opts;
+
+        if (playbackMode === 'loop' || playbackOptions.stopPrevious) {
+            this.stopSounds({ origin: attachmentHost, path: rawPath });
         }
 
         let sound = null;
@@ -19581,7 +19812,7 @@ export class Engine {
         } catch (error) {
             console.error('[Audio] Failed to create sound instance:', error);
             if (sound && sound.parent) sound.parent.remove(sound);
-            return null;
+            return finishLoopEndRequest(null);
         }
 
         const parseNumber = (value, fallback) => {
@@ -19589,9 +19820,9 @@ export class Engine {
             return Number.isFinite(number) ? number : fallback;
         };
 
-        const volume = Math.max(0, parseNumber(opts.volume, 1.0));
-        const loop = !!opts.loop;
-        const playbackRate = Math.max(0.01, parseNumber(opts.playbackRate, 1.0));
+        const volume = Math.max(0, parseNumber(playbackOptions.volume, 1.0));
+        const loop = playbackMode !== 'play';
+        const playbackRate = Math.max(0.01, parseNumber(playbackOptions.playbackRate ?? playbackOptions.pitch, 1.0));
         let spatialMaxDistance = null;
         sound.setVolume(volume);
         sound.setLoop(loop);
@@ -19604,15 +19835,15 @@ export class Engine {
             typeof sound.setRolloffFactor === 'function' &&
             typeof sound.setDirectionalCone === 'function'
         ) {
-            const refDistance = Math.max(0.01, parseNumber(opts.refDistance, 2.0));
-            const maxDistance = Math.max(refDistance, parseNumber(opts.maxDistance, 30.0));
-            const rolloffFactor = Math.max(0.01, parseNumber(opts.rolloffFactor, 1.0));
-            const distanceModel = ['linear', 'inverse', 'exponential'].includes(String(opts.distanceModel || '').toLowerCase())
-                ? String(opts.distanceModel).toLowerCase()
+            const refDistance = Math.max(0.01, parseNumber(playbackOptions.refDistance, 2.0));
+            const maxDistance = Math.max(refDistance, parseNumber(playbackOptions.maxDistance, 30.0));
+            const rolloffFactor = Math.max(0.01, parseNumber(playbackOptions.rolloffFactor, 1.0));
+            const distanceModel = ['linear', 'inverse', 'exponential'].includes(String(playbackOptions.distanceModel || '').toLowerCase())
+                ? String(playbackOptions.distanceModel).toLowerCase()
                 : 'inverse';
-            const coneInner = Math.max(0, Math.min(360, parseNumber(opts.coneInner, 360.0)));
-            const coneOuter = Math.max(0, Math.min(360, parseNumber(opts.coneOuter, 360.0)));
-            const coneOuterGain = Math.max(0, Math.min(1, parseNumber(opts.coneOuterGain, 0.0)));
+            const coneInner = Math.max(0, Math.min(360, parseNumber(playbackOptions.coneInner, 360.0)));
+            const coneOuter = Math.max(0, Math.min(360, parseNumber(playbackOptions.coneOuter, 360.0)));
+            const coneOuterGain = Math.max(0, Math.min(1, parseNumber(playbackOptions.coneOuterGain, 0.0)));
             spatialMaxDistance = maxDistance;
 
             sound.setRefDistance(refDistance);
@@ -19627,7 +19858,7 @@ export class Engine {
                 console.warn('[Audio] Spatial sound is attached to the active camera. Distance attenuation may appear constant while moving with the camera.');
             }
 
-            const offset = opts.offset;
+            const offset = playbackOptions.offset;
             const ox = offset && typeof offset === 'object' ? Number(offset.x) : 0;
             const oy = offset && typeof offset === 'object' ? Number(offset.y) : 0;
             const oz = offset && typeof offset === 'object' ? Number(offset.z) : 0;
@@ -19642,18 +19873,27 @@ export class Engine {
         sound.userData.__EDGEAudioMeta = {
             pathKey: normalizedPath.cacheKey,
             hostUuid: attachmentHost && attachmentHost.uuid ? attachmentHost.uuid : null,
+            host: attachmentHost,
             spatial: useSpatial,
+            playbackMode,
+            loopEndRequestKey,
+            starting: true,
+            disposed: false,
             baseVolume: volume,
             maxDistance: useSpatial ? spatialMaxDistance : null
         };
+        if (loopEndRequest) loopEndRequest.sound = sound;
 
         const previousOnEnded = typeof sound.onEnded === 'function'
             ? sound.onEnded.bind(sound)
             : null;
         sound.onEnded = () => {
             if (previousOnEnded) previousOnEnded();
+            sound.userData.__EDGEAudioMeta.starting = false;
             if (!sound.loop) this._disposeManagedSound(sound);
         };
+
+        this.activeAudioNodes.add(sound);
 
         try {
             const audioContext = this.audioListener.context;
@@ -19665,13 +19905,24 @@ export class Engine {
         }
 
         try {
-            this.activeAudioNodes.add(sound);
+            const meta = sound.userData.__EDGEAudioMeta;
+            if (
+                loopEndRequest &&
+                this._getLoopEndAudioRequests().get(loopEndRequestKey) !== loopEndRequest
+            ) {
+                this._disposeManagedSound(sound);
+                return finishLoopEndRequest(null);
+            }
+            if (meta.disposed === true || !this.activeAudioNodes.has(sound)) {
+                return finishLoopEndRequest(null);
+            }
             sound.play();
-            return sound;
+            meta.starting = false;
+            return finishLoopEndRequest(sound);
         } catch (error) {
             console.error('[Audio] Failed to play sound:', rawPath, error);
             this._disposeManagedSound(sound);
-            return null;
+            return finishLoopEndRequest(null);
         }
     }
     relativizePath(path) {

@@ -175,11 +175,7 @@ function update() {
 
   if (bullet) {
     bullet.setVelocity(0, 0, BULLET_SPEED, false);
-    logic.playSound('weapons/shot.wav', self, {
-      spatial: true,
-      volume: 0.9,
-      stopPrevious: false
-    });
+    logic.playSound('weapons/shot.wav', 'play', self, true, 0.9);
   }
 
   State.cooldown = FIRE_INTERVAL;
@@ -227,7 +223,7 @@ Attach this script to any runtime object that should react to messages.
 // MessageReceiver.js
 function onMessage(payload) {
   if (!payload || payload.message !== 'alarm') return;
-  logic.playSound('ui/alarm.wav', self, { spatial: false, volume: 0.8 });
+  logic.playSound('ui/alarm.wav', 'play', self, false, 0.8);
 }
 ```
 

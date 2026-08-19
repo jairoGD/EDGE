@@ -16,7 +16,7 @@ Parameters:
 - `Origin` (id: `origin`, type: `object`) - Optional sound source object. If empty, logic owner is used.
 - `Spatial` (id: `spatial`, type: `toggle`) (default: `true`)
 - `Volume` (id: `volume`, type: `float`) (default: `1`; min: `0`; max: `2`; step: `0.05`)
-- `Loop` (id: `loop`, type: `toggle`) (default: `false`)
+- `Mode` (id: `mode`, type: `select`) (default: `Play`; options: `Play`, `Loop`, `Loop End`) - `Play` is a one-shot, `Loop` restarts on every pulse, and `Loop End` keeps the current loop running across continuous pulses.
 - `Pitch` (id: `playbackRate`, type: `float`) (default: `1`; min: `0.1`; max: `4`; step: `0.05`)
 - `Ref Dist` (id: `refDistance`, type: `float`) (default: `2`; min: `0.01`; step: `0.01`)
 - `Max Dist` (id: `maxDistance`, type: `float`) (default: `30`; min: `0.01`; step: `0.1`)
@@ -24,7 +24,6 @@ Parameters:
 - `Cone In` (id: `coneInner`, type: `float`) (default: `360`; min: `0`; max: `360`; step: `1`)
 - `Cone Out` (id: `coneOuter`, type: `float`) (default: `0`; min: `0`; max: `360`; step: `1`)
 - `Cone Gain` (id: `coneOuterGain`, type: `float`) (default: `0`; min: `0`; max: `1`; step: `0.01`)
-- `Stop Prev` (id: `stopPrevious`, type: `toggle`) (default: `false`) - Stop previous sound with same path on the same origin before playing.
 - `Offset` (id: `offset`, type: `vec3`) (default: `{"x":0,"y":0,"z":0}`)
 
 ### `STOP SOUND` (`EDGE-stop-sound`)

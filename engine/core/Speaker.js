@@ -76,9 +76,8 @@ export class Speaker extends Empty {
             path: this.soundPath,
             origin: this.mesh,
             spatial: true,
-            stopPrevious: true,
+            mode: this.loop ? 'loop' : 'play',
             volume: this.volume,
-            loop: this.loop,
             playbackRate: this.playbackRate,
             refDistance: this.refDistance,
             maxDistance: this.maxDistance,
@@ -148,8 +147,7 @@ export class Speaker extends Empty {
 
         const previewOptions = {
             ...this._buildPlaybackOptions(),
-            loop: false,
-            stopPrevious: false
+            mode: 'play'
         };
 
         const request = activeEngine.playSound(previewOptions);

@@ -148,6 +148,7 @@ EdgeColor = Union[
 # Instant cuts the previous Replace action, ignores blend-in, and samples the new pose immediately.
 EdgeActionInterruptMode = Literal["Smooth", "Responsive", "Instant"]
 EdgeActionPlaybackMode = Literal["Replace", "Overlay", "Additive"]
+EdgeSoundPlaybackMode = Literal["play", "loop", "loop end"]
 EdgeKeyboardKey = Literal[
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
     "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
@@ -940,14 +941,6 @@ class EdgeSpawnPrefabOptions(TypedDict, total=False):
     name: str
 
 
-class EdgeSoundOptions(TypedDict, total=False):
-    volume: float
-    loop: bool
-    spatial: bool
-    pitch: float
-    ignoreMissing: bool
-
-
 class EdgeCharacterControllerOptions(TypedDict, total=False):
     input: str
     moveSpeed: float
@@ -1357,12 +1350,16 @@ class _LogicAPIInternal(Protocol):
     def getGlobalLogicState(self) -> str: ...
     def getValue(self, target: EdgeTargetRef, valueType: EdgeTransformValueType = ...) -> Any: ...
     def getColor(self, target: EdgeTargetRef, slotIndex: int = ...) -> Optional[EdgeColor]: ...
-    def playSound(self, soundPath: str, origin: Optional[Union[EdgeTargetRef, EdgeVector3]] = ..., options: Optional[EdgeSoundOptions] = ...) -> Any:
+    def playSound(self, soundPath: str, mode: EdgeSoundPlaybackMode = ..., origin: Optional[Union[EdgeTargetRef, EdgeVector3]] = ..., spatial: bool = ..., volume: float = ..., playbackRate: float = ..., refDistance: float = ..., maxDistance: float = ..., rolloffFactor: float = ..., distanceModel: Literal["linear", "inverse", "exponential"] = ..., coneInner: float = ..., coneOuter: float = ..., coneOuterGain: float = ..., offset: Optional[EdgeVector3] = ..., ignoreMissing: bool = ...) -> Any:
         """
         Play a sound from the project's ``sounds`` folder.
 
+        Arguments after ``soundPath`` are positional. ``play`` plays once, ``loop``
+        restarts on every call, and ``loop end`` keeps the current loop running
+        while applying the latest mutable arguments without restarting it.
+
         Example:
-            logic.playSound("voice/attack.mp3", None, {"spatial": False, "loop": True})
+            logic.playSound("ambience/wind.mp3", "loop end", None, False, 0.8)
         """
         ...
     def spawnPrefab(self, prefabPath: str, options: Optional[EdgeSpawnPrefabOptions] = ...) -> Any:
@@ -1567,7 +1564,7 @@ class LogicAPI(Protocol):
     def getLogicState(self, target: EdgeTargetRef, logicPath: str = ...) -> str: ...
     def setGlobalLogicState(self, stateName: str) -> bool: ...
     def getGlobalLogicState(self) -> str: ...
-    def playSound(self, soundPath: str, origin: Optional[Union[EdgeTargetRef, EdgeVector3]] = ..., options: Optional[EdgeSoundOptions] = ...) -> Any: ...
+    def playSound(self, soundPath: str, mode: EdgeSoundPlaybackMode = ..., origin: Optional[Union[EdgeTargetRef, EdgeVector3]] = ..., spatial: bool = ..., volume: float = ..., playbackRate: float = ..., refDistance: float = ..., maxDistance: float = ..., rolloffFactor: float = ..., distanceModel: Literal["linear", "inverse", "exponential"] = ..., coneInner: float = ..., coneOuter: float = ..., coneOuterGain: float = ..., offset: Optional[EdgeVector3] = ..., ignoreMissing: bool = ...) -> Any: ...
     def spawnPrefab(self, prefabPath: str, options: Optional[EdgeSpawnPrefabOptions] = ...) -> Any: ...
     def saveGame(self, fileName: str, slot: int = ...) -> Any: ...
     def loadGame(self, fileName: str, slot: int = ...) -> Any: ...

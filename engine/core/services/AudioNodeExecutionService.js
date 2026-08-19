@@ -31,7 +31,7 @@ export class AudioNodeExecutionService {
                 const originInput = runtime.resolveData(node, 'origin');
                 const spatial = runtime.resolveData(node, 'spatial');
                 const volume = runtime.resolveData(node, 'volume');
-                const loop = runtime.resolveData(node, 'loop');
+                const mode = runtime.resolveData(node, 'mode');
                 const playbackRate = runtime.resolveData(node, 'playbackRate');
                 const refDistance = runtime.resolveData(node, 'refDistance');
                 const maxDistance = runtime.resolveData(node, 'maxDistance');
@@ -39,29 +39,30 @@ export class AudioNodeExecutionService {
                 const coneInner = runtime.resolveData(node, 'coneInner');
                 const coneOuter = runtime.resolveData(node, 'coneOuter');
                 const coneOuterGain = runtime.resolveData(node, 'coneOuterGain');
-                const stopPrevious = runtime.resolveData(node, 'stopPrevious');
                 const offset = runtime.resolveData(node, 'offset');
                 const origin = runtime.resolveTargetFromInput(node, 'origin', originInput, true);
                 const logicApi = this.engine && this.engine.logic ? this.engine.logic : null;
                 if (logicApi && typeof logicApi.playSound === 'function') {
-                    logicApi.playSound(soundPath, origin, {
-                        spatial: !!spatial,
-                        volume: Number(volume),
-                        loop: !!loop,
-                        playbackRate: Number(playbackRate),
-                        refDistance: Number(refDistance),
-                        maxDistance: Number(maxDistance),
-                        rolloffFactor: Number(rolloffFactor),
-                        coneInner: Number(coneInner),
-                        coneOuter: Number(coneOuter),
-                        coneOuterGain: Number(coneOuterGain),
-                        stopPrevious: !!stopPrevious,
-                        offset: {
+                    logicApi.playSound(
+                        soundPath,
+                        mode,
+                        origin,
+                        !!spatial,
+                        Number(volume),
+                        Number(playbackRate),
+                        Number(refDistance),
+                        Number(maxDistance),
+                        Number(rolloffFactor),
+                        'inverse',
+                        Number(coneInner),
+                        Number(coneOuter),
+                        Number(coneOuterGain),
+                        {
                             x: Number(offset && offset.x),
                             y: Number(offset && offset.y),
                             z: Number(offset && offset.z)
                         }
-                    });
+                    );
                 } else {
                     this._emitUnavailableApi(runtime, node, 'logic.playSound');
                 }

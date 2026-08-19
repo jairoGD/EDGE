@@ -21,7 +21,23 @@ export class AudioAPI {
         return null;
     }
 
-    _play(soundPath, origin = null, options = {}) {
+    _play(
+        soundPath,
+        mode = 'play',
+        origin = null,
+        spatial = true,
+        volume = 1.0,
+        playbackRate = 1.0,
+        refDistance = 2.0,
+        maxDistance = 30.0,
+        rolloffFactor = 1.0,
+        distanceModel = 'inverse',
+        coneInner = 360.0,
+        coneOuter = 360.0,
+        coneOuterGain = 0.0,
+        offset = null,
+        ignoreMissing = false
+    ) {
         const engine = this.engine;
         if (!engine || typeof engine.playSound !== 'function') return null;
 
@@ -32,7 +48,19 @@ export class AudioAPI {
         return engine.playSound({
             path,
             origin: resolvedOrigin,
-            ...(options && typeof options === 'object' ? options : {})
+            mode,
+            spatial,
+            volume,
+            playbackRate,
+            refDistance,
+            maxDistance,
+            rolloffFactor,
+            distanceModel,
+            coneInner,
+            coneOuter,
+            coneOuterGain,
+            offset,
+            ignoreMissing
         });
     }
 

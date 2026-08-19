@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ObjectAPI } from './ObjectAPI.js?v=17';
-import { AudioAPI } from './AudioAPI.js?v=2';
+import { AudioAPI } from './AudioAPI.js?v=3';
 import { CameraAPI } from './CameraAPI.js?v=6';
 import { SystemAPI } from './SystemAPI.js?v=3';
 import { CharacterAPI } from './CharacterAPI.js?v=10';
@@ -85,8 +85,93 @@ export class LogicAPI {
         };
     }
 
-    playSound(soundPath, origin = null, options = {}) {
-        return this.Audio._play(soundPath, origin, options);
+    playSound(
+        soundPath,
+        mode = 'play',
+        origin = null,
+        spatial = true,
+        volume = 1.0,
+        playbackRate = 1.0,
+        refDistance = 2.0,
+        maxDistance = 30.0,
+        rolloffFactor = 1.0,
+        distanceModel = 'inverse',
+        coneInner = 360.0,
+        coneOuter = 360.0,
+        coneOuterGain = 0.0,
+        offset = null,
+        ignoreMissing = false
+    ) {
+        const defaults = [
+            'play', null, true, 1.0, 1.0, 2.0, 30.0, 1.0,
+            'inverse', 360.0, 360.0, 0.0, null, false
+        ];
+        const names = [
+            'mode', 'origin', 'spatial', 'volume', 'playbackRate', 'refDistance',
+            'maxDistance', 'rolloffFactor', 'distanceModel', 'coneInner', 'coneOuter',
+            'coneOuterGain', 'offset', 'ignoreMissing'
+        ];
+        const supplied = Array.from(arguments).slice(1);
+        const lastArgument = supplied.length > 0 ? supplied[supplied.length - 1] : null;
+        const pythonKeywords = (
+            lastArgument &&
+            typeof lastArgument === 'object' &&
+            Object.prototype.hasOwnProperty.call(lastArgument, '__kwargtrans__')
+        ) ? supplied.pop() : null;
+        const values = defaults.slice();
+        for (let index = 0; index < supplied.length && index < values.length; index++) {
+            if (supplied[index] !== undefined) values[index] = supplied[index];
+        }
+        if (pythonKeywords) {
+            for (let index = 0; index < names.length; index++) {
+                const name = names[index];
+                if (Object.prototype.hasOwnProperty.call(pythonKeywords, name)) {
+                    values[index] = pythonKeywords[name];
+                }
+            }
+        }
+
+        [
+            mode, origin, spatial, volume, playbackRate, refDistance, maxDistance,
+            rolloffFactor, distanceModel, coneInner, coneOuter, coneOuterGain,
+            offset, ignoreMissing
+        ] = values;
+
+        const isPlaybackMode = (value) => {
+            const token = String(value == null ? '' : value)
+                .trim()
+                .toLowerCase()
+                .replace(/[_-]+/g, ' ')
+                .replace(/\s+/g, ' ');
+            return token === 'play' || token === 'loop' || token === 'loop end' || token === 'loopend';
+        };
+        if (!isPlaybackMode(mode) && isPlaybackMode(origin)) {
+            const previousOrigin = mode;
+            mode = origin;
+            origin = previousOrigin;
+        } else if (!pythonKeywords && !isPlaybackMode(mode) && typeof origin === 'boolean') {
+            // Accept the former positional form: playSound(path, origin, spatial).
+            spatial = origin;
+            origin = mode;
+            mode = 'play';
+        }
+        return this.Audio._play(
+            soundPath,
+            mode,
+            origin,
+            spatial,
+            volume,
+            playbackRate,
+            refDistance,
+            maxDistance,
+            rolloffFactor,
+            distanceModel,
+            coneInner,
+            coneOuter,
+            coneOuterGain,
+            offset,
+            ignoreMissing
+        );
     }
 
     spawnPrefab(prefabPath, options = {}) {

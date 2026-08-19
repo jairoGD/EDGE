@@ -3025,7 +3025,7 @@ export class LogicRunner {
                     const origin = getVal('origin');
                     const spatial = getVal('spatial');
                     const volume = getVal('volume');
-                    const loop = getVal('loop');
+                    const mode = getVal('mode');
                     const playbackRate = getVal('playbackRate');
                     const refDistance = getVal('refDistance');
                     const maxDistance = getVal('maxDistance');
@@ -3033,7 +3033,6 @@ export class LogicRunner {
                     const coneInner = getVal('coneInner');
                     const coneOuter = getVal('coneOuter');
                     const coneOuterGain = getVal('coneOuterGain');
-                    const stopPrevious = getVal('stopPrevious');
                     const offsetX = getVal('offset', 'x');
                     const offsetY = getVal('offset', 'y');
                     const offsetZ = getVal('offset', 'z');
@@ -3044,24 +3043,26 @@ export class LogicRunner {
     const soundPathText = soundPathValue == null ? '' : String(soundPathValue).trim();
     if (soundPathText) {
         const originTarget = __resolveTarget(${origin}, ${allowSelfFallback});
-        logic.playSound(soundPathText, originTarget, {
-            spatial: !!${spatial},
-            volume: parseFloat(${volume}),
-            loop: !!${loop},
-            playbackRate: parseFloat(${playbackRate}),
-            refDistance: parseFloat(${refDistance}),
-            maxDistance: parseFloat(${maxDistance}),
-            rolloffFactor: parseFloat(${rolloffFactor}),
-            coneInner: parseFloat(${coneInner}),
-            coneOuter: parseFloat(${coneOuter}),
-            coneOuterGain: parseFloat(${coneOuterGain}),
-            stopPrevious: !!${stopPrevious},
-            offset: {
+        logic.playSound(
+            soundPathText,
+            ${mode},
+            originTarget,
+            !!${spatial},
+            parseFloat(${volume}),
+            parseFloat(${playbackRate}),
+            parseFloat(${refDistance}),
+            parseFloat(${maxDistance}),
+            parseFloat(${rolloffFactor}),
+            'inverse',
+            parseFloat(${coneInner}),
+            parseFloat(${coneOuter}),
+            parseFloat(${coneOuterGain}),
+            {
                 x: parseFloat(${offsetX}) || 0,
                 y: parseFloat(${offsetY}) || 0,
                 z: parseFloat(${offsetZ}) || 0
             }
-        });
+        );
     }
 }
 `;

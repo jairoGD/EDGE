@@ -11,6 +11,9 @@ type EdgeActionInterruptMode = 'Smooth' | 'Responsive' | 'Instant';
 /** Animation layer policy: `Replace`, `Overlay`, or `Additive`. */
 type EdgeActionPlaybackMode = 'Replace' | 'Overlay' | 'Additive';
 
+/** Sound pulse behavior accepted by `logic.playSound()`. */
+type EdgeSoundPlaybackMode = 'play' | 'loop' | 'loop end';
+
 /** Common case-insensitive names accepted by the raw keyboard helpers. Custom `KeyboardEvent.key` values are also accepted. */
 type EdgeKeyboardKey =
   | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M'
@@ -633,10 +636,29 @@ interface LogicAPIInternal {
   /**
    * Plays a sound from the project's `sounds` folder.
    * Do not include `sounds/` in the recommended asset path.
+   * Arguments after soundPath are positional. `play` plays once, `loop` restarts
+   * on every call, and `loop end` keeps the current loop running while applying
+   * the latest mutable arguments without restarting it.
    * @example
-   * logic.playSound('voice/attack.mp3', null, { spatial: false, loop: true });
+   * logic.playSound('ambience/wind.mp3', 'loop end', null, false, 0.8);
    */
-  playSound(soundPath: string, origin?: EdgeTargetRef | EdgeVector3 | null, options?: EdgeSoundOptions): any;
+  playSound(
+    soundPath: string,
+    mode?: EdgeSoundPlaybackMode,
+    origin?: EdgeTargetRef | EdgeVector3 | null,
+    spatial?: boolean,
+    volume?: number,
+    playbackRate?: number,
+    refDistance?: number,
+    maxDistance?: number,
+    rolloffFactor?: number,
+    distanceModel?: 'linear' | 'inverse' | 'exponential',
+    coneInner?: number,
+    coneOuter?: number,
+    coneOuterGain?: number,
+    offset?: EdgeVector3 | null,
+    ignoreMissing?: boolean
+  ): any;
 
   /**
    * Spawns a prefab from the project.
@@ -1857,16 +1879,6 @@ interface EdgeSpawnPrefabOptions {
   scale?: Partial<EdgeVector3>;
   parent?: EdgeTargetRef | null;
   name?: string;
-  [key: string]: any;
-}
-
-interface EdgeSoundOptions {
-  volume?: number;
-  loop?: boolean;
-  spatial?: boolean;
-  pitch?: number;
-  /** Silently returns null when the generated sound path does not exist. */
-  ignoreMissing?: boolean;
   [key: string]: any;
 }
 

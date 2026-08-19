@@ -7,23 +7,20 @@ This page documents runtime audio playback and control in `logic`.
 ```js
 function start() {
   // Simple non-spatial UI sound
-  logic.playSound('ui/click.wav', null, { spatial: false, volume: 0.8 });
+  logic.playSound('ui/click.wav', 'play', null, false, 0.8);
 }
 ```
 
 ```python
 def start():
-    logic.playSound("voice/fellatio1.mp3", None, {
-        "spatial": False,
-        "loop": True
-    })
+    logic.playSound("ambience/wind.mp3", "loop end", None, False, 0.8)
 ```
 
 Sound paths are relative to the project's `sounds` folder. For example, the
-asset `sounds/voice/fellatio1.mp3` is played with:
+asset `sounds/ambience/wind.mp3` is played with:
 
 ```js
-logic.playSound('voice/fellatio1.mp3');
+logic.playSound('ambience/wind.mp3');
 ```
 
 ## API Surface
@@ -36,15 +33,16 @@ You can use audio through:
 
 ## 1. Play Sound
 
-### `logic.playSound(soundPath, origin = null, options = {})`
+### `logic.playSound(soundPath, mode, origin, spatial, volume, ...)`
 
 Plays a sound and returns a sound handle when successful.
 
 Parameters:
 
-- `soundPath`: path relative to the project's `sounds` folder, such as `voice/fellatio1.mp3`.
+- `soundPath`: path relative to the project's `sounds` folder, such as `ambience/wind.mp3`.
+- `mode`: `play`, `loop`, or `loop end`.
 - `origin`: optional object reference (GameObject, mesh, object name, or UUID).
-- `options`: playback/spatial options.
+- All remaining settings are positional arguments; no options object is used.
 
 Return:
 
@@ -77,27 +75,64 @@ Return:
 
 Stops all managed runtime sounds.
 
-## 3. Playback Options (`play`)
+## 3. Playback Modes
 
-Main options:
+Set the second argument, `mode`, to control what a new execution pulse does:
 
-- `spatial` (`true` by default): positional 3D audio.
-- `volume` (`1.0` default): minimum `0`.
-- `loop` (`false` default): loop playback.
-- `playbackRate` (`1.0` default): minimum `0.01`.
-- `stopPrevious` (`false` default): stop previous same sound on same origin before playing.
-- `ignoreMissing` (`false` default): silently returns `null` when a dynamically generated sound path does not exist.
+| Mode | First pulse | Later pulse while playing | Continuous calls from `update()` |
+| --- | --- | --- | --- |
+| `play` | Plays the sound once to the end | Starts another one-shot | Starts a new one-shot on every call |
+| `loop` | Starts a loop | Restarts the loop from the beginning | Restarts on every call |
+| `loop end` | Starts a loop | Keeps the current loop running | Safe: reuses the current loop without restarting |
 
-Spatial-only options (`spatial: true`):
+The default is `play`. Mode names are case-insensitive, so the visual node's
+`Play`, `Loop`, and `Loop End` values have the same behavior.
 
-- `refDistance` (default `2.0`)
-- `maxDistance` (default `30.0`)
-- `rolloffFactor` (default `1.0`)
-- `distanceModel`: `linear`, `inverse` (default), or `exponential`
-- `coneInner` (`0..360`, default `360`)
-- `coneOuter` (`0..360`, default `360`)
-- `coneOuterGain` (`0..1`, default `0`)
-- `offset`: local sound offset from origin `{ x, y, z }`
+Use `loop end` for a loop triggered by code that can run every frame:
+
+```js
+function update() {
+  logic.playSound('ambience/rain.wav', 'loop end', self, true, 0.6);
+}
+```
+
+Calls using `loop end` reuse a managed loop with the same sound path, origin,
+and spatial mode. Every call also reapplies the latest mutable arguments without
+restarting the audio: `volume`, `playbackRate`, distance settings, directional
+cone, and `offset`. This makes expressions backed by variables safe inside
+`update()`:
+
+```py
+def update():
+    logic.playSound(
+        "BGM.mp3", "loop end", None, False,
+        volume=logic.globalvar["musicVolume"]
+    )
+```
+
+The sound path, origin, and spatial mode identify which managed loop is reused;
+changing one of those selects a different loop. Stop the current loop with
+`logic.Audio.stop(...)` when leaving the state.
+
+## 4. Positional Arguments
+
+Arguments, in order:
+
+1. `soundPath`
+2. `mode` (default `play`): `play`, `loop`, or `loop end`
+3. `origin` (default `null`)
+4. `spatial` (default `true`)
+5. `volume` (default `1.0`)
+6. `playbackRate` (default `1.0`)
+7. `refDistance` (default `2.0`)
+8. `maxDistance` (default `30.0`)
+9. `rolloffFactor` (default `1.0`)
+10. `distanceModel` (default `inverse`): `linear`, `inverse`, or `exponential`
+11. `coneInner` (default `360`)
+12. `coneOuter` (default `360`)
+13. `coneOuterGain` (default `0`)
+14. `offset` (default `null`): local `{ x, y, z }` offset
+15. `ignoreMissing` (default `false`)
 
 Notes:
 
@@ -105,38 +140,27 @@ Notes:
 - Non-loop sounds are auto-disposed when they end.
 - Do not include the leading `sounds/` in normal code. It is accepted for convenience and normalized without duplication.
 
-## 4. Common Examples
+## 5. Common Examples
 
 ### UI click (2D sound)
 
 ```js
-logic.playSound('ui/click.wav', null, {
-  spatial: false,
-  volume: 0.7
-});
+logic.playSound('ui/click.wav', 'play', null, false, 0.7);
 ```
 
 ### Weapon shot from player (3D positional)
 
 ```js
-logic.playSound('weapons/shot.wav', 'Player', {
-  spatial: true,
-  volume: 1.0,
-  maxDistance: 45,
-  refDistance: 2.5,
-  rolloffFactor: 1.2
-});
+logic.playSound(
+  'weapons/shot.wav', 'play', 'Player', true, 1.0,
+  1.0, 2.5, 45, 1.2
+);
 ```
 
-### Looping engine sound, replacing previous loop
+### Looping engine sound that restarts on a new pulse
 
 ```js
-logic.playSound('vehicles/engine_loop.wav', 'Car', {
-  spatial: true,
-  loop: true,
-  stopPrevious: true,
-  volume: 0.9
-});
+logic.playSound('vehicles/engine_loop.wav', 'loop', 'Car', true, 0.9);
 ```
 
 ### Stop all footstep sounds from one actor
@@ -154,11 +178,12 @@ logic.Audio.stop({
 logic.Audio.stopAll();
 ```
 
-## 5. Practical Tips
+## 6. Practical Tips
 
-- Use `spatial: false` for UI and menu sounds.
-- Use `stopPrevious: true` for rapid one-shot sounds that should not stack.
-- For ambient loops, keep `loop: true` and stop explicitly on state exit.
+- Pass `false` as the fourth argument for UI and menu sounds.
+- Use `loop` when a new event should restart the current loop.
+- Use `loop end` for ambient sounds or calls made from `update()`, then stop explicitly on state exit.
+- In `loop end`, changing a mutable argument updates the existing sound without restarting it.
 - Keep volume conservative when many sounds can play at once.
 
 ## See Also

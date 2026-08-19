@@ -11,8 +11,8 @@ test('JavaScript and Python scripting stubs use safe playSound examples', async 
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8')
     ]);
 
-    assert.match(javascriptStub, /logic\.playSound\('voice\/attack\.mp3'/);
-    assert.match(pythonStub, /logic\.playSound\("voice\/attack\.mp3"/);
+    assert.match(javascriptStub, /logic\.playSound\('ambience\/wind\.mp3'/);
+    assert.match(pythonStub, /logic\.playSound\("ambience\/wind\.mp3"/);
     assert.doesNotMatch(javascriptStub, /fellatio1\.mp3/);
     assert.doesNotMatch(pythonStub, /fellatio1\.mp3/);
 });

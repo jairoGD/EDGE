@@ -556,7 +556,7 @@ export class NodeRegistry {
                     { id: 'origin', label: 'Origin', type: 'object', description: 'Optional sound source object. If empty, logic owner is used.' },
                     { id: 'spatial', label: 'Spatial', type: 'toggle', inline: true, defaultValue: true },
                     { id: 'volume', label: 'Volume', type: 'float', inline: true, defaultValue: 1.0, min: 0, max: 2, step: 0.05 },
-                    { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Play', 'Loop', 'Loop End'], defaultValue: 'Play', description: 'Play: one shot. Loop: restart on each pulse. Loop End: keep the current loop running across continuous pulses.' },
                     { id: 'playbackRate', label: 'Pitch', type: 'float', inline: true, defaultValue: 1.0, min: 0.1, max: 4, step: 0.05 },
                     { id: 'refDistance', label: 'Ref Dist', type: 'float', inline: true, defaultValue: 2.0, min: 0.01, step: 0.01 },
                     { id: 'maxDistance', label: 'Max Dist', type: 'float', inline: true, defaultValue: 30.0, min: 0.01, step: 0.1 },
@@ -564,7 +564,6 @@ export class NodeRegistry {
                     { id: 'coneInner', label: 'Cone In', type: 'float', inline: true, defaultValue: 360.0, min: 0, max: 360, step: 1 },
                     { id: 'coneOuter', label: 'Cone Out', type: 'float', inline: true, defaultValue: 0.0, min: 0, max: 360, step: 1 },
                     { id: 'coneOuterGain', label: 'Cone Gain', type: 'float', inline: true, defaultValue: 0.0, min: 0, max: 1, step: 0.01 },
-                    { id: 'stopPrevious', label: 'Stop Prev', type: 'toggle', inline: true, defaultValue: false, description: 'Stop previous sound with same path on the same origin before playing.' },
                     { id: 'offset', label: 'Offset', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } }
                 ],
                 outputs: [
