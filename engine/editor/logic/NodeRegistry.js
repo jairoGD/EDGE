@@ -368,7 +368,7 @@ export class NodeRegistry {
                 category: 'Transform',
                 color: DEFAULT_LOGIC_NODE_BLUE,
                 width: 250,
-                description: 'Outputs a looping or one-shot animated float sampled from an editable multi-key animation curve over time.',
+                description: 'Outputs a looping or one-shot animated float sampled from an editable multi-key animation curve over time. Built-in presets can be loaded and edited.',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     {
@@ -1739,14 +1739,22 @@ export class NodeRegistry {
                 title: 'RECEIVE MESSAGE',
                 category: 'Events',
                 color: '#9b59b6',
+                description: 'Receives a named message. The filter accepts any data type and converts it to text automatically; leave it empty to receive every message.',
                 inputs: [
-                    { id: 'messageName', label: 'Message', type: 'string', inline: true, placeholder: 'Leave empty for any' }
+                    {
+                        id: 'messageFilter',
+                        label: 'Message',
+                        type: 'any',
+                        inline: true,
+                        placeholder: 'Leave empty for any',
+                        description: 'Message filter. Accepts any value and converts it to text automatically.'
+                    }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
                     { id: 'content', label: 'Content', type: 'any' },
                     { id: 'sender', label: 'Sender', type: 'object' },
-                    { id: 'messageName', label: 'Message', type: 'string' }
+                    { id: 'messageName', label: 'Message', type: 'string', description: 'Name of the received message, converted to text.' }
                 ]
             },
             'EDGE-on-variable-changed': {

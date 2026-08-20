@@ -5,6 +5,22 @@ const { test } = require('./harness.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+function createVariableChangedLogic(variableName = 'inventoryItems') {
+    return {
+        globalState: {
+            id: '__global_main__',
+            name: 'Main',
+            nodes: [{
+                id: 'variable_changed',
+                type: 'EDGE-on-variable-changed',
+                data: { scope: 'Global', varName: variableName }
+            }],
+            links: []
+        },
+        states: []
+    };
+}
+
 async function loadLogicRunnerWithStubbedServices() {
     const absolutePath = path.join(REPO_ROOT, 'engine/core/LogicRunner.js');
 const source = await fs.readFile(absolutePath, 'utf8');
@@ -32,7 +48,7 @@ class Transform2DNodeExecutionService { constructor() {} }
 class SpawnStateNodeExecutionService { constructor() {} }
 class RaycastNodeExecutionService { constructor() {} }
 `;
-    const testSource = `${stubs}\n${source.replace(/^import[^\n]*\n/gm, '')}`;
+    const testSource = `${stubs}\n${source.replace(/^import[\s\S]*?;\r?\n/gm, '')}`;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(testSource)}`);
 }
 
@@ -211,7 +227,7 @@ test('LogicRunner emits on-variable-changed when a global variable changes', asy
         globalLogicHost,
         globalLogicRuntime: {
             enabled: true,
-            instance: { _json: { states: [] } }
+            instance: { _json: createVariableChangedLogic() }
         },
         gameObjects: [],
         _getCurrentGlobalLogicVariables() {
@@ -222,6 +238,20 @@ test('LogicRunner emits on-variable-changed when a global variable changes', asy
     runner.execute = (host, json, eventType, context) => {
         calls.push({ host, json, eventType, context });
     };
+    const listenerIndex = runner._ensureIndex(runner.engine.globalLogicRuntime.instance._json);
+    assert.deepEqual(Array.from(listenerIndex.states.entries()).map(([stateId, index]) => [
+        stateId,
+        Array.from(index.entryNodesByEvent.keys())
+    ]), [
+        ['__global_main__', ['on-variable-changed']],
+        ['default', []]
+    ]);
+    assert.equal(runner._logicCanReceiveVariableChange(
+        globalLogicHost,
+        runner.engine.globalLogicRuntime,
+        runner.engine.globalLogicRuntime.instance._json,
+        { scope: 'global', varName: 'inventoryItems' }
+    ), true);
 
     const changed = runner._setGlobalVariableValue('inventoryItems', [{ id: 'potion', qty: 1 }], 'Assign');
 
@@ -242,7 +272,7 @@ test('LogicRunner emits on-variable-changed when a missing global array gets its
         globalLogicHost: { name: 'Global Logic' },
         globalLogicRuntime: {
             enabled: true,
-            instance: { _json: { states: [] } }
+            instance: { _json: createVariableChangedLogic() }
         },
         gameObjects: [],
         _getCurrentGlobalLogicVariables() {
@@ -276,7 +306,7 @@ test('LogicRunner emits on-variable-changed for nested array dictionary mutation
         globalLogicHost: { name: 'Global Logic' },
         globalLogicRuntime: {
             enabled: true,
-            instance: { _json: { states: [] } }
+            instance: { _json: createVariableChangedLogic() }
         },
         gameObjects: [],
         _getCurrentGlobalLogicVariables() {
@@ -315,7 +345,7 @@ test('LogicRunner keeps widget context when variable change events reach widget 
     const widget = { id: 'slot_0', name: 'Slot 1', logicName: 'slot_apple' };
     const widgetScript = {
         enabled: true,
-        instance: { _json: { states: [] } },
+        instance: { _json: createVariableChangedLogic() },
         state: {}
     };
     const widgetLogicRuntimeByKey = new Map([
@@ -356,4 +386,43 @@ test('LogicRunner keeps widget context when variable change events reach widget 
     assert.equal(calls[0].context.widgetId, 'slot_0');
     assert.equal(calls[0].context.widgetRef, widget);
     assert.equal(calls[0].context.variableChange.varName, 'inventoryItems');
+});
+
+test('LogicRunner skips unrelated variable listeners and builds widget context lazily', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const globalVars = [
+        { name: 'eyePose', type: 'Float', value: 0, saveEnabled: false, debugEnabled: false }
+    ];
+    let widgetContextBuilds = 0;
+    const unrelatedScript = {
+        enabled: true,
+        instance: { _json: createVariableChangedLogic('totalScore') },
+        state: {}
+    };
+    const pythonScript = {
+        enabled: true,
+        instance: { update() {} },
+        state: {}
+    };
+    const runner = new LogicRunner({
+        widgetLogicRuntimeByKey: new Map([
+            ['main:score', { host: { name: 'Score' }, script: unrelatedScript }],
+            ['main:button', { host: { name: 'Button' }, script: pythonScript }]
+        ]),
+        _buildWidgetLogicExecutionContext() {
+            widgetContextBuilds += 1;
+            return {};
+        },
+        gameObjects: [],
+        _getCurrentGlobalLogicVariables() {
+            return globalVars;
+        }
+    });
+    const calls = [];
+    runner.execute = (...args) => calls.push(args);
+
+    runner._setGlobalVariableValue('eyePose', 0.5, 'Assign');
+
+    assert.equal(calls.length, 0);
+    assert.equal(widgetContextBuilds, 0);
 });

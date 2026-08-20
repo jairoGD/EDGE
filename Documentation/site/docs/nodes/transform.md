@@ -2,9 +2,44 @@
 
 This page covers movement and character control nodes (Transform and Character).
 
-Total on this page: **15** nodes.
+Total on this page: **16** nodes.
 
 ## Transform
+
+### `ANIMATION CURVE` (`EDGE-animation-curve`)
+
+Outputs a normalized float sampled from an editable multi-key curve. Use the
+`Preset` dropdown above the graph to replace the current keys with a ready-made
+curve; after loading it, every key and tangent remains editable.
+
+Available presets:
+
+- `Linear`: constant-rate interpolation.
+- `Ease In (CSS)`: slow start using the standard `cubic-bezier(0.42, 0, 1, 1)`.
+- `Ease Out (CSS)`: fast start and slow finish using `cubic-bezier(0, 0, 0.58, 1)`.
+- `Ease In Out (CSS)`: slow at both ends using `cubic-bezier(0.42, 0, 0.58, 1)`.
+- `Smooth Rise & Fall (Sine)`: smooth `0 → 1 → 0` sine cycle.
+- `Bounce Out (W3C)`: progressively smaller bounces that settle at `1`.
+- `Squash & Stretch`: neutral, squash, stretch, and settle curve.
+- `Anticipation & Follow-through`: pulls back before the main motion, then settles.
+- `Recoil / Kick`: fast impact followed by diminishing recoil.
+
+The curve output is always clamped to `0–1`. It is not tied to any particular
+property or object type; connect or map the value however the animation needs.
+
+Parameters:
+
+- Editable graph: click empty space to add a key, drag keys to change time/value, and drag tangent handles to reshape interpolation.
+- `Time (s)`: animation duration.
+- `Mode`: `Play`, `Play Stop`, `Play End`, `Loop`, or `Loop End`.
+
+Outputs:
+
+- `Out`: emits while the curve is running.
+- `Value`: sampled normalized value.
+- `Finished`: reports completion or loop wrap according to the selected mode.
+
+The CSS Bézier values and bounce points follow the [W3C CSS Easing Functions specification](https://www.w3.org/TR/css-easing-2/). The game-oriented names follow established tween terminology and animation principles documented by [Godot](https://docs.godotengine.org/en/stable/classes/class_tween.html) and [Walt Disney Animation Studios](https://www.disneyanimation.com/process/animation/).
 
 ### `APPLY FORCE` (`EDGE-add-force`)
 

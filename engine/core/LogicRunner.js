@@ -5,7 +5,7 @@ import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=19';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=11';
-import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=5';
+import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=6';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=5';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=4';
@@ -885,10 +885,14 @@ export class LogicRunner {
         }
 
         const recipients = [];
-        const addRecipient = (host, script, extraContext = null) => {
+        const addRecipient = (host, script, extraContextFactory = null) => {
             if (!host || !script || !script.enabled || !script.instance) return;
             const json = script.instance._json || script.instance;
             if (!json || !Array.isArray(json.states)) return;
+            if (!this._logicCanReceiveVariableChange(host, script, json, change)) return;
+            const extraContext = typeof extraContextFactory === 'function'
+                ? extraContextFactory()
+                : extraContextFactory;
             recipients.push({ host, script, json, extraContext });
         };
 
@@ -902,17 +906,18 @@ export class LogicRunner {
         if (this.engine?.widgetLogicRuntimeByKey && this.engine.widgetLogicRuntimeByKey.size > 0) {
             this.engine.widgetLogicRuntimeByKey.forEach((entry) => {
                 if (!entry?.host || !entry?.script) return;
-                const widgetContext = (this.engine && typeof this.engine._buildWidgetLogicExecutionContext === 'function')
-                    ? this.engine._buildWidgetLogicExecutionContext(entry)
-                    : {
-                        widgetRef: entry.widget || entry.widgetId || '',
-                        widget: entry.widget || entry.widgetId || '',
-                        interfaceId: String(entry.interfaceId || '').trim(),
-                        widgetId: String(entry.widgetId || '').trim(),
-                        widgetLogicName: String(entry.widget && entry.widget.logicName || '').trim(),
-                        widgetName: String(entry.widget && entry.widget.name || '').trim()
-                    };
-                addRecipient(entry.host, entry.script, widgetContext);
+                addRecipient(entry.host, entry.script, () => (
+                    (this.engine && typeof this.engine._buildWidgetLogicExecutionContext === 'function')
+                        ? this.engine._buildWidgetLogicExecutionContext(entry)
+                        : {
+                            widgetRef: entry.widget || entry.widgetId || '',
+                            widget: entry.widget || entry.widgetId || '',
+                            interfaceId: String(entry.interfaceId || '').trim(),
+                            widgetId: String(entry.widgetId || '').trim(),
+                            widgetLogicName: String(entry.widget && entry.widget.logicName || '').trim(),
+                            widgetName: String(entry.widget && entry.widget.name || '').trim()
+                        }
+                ));
             });
         }
 
@@ -927,6 +932,45 @@ export class LogicRunner {
             });
         } finally {
             this._variableChangeDispatchDepth = Math.max(0, this._variableChangeDispatchDepth - 1);
+        }
+        return true;
+    }
+
+    _logicCanReceiveVariableChange(host, script, logicData, change) {
+        const mainIndex = this._ensureIndex(logicData);
+        let activeStateId = script?.state?.activeStateId || null;
+        if (!activeStateId && host?._logicStates instanceof Map) {
+            activeStateId = host._logicStates.get(logicData) || null;
+        }
+        if (!activeStateId) {
+            activeStateId = logicData.startupStateId || (logicData.states[0] ? logicData.states[0].id : null);
+        }
+
+        const stateIds = [GLOBAL_STATE_ID];
+        if (activeStateId && activeStateId !== GLOBAL_STATE_ID) stateIds.push(activeStateId);
+        return stateIds.some((stateId) => {
+            const index = mainIndex.states.get(stateId);
+            const nodes = index?.entryNodesByEvent?.get('on-variable-changed') || [];
+            return nodes.some((node) => this._variableChangeNodeCouldMatch(node, index, change));
+        });
+    }
+
+    _variableChangeNodeCouldMatch(node, index, change) {
+        const inputLinks = index?.linksByTarget?.get(node?.id) || null;
+        const isLinked = (portId) => !!(inputLinks && inputLinks.get(portId));
+        const data = node?.data || {};
+        const changeScope = String(change?.scope || 'object').trim().toLowerCase();
+
+        if (!isLinked('scope')) {
+            const expectedScope = String(data.scope || 'Object').trim().toLowerCase();
+            if (expectedScope === 'global' && changeScope !== 'global') return false;
+            if (expectedScope !== 'global' && changeScope === 'global') return false;
+        }
+
+        if (!isLinked('varName')) {
+            const expectedName = String(data.varName || '').trim();
+            const changeName = String(change?.varName || '').trim();
+            if (expectedName && expectedName !== changeName) return false;
         }
         return true;
     }
@@ -2337,7 +2381,7 @@ export class LogicRunner {
             nodes.forEach(n => {
                 nodeMap.set(n.id, n);
                 if (n.type && n.type.startsWith('EDGE-')) {
-                    const event = n.type.substring(6); // 'update', 'start', etc.
+                    const event = n.type.slice('EDGE-'.length); // 'update', 'start', etc.
                     if (!entryNodesByEvent.has(event)) entryNodesByEvent.set(event, []);
                     entryNodesByEvent.get(event).push(n);
                 }

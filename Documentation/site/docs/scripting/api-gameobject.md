@@ -85,22 +85,19 @@ Variables created in the Game Controller or an object's Inspector can be read an
 const player = logic.getObject('Player');
 
 logic.createGlobalVariable('Score', 0, 'Int', { saveEnabled: true });
-logic.createGlobalVariable('CurrentAction', 'fellatio');
+logic.createGlobalVariable('CurrentAction', 'idle');
 logic.createGlobalVariable('PlayerData', {
   level: 1,
   unlockedActions: ['idle']
 }, 'Dictionary');
 
-const score = logic.getGlobalVariable('Score', 0);
-logic.setGlobalVariable('Score', score + 10);
-
-// Fast direct access; ideal for update loops.
+// Direct indexed access is the supported read/write syntax.
 logic.globalvar['Score'] += 10;
 logic.globalvar['CurrentAction'] = 'idle';
 
 const playerData = logic.getGlobalVariable('PlayerData', {});
 playerData.level += 1;
-logic.setGlobalVariable('PlayerData', playerData);
+logic.globalvar['PlayerData'] = playerData;
 
 const health = player.getVariable('Health', 100);
 player.setVariable('Health', health - 20);
@@ -123,9 +120,9 @@ logic.hasObjectVariable('Player', 'Health');
 logic.getObjectVariableNames('Player');
 ```
 
-`createGlobalVariable(name, initialValue, type, options)` creates a variable shared by every script attachment for the current runtime. The explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`; use `Auto` to infer a common runtime type. Colors use hexadecimal strings such as `#ff8800`. Plain JavaScript objects and Python dictionaries infer `Dictionary`; `Object` is reserved for GameObject references. Options support `saveEnabled` and `debugEnabled`. Creation returns `false` when the name is empty or already exists. Setters only update existing variables and coerce values to their configured type.
+`createGlobalVariable(name, initialValue, type, options)` creates a variable shared by every script attachment for the current runtime. The explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`; use `Auto` to infer a common runtime type. Colors use hexadecimal strings such as `#ff8800`. Plain JavaScript objects and Python dictionaries infer `Dictionary`; `Object` is reserved for GameObject references. Options support `saveEnabled` and `debugEnabled`. Creation returns `false` when the name is empty or already exists.
 
-`logic.globalvar[name]` is a persistent indexed proxy over the same variables. Reading and writing an existing entry preserves its Game Controller type, so expressions such as `logic.globalvar['Score'] += 1` work directly. Assigning an unknown name creates a runtime variable with `Auto` type inference. The proxy keeps a cached name index and is suitable for per-frame access. Use `getGlobalVariable(name, fallback)` when a fallback value is required, and `hasGlobalVariable(name)` when existence must be checked explicitly.
+`logic.globalvar[name]` is a persistent indexed proxy over the same variables and is the supported assignment API. Reading and writing an existing entry preserves its Game Controller type, so expressions such as `logic.globalvar['Score'] += 1` work directly. Assigning an unknown name creates a runtime variable with `Auto` type inference. The proxy keeps a cached name index and is suitable for per-frame access. Use `getGlobalVariable(name, fallback)` when a fallback value is required, and `hasGlobalVariable(name)` when existence must be checked explicitly.
 
 `self` and objects returned by `logic.getObject()`, `logic.getObjectByTag()`, and their list variants expose configured Inspector variables through the same bracket syntax. These accessors are installed once on the live object and use a cached variable-name index, so they are suitable inside `update()`. Assignment preserves the configured type. Only existing Inspector variables receive direct accessors; use `getVariable(name, fallback)` for optional variables. If a variable has the same name as a native object property or method, the native member wins and the variable remains available through `getVariable()` and `setVariable()`.
 

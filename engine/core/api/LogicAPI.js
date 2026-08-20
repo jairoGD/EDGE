@@ -247,25 +247,26 @@ export class LogicAPI {
             get(_target, property) {
                 if (property === Symbol.toStringTag) return 'EdgeGlobalVariables';
                 if (typeof property !== 'string') return undefined;
-                return logic.getGlobalVariable(property, undefined);
+                return logic._readGlobalVariableRecord(logic._findGlobalVariable(property), undefined);
             },
             set(_target, property, value) {
                 if (typeof property !== 'string' || !property.trim()) return false;
-                if (logic.hasGlobalVariable(property)) {
-                    logic.setGlobalVariable(property, value);
+                const variable = logic._findGlobalVariable(property);
+                if (variable) {
+                    logic._assignGlobalVariableRecord(variable, value);
                     return true;
                 }
                 logic.createGlobalVariable(property, value, 'Auto');
                 return true;
             },
             has(_target, property) {
-                return typeof property === 'string' && logic.hasGlobalVariable(property);
+                return typeof property === 'string' && !!logic._findGlobalVariable(property);
             },
             ownKeys() {
                 return logic.getGlobalVariableNames();
             },
             getOwnPropertyDescriptor(_target, property) {
-                if (typeof property !== 'string' || !logic.hasGlobalVariable(property)) return undefined;
+                if (typeof property !== 'string' || !logic._findGlobalVariable(property)) return undefined;
                 return { enumerable: true, configurable: true };
             }
         });
@@ -331,20 +332,23 @@ export class LogicAPI {
             : value;
     }
 
-    getGlobalVariable(variableName, fallback = null) {
-        const variable = this._findGlobalVariable(variableName);
+    _readGlobalVariableRecord(variable, fallback = null) {
         if (!variable) return fallback;
         const runner = this.engine?.logicRunner;
         if (runner && typeof runner._registerVariableValueOwner === 'function') {
             runner._registerVariableValueOwner(variable.value, {
                 scope: 'global',
-                varName: String(variable.name || variableName || '').trim(),
+                varName: String(variable.name || '').trim(),
                 variable,
                 target: this.engine?.globalLogicHost || null
             });
         }
         variable.value = this._preparePythonVariableValue(variable.value, variable.type);
         return variable.value;
+    }
+
+    getGlobalVariable(variableName, fallback = null) {
+        return this._readGlobalVariableRecord(this._findGlobalVariable(variableName), fallback);
     }
 
     createGlobalVariable(variableName, initialValue = null, variableType = 'Auto', options = {}) {
@@ -420,15 +424,14 @@ export class LogicAPI {
         return true;
     }
 
-    setGlobalVariable(variableName, value) {
-        const variable = this._findGlobalVariable(variableName);
+    _assignGlobalVariableRecord(variable, value) {
         if (!variable) return false;
         const runner = this.engine?.logicRunner;
         if (runner && typeof runner._applyLogicVariableOperation === 'function') {
             return runner._applyLogicVariableOperation(variable, value, 'Assign', {
                 scope: 'global',
                 isGlobal: true,
-                varName: String(variable.name || variableName || '').trim(),
+                varName: String(variable.name || '').trim(),
                 variable,
                 target: this.engine?.globalLogicHost || null
             });

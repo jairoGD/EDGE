@@ -90,7 +90,7 @@ def confirm_purchase():
         status.text = "Not enough coins"
         return
 
-    logic.setGlobalVariable("Coins", coins - 10)
+    logic.globalvar["Coins"] = coins - 10
     status.text = "Purchased"
 ```
 

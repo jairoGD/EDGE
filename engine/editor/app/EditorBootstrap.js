@@ -1,8 +1,9 @@
-import { Engine } from '../../core/Engine.js?v=440';
+import { Engine } from '../../core/Engine.js?v=442';
 import { ActionHistory } from '../history/ActionHistory.js';
-import { LayoutManager } from '../ui/PanelManager.js?v=42';
-import { createPanelContent } from '../ui/Panels.js?v=288';
+import { LayoutManager } from '../ui/PanelManager.js?v=43';
+import { createPanelContent } from '../ui/Panels.js?v=294';
 import { setEditorContextValue } from './EditorContext.js?v=1';
+import { installEditorRuntimeProfiler } from '../profiling/EditorRuntimeProfiler.js?v=3';
 
 const DEFAULT_LAYOUT_STORAGE_KEY = 'EDGE_editor_layout';
 const LAYOUT_STORAGE_FORMAT_VERSION = 2;
@@ -93,6 +94,7 @@ export async function startEditorBootstrap(options = {}) {
             });
             windowRef.engineRef = engine;
             setEditorContextValue('engine', engine);
+            installEditorRuntimeProfiler(engine, { windowRef });
             reportProgress(62);
 
             windowRef.addEventListener('resize', () => {

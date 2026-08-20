@@ -130,7 +130,7 @@ def alert_enemy():
 Global state can also be initialized directly at module level. Calling creation again is safe because an existing variable is not overwritten:
 
 ```python
-logic.createGlobalVariable("currentAction", "fellatio")
+logic.createGlobalVariable("currentAction", "idle")
 logic.createGlobalVariable("currentStage", "A")
 logic.createGlobalVariable(
     "playerData",
@@ -143,7 +143,7 @@ logic.createGlobalVariable(
 def unlock_action(action_name):
     player_data = logic.getGlobalVariable("playerData", {})
     player_data["unlockedActions"].append(action_name)
-    logic.setGlobalVariable("playerData", player_data)
+    logic.globalvar["playerData"] = player_data
 ```
 
 For concise access, `logic.globalvar` supports normal Python index operations:
@@ -154,7 +154,7 @@ logic.globalvar["score"] += 1
 current_action = logic.globalvar["currentAction"]
 ```
 
-Existing variables keep their configured Game Controller type. Assigning an unknown name creates an `Auto`-typed runtime variable. The proxy and its name index are cached, so this form is appropriate inside `update()`. Use `getGlobalVariable(name, fallback)` when you need a fallback for a potentially missing name.
+Existing variables keep their configured Game Controller type. Assigning an unknown name creates an `Auto`-typed runtime variable. The proxy writes directly to the indexed variable record and is the supported assignment syntax, including inside `update()`. Use `getGlobalVariable(name, fallback)` when you need a fallback for a potentially missing name.
 
 `self` and objects returned by `logic.getObject()`, `logic.getObjectByTag()`, and their list variants support bracket access for variables previously configured in the object Inspector. These accessors preserve the variable type and use a cached name index, so they are appropriate inside `update()`. Use `getVariable(name, fallback)` for optional variables. When a variable name conflicts with a native object member, use `getVariable()` and `setVariable()`.
 

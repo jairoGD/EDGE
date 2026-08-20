@@ -1,9 +1,10 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=159';
+import { LogicSystem } from '../logic/LogicSystem.js?v=162';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=152';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=6';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
 import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=34';
+import { createProfilerPanel } from '../profiling/ProfilerPanel.js?v=3';
 import {
     editorConsoleEntryMatchesFilter,
     getEditorConsoleAutoClearOnPlay,
@@ -5701,6 +5702,8 @@ export function createPanelContent(type, panel) {
         return createGUIEditorPanel(panel);
     } else if (type === 'console') {
         return createConsolePanel(panel);
+    } else if (type === 'profiler') {
+        return createProfilerPanel(panel);
     } else if (type === 'shadereditor') {
         createShaderEditorPanelContent(container, panel);
     } else if (type === 'gamecontroller') {

@@ -115,7 +115,8 @@ test('Logic API preserves configured variable types through LogicRunner', async 
     ]);
 
     assert.match(logicApiSource, /^\s{4}getGlobalVariable\(/m);
-    assert.match(logicApiSource, /^\s{4}setGlobalVariable\(/m);
+    assert.doesNotMatch(logicApiSource, /^\s{4}setGlobalVariable\(/m);
+    assert.match(logicApiSource, /^\s{4}_assignGlobalVariableRecord\(/m);
     assert.match(logicApiSource, /runner\._applyLogicVariableOperation\(variable, value, 'Assign'/);
     assert.match(logicApiSource, /return this\._objects\.getVariable\(target, variableName, fallback\)/);
     assert.match(objectApiSource, /^\s{4}setVariable\(/m);
@@ -410,12 +411,14 @@ test('JavaScript and Python stubs expose variable APIs', async () => {
     ]);
 
     [
-        'getGlobalVariable', 'createGlobalVariable', 'setGlobalVariable', 'getObjectVariable', 'setObjectVariable',
+        'getGlobalVariable', 'createGlobalVariable', 'getObjectVariable', 'setObjectVariable',
         'getWidgetVariable', 'setWidgetVariable', 'hasWidgetVariable', 'getWidgetVariableNames'
     ].forEach((methodName) => {
         assert.match(javascriptStub, new RegExp(`${methodName}\\(`));
         assert.match(pythonStub, new RegExp(`def ${methodName}\\(`));
     });
+    assert.doesNotMatch(javascriptStub, /setGlobalVariable\(/);
+    assert.doesNotMatch(pythonStub, /def setGlobalVariable\(/);
     assert.match(javascriptStub, /getVariable\(variableName: string, fallback\?: any\): any/);
     assert.match(javascriptStub, /readonly globalvar: EdgeGlobalVariableMap/);
     assert.match(javascriptStub, /Inspector variables support direct indexed access/);

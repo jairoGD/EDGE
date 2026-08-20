@@ -187,17 +187,19 @@ Data outputs:
 
 ### `RECEIVE MESSAGE` (`EDGE-receive-message`)
 
-Executes the `RECEIVE MESSAGE` action according to connected parameters.
+Runs when a message is received. Use `Message` as an optional filter; leave it empty to receive every message.
+
+The `Message` input accepts **any data type**. Numbers, booleans, objects, arrays, and other values are converted to text automatically before the filter is compared. For example, a numeric input of `10` matches a message named `"10"`, so a `TO STRING` node is not required.
 
 Parameters:
 
-- `Message` (id: `messageName`, type: `string`)
+- `Message` (id: `messageFilter`, type: `any`) — optional message-name filter; automatically converted to `string`.
 
 Data outputs:
 
 - `Content` (id: `content`, type: `any`)
 - `Sender` (id: `sender`, type: `object`)
-- `Message` (id: `messageName`, type: `string`)
+- `Message` (id: `messageName`, type: `string`) — name of the message that triggered the node.
 
 ### `START` (`EDGE-start`)
 

@@ -487,13 +487,6 @@ interface LogicAPIInternal {
   /** Creates a runtime global variable. Omit variableType or use `Auto` to infer it from initialValue. */
   createGlobalVariable(variableName: string, initialValue?: any, variableType?: EdgeVariableType | 'Auto', options?: EdgeGlobalVariableOptions): boolean;
 
-  /**
-   * Updates an existing Game Controller variable, preserving its configured type.
-   * @example
-   * logic.setGlobalVariable('score', score + 10);
-   */
-  setGlobalVariable(variableName: string, value: any): boolean;
-
   /** Returns true when the Game Controller defines the variable. */
   hasGlobalVariable(variableName: string): boolean;
 

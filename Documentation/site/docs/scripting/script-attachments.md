@@ -65,7 +65,7 @@ For a widget attachment, select a function and choose `On Click`:
 ```js
 function confirmPurchase() {
   gui.getWidget('status_text').text = 'Purchased';
-  logic.setGlobalVariable('Coins', logic.getGlobalVariable('Coins', 0) - 10);
+  logic.globalvar['Coins'] = logic.getGlobalVariable('Coins', 0) - 10;
 }
 ```
 

@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=117';
+import { NodeRegistry } from './NodeRegistry.js?v=119';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=59';
 
@@ -10,6 +10,127 @@ const GLOBAL_STATE_ID = '__global_main__';
 const GLOBAL_STATE_NAME = 'Main';
 const GLOBAL_STATE_COLOR = '#1f7a3f';
 const DEFAULT_STATE_COLOR = '#1f5f8b';
+
+const createLinearAnimationCurveKeys = (points) => points.map((point, index) => {
+    const previous = points[index - 1] || null;
+    const next = points[index + 1] || null;
+    return {
+        time: point[0],
+        value: point[1],
+        inHandle: previous ? {
+            time: (previous[0] - point[0]) / 3,
+            value: (previous[1] - point[1]) / 3
+        } : null,
+        outHandle: next ? {
+            time: (next[0] - point[0]) / 3,
+            value: (next[1] - point[1]) / 3
+        } : null
+    };
+});
+
+export const ANIMATION_CURVE_PRESETS = Object.freeze([
+    {
+        id: 'linear',
+        label: 'Linear',
+        description: 'Constant-rate interpolation from 0 to 1.',
+        keys: createLinearAnimationCurveKeys([[0, 0], [1, 1]])
+    },
+    {
+        id: 'ease-in',
+        label: 'Ease In (CSS)',
+        description: 'Slow start, then acceleration. W3C cubic-bezier(0.42, 0, 1, 1).',
+        keys: [
+            { time: 0, value: 0, outHandle: { time: 0.42, value: 0 } },
+            { time: 1, value: 1, inHandle: { time: 0, value: 0 } }
+        ]
+    },
+    {
+        id: 'ease-out',
+        label: 'Ease Out (CSS)',
+        description: 'Fast start, then deceleration. W3C cubic-bezier(0, 0, 0.58, 1).',
+        keys: [
+            { time: 0, value: 0, outHandle: { time: 0, value: 0 } },
+            { time: 1, value: 1, inHandle: { time: -0.42, value: 0 } }
+        ]
+    },
+    {
+        id: 'ease-in-out',
+        label: 'Ease In Out (CSS)',
+        description: 'Slow at both ends. W3C cubic-bezier(0.42, 0, 0.58, 1).',
+        keys: [
+            { time: 0, value: 0, outHandle: { time: 0.42, value: 0 } },
+            { time: 1, value: 1, inHandle: { time: -0.42, value: 0 } }
+        ]
+    },
+    {
+        id: 'smooth-rise-fall',
+        label: 'Smooth Rise & Fall (Sine)',
+        description: 'One smooth 0 → 1 → 0 sine cycle.',
+        keys: [
+            { time: 0, value: 0, outHandle: { time: 0.041667, value: 0 } },
+            { time: 0.125, value: 0.146447, inHandle: { time: -0.041667, value: -0.09256 }, outHandle: { time: 0.041667, value: 0.09256 } },
+            { time: 0.25, value: 0.5, inHandle: { time: -0.041667, value: -0.1309 }, outHandle: { time: 0.041667, value: 0.1309 } },
+            { time: 0.375, value: 0.853553, inHandle: { time: -0.041667, value: -0.09256 }, outHandle: { time: 0.041667, value: 0.09256 } },
+            { time: 0.5, value: 1, inHandle: { time: -0.041667, value: 0 }, outHandle: { time: 0.041667, value: 0 } },
+            { time: 0.625, value: 0.853553, inHandle: { time: -0.041667, value: 0.09256 }, outHandle: { time: 0.041667, value: -0.09256 } },
+            { time: 0.75, value: 0.5, inHandle: { time: -0.041667, value: 0.1309 }, outHandle: { time: 0.041667, value: -0.1309 } },
+            { time: 0.875, value: 0.146447, inHandle: { time: -0.041667, value: 0.09256 }, outHandle: { time: 0.041667, value: -0.09256 } },
+            { time: 1, value: 0, inHandle: { time: -0.041667, value: 0 } }
+        ]
+    },
+    {
+        id: 'bounce-out',
+        label: 'Bounce Out (W3C)',
+        description: 'Settles at 1 through progressively smaller bounces, using the W3C bounce example points.',
+        keys: createLinearAnimationCurveKeys([
+            [0, 0], [0.091, 0.063], [0.182, 0.25], [0.273, 0.563], [0.364, 1],
+            [0.45475, 0.812], [0.5455, 0.75], [0.63625, 0.813], [0.727, 1],
+            [0.7725, 0.953], [0.818, 0.938], [0.8635, 0.953], [0.909, 1],
+            [0.9545, 0.984], [1, 1]
+        ])
+    },
+    {
+        id: 'squash-stretch',
+        label: 'Squash & Stretch',
+        description: 'A neutral → squash → stretch → settle curve.',
+        keys: [
+            { time: 0, value: 0.5 },
+            { time: 0.12, value: 0.15 },
+            { time: 0.28, value: 1 },
+            { time: 0.46, value: 0.32 },
+            { time: 0.64, value: 0.68 },
+            { time: 0.82, value: 0.45 },
+            { time: 1, value: 0.5 }
+        ]
+    },
+    {
+        id: 'anticipation-follow-through',
+        label: 'Anticipation & Follow-through',
+        description: 'Pulls back before the main motion, then settles with diminishing follow-through.',
+        keys: [
+            { time: 0, value: 0.5 },
+            { time: 0.15, value: 0.25 },
+            { time: 0.42, value: 1 },
+            { time: 0.62, value: 0.4 },
+            { time: 0.78, value: 0.65 },
+            { time: 1, value: 0.5 }
+        ]
+    },
+    {
+        id: 'recoil-kick',
+        label: 'Recoil / Kick',
+        description: 'A fast impact followed by diminishing recoil.',
+        keys: [
+            { time: 0, value: 0 },
+            { time: 0.08, value: 1 },
+            { time: 0.2, value: 0.25 },
+            { time: 0.36, value: 0.55 },
+            { time: 0.56, value: 0.12 },
+            { time: 0.78, value: 0.22 },
+            { time: 1, value: 0 }
+        ]
+    }
+]);
 
 export class LogicSystem {
     constructor(container) {
@@ -1975,6 +2096,18 @@ export class LogicSystem {
         state.links = snapshot.links;
     }
 
+    _normalizeNodeDataForCurrentSchema(type, sourceData = {}) {
+        const data = (sourceData && typeof sourceData === 'object') ? { ...sourceData } : {};
+        if (
+            type === 'EDGE-receive-message'
+            && !Object.prototype.hasOwnProperty.call(data, 'messageFilter')
+        ) {
+            data.messageFilter = data.messageName == null ? '' : data.messageName;
+            delete data.messageName;
+        }
+        return data;
+    }
+
     _renderGraph(nodesData = [], linksData = [], ensureCoreNodes = false) {
         this.nodes = [];
         this.links = [];
@@ -1984,7 +2117,11 @@ export class LogicSystem {
         this.clearSelection();
 
         (Array.isArray(nodesData) ? nodesData : []).forEach((n) => {
-            const node = { ...n, elements: {} };
+            const node = {
+                ...n,
+                data: this._normalizeNodeDataForCurrentSchema(n && n.type, n && n.data),
+                elements: {}
+            };
             this.nodes.push(node);
             this.renderNode(node);
         });
@@ -3328,7 +3465,7 @@ export class LogicSystem {
             return null;
         }
 
-        const data = { ...initialData };
+        const data = this._normalizeNodeDataForCurrentSchema(type, initialData);
         const allPorts = [...(config.inputs || []), ...(config.outputs || [])];
         allPorts.forEach(port => {
             if (port.defaultValue !== undefined && data[port.id] === undefined) {
@@ -7313,6 +7450,60 @@ const LogicUI = {
         toolbar.appendChild(removeButton);
         headerRow.appendChild(toolbar);
         root.appendChild(headerRow);
+
+        const presetRow = document.createElement('div');
+        Object.assign(presetRow.style, {
+            display: 'grid',
+            gridTemplateColumns: '52px minmax(0, 1fr)',
+            gap: '6px',
+            alignItems: 'center'
+        });
+        const presetLabel = this.createLabel('Preset');
+        presetLabel.style.fontSize = '11px';
+        const presetSelect = document.createElement('select');
+        Object.assign(presetSelect.style, {
+            width: '100%',
+            minWidth: '0',
+            height: '24px',
+            padding: '2px 6px',
+            borderRadius: '4px',
+            border: '1px solid #333',
+            background: '#181818',
+            color: '#eee',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        const presetPlaceholder = document.createElement('option');
+        presetPlaceholder.value = '';
+        presetPlaceholder.textContent = 'Load preset...';
+        presetSelect.appendChild(presetPlaceholder);
+        ANIMATION_CURVE_PRESETS.forEach((preset) => {
+            const option = document.createElement('option');
+            option.value = preset.id;
+            option.textContent = preset.label;
+            option.title = preset.description;
+            presetSelect.appendChild(option);
+        });
+        presetSelect.addEventListener('mousedown', (event) => event.stopPropagation());
+        presetSelect.addEventListener('change', (event) => {
+            event.stopPropagation();
+            const preset = ANIMATION_CURVE_PRESETS.find((item) => item.id === presetSelect.value);
+            if (!preset) return;
+            const keys = preset.keys.map((key) => ({
+                ...key,
+                inHandle: key.inHandle ? { ...key.inHandle } : null,
+                outHandle: key.outHandle ? { ...key.outHandle } : null
+            }));
+            node.data[port.id] = this._normalizeAnimationCurveValue({ keys, selectedKeyIndex: 0 });
+            presetSelect.title = preset.description;
+            presetSelect.value = '';
+            draw();
+            syncInputs();
+            this.notifyNodeDataChanged(node);
+        });
+        presetRow.appendChild(presetLabel);
+        presetRow.appendChild(presetSelect);
+        root.appendChild(presetRow);
 
         const viewport = document.createElement("div");
         viewport.classList.add('logic-inline-input');

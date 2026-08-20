@@ -264,18 +264,25 @@ export class EventNodeExecutionService {
     }
 
     _handleReceiveMessage(node, runtime) {
-        const messageFilterRaw = runtime.resolveData(node, 'messageName');
+        const data = this._ensureNodeData(node);
+        // Older Receive Message nodes stored the inline filter under the same ID
+        // as the output. Keep the value, but separate both ports from now on.
+        if (!Object.prototype.hasOwnProperty.call(data, 'messageFilter')) {
+            data.messageFilter = data.messageName == null ? '' : data.messageName;
+        }
+
+        const messageFilterRaw = runtime.resolveData(node, 'messageFilter');
         const messageFilter = String(messageFilterRaw == null ? '' : messageFilterRaw).trim().toLowerCase();
         const message = runtime.context && runtime.context.message ? runtime.context.message : null;
         if (!message) return { handled: true, stop: true };
 
-        const incomingName = String(message.name == null ? '' : message.name).trim().toLowerCase();
+        const receivedMessageName = String(message.name == null ? '' : message.name);
+        const incomingName = receivedMessageName.trim().toLowerCase();
         if (messageFilter && incomingName !== messageFilter) return { handled: true, stop: true };
 
-        const data = this._ensureNodeData(node);
         data.content = message.content;
         data.sender = message.sender || null;
-        data.messageName = message.name || '';
+        data.messageName = receivedMessageName;
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
