@@ -1033,8 +1033,16 @@ function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
         rgbColor: normalizeColor(source.rgbColor ?? source.solidColor ?? source.color, '#ffffff'),
         texturePath: normalizeAssetRelativePath(source.texturePath ?? source.path ?? source.texture, ''),
         blendMode: normalizeColorTextureBlendMode(source.blendMode, 'normal'),
-        scaleX: Number.isFinite(parsedScaleX) ? clampNumber(parsedScaleX, 1, -64, 64) : 1,
-        scaleY: Number.isFinite(parsedScaleY) ? clampNumber(parsedScaleY, 1, -64, 64) : 1,
+        // A zero texture scale has never been renderable: some preview paths
+        // historically treated it as the default 1 while the CSS mapper used
+        // 0.01. Normalize it at the asset boundary so editor, runtime, and
+        // asynchronous rasterized-texture paths always agree from frame one.
+        scaleX: Number.isFinite(parsedScaleX) && Math.abs(parsedScaleX) >= 0.000001
+            ? clampNumber(parsedScaleX, 1, -64, 64)
+            : 1,
+        scaleY: Number.isFinite(parsedScaleY) && Math.abs(parsedScaleY) >= 0.000001
+            ? clampNumber(parsedScaleY, 1, -64, 64)
+            : 1,
         positionX: Number.isFinite(parsedPositionX) ? clampNumber(parsedPositionX, 0, -4096, 4096) : 0,
         positionY: Number.isFinite(parsedPositionY) ? clampNumber(parsedPositionY, 0, -4096, 4096) : 0,
         rotation: Number.isFinite(parsedRotation) ? clampNumber(parsedRotation, 0, -360000, 360000) : 0,

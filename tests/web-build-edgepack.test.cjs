@@ -167,7 +167,7 @@ test('Web build bridge preserves static project folders when packaging is disabl
     assert.equal(originalRequests[0], './project/textures/test.png?v=build-1');
 });
 
-test('Web build exposes optional packaging without removing normal export', () => {
+test('Web and Windows builds expose optional packaging without removing normal export', () => {
     const workflowSource = fs.readFileSync(workflowPath, 'utf8');
     const serverSource = fs.readFileSync(serverPath, 'utf8');
     const guiManagerSource = fs.readFileSync(path.join(root, 'engine', 'core', 'GUIManager.js'), 'utf8');
@@ -177,6 +177,7 @@ test('Web build exposes optional packaging without removing normal export', () =
     );
 
     assert.match(workflowSource, /id="web-build-package-project"/);
+    assert.match(workflowSource, /id="windows-build-package-project"/);
     assert.match(workflowSource, />\s*Pack project files\s*</);
     assert.doesNotMatch(workflowSource, /Pack project files into project\.edgepack/);
     assert.doesNotMatch(workflowSource, /class="web-build-hint"/);
@@ -189,6 +190,8 @@ test('Web build exposes optional packaging without removing normal export', () =
     assert.match(workflowSource, /Start-Sleep -Milliseconds 750/);
     assert.match(workflowSource, /python -m http\.server %EDGE_PORT% --bind 127\.0\.0\.1/);
     assert.match(workflowSource, /if \(dialogData\.packageProject\)/);
+    assert.match(workflowSource, /edge\.webBuild\.packageProject/);
+    assert.match(workflowSource, /edge\.windowsBuild\.packageProject/);
     assert.match(workflowSource, /copyProjectContentsForWebBuild/);
     assert.match(workflowSource, /buildProjectEdgePack/);
     assert.match(workflowSource, /await installWebBuildFsBridge\(buildConfig\)/);
@@ -200,9 +203,15 @@ test('Web build exposes optional packaging without removing normal export', () =
     assert.match(serverSource, /batch_path = root \/ 'run\.bat'/);
     assert.doesNotMatch(serverSource, /Run-Web-Build\.bat/);
     assert.match(guiManagerSource, /buildBridge\.resolveAssetUrl\(url\)/);
+    assert.match(windowsBuildSource, /if \(dialogData\.packageProject\)/);
+    assert.match(
+        windowsBuildSource,
+        /buildProjectEdgePack\(\s*projectRoot,\s*joinPath\(gameBuildRoot,\s*'project\.edgepack'\)/
+    );
     assert.match(
         windowsBuildSource,
         /copyProjectContentsForWebBuild\(projectRoot,\s*joinPath\(gameBuildRoot,\s*'project'\)/
     );
-    assert.doesNotMatch(windowsBuildSource, /buildProjectEdgePack/);
+    assert.match(windowsBuildSource, /package:\s*\{ enabled: false \}/);
+    assert.match(windowsBuildSource, /buildConfig\.package = \{/);
 });

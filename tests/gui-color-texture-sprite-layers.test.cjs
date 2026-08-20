@@ -71,6 +71,36 @@ test('GUI color texture layers normalize position and rotation independently fro
     assert.equal(layers[0].moveRotation, 90);
 });
 
+test('GUI color texture layers normalize an invalid zero scale before mapping or rasterization', async () => {
+    const {
+        getWidgetColorTextureLayers,
+        getWidgetColorTextureLayerStyle
+    } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const widget = {
+        colorTextureLayers: {
+            spriteLayers: [createSpriteLayer({
+                animateTexture: false,
+                scaleX: 0,
+                scaleY: 0,
+                texturePath: 'textures/gui/logo.png'
+            })]
+        }
+    };
+
+    const layers = getWidgetColorTextureLayers(widget, 'spriteLayers');
+    const style = getWidgetColorTextureLayerStyle(
+        widget,
+        'spriteLayers',
+        (texturePath) => texturePath,
+        { width: 560, height: 526 }
+    );
+
+    assert.equal(layers[0].scaleX, 1);
+    assert.equal(layers[0].scaleY, 1);
+    assert.equal(style.backgroundSize, '100.000% 100.000%');
+    assert.equal(style.backgroundPosition, 'center center');
+});
+
 test('GUI rotated texture layers expand to cover non-square widgets', async () => {
     const { getRotatedColorLayerCoverMetrics } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
     const quarterTurn = getRotatedColorLayerCoverMetrics({ width: 100, height: 300 }, 90);

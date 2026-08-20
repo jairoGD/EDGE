@@ -1580,7 +1580,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             descriptionInput.value = sanitizeText(initialData.description, '');
             outputFolderInput.value = defaultOutputFolder;
             iconPathInput.value = normalizeFsPath(initialData.iconPath || '');
-            packageProjectCheckbox.checked = initialData.packageProject === true;
+            packageProjectCheckbox.checked = initialData.packageProject !== false;
 
             if (!canUsePicker) {
                 browseBtn.disabled = true;
@@ -1777,6 +1777,13 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                                 </div>
                             </label>
                             <label class="web-build-field web-build-span-2">
+                                <span>Project Packaging</span>
+                                <label class="web-build-check">
+                                    <input id="windows-build-package-project" type="checkbox">
+                                    Pack project files
+                                </label>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
                                 <span>Extras</span>
                                 <label class="web-build-check">
                                     <input id="windows-build-fullscreen" type="checkbox">
@@ -1821,6 +1828,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             const browseOutputBtn = overlay.querySelector('#windows-build-browse-output');
             const browseIconBtn = overlay.querySelector('#windows-build-browse-icon');
             const clearIconBtn = overlay.querySelector('#windows-build-clear-icon');
+            const packageProjectCheckbox = overlay.querySelector('#windows-build-package-project');
             const fullscreenCheckbox = overlay.querySelector('#windows-build-fullscreen');
             const repairTemplateCheckbox = overlay.querySelector('#windows-build-repair-template');
             const openFolderCheckbox = overlay.querySelector('#windows-build-open-folder');
@@ -1853,6 +1861,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             descriptionInput.value = sanitizeText(initialData.description, '');
             outputFolderInput.value = defaultOutputFolder;
             iconPathInput.value = normalizeFsPath(initialData.iconPath || '');
+            packageProjectCheckbox.checked = initialData.packageProject !== false;
 
             if (!canUsePicker) {
                 browseOutputBtn.disabled = true;
@@ -1913,6 +1922,9 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 }
 
                 showDialogError('');
+                try {
+                    windowRef.localStorage.setItem('edge.windowsBuild.packageProject', packageProjectCheckbox.checked ? '1' : '0');
+                } catch (_error) {}
                 cleanup({
                     gameName,
                     version,
@@ -1921,6 +1933,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                     outputFolder,
                     iconPath,
                     requestedFolderName: buildFolderName,
+                    packageProject: !!packageProjectCheckbox.checked,
                     fullscreen: !!fullscreenCheckbox.checked,
                     repairTemplate: !!repairTemplateCheckbox.checked,
                     openFolderOnFinish: !!openFolderCheckbox.checked
@@ -2039,6 +2052,9 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 
     function buildWindowsReadme(buildConfig) {
         const gameName = sanitizeText(buildConfig && buildConfig.gameName, 'EDGE Game');
+        const projectContentLine = buildConfig.package && buildConfig.package.enabled
+            ? '- resources/app/game/project.edgepack: packaged game project assets with lightweight XOR protection'
+            : '- resources/app/game/project/: exported game project assets';
         const lines = [
             `${gameName} - Windows Build`,
             '',
@@ -2050,7 +2066,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             'Contents:',
             '- *.exe: Windows desktop launcher',
             '- resources/app/: packaged EDGE game player',
-            '- resources/app/game/: exported game project and runtime files',
+            projectContentLine,
+            '- resources/app/game/engine/: runtime engine files',
             '- resources/app/game/build-config.json: game metadata and runtime settings',
             '',
             'Notes:',
@@ -2358,9 +2375,10 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             buildFolderName: sanitizeFolderName(fallbackName, 'web-build'),
             packageProject: (() => {
                 try {
-                    return windowRef.localStorage.getItem('edge.webBuild.packageProject') === '1';
+                    const storedValue = windowRef.localStorage.getItem('edge.webBuild.packageProject');
+                    return storedValue === null ? true : storedValue !== '0';
                 } catch (_error) {
-                    return false;
+                    return true;
                 }
             })(),
             initialScene,
@@ -2599,6 +2617,14 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             description: fallbackDescription,
             outputFolder: getParentPath(projectRoot) || projectRoot,
             buildFolderName: sanitizeFolderName(`${fallbackName}-Windows`, 'windows-build'),
+            packageProject: (() => {
+                try {
+                    const storedValue = windowRef.localStorage.getItem('edge.windowsBuild.packageProject');
+                    return storedValue === null ? true : storedValue !== '0';
+                } catch (_error) {
+                    return true;
+                }
+            })(),
             initialScene,
             ...renderInfo
         });
@@ -2645,6 +2671,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 assetCacheKey: Date.now().toString(36),
                 projectRoot: 'project',
                 projectAbsoluteRoot: projectRoot,
+                package: { enabled: false },
                 initialScene,
                 globalLogicPath,
                 globalScripts,
@@ -2668,44 +2695,70 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 oldPath: joinPath(finalBuildRoot, 'electron.exe'),
                 newPath: exePath
             });
-            await writeWindowsPlayerApp(finalBuildRoot, buildConfig, dialogData.iconPath);
-            try {
-                updateBuildProgress(16, 'Applying executable metadata...', exePath);
-                await editWindowsExeResources(exePath, buildConfig, dialogData.iconPath);
-            } catch (error) {
-                notifyUser('Could not apply executable metadata/icon: ' + resolveErrorMessage(error), 'error');
-            }
             const gameBuildRoot = joinPath(finalBuildRoot, 'resources/app/game');
             updateBuildProgress(18, 'Windows player ready', gameBuildRoot);
 
             updateBuildProgress(20, 'Compiling Python scripts...', 'Transcrypt → JavaScript');
             await compilePythonAssetsForBuild(projectRoot);
 
-            notifyUser('Copying project files...');
-            const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(gameBuildRoot, 'project'), {
-                onProgress: (progress) => {
-                    if (progress && progress.phase === 'scan') {
-                        updateBuildProgress(24, 'Scanning project files...', 'Preparing copy plan');
-                        return;
+            let projectCopyStats;
+            if (dialogData.packageProject) {
+                notifyUser('Packing project files...');
+                updateBuildProgress(24, 'Packing project files...', 'Creating resources/app/game/project.edgepack');
+                const xorKey = createLightweightXorKey();
+                const packageResult = await buildProjectEdgePack(
+                    projectRoot,
+                    joinPath(gameBuildRoot, 'project.edgepack'),
+                    xorKey
+                );
+                buildConfig.package = {
+                    enabled: true,
+                    file: 'project.edgepack',
+                    formatVersion: Number(packageResult.formatVersion) || 1,
+                    protection: 'xor',
+                    xorKey
+                };
+                projectCopyStats = {
+                    fileCount: Number(packageResult.fileCount) || 0,
+                    directoryCount: 0,
+                    skippedBuildDirs: Number(packageResult.skippedBuildDirs) || 0,
+                    packageBytes: Number(packageResult.packageBytes) || 0
+                };
+                updateBuildProgress(70, 'Project package complete', `${projectCopyStats.fileCount} files | ${projectCopyStats.packageBytes} bytes`);
+            } else {
+                notifyUser('Copying project files...');
+                projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(gameBuildRoot, 'project'), {
+                    onProgress: (progress) => {
+                        if (progress && progress.phase === 'scan') {
+                            updateBuildProgress(24, 'Scanning project files...', 'Preparing copy plan');
+                            return;
+                        }
+                        const completed = progress && Number(progress.completed);
+                        const total = progress && Number(progress.total);
+                        const fileCount = progress && Number(progress.fileCount);
+                        const directoryCount = progress && Number(progress.directoryCount);
+                        const percent = mapRangeProgress(28, 68, completed, total);
+                        let detail = 'Copying project files...';
+                        if (Number.isFinite(total) && total > 0) {
+                            const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
+                            const safeTotal = Math.max(0, Math.trunc(total));
+                            const safeFileCount = Number.isFinite(fileCount) ? Math.max(0, Math.trunc(fileCount)) : 0;
+                            const safeDirectoryCount = Number.isFinite(directoryCount) ? Math.max(0, Math.trunc(directoryCount)) : 0;
+                            detail = `Items ${safeCompleted}/${safeTotal} | Files ${safeFileCount} | Folders ${safeDirectoryCount}`;
+                        }
+                        updateBuildProgress(percent, 'Copying project files...', detail);
                     }
-                    const completed = progress && Number(progress.completed);
-                    const total = progress && Number(progress.total);
-                    const fileCount = progress && Number(progress.fileCount);
-                    const directoryCount = progress && Number(progress.directoryCount);
-                    const percent = mapRangeProgress(28, 68, completed, total);
-                    let detail = 'Copying project files...';
-                    if (Number.isFinite(total) && total > 0) {
-                        const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
-                        const safeTotal = Math.max(0, Math.trunc(total));
-                        const safeFileCount = Number.isFinite(fileCount) ? Math.max(0, Math.trunc(fileCount)) : 0;
-                        const safeDirectoryCount = Number.isFinite(directoryCount) ? Math.max(0, Math.trunc(directoryCount)) : 0;
-                        detail = `Items ${safeCompleted}/${safeTotal} | Files ${safeFileCount} | Folders ${safeDirectoryCount}`;
-                    }
-                    updateBuildProgress(percent, 'Copying project files...', detail);
-                }
-            });
+                });
+                updateBuildProgress(70, 'Project copy complete', `Files ${projectCopyStats.fileCount} | Folders ${projectCopyStats.directoryCount}`);
+            }
 
-            updateBuildProgress(70, 'Project copy complete', `Files ${projectCopyStats.fileCount} | Folders ${projectCopyStats.directoryCount}`);
+            await writeWindowsPlayerApp(finalBuildRoot, buildConfig, dialogData.iconPath);
+            try {
+                updateBuildProgress(72, 'Applying executable metadata...', exePath);
+                await editWindowsExeResources(exePath, buildConfig, dialogData.iconPath);
+            } catch (error) {
+                notifyUser('Could not apply executable metadata/icon: ' + resolveErrorMessage(error), 'error');
+            }
             notifyUser('Packaging runtime files...');
             const runtimeCopyStats = await copyRuntimeEngineSubset(gameBuildRoot, {
                 onProgress: (progress) => {

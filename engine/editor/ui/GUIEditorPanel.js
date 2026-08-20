@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=59';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=60';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -31,7 +31,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=63';
+} from '../../shared/GUIAsset.js?v=64';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -530,8 +530,12 @@ function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
         rgbColor: `#${toHexByte(parsedRgbColor.r)}${toHexByte(parsedRgbColor.g)}${toHexByte(parsedRgbColor.b)}`,
         texturePath: normalizeColorTextureLayerPath(source.texturePath ?? source.path ?? source.texture),
         blendMode: normalizeColorTextureBlendMode(source.blendMode, 'normal'),
-        scaleX: Number.isFinite(parsedScaleX) ? clamp(parsedScaleX, -64, 64) : 1,
-        scaleY: Number.isFinite(parsedScaleY) ? clamp(parsedScaleY, -64, 64) : 1,
+        scaleX: Number.isFinite(parsedScaleX) && Math.abs(parsedScaleX) >= 0.000001
+            ? clamp(parsedScaleX, -64, 64)
+            : 1,
+        scaleY: Number.isFinite(parsedScaleY) && Math.abs(parsedScaleY) >= 0.000001
+            ? clamp(parsedScaleY, -64, 64)
+            : 1,
         positionX: Number.isFinite(parsedPositionX) ? clamp(parsedPositionX, -4096, 4096) : 0,
         positionY: Number.isFinite(parsedPositionY) ? clamp(parsedPositionY, -4096, 4096) : 0,
         rotation: Number.isFinite(parsedRotation) ? clamp(parsedRotation, -360000, 360000) : 0,
