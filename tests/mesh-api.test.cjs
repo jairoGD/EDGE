@@ -38,6 +38,20 @@ function createAttribute(values, itemSize) {
     };
 }
 
+function createMutableVector3(x, y, z) {
+    return {
+        x,
+        y,
+        z,
+        set(nextX, nextY, nextZ) {
+            this.x = nextX;
+            this.y = nextY;
+            this.z = nextZ;
+            return this;
+        }
+    };
+}
+
 function createMeshFixture() {
     const position = createAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3);
     const normal = createAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3);
@@ -63,6 +77,9 @@ function createMeshFixture() {
         receiveShadow: false,
         frustumCulled: true,
         renderOrder: 2,
+        position: createMutableVector3(0, 0, 0),
+        rotation: createMutableVector3(0, 0, 0),
+        scale: createMutableVector3(1, 1, 1),
         userData: { __edgeSourceMeshName: 'skirt' },
         geometry,
         material: {
@@ -107,7 +124,7 @@ test('Mesh API exposes inspection and isolated vertex editing contracts', async 
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-gameobject.md'), 'utf8')
     ]);
 
-    ['getMeshes', 'getMesh', 'getMeshNames', 'hasMesh', 'getMeshView', 'getMeshVertices', 'getMeshVertex', 'getMeshIndices', 'getMeshPolygon', 'setMeshVisible', 'setMeshVertex', 'setMeshVertices'].forEach((methodName) => {
+    ['getMeshes', 'getMesh', 'getMeshNames', 'hasMesh', 'getMeshView', 'getMeshVertices', 'getMeshVertex', 'getMeshIndices', 'getMeshPolygon', 'setMeshVertex', 'setMeshVertices'].forEach((methodName) => {
         assert.match(objectApiSource, new RegExp(`^\\s{4}${methodName}\\(`, 'm'));
         assert.match(sceneObjectSource, new RegExp(`^\\s{4}${methodName}\\(`, 'm'));
     });
@@ -118,25 +135,30 @@ test('Mesh API exposes inspection and isolated vertex editing contracts', async 
     assert.match(objectApiSource, /node\.geometry = node\.geometry\.clone\(\)/);
     assert.match(objectApiSource, /worldToLocal/);
     assert.match(objectApiSource, /__edgeRuntimeMeshVisible/);
+    assert.doesNotMatch(objectApiSource, /^\s{4}setMeshVisible\(/m);
+    assert.doesNotMatch(sceneObjectSource, /^\s{4}setMeshVisible\(/m);
     assert.match(engineSource, /node\.userData\?\.__edgeRuntimeMeshVisible !== false/);
     assert.match(javascriptStub, /interface EdgeMeshInfo/);
     assert.match(javascriptStub, /interface EdgeMeshView/);
+    assert.match(javascriptStub, /visible: boolean/);
     assert.match(javascriptStub, /readonly visibleInHierarchy: boolean/);
     assert.match(javascriptStub, /readonly meshes: EdgeMeshCollection/);
     assert.match(javascriptStub, /type EdgeMeshSpace = 'local' \| 'world'/);
     assert.match(javascriptStub, /exact `name` or `uuid` returned by `getMeshes\(\)`/);
     assert.match(pythonStub, /class EdgeMeshInfo\(TypedDict\):/);
     assert.match(pythonStub, /class EdgeMeshView\(Protocol\):/);
+    assert.match(pythonStub, /@visible\.setter/);
     assert.match(pythonStub, /def visibleInHierarchy\(self\) -> bool/);
     assert.match(pythonStub, /meshes: Optional\[EdgeMeshCollection\]/);
     assert.match(pythonStub, /EdgeMeshSpace = Literal\["local", "world"\]/);
     assert.match(pythonStub, /exact EdgeMeshInfo name or uuid returned by getMeshes\(\)\/getMeshNames\(\)/);
     assert.match(docsSource, /hero\.getMeshes\(\)/);
     assert.match(docsSource, /hero\.setMeshVertex\('Body', 0/);
+    assert.match(docsSource, /body\.visible = false/);
     assert.match(docsSource, /hero\.mesh\["skirt"\]\.visible/);
 });
 
-test('Mesh views expose live read-only state by name and index', async () => {
+test('Mesh views expose live readable and writable properties by name and index', async () => {
     const { ObjectAPI } = await loadObjectAPIForMeshTest();
     const objectAPI = new ObjectAPI({});
     const { gameObject, root } = createMeshFixture();
@@ -161,12 +183,27 @@ test('Mesh views expose live read-only state by name and index', async () => {
     assert.equal(byName.materials[0].depthWrite, true);
     assert.equal(collection.has('skirt'), true);
 
-    assert.equal(objectAPI.setMeshVisible(gameObject, byName, false), true);
+    byName.visible = false;
     assert.equal(byName.visible, false);
     assert.equal(objectAPI.getMesh(gameObject, 'skirt').visible, false);
 
+    byName.castShadow = false;
+    byName.receiveShadow = true;
+    byName.frustumCulled = false;
+    byName.renderOrder = 7;
+    byName.position = { x: 1, y: 2, z: 3 };
+    byName.rotation.y = 0.5;
+    byName.scale = { x: 2, y: 2, z: 2 };
+    assert.equal(byName.castShadow, false);
+    assert.equal(byName.receiveShadow, true);
+    assert.equal(byName.frustumCulled, false);
+    assert.equal(byName.renderOrder, 7);
+    assert.deepEqual({ x: byName.position.x, y: byName.position.y, z: byName.position.z }, { x: 1, y: 2, z: 3 });
+    assert.equal(byName.rotation.y, 0.5);
+    assert.deepEqual({ x: byName.scale.x, y: byName.scale.y, z: byName.scale.z }, { x: 2, y: 2, z: 2 });
+
     root.visible = false;
-    objectAPI.setMeshVisible(gameObject, 'skirt', true);
+    byName.visible = true;
     assert.equal(byName.visible, true);
     assert.equal(byName.visibleInHierarchy, false);
 });

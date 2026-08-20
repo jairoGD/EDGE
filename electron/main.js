@@ -60,6 +60,64 @@ ipcMain.handle('edge-host:set-display-mode', (event, mode) => (
     applyNativeDisplayMode(BrowserWindow.fromWebContents(event.sender), mode)
 ));
 
+function sanitizeSavePathSegment(value, fallback = 'edge-game') {
+    const sanitized = String(value || '').trim()
+        .replace(/\.save$/i, '')
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+        .replace(/\s+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    return sanitized || fallback;
+}
+
+function resolveHostedSaveFilePath(request = {}) {
+    const location = String(request.location || 'user').trim().toLowerCase();
+    const namespace = sanitizeSavePathSegment(request.namespace, 'edge-game');
+    let directory = '';
+
+    if (location === 'user') {
+        directory = path.join(app.getPath('appData'), 'EDGE Games', namespace, 'saves');
+    } else if (location === 'executable') {
+        directory = path.dirname(process.execPath);
+    } else if (location === 'project') {
+        const projectRoot = String(request.projectRoot || '').trim();
+        if (!projectRoot) throw new Error('Project save location requires a project root.');
+        directory = path.join(path.resolve(projectRoot), 'saves');
+    } else if (location === 'custom') {
+        const requestedDirectory = String(request.directory || '').trim();
+        if (!requestedDirectory) throw new Error('Custom save location requires a directory.');
+        directory = path.resolve(requestedDirectory);
+    } else {
+        throw new Error('Unsupported native save location: ' + location);
+    }
+
+    const fileName = sanitizeSavePathSegment(request.fileName, 'savegame');
+    const parsedSlot = Number.parseInt(request.slot, 10);
+    const slot = Number.isFinite(parsedSlot) && parsedSlot >= 0 ? parsedSlot : 0;
+    return path.join(directory, fileName + '_' + slot + '.save');
+}
+
+ipcMain.handle('edge-host:write-save-file', async (_event, request = {}) => {
+    try {
+        const filePath = resolveHostedSaveFilePath(request);
+        await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+        await fs.promises.writeFile(filePath, String(request.content || ''), 'utf8');
+        return { ok: true, path: filePath };
+    } catch (error) {
+        return { ok: false, error: error && error.message ? error.message : String(error) };
+    }
+});
+
+ipcMain.handle('edge-host:read-save-file', async (_event, request = {}) => {
+    try {
+        const filePath = resolveHostedSaveFilePath(request);
+        const content = await fs.promises.readFile(filePath, 'utf8');
+        return { ok: true, path: filePath, content };
+    } catch (error) {
+        return { ok: false, error: error && error.message ? error.message : String(error) };
+    }
+});
+
 const PACKAGED_RUNTIME_ITEMS = [
     'index.html',
     'game.html',

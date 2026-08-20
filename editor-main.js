@@ -74,7 +74,7 @@ if (typeof window.uiBuildForWindows !== 'function') {
     }, 120);
 
     try {
-        const orchestratorImportUrl = `./engine/editor/app/EditorOrchestratorController.js?v=90&t=${Date.now()}`;
+        const orchestratorImportUrl = `./engine/editor/app/EditorOrchestratorController.js?v=91&t=${Date.now()}`;
         const { startEditorOrchestrator } = await import(orchestratorImportUrl);
         window.clearInterval(pseudoTicker);
         startupLoading.setProgress(36);

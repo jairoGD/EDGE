@@ -25,10 +25,10 @@ test('Common scripting APIs include autocomplete examples in both stubs', async 
 
     assert.match(javascriptStub, /@example\s+\* const player = logic\.getObjectByTag/);
     assert.match(javascriptStub, /@example\s+\* self\.playAction/);
-    assert.match(javascriptStub, /@example\s+\* self\.setMeshVisible/);
+    assert.match(javascriptStub, /Assign directly: `mesh\.visible = false`/);
     assert.match(javascriptStub, /@example\s+\* if \(gui\.widgetClicked/);
     assert.match(pythonStub, /Example: ``player = logic\.getObjectByTag/);
     assert.match(pythonStub, /Example: ``self\.playAction/);
-    assert.match(pythonStub, /Example: ``self\.setMeshVisible/);
+    assert.match(pythonStub, /Example: ``self\.meshes\["Helmet"\]\.visible = False``/);
     assert.match(pythonStub, /Example: ``if gui\.widgetClicked/);
 });

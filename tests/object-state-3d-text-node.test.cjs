@@ -2,9 +2,9 @@ const assert = require('node:assert/strict');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
-async function createService() {
+async function createService(engine = {}) {
     const mod = await loadEsmModuleFromRepo('engine/core/services/ObjectStateNodeExecutionService.js');
-    return new mod.ObjectStateNodeExecutionService({});
+    return new mod.ObjectStateNodeExecutionService(engine);
 }
 
 function createRuntime(target) {
@@ -91,4 +91,33 @@ test('ObjectStateNodeExecutionService 3D Text leaves color unchanged when disabl
     assert.equal(target.textColor, '#123456');
     assert.equal(node.data.output, 'After');
     assert.equal(node.data.success, true);
+});
+
+test('ObjectStateNodeExecutionService passes Include Children as a direct visibility argument', async () => {
+    const target = { name: 'Root' };
+    const calls = [];
+    const service = await createService({
+        logic: {
+            _objects: {
+                setVisibility(...args) {
+                    calls.push(args);
+                }
+            }
+        }
+    });
+    const node = {
+        type: 'EDGE-set-visibility',
+        data: {
+            target,
+            visible: false,
+            includeChildren: true
+        }
+    };
+    const runtime = createRuntime(target);
+
+    const result = service.handleNode(node, runtime);
+
+    assert.deepEqual(result, { handled: true, stop: true });
+    assert.deepEqual(calls, [[target, true, true]]);
+    assert.deepEqual(runtime.followedExecPorts, ['execOut']);
 });

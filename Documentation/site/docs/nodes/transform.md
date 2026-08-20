@@ -8,7 +8,8 @@ Total on this page: **16** nodes.
 
 ### `ANIMATION CURVE` (`EDGE-animation-curve`)
 
-Outputs a normalized float sampled from an editable multi-key curve. Use the
+Outputs a float sampled from an editable normalized multi-key curve and remapped
+from `Start` to `End`. Use the
 `Preset` dropdown above the graph to replace the current keys with a ready-made
 curve; after loading it, every key and tangent remains editable.
 
@@ -24,19 +25,23 @@ Available presets:
 - `Anticipation & Follow-through`: pulls back before the main motion, then settles.
 - `Recoil / Kick`: fast impact followed by diminishing recoil.
 
-The curve output is always clamped to `0–1`. It is not tied to any particular
-property or object type; connect or map the value however the animation needs.
+The editable curve remains normalized to `0–1`, while the `Value` output uses
+`Start + curveValue × (End - Start)`. For example, `Start = -20` and `End = 80`
+produce values in that range. Setting `Start` higher than `End` reverses the
+output direction. The node is not tied to any particular property or object type.
 
 Parameters:
 
 - Editable graph: click empty space to add a key, drag keys to change time/value, and drag tangent handles to reshape interpolation.
+- `Start`: output produced when the normalized curve value is `0`.
+- `End`: output produced when the normalized curve value is `1`.
 - `Time (s)`: animation duration.
 - `Mode`: `Play`, `Play Stop`, `Play End`, `Loop`, or `Loop End`.
 
 Outputs:
 
 - `Out`: emits while the curve is running.
-- `Value`: sampled normalized value.
+- `Value`: normalized curve sample remapped from `Start` to `End`.
 - `Finished`: reports completion or loop wrap according to the selected mode.
 
 The CSS Bézier values and bounce points follow the [W3C CSS Easing Functions specification](https://www.w3.org/TR/css-easing-2/). The game-oriented names follow established tween terminology and animation principles documented by [Godot](https://docs.godotengine.org/en/stable/classes/class_tween.html) and [Walt Disney Animation Studios](https://www.disneyanimation.com/process/animation/).

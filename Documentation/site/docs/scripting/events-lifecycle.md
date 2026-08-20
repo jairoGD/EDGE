@@ -85,7 +85,7 @@ function initializeWeapon() {
 
 function updateEnemyAim() {
   const player = logic.getObject('Player');
-  if (player) self.lookAt(player, { front: '-Z Axis', turnSpeed: 240 });
+  if (player) self.lookAt(player, '-Z Axis', 'All Axis', 1, 240);
 }
 ```
 

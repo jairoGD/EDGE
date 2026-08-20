@@ -187,7 +187,7 @@ def ensure_windows_build_template(repair=True):
 
 
 def build_windows_player_main_js():
-    return r"""const { app, BrowserWindow, protocol, net, shell } = require('electron');
+    return r"""const { app, BrowserWindow, ipcMain, protocol, net, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -242,6 +242,47 @@ function safeGamePath(requestPath) {
     return absolutePath;
 }
 
+function sanitizeSavePathSegment(value, fallback = 'edge-game') {
+    const sanitized = String(value || '').trim()
+        .replace(/\.save$/i, '')
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+        .replace(/\s+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    return sanitized || fallback;
+}
+
+function resolveSaveFilePath(request = {}) {
+    const location = String(request.location || 'user').trim().toLowerCase();
+    const namespace = sanitizeSavePathSegment(request.namespace, 'edge-game');
+    let directory = '';
+
+    if (location === 'user') {
+        directory = path.join(app.getPath('appData'), 'EDGE Games', namespace, 'saves');
+    } else if (location === 'executable') {
+        directory = path.dirname(process.execPath);
+    } else if (location === 'project') {
+        const projectRoot = String(request.projectRoot || 'project').trim();
+        const resolvedProjectRoot = path.resolve(GAME_ROOT, projectRoot);
+        const relativeProjectRoot = path.relative(GAME_ROOT, resolvedProjectRoot);
+        if (relativeProjectRoot.startsWith('..') || path.isAbsolute(relativeProjectRoot)) {
+            throw new Error('Project save location is outside the packaged game.');
+        }
+        directory = path.join(resolvedProjectRoot, 'saves');
+    } else if (location === 'custom') {
+        const requestedDirectory = String(request.directory || '').trim();
+        if (!requestedDirectory) throw new Error('Custom save location requires a directory.');
+        directory = path.resolve(requestedDirectory);
+    } else {
+        throw new Error('Unsupported native save location: ' + location);
+    }
+
+    const fileName = sanitizeSavePathSegment(request.fileName, 'savegame');
+    const parsedSlot = Number.parseInt(request.slot, 10);
+    const slot = Number.isFinite(parsedSlot) && parsedSlot >= 0 ? parsedSlot : 0;
+    return path.join(directory, fileName + '_' + slot + '.save');
+}
+
 function registerGameProtocol() {
     protocol.handle('edge-game', (request) => {
         const url = new URL(request.url);
@@ -293,6 +334,27 @@ function createWindow() {
     windowRef.loadURL('edge-game://game/index.html');
 }
 
+ipcMain.handle('edge-game:write-save-file', async (_event, request = {}) => {
+    try {
+        const filePath = resolveSaveFilePath(request);
+        await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+        await fs.promises.writeFile(filePath, String(request.content || ''), 'utf8');
+        return { ok: true, path: filePath };
+    } catch (error) {
+        return { ok: false, error: error && error.message ? error.message : String(error) };
+    }
+});
+
+ipcMain.handle('edge-game:read-save-file', async (_event, request = {}) => {
+    try {
+        const filePath = resolveSaveFilePath(request);
+        const content = await fs.promises.readFile(filePath, 'utf8');
+        return { ok: true, path: filePath, content };
+    } catch (error) {
+        return { ok: false, error: error && error.message ? error.message : String(error) };
+    }
+});
+
 app.whenReady().then(() => {
     const config = readConfig();
     const appId = String(config.appId || 'com.edge.exported-game');
@@ -314,10 +376,12 @@ app.on('activate', () => {
 
 
 def build_windows_player_preload_js():
-    return r"""const { contextBridge } = require('electron');
+    return r"""const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('edgeDesktop', {
     platform: process.platform,
+    writeSaveFile: (request) => ipcRenderer.invoke('edge-game:write-save-file', request),
+    readSaveFile: (request) => ipcRenderer.invoke('edge-game:read-save-file', request),
     versions: {
         chrome: process.versions.chrome,
         electron: process.versions.electron,

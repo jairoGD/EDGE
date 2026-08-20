@@ -1,3 +1,25 @@
+function resolveOrderedCallArguments(callArguments, names, defaults) {
+    const supplied = Array.from(callArguments);
+    const lastArgument = supplied.length > 0 ? supplied[supplied.length - 1] : null;
+    const pythonKeywords = (
+        lastArgument
+        && typeof lastArgument === 'object'
+        && Object.prototype.hasOwnProperty.call(lastArgument, '__kwargtrans__')
+    ) ? supplied.pop() : null;
+    const values = defaults.slice();
+
+    for (let index = 0; index < supplied.length && index < values.length; index++) {
+        if (supplied[index] !== undefined) values[index] = supplied[index];
+    }
+    if (pythonKeywords) {
+        for (let index = 0; index < names.length; index++) {
+            const name = names[index];
+            if (Object.prototype.hasOwnProperty.call(pythonKeywords, name)) values[index] = pythonKeywords[name];
+        }
+    }
+    return values;
+}
+
 export class SceneObject {
     constructor() {
         this._engine = null;
@@ -126,8 +148,13 @@ export class SceneObject {
         return this._getObjectAPI()?.getAngleBy(this, target, options) ?? 0;
     }
 
-    setVisibility(visible = true, options = {}) {
-        return this._getObjectAPI()?.setVisibility(this, !visible, options) ?? false;
+    setVisibility(visible = true, includeChildren = false) {
+        [visible, includeChildren] = resolveOrderedCallArguments(
+            arguments,
+            ['visible', 'includeChildren'],
+            [true, false]
+        );
+        return this._getObjectAPI()?.setVisibility(this, !visible, !!includeChildren) ?? false;
     }
 
     setActive(active = true, options = {}) {
@@ -166,12 +193,22 @@ export class SceneObject {
         return this._getObjectAPI()?.clearParent(this, options) ?? false;
     }
 
-    lookAt(targetOrOptions = {}, options = {}) {
-        return this._getObjectAPI()?.lookAt(this, targetOrOptions, options) ?? false;
+    lookAt(target, front = '-Z Axis', rotationAxis = 'All Axis', influence = 1, turnSpeed = 0, mode = '3D') {
+        [target, front, rotationAxis, influence, turnSpeed, mode] = resolveOrderedCallArguments(
+            arguments,
+            ['target', 'front', 'rotationAxis', 'influence', 'turnSpeed', 'mode'],
+            [undefined, '-Z Axis', 'All Axis', 1, 0, '3D']
+        );
+        return this._getObjectAPI()?.lookAt(this, target, front, rotationAxis, influence, turnSpeed, mode) ?? false;
     }
 
-    lookAt2D(targetOrOptions = {}, options = {}) {
-        return this._getObjectAPI()?.lookAt2D(this, targetOrOptions, options) ?? false;
+    lookAt2D(target, front = '-Z Axis', influence = 1, turnSpeed = 0) {
+        [target, front, influence, turnSpeed] = resolveOrderedCallArguments(
+            arguments,
+            ['target', 'front', 'influence', 'turnSpeed'],
+            [undefined, '-Z Axis', 1, 0]
+        );
+        return this._getObjectAPI()?.lookAt2D(this, target, front, influence, turnSpeed) ?? false;
     }
 
     getBone(name) {
@@ -252,10 +289,6 @@ export class SceneObject {
 
     getMeshPolygon(meshReference = 0, polygonIndex = 0) {
         return this._getObjectAPI()?.getMeshPolygon(this, meshReference, polygonIndex) ?? null;
-    }
-
-    setMeshVisible(meshReference = 0, visible = true) {
-        return this._getObjectAPI()?.setMeshVisible(this, meshReference, visible) ?? false;
     }
 
     setMeshVertex(meshReference, vertexIndex, value, options = {}) {

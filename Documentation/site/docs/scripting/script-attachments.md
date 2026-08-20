@@ -42,7 +42,7 @@ function initializeEnemy() {
 function followPlayer() {
   const player = logic.getObject('Player');
   if (!player) return;
-  self.lookAt2D(player, { front: '-Z Axis', turnSpeed: 240 });
+  self.lookAt2D(player, '-Z Axis', 1, 240);
 }
 ```
 

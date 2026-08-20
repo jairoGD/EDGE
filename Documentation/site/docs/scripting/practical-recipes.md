@@ -56,7 +56,7 @@ function update() {
   const player = logic.getObject(TARGET_NAME);
   if (!player || !logic.isValid(player)) return;
 
-  self.lookAt(player, { turnSpeed: 360, front: '-Z Axis' });
+  self.lookAt(player, '-Z Axis', 'All Axis', 1, 360);
 
   const distance = logic.getDistance(self, player, false);
   if (distance > ATTACK_DISTANCE) {
@@ -207,11 +207,12 @@ function initializeHealth() {
 
 function updateAim() {
   const player = logic.getObject('Player');
-  if (player) self.lookAt2D(player, { front: '-Z Axis', turnSpeed: 180 });
+  if (player) self.lookAt2D(player, '-Z Axis', 1, 180);
 }
 
 function hideHair() {
-  self.setMeshVisible('Hair', false);
+  const hair = self.meshes['Hair'];
+  if (hair) hair.visible = false;
 }
 ```
 

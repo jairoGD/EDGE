@@ -52,7 +52,7 @@ When a `.js` script is attached directly to a GUI widget:
 | 3D and planar aiming | `self.lookAt(...)`, `self.lookAt2D(...)` |
 | Global/object variables | `logic.globalvar[name]`, `logic.getGlobalVariable(...)`, `self.getVariable(...)` and setters |
 | Model mesh inspection | `self.getMeshes()`, `self.getMeshNames()`, `self.getMeshVertices()` |
-| Individual mesh visibility | `self.setMeshVisible(meshReference, visible)` |
+| Individual mesh properties | `self.meshes[meshReference].visible`, `.castShadow`, `.position`, etc. |
 | GUI event states | `gui.widgetClicked(ref, 'click' | 'hold' | 'released' | 'over')` |
 | Animation interruption | fourth `playAction()` argument: `Smooth`, `Responsive`, or `Instant` |
 
@@ -84,7 +84,7 @@ function update() {
   const target = logic.getObject('Enemy');
   if (!target) return;
 
-  self.lookAt(target, { turnSpeed: 360, front: '-Z Axis' });
+  self.lookAt(target, '-Z Axis', 'All Axis', 1, 360);
 }
 ```
 

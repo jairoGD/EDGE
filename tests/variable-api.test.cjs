@@ -204,7 +204,7 @@ test('Logic API creates typed runtime global variables from scripts', async () =
         saveEnabled: false,
         debugEnabled: false
     });
-    assert.equal(logic.createGlobalVariable('stage', 1.9, 'Int', { debugEnabled: true }), true);
+    assert.equal(logic.createGlobalVariable('stage', 1.9, 'Int', false, true), true);
     assert.equal(variables[1].value, 1);
     assert.equal(variables[1].debugEnabled, true);
     assert.equal(logic.createGlobalVariable('currentAction', 'idle'), false);
@@ -214,6 +214,20 @@ test('Logic API creates typed runtime global variables from scripts', async () =
     assert.deepEqual(variables[2].value, { level: 1 });
     assert.equal(logic.createGlobalVariable('settings', { volume: 0.5 }, 'Dictionary'), true);
     assert.equal(variables[3].type, 'Dictionary');
+    assert.equal(logic.createGlobalVariable('persistentScore', {
+        __kwargtrans__: null,
+        initialValue: 7.8,
+        variableType: 'Int',
+        saveEnabled: true,
+        debugEnabled: true
+    }), true);
+    assert.deepEqual(variables[4], {
+        name: 'persistentScore',
+        type: 'Int',
+        value: 7,
+        saveEnabled: true,
+        debugEnabled: true
+    });
 });
 
 test('logic.globalvar provides cached indexed global-variable access', async () => {
@@ -248,11 +262,44 @@ test('logic.globalvar provides cached indexed global-variable access', async () 
     assert.equal(globalvar.score, 3);
     globalvar['speed'] = 2.5;
     assert.equal(logic.getGlobalVariable('speed'), 2.5);
+    assert.equal(logic.setGlobalVariableSaveEnabled('speed'), true);
+    assert.equal(variables[1].saveEnabled, true);
+    assert.equal(logic.setGlobalVariableSaveEnabled('missing'), false);
     assert.equal(logic.hasGlobalVariable('speed'), true);
     assert.equal('score' in globalvar, true);
     assert.deepEqual(Object.keys(globalvar), ['score', 'speed']);
     assert.equal(logic.globalvar, globalvar);
     assert.equal(logic._globalVariableIndex.get('score'), variables[0]);
+});
+
+test('LogicAPI saveGame and loadGame expose regular ordered parameters to Python and JavaScript', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const calls = [];
+    const engine = {
+        input: {},
+        saveGame(...args) {
+            calls.push(['save', ...args]);
+            return Promise.resolve({ ok: true });
+        },
+        loadGame(...args) {
+            calls.push(['load', ...args]);
+            return Promise.resolve({ ok: true });
+        }
+    };
+    const logic = new LogicAPI(engine);
+
+    await logic.saveGame('profile', 2, 'custom', 'D:/Saves');
+    await logic.loadGame({
+        __kwargtrans__: null,
+        fileName: 'profile',
+        slot: 2,
+        location: 'executable'
+    });
+
+    assert.deepEqual(calls, [
+        ['save', 'profile', 2, 'custom', 'D:/Saves'],
+        ['load', 'profile', 2, 'executable', '']
+    ]);
 });
 
 test('Python receives configured dictionaries as native Transcrypt dictionaries without copying', async () => {

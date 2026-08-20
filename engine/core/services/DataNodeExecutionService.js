@@ -1095,11 +1095,14 @@ export class DataNodeExecutionService {
         const legacyLoop = hasLegacyLoop ? runtime.resolveData(node, 'loop') !== false : false;
         const mode = String(hasMode ? rawMode : (hasLegacyLoop ? (legacyLoop ? 'Loop' : 'Play Stop') : 'Play Stop')).trim().toLowerCase();
         const curve = this._sanitizeAnimationCurveData(runtime.resolveData(node, 'curveData'));
+        const startRaw = Number(runtime.resolveData(node, 'start'));
+        const endRaw = Number(runtime.resolveData(node, 'end'));
+        const startValue = Number.isFinite(startRaw) ? startRaw : 0;
+        const endValue = Number.isFinite(endRaw) ? endRaw : 1;
         const deltaTime = typeof runtime.getDeltaTime === 'function'
             ? Math.max(0, Number(runtime.getDeltaTime()) || 0)
             : 0;
         const frameWindow = Math.max(1 / 120, deltaTime * 1.5);
-        const continuityWindow = Math.max(0.05, deltaTime * 2.5);
         const explicitPulse = runtime.triggeredPort === 'execIn';
 
         const resetState = state._animationCurveStateToken !== activeStateId
@@ -1113,19 +1116,9 @@ export class DataNodeExecutionService {
             state._animationCurveProgress = 0;
             state._animationCurveStopAfterCycle = false;
             state._animationCurveUsesExecPulse = false;
-            state._animationCurveLastEvalTime = null;
             state._animationCurveLastPulseTime = null;
             state._animationCurveLastOutFrame = null;
         }
-
-        const lastEvalRaw = state._animationCurveLastEvalTime;
-        const lastEvalTime = Number(lastEvalRaw);
-        const hasLastEvalTime = lastEvalRaw !== null
-            && lastEvalRaw !== undefined
-            && Number.isFinite(lastEvalTime);
-        const freshEvaluation = !hasLastEvalTime
-            || (elapsedTime - lastEvalTime) > continuityWindow;
-        state._animationCurveLastEvalTime = elapsedTime;
 
         if (explicitPulse) {
             state._animationCurveUsesExecPulse = true;
@@ -1140,8 +1133,10 @@ export class DataNodeExecutionService {
             && Number.isFinite(lastPulseTime);
         const pulseIsCurrentFrame = explicitPulse
             || (usesExecPulse && hasLastPulseTime && (elapsedTime - lastPulseTime) <= frameWindow);
-        const signalActive = usesExecPulse ? pulseIsCurrentFrame : true;
-        const startPulse = explicitPulse || (!usesExecPulse && freshEvaluation);
+        // Reading Value or Finished is data evaluation, not an execution pulse.
+        // A curve with an exec input must remain idle until In is actually fired.
+        const signalActive = usesExecPulse && pulseIsCurrentFrame;
+        const startPulse = explicitPulse;
 
         const startAnimation = () => {
             state._animationCurveStartedAt = elapsedTime;
@@ -1212,7 +1207,8 @@ export class DataNodeExecutionService {
             state._animationCurveProgress = progress;
         }
 
-        data.output = this._sampleAnimationCurve(curve, progress);
+        const normalizedValue = this._sampleAnimationCurve(curve, progress);
+        data.output = startValue + ((endValue - startValue) * normalizedValue);
         data.progress = progress;
         data.finished = finished;
 

@@ -83,6 +83,34 @@ test('Animation Curve emits Out every frame while a one-shot animation runs', as
     assert.equal(runtime.pulses.length, 3);
 });
 
+test('Animation Curve stays idle when Value or Finished is read before In', async () => {
+    const { DataNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/DataNodeExecutionService.js');
+    const service = new DataNodeExecutionService(null);
+    const node = createCurveNode('Play End');
+    const state = {};
+    const runtime = createRuntime(node, state);
+    runtime.triggeredPort = null;
+
+    service.handleNode(node, runtime);
+    assert.equal(node.data.output, 0);
+    assert.equal(node.data.finished, false);
+    assert.equal(state._animationCurveRunning, false);
+    assert.deepEqual(runtime.pulses, []);
+
+    runtime.frame = 2;
+    runtime.elapsedTime = 2;
+    service.handleNode(node, runtime);
+    assert.equal(node.data.finished, false);
+    assert.equal(state._animationCurveRunning, false);
+    assert.deepEqual(runtime.pulses, []);
+
+    runtime.triggeredPort = 'execIn';
+    runtime.frame = 3;
+    service.handleNode(node, runtime);
+    assert.equal(state._animationCurveRunning, true);
+    assert.deepEqual(runtime.pulses, [{ frame: 3, portId: 'execOut' }]);
+});
+
 test('Animation Curve keeps Loop Out active and stops Play when its signal ends', async () => {
     const { DataNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/DataNodeExecutionService.js');
     const service = new DataNodeExecutionService(null);
@@ -131,4 +159,38 @@ test('Animation Curve keeps Loop End Out active through its final cycle', async 
     runtime.elapsedTime = 1.2;
     service.handleNode(node, runtime);
     assert.equal(runtime.pulses.length, 3);
+});
+
+test('Animation Curve remaps its normalized sample from Start to End', async () => {
+    const { DataNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/DataNodeExecutionService.js');
+    const service = new DataNodeExecutionService(null);
+    const node = createCurveNode('Play Stop');
+    node.data.start = -20;
+    node.data.end = 80;
+    const runtime = createRuntime(node, {});
+
+    service.handleNode(node, runtime);
+    assert.equal(node.data.output, -20);
+
+    runtime.triggeredPort = null;
+    runtime.frame = 2;
+    runtime.elapsedTime = 0.5;
+    service.handleNode(node, runtime);
+    assert.ok(Math.abs(node.data.output - 30) < 0.0001);
+
+    runtime.frame = 3;
+    runtime.elapsedTime = 1;
+    service.handleNode(node, runtime);
+    assert.equal(node.data.output, 80);
+
+    const reversedNode = createCurveNode('Play Stop');
+    reversedNode.data.start = 10;
+    reversedNode.data.end = -10;
+    const reversedRuntime = createRuntime(reversedNode, {});
+    service.handleNode(reversedNode, reversedRuntime);
+    reversedRuntime.triggeredPort = null;
+    reversedRuntime.frame = 2;
+    reversedRuntime.elapsedTime = 0.25;
+    service.handleNode(reversedNode, reversedRuntime);
+    assert.ok(Math.abs(reversedNode.data.output - 5) < 0.0001);
 });

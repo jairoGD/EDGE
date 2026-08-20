@@ -76,10 +76,7 @@ def initialize_enemy():
 def update_enemy_aim():
     player = logic.getObject("Player")
     if player:
-        self.lookAt2D(player, {
-            "front": "-Z Axis",
-            "turnSpeed": 240,
-        })
+        self.lookAt2D(player, front="-Z Axis", turnSpeed=240)
 ```
 
 In the Inspector:

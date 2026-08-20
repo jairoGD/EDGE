@@ -9,7 +9,7 @@ This page documents the GameObject-related JavaScript API exposed by `logic`, fo
 const player = logic.getObject('Player');
 
 if (player && self) {
-  self.lookAt(player, { turnSpeed: 360 });
+  self.lookAt(player, '-Z Axis', 'All Axis', 1, 360);
   self.moveTo(logic.getValue(player, 'World Position'), { speed: 4 });
 }
 ```
@@ -84,7 +84,7 @@ Variables created in the Game Controller or an object's Inspector can be read an
 ```js
 const player = logic.getObject('Player');
 
-logic.createGlobalVariable('Score', 0, 'Int', { saveEnabled: true });
+logic.createGlobalVariable('Score', 0, 'Int', true);
 logic.createGlobalVariable('CurrentAction', 'idle');
 logic.createGlobalVariable('PlayerData', {
   level: 1,
@@ -120,9 +120,9 @@ logic.hasObjectVariable('Player', 'Health');
 logic.getObjectVariableNames('Player');
 ```
 
-`createGlobalVariable(name, initialValue, type, options)` creates a variable shared by every script attachment for the current runtime. The explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`; use `Auto` to infer a common runtime type. Colors use hexadecimal strings such as `#ff8800`. Plain JavaScript objects and Python dictionaries infer `Dictionary`; `Object` is reserved for GameObject references. Options support `saveEnabled` and `debugEnabled`. Creation returns `false` when the name is empty or already exists.
+`createGlobalVariable(name, initialValue, type = 'Auto', saveEnabled = false, debugEnabled = false)` creates a variable shared by every script attachment for the current runtime. All arguments are regular ordered parameters. The explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`; use `Auto` to infer a common runtime type. Colors use hexadecimal strings such as `#ff8800`. Plain JavaScript objects and Python dictionaries infer `Dictionary`; `Object` is reserved for GameObject references. Creation returns `false` when the name is empty or already exists.
 
-`logic.globalvar[name]` is a persistent indexed proxy over the same variables and is the supported assignment API. Reading and writing an existing entry preserves its Game Controller type, so expressions such as `logic.globalvar['Score'] += 1` work directly. Assigning an unknown name creates a runtime variable with `Auto` type inference. The proxy keeps a cached name index and is suitable for per-frame access. Use `getGlobalVariable(name, fallback)` when a fallback value is required, and `hasGlobalVariable(name)` when existence must be checked explicitly.
+`logic.globalvar[name]` is an indexed proxy over the same variables and is the supported assignment API. Reading and writing an existing entry preserves its Game Controller type, so expressions such as `logic.globalvar['Score'] += 1` work directly. Assigning an unknown name creates a runtime variable with `Auto` type inference. Call `logic.setGlobalVariableSaveEnabled(name, true)` once to include an auto-created variable in Save Game. The proxy keeps a cached name index and is suitable for per-frame access. Use `getGlobalVariable(name, fallback)` when a fallback value is required, and `hasGlobalVariable(name)` when existence must be checked explicitly.
 
 `self` and objects returned by `logic.getObject()`, `logic.getObjectByTag()`, and their list variants expose configured Inspector variables through the same bracket syntax. These accessors are installed once on the live object and use a cached variable-name index, so they are suitable inside `update()`. Assignment preserves the configured type. Only existing Inspector variables receive direct accessors; use `getVariable(name, fallback)` for optional variables. If a variable has the same name as a native object property or method, the native member wins and the variable remains available through `getVariable()` and `setVariable()`.
 
@@ -188,39 +188,39 @@ Moves target toward world destination.
 
 Returns `true` when destination condition is reached; otherwise `false`.
 
-### `self.lookAt(targetOrOptions, options = {})`
+### `self.lookAt(target, front = '-Z Axis', rotationAxis = 'All Axis', influence = 1, turnSpeed = 0, mode = '3D')`
 
 3D aiming/orientation to point at world position or object.
 
-Accepted forms:
+`target` accepts:
 
-- `self.lookAt(otherObject, options)`
-- `self.lookAt('Object Name', options)`
-- `self.lookAt({ x, y, z }, options)`
-- `self.lookAt({ atObject, position, ...options })`
+- A GameObject or bone reference.
+- An object name or UUID.
+- A world position such as `{ x: 0, y: 2, z: 8 }`.
 
-`options`:
+Parameters, in order:
 
-- `atObject`: object reference to look at
-- `position`: `{ x, y, z }` world focus position
-- `weight`: blend factor `0..1` (default `1`)
-- `turnSpeed`: degrees per second (0 means immediate by weight result)
-- `rotAxis`: `All Axis`, `X Axis`, `Y Axis`, `Z Axis`
 - `front`: axis considered "forward" (`-Z Axis`, `+X Axis`, etc.)
+- `rotationAxis`: `All Axis`, `X Axis`, `Y Axis`, or `Z Axis`
+- `influence`: blend factor `0..1`
+- `turnSpeed`: degrees per second; `0` rotates immediately
 - `mode`: `3D` (default) or `2D`
 
-### `self.lookAt2D(targetOrOptions, options = {})`
+```js
+self.lookAt(enemy, '-Z Axis', 'Y Axis', 1, 180);
+self.lookAt({ x: 0, y: 2, z: 8 }, '+Z Axis', 'All Axis', 0.75, 90);
+```
+
+### `self.lookAt2D(target, front = '-Z Axis', influence = 1, turnSpeed = 0)`
 
 Planar facing helper (commonly character yaw facing). It changes yaw without pitching up/down.
 
-`options`:
+Its parameters are also regular ordered arguments: target, planar front axis,
+influence, and turn speed in degrees per second.
 
-- `atObject` or `position`
-- `influence` (`0..1`)
-- `turnSpeed` (degrees/s)
-- `front` (planar forward axis)
-
-Use `self.lookAt2D(...)` for horizontal-plane aiming.
+```js
+self.lookAt2D(enemy, '-Z Axis', 1, 240);
+```
 
 ### `logic.getAxisVector(targetOrAxis, axisName = '+X Axis')`
 
@@ -298,13 +298,28 @@ Returns children array.
 
 Enables/disables object runtime activity using engine active/enabled flow.
 
-### `self.setVisibility(visible = true, options = {})`
+### `self.setVisibility(visible = true, includeChildren = false)`
 
 Shows/hides target.
 
-`options`:
+Parameters, in order:
 
-- `includeChildren`: apply visibility recursively
+- `visible`: `true` shows the object; `false` hides it
+- `includeChildren`: when `true`, applies the same visibility recursively to child objects
+
+JavaScript:
+
+```js
+self.setVisibility(false);       // Hide only this object.
+self.setVisibility(true, true);  // Show this object and its children.
+```
+
+Python:
+
+```python
+self.setVisibility(False)
+self.setVisibility(True, includeChildren=True)
+```
 
 ### `logic.getVisibility(target)`
 
@@ -378,8 +393,10 @@ object names and parent-group names are not mesh references.
 ```js
 const meshes = hero.getMeshes();
 const names = hero.getMeshNames();
-const body = hero.getMesh('Body');
-hero.setMeshVisible('Body', false);
+const bodyInfo = hero.getMesh('Body');
+const body = hero.meshes['Body'];
+
+if (body && body.visible) body.visible = false;
 
 const firstTenWorldVertices = hero.getMeshVertices('Body', {
   space: 'world',
@@ -388,13 +405,22 @@ const firstTenWorldVertices = hero.getMeshVertices('Body', {
 const indices = hero.getMeshIndices('Body');
 ```
 
-For live, read-only state, use the mesh collection. It can be addressed by exact
-mesh name or zero-based index and updates immediately when visibility changes:
+For live state, use the mesh collection. It can be addressed by exact mesh name
+or zero-based index. Its runtime properties update immediately and can be assigned
+directly:
 
 ```js
 const skirt = hero.meshes['skirt'];
-if (skirt && skirt.visible) {
-  console.log(skirt.vertexCount, skirt.materialNames);
+if (skirt) {
+  if (skirt.visible) console.log(skirt.vertexCount, skirt.materialNames);
+  skirt.visible = false;
+  skirt.castShadow = false;
+  skirt.receiveShadow = true;
+  skirt.frustumCulled = false;
+  skirt.renderOrder = 5;
+  skirt.position.x = 0.25;
+  skirt.rotation = { x: 0, y: Math.PI, z: 0 };
+  skirt.scale = { x: 1.1, y: 1.1, z: 1.1 };
 }
 
 // The internal Three.js root also receives convenient mesh-name shortcuts.
@@ -405,8 +431,17 @@ if (hero.mesh['skirt']?.visible === true) {
 
 ```python
 skirt = hero.meshes["skirt"]
-if skirt and skirt.visible:
-    print(skirt.vertexCount, skirt.materialNames)
+if skirt:
+    if skirt.visible:
+        print(skirt.vertexCount, skirt.materialNames)
+    skirt.visible = False
+    skirt.castShadow = False
+    skirt.receiveShadow = True
+    skirt.frustumCulled = False
+    skirt.renderOrder = 5
+    skirt.position.x = 0.25
+    skirt.rotation = {"x": 0, "y": 3.14159, "z": 0}
+    skirt.scale = {"x": 1.1, "y": 1.1, "z": 1.1}
 
 # This shorthand is also supported for model mesh names.
 if hero.mesh["skirt"].visible == True:
@@ -417,9 +452,11 @@ Prefer `self.meshes[name]` in reusable scripts. `self.mesh[name]` is a shorthand
 on the internal Three.js root and cannot replace native root property names such as
 `position`, `children`, or `visible`.
 
-`visible` is the mesh's own flag. `visibleInHierarchy` also checks hidden parents.
-Other read-only fields include material details, attribute availability, shadow flags,
-morph-target count, bounds, vertex/triangle counts, and whether the mesh is skinned.
+Writable properties are `visible`, `castShadow`, `receiveShadow`, `frustumCulled`,
+`renderOrder`, `position`, `rotation`, and `scale`. The three transforms are local to
+the mesh parent inside the model. `visibleInHierarchy` is read-only and also checks
+hidden parents. Metadata such as material details, attribute availability,
+morph-target count, bounds, vertex/triangle counts, and skinning remains read-only.
 
 Use `mesh.getVertex(index)` to inspect position, normal, tangent, UV sets, vertex color,
 and skin data. `mesh.getPolygon(index)` returns the triangle's vertex and material indices.
@@ -433,9 +470,10 @@ the flattened read-only `childrenRecursive` hierarchy.
 vertex/triangle counts, index usage, attributes, and material names. The same read
 functions are available through `logic`, for example `logic.getMeshes(hero)`.
 
-Use `self.setMeshVisible(meshReference, visible = true)` to show or hide a single
-mesh without disabling the whole game object. This state persists while the game is
-running and is restored independently from whole-object visibility.
+Assign `mesh.visible` to show or hide a single mesh without disabling the whole game
+object. This state persists while the game is running and is restored independently
+from whole-object visibility. The redundant `setMeshVisible()` method is no longer
+part of the API.
 
 ### Editing vertices
 

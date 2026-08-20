@@ -84,11 +84,14 @@ What gets saved:
 
 - Global variables with `saveEnabled = true`.
 - Object variables with `saveEnabled = true`.
+- GUI widget variables with `saveEnabled = true`.
+- Global variables created in scripts and marked through `createGlobalVariable(..., saveEnabled=True)` or `setGlobalVariableSaveEnabled(...)`.
 
 How load works:
 
 - Global saved vars are applied back to global variable storage.
 - Object saved vars are matched by object `uuid` first, then by object name fallback.
+- Widget variables are matched by interface/widget ids first, then by their names and indexes.
 - If a saved variable does not exist anymore on target, EDGE can recreate it when loading.
 - `Prefab` variable entries are preloaded on load to avoid missing prefab references at restore time.
 

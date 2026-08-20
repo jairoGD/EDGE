@@ -368,7 +368,7 @@ export class NodeRegistry {
                 category: 'Transform',
                 color: DEFAULT_LOGIC_NODE_BLUE,
                 width: 250,
-                description: 'Outputs a looping or one-shot animated float sampled from an editable multi-key animation curve over time. Built-in presets can be loaded and edited.',
+                description: 'Outputs a looping or one-shot animated float sampled from an editable normalized curve and remapped from Start to End. Built-in presets can be loaded and edited.',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     {
@@ -386,6 +386,22 @@ export class NodeRegistry {
                             ],
                             selectedKeyIndex: 0
                         }
+                    },
+                    {
+                        id: 'start',
+                        label: 'Start',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 0,
+                        description: 'Output value when the normalized curve evaluates to 0.'
+                    },
+                    {
+                        id: 'end',
+                        label: 'End',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 1,
+                        description: 'Output value when the normalized curve evaluates to 1.'
                     },
                     {
                         id: 'duration',
@@ -416,7 +432,7 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec', description: 'Emits a positive pulse every frame while the curve animation is running.' },
-                    { id: 'output', label: 'Value', type: 'float' },
+                    { id: 'output', label: 'Value', type: 'float', description: 'Normalized curve sample remapped from Start to End.' },
                     { id: 'finished', label: 'Finished', type: 'boolean', description: 'True when a one-shot curve reaches the end. In Loop mode, true for one frame when a cycle wraps.' }
                 ]
             },
@@ -757,7 +773,9 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'fileName', label: 'File', type: 'string', inline: true, defaultValue: 'savegame' },
-                    { id: 'slot', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 }
+                    { id: 'slot', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 },
+                    { id: 'location', label: 'Location', type: 'select', inline: true, options: ['Auto', 'User', 'Executable', 'Project', 'Browser', 'Custom'], defaultValue: 'Auto' },
+                    { id: 'directory', label: 'Directory', type: 'string', inline: true, defaultValue: '', description: 'Used only when Location is Custom.' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
@@ -772,7 +790,9 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'fileName', label: 'File', type: 'string', inline: true, defaultValue: 'savegame' },
-                    { id: 'slot', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 }
+                    { id: 'slot', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 },
+                    { id: 'location', label: 'Location', type: 'select', inline: true, options: ['Auto', 'User', 'Executable', 'Project', 'Browser', 'Custom'], defaultValue: 'Auto' },
+                    { id: 'directory', label: 'Directory', type: 'string', inline: true, defaultValue: '', description: 'Used only when Location is Custom.' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },

@@ -90,11 +90,33 @@ type EdgeVariableType =
   | 'Vector2' | 'Vector3' | 'Database' | 'Font' | 'Video' | 'File'
   | 'Array' | 'Dictionary' | 'Object' | 'JSON' | 'Any';
 
-interface EdgeGlobalVariableOptions {
-  /** Includes the variable in the engine save-game data. */
-  saveEnabled?: boolean;
-  /** Shows the variable in runtime debug information. */
-  debugEnabled?: boolean;
+/** Where save-game data is stored. `auto` chooses the appropriate backend for the current build. */
+type EdgeSaveLocation = 'auto' | 'user' | 'executable' | 'project' | 'browser' | 'custom';
+
+interface EdgeSaveGameResult {
+  ok: true;
+  path: string;
+  backend: 'native' | 'file-server' | 'browser';
+  location: Exclude<EdgeSaveLocation, 'auto'>;
+  slot: number;
+  fileName: string;
+  savedGlobals: number;
+  savedObjects: number;
+  savedWidgets: number;
+}
+
+interface EdgeLoadGameResult {
+  ok: true;
+  path: string;
+  backend: 'native' | 'file-server' | 'browser';
+  location: Exclude<EdgeSaveLocation, 'auto'>;
+  slot: number;
+  fileName: string;
+  appliedGlobals: number;
+  appliedObjects: number;
+  appliedWidgets: number;
+  /** GUI properties refreshed from restored Variable Bindings. */
+  appliedBindings: number;
 }
 
 /** Euler rotation orders supported by bone transform methods. */
@@ -208,14 +230,15 @@ interface EdgeMeshInfo {
   boundingSphere: EdgeBoundingSphere | null;
 }
 
-/** Live, read-only view of one renderable mesh. Values always reflect the current runtime state. */
+/** Live view of one renderable mesh. Runtime properties can be read and assigned directly. */
 interface EdgeMeshView {
   readonly invalid: boolean;
   readonly index: number;
   readonly name: string;
   readonly uuid: string;
   readonly type: 'mesh' | 'skinned-mesh';
-  readonly visible: boolean;
+  /** Local visibility flag. Assign directly: `mesh.visible = false`. */
+  visible: boolean;
   readonly visibleInHierarchy: boolean;
   readonly vertexCount: number;
   readonly triangleCount: number;
@@ -237,10 +260,14 @@ interface EdgeMeshView {
   readonly hasSkinning: boolean;
   readonly hasMorphTargets: boolean;
   readonly morphTargetCount: number;
-  readonly castShadow: boolean;
-  readonly receiveShadow: boolean;
-  readonly frustumCulled: boolean;
-  readonly renderOrder: number;
+  castShadow: boolean;
+  receiveShadow: boolean;
+  frustumCulled: boolean;
+  renderOrder: number;
+  /** Transform relative to the mesh parent inside the model. Components are live and writable. */
+  position: EdgeVector3;
+  rotation: EdgeVector3;
+  scale: EdgeVector3;
   readonly boundingBox: EdgeBoundingBox | null;
   readonly boundingSphere: EdgeBoundingSphere | null;
   hasAttribute(attributeName: string): boolean;
@@ -484,8 +511,11 @@ interface LogicAPIInternal {
    */
   getGlobalVariable(variableName: string, fallback?: any): any;
 
-  /** Creates a runtime global variable. Omit variableType or use `Auto` to infer it from initialValue. */
-  createGlobalVariable(variableName: string, initialValue?: any, variableType?: EdgeVariableType | 'Auto', options?: EdgeGlobalVariableOptions): boolean;
+  /** Creates a runtime global variable. Set saveEnabled to include it in saveGame(). */
+  createGlobalVariable(variableName: string, initialValue?: any, variableType?: EdgeVariableType | 'Auto', saveEnabled?: boolean, debugEnabled?: boolean): boolean;
+
+  /** Enables or disables save-game persistence for an existing global variable. */
+  setGlobalVariableSaveEnabled(variableName: string, saveEnabled?: boolean): boolean;
 
   /** Returns true when the Game Controller defines the variable. */
   hasGlobalVariable(variableName: string): boolean;
@@ -660,11 +690,11 @@ interface LogicAPIInternal {
    */
   spawnPrefab(prefabPath: string, options?: EdgeSpawnPrefabOptions): EdgeGameObject | Promise<EdgeGameObject | null> | null;
 
-  /** Saves the current game state. */
-  saveGame(fileName: string, slot?: number): Promise<any>;
+  /** Saves every variable marked for Save/Load. Use `custom` with directory for an explicit folder. */
+  saveGame(fileName?: string, slot?: number, location?: EdgeSaveLocation, directory?: string): Promise<EdgeSaveGameResult>;
 
-  /** Loads a saved game state. */
-  loadGame(fileName: string, slot?: number): Promise<any>;
+  /** Loads variables from the same file name, slot, location, and directory used by saveGame(). */
+  loadGame(fileName?: string, slot?: number, location?: EdgeSaveLocation, directory?: string): Promise<EdgeLoadGameResult>;
 
   // Physics and character
 
@@ -989,7 +1019,7 @@ interface EdgeObjectAPI {
   getScreenPosition(target: EdgeTargetRef): EdgeVector2 | null;
   isOnScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
   onScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
-  setVisibility(target: EdgeTargetRef, invisible?: boolean, options?: Record<string, any>): any;
+  setVisibility(target: EdgeTargetRef, invisible?: boolean, includeChildren?: boolean): any;
   setActive(target: EdgeTargetRef, active?: boolean, options?: Record<string, any>): any;
   setEnabled(target: EdgeTargetRef, enabled: boolean, options?: Record<string, any>): any;
   destroy(target: EdgeTargetRef, options?: Record<string, any>): any;
@@ -1018,12 +1048,12 @@ interface EdgeObjectAPI {
   getChildList(target: EdgeTargetRef): EdgeGameObject[];
   getDistance(a: EdgeTargetRef | EdgeVector3, b: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
   getAngleBy(reference: EdgeTargetRef, target: EdgeTargetRef, options?: Record<string, any>): number;
-  /** Rotates target toward an object/name/world position. Supports the same options as the LOOK AT node. */
-  lookAt(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
+  /** Rotates target toward an object/name/world position using regular ordered parameters. */
+  lookAt(target: EdgeTargetRef, focus: EdgeLookAtTarget, front?: EdgeAxisName, rotationAxis?: EdgeLookAtRotationAxis, influence?: number, turnSpeed?: number, mode?: EdgeLookAtMode): boolean;
   /** Horizontal-plane-only look-at, equivalent to the 2D LOOK AT node. */
-  lookAt2D(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
+  lookAt2D(target: EdgeTargetRef, focus: EdgeLookAtTarget, front?: EdgeLookAt2DFrontAxis, influence?: number, turnSpeed?: number): boolean;
   /** Alias for lookAt2D(). */
-  faceTarget(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
+  faceTarget(target: EdgeTargetRef, focus: EdgeLookAtTarget, front?: EdgeLookAt2DFrontAxis, influence?: number, turnSpeed?: number): boolean;
   replaceMesh(target: EdgeTargetRef, srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
   setParent(target: EdgeTargetRef, parent?: EdgeTargetRef | null, options?: EdgeParentOptions): any;
   clearParent(target: EdgeTargetRef, options?: EdgeParentOptions): any;
@@ -1234,7 +1264,8 @@ interface EdgeGameObject {
   getDistance(targetOrPosition: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
   /** Facing angle in degrees from this object to another object. */
   getAngleBy(target: EdgeTargetRef, options?: Record<string, any>): number;
-  setVisibility(visible?: boolean, options?: Record<string, any>): boolean;
+  /** Show or hide this object, optionally applying the change recursively to its children. */
+  setVisibility(visible?: boolean, includeChildren?: boolean): boolean;
   setActive(active?: boolean, options?: Record<string, any>): boolean;
   destroy(options?: Record<string, any>): boolean;
   setDynamics(options?: Record<string, any>): boolean;
@@ -1252,11 +1283,11 @@ interface EdgeGameObject {
   /**
    * Rotates this object toward another object/name/world position.
    * @example
-   * self.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 });
+   * self.lookAt(enemy, '-Z Axis', 'All Axis', 1, 180);
    */
-  lookAt(targetOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
+  lookAt(target: EdgeLookAtTarget, front?: EdgeAxisName, rotationAxis?: EdgeLookAtRotationAxis, influence?: number, turnSpeed?: number, mode?: EdgeLookAtMode): boolean;
   /** Horizontal-plane-only look-at; changes yaw without pitching up/down. */
-  lookAt2D(targetOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
+  lookAt2D(target: EdgeLookAtTarget, front?: EdgeLookAt2DFrontAxis, influence?: number, turnSpeed?: number): boolean;
   setMaterial(slotIndex: number, materialRef: string): boolean;
   setMaterialSlot(slotIndex: number, materialRef: string): boolean;
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
@@ -1270,12 +1301,6 @@ interface EdgeGameObject {
   getMeshVertex(meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getMeshIndices(meshReference?: EdgeMeshReference): number[];
   getMeshPolygon(meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
-  /**
-   * Shows or hides one model mesh by its exact mesh name, UUID, index, or mesh view.
-   * @example
-   * self.setMeshVisible('Helmet', false);
-   */
-  setMeshVisible(meshReference?: EdgeMeshReference, visible?: boolean): boolean;
   setMeshVertex(meshReference: EdgeMeshReference, vertexIndex: number, value: Partial<EdgeVector3>, options?: Omit<EdgeMeshVertexWriteOptions, 'start'>): boolean;
   setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;
   replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
@@ -1330,7 +1355,6 @@ interface EdgeBone {
   readonly rootPosition: EdgeVector3;
   readonly headPosition: EdgeVector3;
 
-  setMeshVisible(target: EdgeTargetRef, meshReference?: EdgeMeshReference, visible?: boolean): boolean;
   getOwner(): EdgeGameObject | null;
   getIndex(): number;
   getSkeletonIndex(): number;
@@ -1808,59 +1832,6 @@ interface EdgeMoveToOptions {
 
 interface EdgeParentOptions {
   keepWorldTransform?: boolean;
-  [key: string]: any;
-}
-
-interface EdgeLookAtOptions {
-  /** Object, object name, bone, or world position to look toward. */
-  target?: EdgeLookAtTarget;
-  /** Alias for target, matching the LOOK AT node's `At Object` input. */
-  atObject?: EdgeTargetRef;
-  /** Alias for target. */
-  focus?: EdgeLookAtTarget;
-  /** Explicit world-space focus position. */
-  position?: EdgeVector3;
-  /** Local axis on the rotating object that should point toward the focus. Defaults to `-Z Axis`. */
-  front?: EdgeAxisName;
-  /** Alias for front. */
-  frontAxis?: EdgeAxisName;
-  /** 3D rotation axes allowed to change. Defaults to `All Axis`. */
-  rotAxis?: EdgeLookAtRotationAxis;
-  /** Alias for rotAxis. */
-  rotationAxis?: EdgeLookAtRotationAxis;
-  /** 3D blend strength from current rotation to look-at rotation, from 0 to 1. Defaults to 1. */
-  weight?: number;
-  /** 2D blend strength from 0 to 1; also accepted as an alias for 3D weight. */
-  influence?: number;
-  /** Maximum rotation speed in degrees per second. 0 rotates instantly. */
-  turnSpeed?: number;
-  /** Selects full 3D or horizontal-plane-only behavior. Defaults to `3D`. */
-  mode?: EdgeLookAtMode;
-  [key: string]: any;
-}
-
-/** Options accepted by lookAt2D(). Rotation is restricted to the horizontal plane. */
-interface EdgeLookAt2DOptions {
-  /** Object, object name, bone, or world position to look toward. */
-  target?: EdgeLookAtTarget;
-  /** Alias for target, matching the 2D LOOK AT node's `At Object` input. */
-  atObject?: EdgeTargetRef;
-  /** Alias for target. */
-  focus?: EdgeLookAtTarget;
-  /** Explicit world-space focus position. Only X/Z affect the resulting yaw. */
-  position?: EdgeVector3;
-  /** Planar local axis that should point toward the focus. Defaults to `-Z Axis`. */
-  front?: EdgeLookAt2DFrontAxis;
-  /** Alias for front. */
-  frontAxis?: EdgeLookAt2DFrontAxis;
-  /** Blend strength from 0 to 1. Defaults to 1. */
-  influence?: number;
-  /** Alias for influence. */
-  weight?: number;
-  /** Maximum yaw speed in degrees per second. 0 rotates instantly. */
-  turnSpeed?: number;
-  /** Accepted for parity with lookAt(); lookAt2D() always uses 2D behavior. */
-  mode?: '2D';
   [key: string]: any;
 }
 

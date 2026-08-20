@@ -37,6 +37,7 @@ class EdgeMeshView {
         const node = this._entry()?.node;
         return !!node && node.visible !== false;
     }
+    set visible(value) { this._api._setMeshProperty(this._target, this._reference, 'visible', value); }
     get visibleInHierarchy() {
         let cursor = this._entry()?.node || null;
         if (!cursor) return false;
@@ -78,12 +79,22 @@ class EdgeMeshView {
     }
     get hasMorphTargets() { return this.morphTargetCount > 0; }
     get castShadow() { return !!this._entry()?.node?.castShadow; }
+    set castShadow(value) { this._api._setMeshProperty(this._target, this._reference, 'castShadow', value); }
     get receiveShadow() { return !!this._entry()?.node?.receiveShadow; }
+    set receiveShadow(value) { this._api._setMeshProperty(this._target, this._reference, 'receiveShadow', value); }
     get frustumCulled() {
         const node = this._entry()?.node;
         return !!node && node.frustumCulled !== false;
     }
+    set frustumCulled(value) { this._api._setMeshProperty(this._target, this._reference, 'frustumCulled', value); }
     get renderOrder() { return Number(this._entry()?.node?.renderOrder) || 0; }
+    set renderOrder(value) { this._api._setMeshProperty(this._target, this._reference, 'renderOrder', value); }
+    get position() { return this._entry()?.node?.position || null; }
+    set position(value) { this._api._setMeshProperty(this._target, this._reference, 'position', value); }
+    get rotation() { return this._entry()?.node?.rotation || null; }
+    set rotation(value) { this._api._setMeshProperty(this._target, this._reference, 'rotation', value); }
+    get scale() { return this._entry()?.node?.scale || null; }
+    set scale(value) { this._api._setMeshProperty(this._target, this._reference, 'scale', value); }
     get boundingBox() { return this._snapshot()?.boundingBox ?? null; }
     get boundingSphere() { return this._snapshot()?.boundingSphere ?? null; }
 
@@ -767,13 +778,46 @@ export class ObjectAPI {
         };
     }
 
-    setMeshVisible(targetReference, meshReference = 0, visible = true) {
+    _setMeshProperty(targetReference, meshReference, propertyName, value) {
         const entry = this._resolveMeshEntry(targetReference, meshReference);
         if (!entry?.node) return false;
-        entry.node.userData = entry.node.userData || {};
-        entry.node.userData.__edgeRuntimeMeshVisible = visible !== false;
-        entry.node.visible = entry.node.userData.__edgeRuntimeMeshVisible;
-        return true;
+        const node = entry.node;
+
+        if (propertyName === 'visible') {
+            node.userData = node.userData || {};
+            node.userData.__edgeRuntimeMeshVisible = value !== false;
+            node.visible = node.userData.__edgeRuntimeMeshVisible;
+            return true;
+        }
+        if (propertyName === 'castShadow' || propertyName === 'receiveShadow' || propertyName === 'frustumCulled') {
+            node[propertyName] = !!value;
+            return true;
+        }
+        if (propertyName === 'renderOrder') {
+            const numericValue = Number(value);
+            node.renderOrder = Number.isFinite(numericValue) ? numericValue : 0;
+            return true;
+        }
+        if (propertyName === 'position' || propertyName === 'rotation' || propertyName === 'scale') {
+            const current = node[propertyName];
+            if (!current || !value || typeof value !== 'object') return false;
+            const fallback = propertyName === 'scale' ? 1 : 0;
+            const component = (axis) => {
+                const numericValue = Number(value[axis]);
+                if (Number.isFinite(numericValue)) return numericValue;
+                const currentValue = Number(current[axis]);
+                return Number.isFinite(currentValue) ? currentValue : fallback;
+            };
+            if (typeof current.set === 'function') current.set(component('x'), component('y'), component('z'));
+            else {
+                current.x = component('x');
+                current.y = component('y');
+                current.z = component('z');
+            }
+            if (typeof node.updateMatrixWorld === 'function') node.updateMatrixWorld(true);
+            return true;
+        }
+        return false;
     }
 
     setMeshVertex(targetReference, meshReference, vertexIndex, value, options = {}) {
@@ -931,67 +975,6 @@ export class ObjectAPI {
         const target = this._resolveGameObject(candidate);
         if (!target) return null;
         return this._getWorldPositionVector(target);
-    }
-
-    _resolveFocusPosition(options = {}) {
-        const focusReference = options.atObject ?? options.target ?? options.focus;
-        if (focusReference !== undefined && focusReference !== null && focusReference !== '') {
-            if (
-                typeof focusReference === 'object'
-                && focusReference !== null
-                && !focusReference.mesh
-                && !focusReference.isObject3D
-                && !focusReference.isEdgeBone
-                && ('x' in focusReference || 'y' in focusReference || 'z' in focusReference)
-            ) {
-                return this._toVector3(focusReference);
-            }
-            const atObject = this._resolveGameObject(focusReference);
-            if (!atObject) return null;
-            return this._getWorldPositionVector(atObject);
-        }
-
-        if (options.position !== undefined && options.position !== null) {
-            return this._toVector3(options.position);
-        }
-
-        return null;
-    }
-
-    _normalizeLookAtOptions(focusOrOptions = {}, options = {}) {
-        const extraOptions = options && typeof options === 'object' ? options : {};
-        const source = focusOrOptions && typeof focusOrOptions === 'object' ? focusOrOptions : null;
-        const optionKeys = [
-            'atObject', 'target', 'focus', 'position', 'front', 'frontAxis', 'rotAxis',
-            'rotationAxis', 'axis', 'weight', 'influence', 'turnSpeed', 'speed', 'mode'
-        ];
-        const isTargetObject = !!(source && (source.mesh || source.isObject3D || source.isEdgeBone));
-        const isOptionsObject = !!(
-            source
-            && !isTargetObject
-            && optionKeys.some((key) => Object.prototype.hasOwnProperty.call(source, key))
-        );
-        const normalized = isOptionsObject ? { ...source, ...extraOptions } : { ...extraOptions };
-
-        if (!isOptionsObject && focusOrOptions !== undefined && focusOrOptions !== null && focusOrOptions !== '') {
-            if (
-                source
-                && !source.mesh
-                && !source.isObject3D
-                && !source.isEdgeBone
-                && ('x' in source || 'y' in source || 'z' in source)
-            ) {
-                normalized.position = focusOrOptions;
-            } else {
-                normalized.atObject = focusOrOptions;
-            }
-        }
-
-        if (normalized.front === undefined && normalized.frontAxis !== undefined) normalized.front = normalized.frontAxis;
-        const rotationAxis = normalized.rotationAxis ?? normalized.axis;
-        if (normalized.rotAxis === undefined && rotationAxis !== undefined) normalized.rotAxis = rotationAxis;
-        if (normalized.turnSpeed === undefined && normalized.speed !== undefined) normalized.turnSpeed = normalized.speed;
-        return normalized;
     }
 
     _getWorldPositionVector(target) {
@@ -1262,11 +1245,10 @@ export class ObjectAPI {
         return this.sceneQuery.onScreen(targetOrOptions, maybeOptions);
     }
 
-    setVisibility(targetReference, invisible = false, options = {}) {
+    setVisibility(targetReference, invisible = false, includeChildren = false) {
         const target = this._resolveGameObject(targetReference);
         if (!target) return false;
 
-        const includeChildren = !!(options && options.includeChildren);
         const applied = this._applyVisibility(target, invisible);
         if (!applied || !includeChildren) return applied;
 
@@ -1712,23 +1694,30 @@ export class ObjectAPI {
         return deg;
     }
 
-    lookAt(targetReference, focusOrOptions = {}, options = {}) {
+    lookAt(
+        targetReference,
+        focusReference,
+        front = '-Z Axis',
+        rotationAxis = 'All Axis',
+        influence = 1,
+        turnSpeed = 0,
+        mode = '3D'
+    ) {
         const target = this._resolveGameObject(targetReference);
         const targetObject3D = this._getObject3D(target);
         if (!target || !targetObject3D) return false;
 
-        const opts = this._normalizeLookAtOptions(focusOrOptions, options);
-        if (String(opts.mode || '').trim().toLowerCase() === '2d') {
-            return this.faceTarget(targetReference, opts);
+        if (String(mode || '3D').trim().toLowerCase() === '2d') {
+            return this.faceTarget(targetReference, focusReference, front, influence, turnSpeed);
         }
-        const focus = this._resolveFocusPosition(opts);
+        const focus = this._resolveWorldPositionReference(focusReference);
         if (!focus) return false;
 
-        const weightRaw = Number(opts.weight ?? opts.influence);
+        const weightRaw = Number(influence);
         const weight = THREE.MathUtils.clamp(Number.isFinite(weightRaw) ? weightRaw : 1, 0, 1);
-        const turnSpeed = Math.max(0, Number(opts.turnSpeed) || 0);
-        const rotAxis = String(opts.rotAxis || 'All Axis').trim();
-        const frontAxis = String(opts.front || '-Z Axis').trim();
+        const maxTurnSpeed = Math.max(0, Number(turnSpeed) || 0);
+        const rotAxis = String(rotationAxis || 'All Axis').trim();
+        const frontAxis = String(front || '-Z Axis').trim();
 
         const worldPos = this._getWorldPositionVector(target);
         const lookDirection = focus.clone().sub(worldPos);
@@ -1756,7 +1745,7 @@ export class ObjectAPI {
         }
 
         const dt = this.engine && this.engine.time ? Math.max(0, Number(this.engine.time.deltaTime) || 0) : 0;
-        const maxStep = turnSpeed > 0 ? THREE.MathUtils.degToRad(turnSpeed) * dt : Infinity;
+        const maxStep = maxTurnSpeed > 0 ? THREE.MathUtils.degToRad(maxTurnSpeed) * dt : Infinity;
 
         const baseLocalQuat = targetObject3D.quaternion.clone();
         const blendedDesiredQuat = baseLocalQuat.clone().slerp(desiredLocalQuat, weight).normalize();
@@ -1801,24 +1790,23 @@ export class ObjectAPI {
         return true;
     }
 
-    lookAt2D(targetReference, focusOrOptions = {}, options = {}) {
-        return this.faceTarget(targetReference, focusOrOptions, options);
+    lookAt2D(targetReference, focusReference, front = '-Z Axis', influence = 1, turnSpeed = 0) {
+        return this.faceTarget(targetReference, focusReference, front, influence, turnSpeed);
     }
 
-    faceTarget(targetReference, focusOrOptions = {}, options = {}) {
+    faceTarget(targetReference, focusReference, front = '-Z Axis', influence = 1, turnSpeed = 0) {
         const target = this._resolveGameObject(targetReference);
         if (!target) return false;
 
-        const opts = this._normalizeLookAtOptions(focusOrOptions, options);
-        const focus = this._resolveFocusPosition(opts);
+        const focus = this._resolveWorldPositionReference(focusReference);
         if (!focus) return false;
 
         const runner = this._getLogicRunner();
         if (runner && typeof runner._faceTarget2D === 'function') {
             return !!runner._faceTarget2D(target, focus, {
-                influence: opts.influence ?? opts.weight,
-                turnSpeed: opts.turnSpeed,
-                frontAxis: opts.front
+                influence,
+                turnSpeed,
+                frontAxis: front
             });
         }
 
@@ -1831,24 +1819,24 @@ export class ObjectAPI {
         if (flatDirection.lengthSq() <= 1e-10) return false;
         flatDirection.normalize();
 
-        const planarFront = this._resolvePlanarFrontAxis(opts.front);
+        const planarFront = this._resolvePlanarFrontAxis(front);
         const desiredYaw = Math.atan2(flatDirection.x, flatDirection.z) - Math.atan2(planarFront.x, planarFront.z);
 
-        const influenceRaw = Number(opts.influence ?? opts.weight);
-        const influence = THREE.MathUtils.clamp(Number.isFinite(influenceRaw) ? influenceRaw : 1, 0, 1);
-        const turnSpeed = Math.max(0, Number(opts.turnSpeed) || 0);
+        const influenceRaw = Number(influence);
+        const influenceAmount = THREE.MathUtils.clamp(Number.isFinite(influenceRaw) ? influenceRaw : 1, 0, 1);
+        const maxTurnSpeed = Math.max(0, Number(turnSpeed) || 0);
         const dt = this.engine && this.engine.time ? Math.max(0, Number(this.engine.time.deltaTime) || 0) : 0;
 
         let nextYaw = desiredYaw;
-        if (turnSpeed > 0 && dt > 0) {
+        if (maxTurnSpeed > 0 && dt > 0) {
             let diff = desiredYaw - object3d.rotation.y;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            const maxStep = THREE.MathUtils.degToRad(turnSpeed) * dt;
+            const maxStep = THREE.MathUtils.degToRad(maxTurnSpeed) * dt;
             nextYaw = object3d.rotation.y + THREE.MathUtils.clamp(diff, -maxStep, maxStep);
         }
 
-        object3d.rotation.y = THREE.MathUtils.lerp(object3d.rotation.y, nextYaw, influence);
+        object3d.rotation.y = THREE.MathUtils.lerp(object3d.rotation.y, nextYaw, influenceAmount);
         object3d.updateMatrixWorld(true);
         if (typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
         return true;

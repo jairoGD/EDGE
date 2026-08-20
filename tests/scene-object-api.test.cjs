@@ -52,8 +52,8 @@ test('SceneObject delegates object effects to the bound engine API', async () =>
     const { SceneObject } = await loadSceneObject();
     const calls = [];
     const objectAPI = {
-        setVisibility(target, invisible, options) {
-            calls.push({ target, invisible, options });
+        setVisibility(target, invisible, includeChildren) {
+            calls.push({ target, invisible, includeChildren });
             return true;
         },
         setEnabled(target, enabled) {
@@ -80,7 +80,7 @@ test('SceneObject delegates object effects to the bound engine API', async () =>
     };
     const sceneObject = new SceneObject().bindEngine({ logic: { _objects: objectAPI } });
 
-    assert.equal(sceneObject.setVisibility(false, { includeChildren: true }), true);
+    assert.equal(sceneObject.setVisibility(false, true), true);
     sceneObject.visible = false;
     sceneObject.enabled = false;
     assert.equal(sceneObject.setVelocity(1, 2, 3, false), true);
@@ -89,8 +89,8 @@ test('SceneObject delegates object effects to the bound engine API', async () =>
     assert.equal(sceneObject.resetBonePose(), true);
     assert.equal(calls[0].target, sceneObject);
     assert.equal(calls[0].invisible, true);
-    assert.deepEqual(calls[0].options, { includeChildren: true });
-    assert.deepEqual(calls[1], { target: sceneObject, invisible: true, options: undefined });
+    assert.equal(calls[0].includeChildren, true);
+    assert.deepEqual(calls[1], { target: sceneObject, invisible: true, includeChildren: undefined });
     assert.deepEqual(calls[2], { target: sceneObject, enabled: false });
     assert.deepEqual(calls[3], { target: sceneObject, x: 1, y: 2, z: 3, isGlobal: false });
     assert.deepEqual(calls[4], { target: sceneObject, name: 'Head' });
@@ -99,37 +99,95 @@ test('SceneObject delegates object effects to the bound engine API', async () =>
     assert.equal(sceneObject.enabled, false);
 });
 
-test('SceneObject look-at helpers accept a direct focus and preserve options', async () => {
+test('SceneObject look-at helpers expose regular ordered parameters', async () => {
     const { SceneObject } = await loadSceneObject();
     const calls = [];
     const objectAPI = {
-        lookAt(target, focus, options) {
-            calls.push({ method: 'lookAt', target, focus, options });
+        lookAt(target, focus, front, rotationAxis, influence, turnSpeed, mode) {
+            calls.push({ method: 'lookAt', target, focus, front, rotationAxis, influence, turnSpeed, mode });
             return true;
         },
-        lookAt2D(target, focus, options) {
-            calls.push({ method: 'lookAt2D', target, focus, options });
+        lookAt2D(target, focus, front, influence, turnSpeed) {
+            calls.push({ method: 'lookAt2D', target, focus, front, influence, turnSpeed });
             return true;
         }
     };
     const sceneObject = new SceneObject().bindEngine({ logic: { _objects: objectAPI } });
     const enemy = { name: 'Enemy', mesh: {} };
 
-    assert.equal(sceneObject.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 }), true);
-    assert.equal(sceneObject.lookAt2D('Enemy', { front: '+X Axis', influence: 0.5 }), true);
+    assert.equal(sceneObject.lookAt(enemy, '-Z Axis', 'Y Axis', 0.75, 180, '3D'), true);
+    assert.equal(sceneObject.lookAt2D('Enemy', '+X Axis', 0.5, 90), true);
+    assert.equal(sceneObject.lookAt(enemy, {
+        __kwargtrans__: null,
+        rotationAxis: 'Z Axis',
+        influence: 0.25,
+        turnSpeed: 45
+    }), true);
+    assert.equal(sceneObject.lookAt2D(enemy, {
+        __kwargtrans__: null,
+        front: '-X Axis',
+        turnSpeed: 120
+    }), true);
     assert.deepEqual(calls, [
         {
             method: 'lookAt',
             target: sceneObject,
             focus: enemy,
-            options: { front: '-Z Axis', turnSpeed: 180 }
+            front: '-Z Axis',
+            rotationAxis: 'Y Axis',
+            influence: 0.75,
+            turnSpeed: 180,
+            mode: '3D'
         },
         {
             method: 'lookAt2D',
             target: sceneObject,
             focus: 'Enemy',
-            options: { front: '+X Axis', influence: 0.5 }
+            front: '+X Axis',
+            influence: 0.5,
+            turnSpeed: 90
+        },
+        {
+            method: 'lookAt',
+            target: sceneObject,
+            focus: enemy,
+            front: '-Z Axis',
+            rotationAxis: 'Z Axis',
+            influence: 0.25,
+            turnSpeed: 45,
+            mode: '3D'
+        },
+        {
+            method: 'lookAt2D',
+            target: sceneObject,
+            focus: enemy,
+            front: '-X Axis',
+            influence: 1,
+            turnSpeed: 120
         }
+    ]);
+});
+
+test('SceneObject setVisibility exposes includeChildren as a regular parameter', async () => {
+    const { SceneObject } = await loadSceneObject();
+    const calls = [];
+    const objectAPI = {
+        setVisibility(target, invisible, includeChildren) {
+            calls.push({ target, invisible, includeChildren });
+            return true;
+        }
+    };
+    const sceneObject = new SceneObject().bindEngine({ logic: { _objects: objectAPI } });
+
+    assert.equal(sceneObject.setVisibility(false, true), true);
+    assert.equal(sceneObject.setVisibility({
+        __kwargtrans__: null,
+        visible: true,
+        includeChildren: true
+    }), true);
+    assert.deepEqual(calls, [
+        { target: sceneObject, invisible: true, includeChildren: true },
+        { target: sceneObject, invisible: false, includeChildren: true }
     ]);
 });
 
@@ -195,57 +253,34 @@ test('ObjectAPI getDistance supports objects, vectors, arrays, and 2D distance',
     assert.equal(objectAPI.getDistance(origin, [1, 5, 7]), 5);
 });
 
-test('ObjectAPI normalizes look-at targets, aliases, and 2D mode', async () => {
+test('ObjectAPI look-at uses direct parameters and dispatches 2D mode', async () => {
     const { ObjectAPI } = await loadObjectAPIForLookAtTest();
     const objectAPI = new ObjectAPI({});
     const enemy = { name: 'Enemy', mesh: {} };
 
-    assert.deepEqual(objectAPI._normalizeLookAtOptions(enemy, {
-        frontAxis: '+X Axis',
-        rotationAxis: 'Y Axis',
-        speed: 90
-    }), {
-        atObject: enemy,
-        frontAxis: '+X Axis',
-        rotationAxis: 'Y Axis',
-        speed: 90,
-        front: '+X Axis',
-        rotAxis: 'Y Axis',
-        turnSpeed: 90
-    });
-    assert.deepEqual(objectAPI._normalizeLookAtOptions({ x: 1, y: 2, z: 3 }), {
-        position: { x: 1, y: 2, z: 3 }
-    });
-    assert.deepEqual(objectAPI._normalizeLookAtOptions({
-        target: 'Enemy',
-        influence: 0.75
-    }), {
-        target: 'Enemy',
-        influence: 0.75
-    });
-
     objectAPI._resolveGameObject = () => enemy;
     objectAPI._getObject3D = () => ({});
-    let dispatchedOptions = null;
-    objectAPI.faceTarget = (_target, options) => {
-        dispatchedOptions = options;
+    let dispatchedParameters = null;
+    objectAPI.faceTarget = (...args) => {
+        dispatchedParameters = args;
         return true;
     };
-    assert.equal(objectAPI.lookAt(enemy, 'Player', { mode: '2D', front: '-Z Axis' }), true);
-    assert.equal(dispatchedOptions.atObject, 'Player');
-    assert.equal(dispatchedOptions.mode, '2D');
+    assert.equal(objectAPI.lookAt(enemy, 'Player', '-Z Axis', 'Y Axis', 0.75, 180, '2D'), true);
+    assert.deepEqual(dispatchedParameters, [enemy, 'Player', '-Z Axis', 0.75, 180]);
 
     let runnerOptions = null;
     objectAPI.faceTarget = ObjectAPI.prototype.faceTarget;
-    objectAPI._resolveFocusPosition = () => ({ x: 0, y: 0, z: 1 });
+    objectAPI._resolveWorldPositionReference = () => ({ x: 0, y: 0, z: 1 });
     objectAPI._getLogicRunner = () => ({
         _faceTarget2D(_target, _focus, options) {
             runnerOptions = options;
             return true;
         }
     });
-    assert.equal(objectAPI.lookAt2D(enemy, 'Player', { weight: 0.25 }), true);
+    assert.equal(objectAPI.lookAt2D(enemy, 'Player', '+X Axis', 0.25, 120), true);
     assert.equal(runnerOptions.influence, 0.25);
+    assert.equal(runnerOptions.turnSpeed, 120);
+    assert.equal(runnerOptions.frontAxis, '+X Axis');
 });
 
 test('look-at and script-context contracts are explicit in JavaScript and Python stubs', async () => {
@@ -258,11 +293,16 @@ test('look-at and script-context contracts are explicit in JavaScript and Python
         assert.match(source, /getActiveCamera/);
         assert.match(source, /turnSpeed/);
         assert.match(source, /rotationAxis/);
+        assert.doesNotMatch(source, /EdgeLookAtOptions/);
     }
     assert.match(javascriptStub, /type EdgeLookAtRotationAxis = 'All Axis' \| 'X Axis' \| 'Y Axis' \| 'Z Axis'/);
     assert.match(javascriptStub, /type EdgeLookAt2DFrontAxis = '\+X Axis' \| '-X Axis' \| '\+Z Axis' \| '-Z Axis'/);
+    assert.match(javascriptStub, /setVisibility\(visible\?: boolean, includeChildren\?: boolean\): boolean/);
+    assert.doesNotMatch(javascriptStub, /setVisibility\(visible\?: boolean, options\?/);
     assert.match(pythonStub, /EdgeLookAtMode = Literal\["3D", "2D"\]/);
-    assert.match(pythonStub, /class EdgeLookAt2DOptions\(TypedDict, total=False\):/);
+    assert.match(pythonStub, /def lookAt\(self, target: EdgeLookAtTarget, front: EdgeAxisName = \.\.\., rotationAxis: EdgeLookAtRotationAxis = \.\.\., influence: float = \.\.\., turnSpeed: float = \.\.\., mode: EdgeLookAtMode = \.\.\.\) -> bool:/);
+    assert.match(pythonStub, /def setVisibility\(self, visible: bool = \.\.\., includeChildren: bool = \.\.\.\) -> bool:/);
+    assert.doesNotMatch(pythonStub, /def setVisibility\(self, visible: bool = \.\.\., options:/);
 });
 
 test('spatial object shortcuts are explicit in JavaScript and Python stubs', async () => {

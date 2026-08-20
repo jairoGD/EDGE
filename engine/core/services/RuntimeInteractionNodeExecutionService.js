@@ -160,6 +160,8 @@ export class RuntimeInteractionNodeExecutionService {
 
         const fileName = runtime.resolveData(node, 'fileName');
         const slot = runtime.resolveData(node, 'slot');
+        const location = runtime.resolveData(node, 'location') || 'Auto';
+        const directory = runtime.resolveData(node, 'directory') || '';
         const opName = node.type === 'EDGE-save-game' ? 'saveGame' : 'loadGame';
         const opLabel = node.type === 'EDGE-save-game' ? 'Save Game' : 'Load Game';
 
@@ -174,7 +176,7 @@ export class RuntimeInteractionNodeExecutionService {
         }
 
         data._ioBusy = true;
-        Promise.resolve(this.engine[opName](fileName, slot))
+        Promise.resolve(this.engine[opName](fileName, slot, location, directory))
             .then((result) => {
                 data.success = !!(result && result.ok);
                 data.result = result || null;

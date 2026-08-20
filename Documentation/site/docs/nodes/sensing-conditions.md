@@ -38,6 +38,8 @@ Parameters:
 
 - `File` (id: `fileName`, type: `string`) (default: `savegame`)
 - `Slot` (id: `slot`, type: `int`) (default: `0`; min: `0`; step: `1`)
+- `Location` (id: `location`, type: `select`) (default: `Auto`; options: `Auto`, `User`, `Executable`, `Project`, `Browser`, `Custom`)
+- `Directory` (id: `directory`, type: `string`) - Used when Location is `Custom`.
 
 Data outputs:
 
@@ -51,6 +53,8 @@ Parameters:
 
 - `File` (id: `fileName`, type: `string`) (default: `savegame`)
 - `Slot` (id: `slot`, type: `int`) (default: `0`; min: `0`; step: `1`)
+- `Location` (id: `location`, type: `select`) (default: `Auto`; options: `Auto`, `User`, `Executable`, `Project`, `Browser`, `Custom`)
+- `Directory` (id: `directory`, type: `string`) - Used when Location is `Custom`.
 
 Data outputs:
 

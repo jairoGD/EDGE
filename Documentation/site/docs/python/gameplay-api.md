@@ -33,23 +33,21 @@ def update():
     if not target:
         return
 
-    self.lookAt(target, {
-        "front": "-Z Axis",
-        "rotAxis": "All Axis",
-        "weight": 1.0,
-        "turnSpeed": 180,
-    })
+    self.lookAt(
+        target,
+        front="-Z Axis",
+        rotationAxis="All Axis",
+        influence=1.0,
+        turnSpeed=180,
+    )
 ```
 
-`front` accepts `+X Axis`, `-X Axis`, `+Y Axis`, `-Y Axis`, `+Z Axis`, and `-Z Axis`. `rotAxis` accepts `All Axis`, `X Axis`, `Y Axis`, or `Z Axis`.
+The signature is `lookAt(target, front="-Z Axis", rotationAxis="All Axis", influence=1.0, turnSpeed=0, mode="3D")`. `front` accepts `+X Axis`, `-X Axis`, `+Y Axis`, `-Y Axis`, `+Z Axis`, and `-Z Axis`. `rotationAxis` accepts `All Axis`, `X Axis`, `Y Axis`, or `Z Axis`.
 
 The focus may be an object, object name, bone, or world position dictionary:
 
 ```python
-self.lookAt({"x": 0, "y": 2, "z": 8}, {
-    "front": "+Z Axis",
-    "turnSpeed": 90,
-})
+self.lookAt({"x": 0, "y": 2, "z": 8}, front="+Z Axis", turnSpeed=90)
 ```
 
 ## Look At in 2D
@@ -60,11 +58,7 @@ Use `lookAt2D()` when a character should rotate only on the horizontal plane:
 def face_player():
     player = logic.getObject("Player")
     if player:
-        self.lookAt2D(player, {
-            "front": "-Z Axis",
-            "influence": 1.0,
-            "turnSpeed": 240,
-        })
+        self.lookAt2D(player, front="-Z Axis", influence=1.0, turnSpeed=240)
 ```
 
 Use `lookAt2D()` to rotate an object toward a target on the horizontal plane.
@@ -107,7 +101,7 @@ from edge import logic, self
 
 
 def add_score():
-    logic.createGlobalVariable("Score", 0, "Int", {"saveEnabled": True})
+    logic.createGlobalVariable("Score", 0, "Int", True)
     logic.globalvar["Score"] += 10
 
 
@@ -136,7 +130,8 @@ logic.createGlobalVariable(
     "playerData",
     {"level": 1, "unlockedActions": ["idle"]},
     "Dictionary",
-    {"saveEnabled": True, "debugEnabled": True},
+    True,  # saveEnabled
+    True,  # debugEnabled
 )
 
 
@@ -156,6 +151,15 @@ current_action = logic.globalvar["currentAction"]
 
 Existing variables keep their configured Game Controller type. Assigning an unknown name creates an `Auto`-typed runtime variable. The proxy writes directly to the indexed variable record and is the supported assignment syntax, including inside `update()`. Use `getGlobalVariable(name, fallback)` when you need a fallback for a potentially missing name.
 
+To make an automatically created variable persistent, mark it once after creating it:
+
+```python
+logic.globalvar["checkpoint"] = 3
+logic.setGlobalVariableSaveEnabled("checkpoint", True)
+```
+
+The full creation signature is `createGlobalVariable(name, initialValue=None, type="Auto", saveEnabled=False, debugEnabled=False)`.
+
 `self` and objects returned by `logic.getObject()`, `logic.getObjectByTag()`, and their list variants support bracket access for variables previously configured in the object Inspector. These accessors preserve the variable type and use a cached name index, so they are appropriate inside `update()`. Use `getVariable(name, fallback)` for optional variables. When a variable name conflicts with a native object member, use `getVariable()` and `setVariable()`.
 
 Simple object state and local transforms are live properties:
@@ -169,6 +173,16 @@ player.position = {"x": 4, "y": 0, "z": -2}
 player.rotation.y = 3.14159
 player.scale = {"x": 1.2, "y": 1.2, "z": 1.2}
 ```
+
+Use `setVisibility()` when the same change should optionally reach child objects. Its parameters are regular arguments, not an options dictionary:
+
+```python
+self.setVisibility(False)                        # Hide only self.
+self.setVisibility(True, True)                   # Show self and all children.
+self.setVisibility(False, includeChildren=True)  # Named arguments also work.
+```
+
+The signature is `setVisibility(visible=True, includeChildren=False)`.
 
 Keep transform, visibility, movement, physics, navigation, parenting, and animation methods when you need world-space handling, interpolation, child propagation, collision, or another operation beyond direct assignment.
 
@@ -198,11 +212,15 @@ def print_meshes():
 
 
 def hide_hair():
-    self.setMeshVisible("Hair", False)
+    hair = self.meshes["Hair"]
+    if hair:
+        hair.visible = False
 
 
 def show_hair():
-    self.setMeshVisible("Hair", True)
+    hair = self.meshes["Hair"]
+    if hair:
+        hair.visible = True
 ```
 
 Useful methods:
@@ -211,7 +229,26 @@ Useful methods:
 - `getMesh(meshReference)`
 - `getMeshVertices(meshReference, options)`
 - `getMeshIndices(meshReference)`
-- `setMeshVisible(meshReference, visible)`
+- `meshes[meshReference]` for live property access
+
+The mesh view exposes direct read/write properties:
+
+```python
+body = self.meshes["Body"]
+if body:
+    print(body.visible, body.visibleInHierarchy)
+    body.visible = True
+    body.castShadow = True
+    body.receiveShadow = True
+    body.frustumCulled = True
+    body.renderOrder = 2
+    body.position.x = 0.25
+    body.rotation = {"x": 0, "y": 1.57, "z": 0}
+    body.scale = {"x": 1.1, "y": 1.1, "z": 1.1}
+```
+
+`visibleInHierarchy` includes parent visibility and is read-only. Mesh transforms are
+local to the mesh parent inside the `.model`.
 
 ## Read and Edit Vertices
 

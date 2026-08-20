@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=119';
+import { NodeRegistry } from './NodeRegistry.js?v=121';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=59';
 
@@ -7396,6 +7396,12 @@ const LogicUI = {
     },
 
     createAnimationCurveField(node, port) {
+        // Curves saved before the configurable output range existed do not have
+        // these values yet. Seed them before the following inline fields render
+        // so the editor shows the same 0..1 fallback used by the runtime.
+        if (node.data.start === undefined) node.data.start = 0;
+        if (node.data.end === undefined) node.data.end = 1;
+
         const root = document.createElement("div");
         root.style.display = "flex";
         root.style.flexDirection = "column";
@@ -7423,6 +7429,7 @@ const LogicUI = {
         const toolbar = document.createElement("div");
         toolbar.style.display = "flex";
         toolbar.style.gap = "4px";
+        toolbar.style.marginRight = "34px";
 
         const createButton = (text, title) => {
             const button = document.createElement('button');

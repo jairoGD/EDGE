@@ -217,10 +217,63 @@ Browser security may refuse to close a regular tab that was not opened by script
 
 These are available on `logic` (not inside `logic.System`):
 
-- `logic.saveGame(fileName, slot = 0)`
-- `logic.loadGame(fileName, slot = 0)`
+- `logic.saveGame(fileName = 'savegame', slot = 0, location = 'auto', directory = '')`
+- `logic.loadGame(fileName = 'savegame', slot = 0, location = 'auto', directory = '')`
 
-Both return Promises.
+Both return Promises. `loadGame()` must receive the same file name, slot, location, and custom directory used by `saveGame()`.
+
+### What is saved
+
+Only variables marked with the Inspector's diskette toggle (`saveEnabled`) are written:
+
+- Game Controller global variables.
+- Object variables.
+- GUI widget variables.
+- Runtime globals created by scripts and explicitly marked as savable.
+
+```js
+// Create an explicitly typed savable variable in a script.
+logic.createGlobalVariable('PlayerData', { level: 1 }, 'Dictionary', true);
+
+// Or mark a variable that was created through globalvar assignment.
+logic.globalvar['Checkpoint'] = 2;
+logic.setGlobalVariableSaveEnabled('Checkpoint', true);
+```
+
+Ordinary JavaScript/Python module variables and attachment `State` are not serialized automatically. Put data that must survive a restart in a savable global or Inspector variable.
+
+### Save locations
+
+| `location` | Destination |
+| --- | --- |
+| `'auto'` | Project `saves` folder in editor Play mode, user data in a Windows build, and browser storage in a web build. |
+| `'user'` | Per-user game folder on desktop. Falls back to browser storage on web. Recommended for released games. |
+| `'executable'` | The exact folder containing the exported executable on desktop. In a web export, it automatically uses browser storage because web pages cannot access an executable folder. |
+| `'project'` | `<project>/saves`. Useful while developing and inspecting save files. |
+| `'browser'` | Browser `localStorage`, isolated by game, file name, and slot. |
+| `'custom'` | The `directory` supplied as the fourth argument. Desktop/editor filesystem only. |
+
+The generated name is `<fileName>_<slot>.save`. For example, `saveGame('profile', 2)` writes `profile_2.save` when using a file backend.
+
+```js
+// Recommended default: automatic destination for the current runtime.
+await logic.saveGame('profile', 0);
+await logic.loadGame('profile', 0);
+
+// Save directly beside the exported .exe.
+await logic.saveGame('profile', 0, 'executable');
+await logic.loadGame('profile', 0, 'executable');
+
+// Choose an explicit directory.
+await logic.saveGame('profile', 0, 'custom', 'D:/My Game Saves');
+await logic.loadGame('profile', 0, 'custom', 'D:/My Game Saves');
+```
+
+Saving beside an executable may fail when the game is installed in a protected directory such as `Program Files`. Use `'user'` for normal releases.
+
+The same `'executable'` calls also work in a web export. Since a web page has no executable folder and browsers do not permit arbitrary filesystem access, EDGE transparently stores that save in the current website's persistent `localStorage`. The matching `loadGame(..., 'executable')` resolves to the same browser save.
+
+After loading, EDGE reapplies all GUI Variable Bindings once. Restored widget, object, and global variables therefore immediately update bound values such as Texture Layer opacity, sprite frame, widget visibility, text, and other appearance properties.
 
 ### `logic.saveGame(...)` result shape
 
@@ -228,8 +281,13 @@ Both return Promises.
 {
   ok: true,
   path: string,
+  backend: 'native' | 'file-server' | 'browser',
+  location: string,
   slot: number,
-  fileName: string
+  fileName: string,
+  savedGlobals: number,
+  savedObjects: number,
+  savedWidgets: number
 }
 ```
 
@@ -239,11 +297,25 @@ Both return Promises.
 {
   ok: true,
   path: string,
+  backend: 'native' | 'file-server' | 'browser',
+  location: string,
   slot: number,
   fileName: string,
   appliedGlobals: number,
-  appliedObjects: number
+  appliedObjects: number,
+  appliedWidgets: number,
+  appliedBindings: number
 }
+```
+
+Python uses the same ordered parameters:
+
+```python
+await logic.saveGame("profile", 0, "executable")
+await logic.loadGame("profile", 0, "executable")
+
+await logic.saveGame("profile", 0, "custom", r"D:\My Game Saves")
+await logic.loadGame("profile", 0, "custom", r"D:\My Game Saves")
 ```
 
 ## 7. Practical Tips

@@ -69,3 +69,14 @@ test('Animation Curve preset dropdown replaces keys and notifies the editor', as
     assert.match(source, /presetSelect\.value = ''/);
     assert.match(source, /this\.notifyNodeDataChanged\(node\)/);
 });
+
+test('Animation Curve exposes Start and End fields and keeps its keyframe toolbar clear of Value', async () => {
+    const [registrySource, logicSystemSource] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/logic/NodeRegistry.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/logic/LogicSystem.js'), 'utf8')
+    ]);
+
+    assert.match(registrySource, /id: 'start',[\s\S]*?label: 'Start'[\s\S]*?defaultValue: 0/);
+    assert.match(registrySource, /id: 'end',[\s\S]*?label: 'End'[\s\S]*?defaultValue: 1/);
+    assert.match(logicSystemSource, /toolbar\.style\.marginRight = "34px"/);
+});

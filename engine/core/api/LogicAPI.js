@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=17';
+import { ObjectAPI } from './ObjectAPI.js?v=20';
 import { AudioAPI } from './AudioAPI.js?v=3';
 import { CameraAPI } from './CameraAPI.js?v=6';
 import { SystemAPI } from './SystemAPI.js?v=3';
@@ -8,6 +8,27 @@ import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=10';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=11';
 
 const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);
+
+function resolveOrderedCallArguments(callArguments, names, defaults) {
+    const supplied = Array.from(callArguments);
+    const lastArgument = supplied.length > 0 ? supplied[supplied.length - 1] : null;
+    const pythonKeywords = (
+        lastArgument
+        && typeof lastArgument === 'object'
+        && Object.prototype.hasOwnProperty.call(lastArgument, '__kwargtrans__')
+    ) ? supplied.pop() : null;
+    const values = defaults.slice();
+
+    for (let index = 0; index < supplied.length && index < values.length; index++) {
+        if (supplied[index] !== undefined) values[index] = supplied[index];
+    }
+    if (pythonKeywords) {
+        names.forEach((name, index) => {
+            if (Object.prototype.hasOwnProperty.call(pythonKeywords, name)) values[index] = pythonKeywords[name];
+        });
+    }
+    return values;
+}
 
 export class LogicAPI {
     constructor(engine) {
@@ -351,7 +372,12 @@ export class LogicAPI {
         return this._readGlobalVariableRecord(this._findGlobalVariable(variableName), fallback);
     }
 
-    createGlobalVariable(variableName, initialValue = null, variableType = 'Auto', options = {}) {
+    createGlobalVariable(variableName, initialValue = null, variableType = 'Auto', saveEnabled = false, debugEnabled = false) {
+        [variableName, initialValue, variableType, saveEnabled, debugEnabled] = resolveOrderedCallArguments(
+            arguments,
+            ['variableName', 'initialValue', 'variableType', 'saveEnabled', 'debugEnabled'],
+            [undefined, null, 'Auto', false, false]
+        );
         const name = String(variableName == null ? '' : variableName).trim();
         if (!name || this._findGlobalVariable(name)) return false;
         const variables = this._getGlobalVariables();
@@ -400,13 +426,12 @@ export class LogicAPI {
         const value = runner && typeof runner._coerceLogicVariableValue === 'function'
             ? runner._coerceLogicVariableValue(type, initialValue)
             : initialValue;
-        const settings = options && typeof options === 'object' ? options : {};
         const variable = {
             name,
             type,
             value,
-            saveEnabled: settings.saveEnabled === true,
-            debugEnabled: settings.debugEnabled === true
+            saveEnabled: saveEnabled === true,
+            debugEnabled: debugEnabled === true
         };
         variables.push(variable);
         this._globalVariableIndexSource = variables;
@@ -444,6 +469,13 @@ export class LogicAPI {
 
     hasGlobalVariable(variableName) {
         return !!this._findGlobalVariable(variableName);
+    }
+
+    setGlobalVariableSaveEnabled(variableName, saveEnabled = true) {
+        const variable = this._findGlobalVariable(variableName);
+        if (!variable) return false;
+        variable.saveEnabled = saveEnabled !== false;
+        return true;
     }
 
     getGlobalVariableNames() {
@@ -729,14 +761,24 @@ export class LogicAPI {
         return true;
     }
 
-    saveGame(fileName, slot = 0) {
+    saveGame(fileName = 'savegame', slot = 0, location = 'auto', directory = '') {
+        [fileName, slot, location, directory] = resolveOrderedCallArguments(
+            arguments,
+            ['fileName', 'slot', 'location', 'directory'],
+            ['savegame', 0, 'auto', '']
+        );
         if (!this.engine || typeof this.engine.saveGame !== 'function') return Promise.resolve(null);
-        return this.engine.saveGame(fileName, slot);
+        return this.engine.saveGame(fileName, slot, location, directory);
     }
 
-    loadGame(fileName, slot = 0) {
+    loadGame(fileName = 'savegame', slot = 0, location = 'auto', directory = '') {
+        [fileName, slot, location, directory] = resolveOrderedCallArguments(
+            arguments,
+            ['fileName', 'slot', 'location', 'directory'],
+            ['savegame', 0, 'auto', '']
+        );
         if (!this.engine || typeof this.engine.loadGame !== 'function') return Promise.resolve(null);
-        return this.engine.loadGame(fileName, slot);
+        return this.engine.loadGame(fileName, slot, location, directory);
     }
 
     isGrounded(obj, distance = 0.1) {

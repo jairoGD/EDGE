@@ -13,21 +13,21 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=108'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=137';
-import { Camera } from './Camera.js?v=116';
-import { DirectionalLight } from './DirectionalLight.js?v=115';
+import { GameObject } from './GameObject.js?v=140';
+import { Camera } from './Camera.js?v=119';
+import { DirectionalLight } from './DirectionalLight.js?v=118';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=115';
-import { SpotLight } from './SpotLight.js?v=115';
+import { PointLight } from './PointLight.js?v=118';
+import { SpotLight } from './SpotLight.js?v=118';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=44';
+import { LogicAPI } from './api/LogicAPI.js?v=48';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=259';
+import { LogicRunner } from './LogicRunner.js?v=262';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
@@ -17514,6 +17514,7 @@ export class Engine {
     _collectSaveGamePayload() {
         const globals = this._collectSavableVariables(this._getCurrentGlobalLogicVariables());
         const objects = [];
+        const widgets = [];
 
         (this.gameObjects || []).forEach((gameObject) => {
             if (!gameObject) return;
@@ -17526,11 +17527,59 @@ export class Engine {
             });
         });
 
+        const interfaces = Array.isArray(this.guiManager?.asset?.interfaces)
+            ? this.guiManager.asset.interfaces
+            : [];
+        interfaces.forEach((guiInterface, interfaceIndex) => {
+            const interfaceWidgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
+            interfaceWidgets.forEach((widget, widgetIndex) => {
+                const vars = this._collectSavableVariables(widget?.vars);
+                if (vars.length === 0) return;
+                widgets.push({
+                    interfaceId: String(guiInterface?.id || ''),
+                    interfaceName: String(guiInterface?.name || ''),
+                    interfaceIndex,
+                    widgetId: String(widget?.id || ''),
+                    widgetName: String(widget?.name || ''),
+                    logicName: String(widget?.logicName || ''),
+                    widgetIndex,
+                    vars
+                });
+            });
+        });
+
         return {
-            version: 1,
+            version: 2,
+            savedAt: new Date().toISOString(),
             globals,
-            objects
+            objects,
+            widgets
         };
+    }
+
+    _findSavedWidgetTarget(savedWidget) {
+        if (!savedWidget || typeof savedWidget !== 'object') return null;
+        const interfaces = Array.isArray(this.guiManager?.asset?.interfaces)
+            ? this.guiManager.asset.interfaces
+            : [];
+        const interfaceId = String(savedWidget.interfaceId || '');
+        const interfaceName = String(savedWidget.interfaceName || '');
+        const interfaceIndex = Number(savedWidget.interfaceIndex);
+        const guiInterface = interfaces.find((entry) => interfaceId && String(entry?.id || '') === interfaceId)
+            || interfaces.find((entry) => interfaceName && String(entry?.name || '') === interfaceName)
+            || (Number.isInteger(interfaceIndex) ? interfaces[interfaceIndex] : null);
+        if (!guiInterface) return null;
+
+        const widgets = Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [];
+        const widgetId = String(savedWidget.widgetId || '');
+        const logicName = String(savedWidget.logicName || '');
+        const widgetName = String(savedWidget.widgetName || '');
+        const widgetIndex = Number(savedWidget.widgetIndex);
+        return widgets.find((entry) => widgetId && String(entry?.id || '') === widgetId)
+            || widgets.find((entry) => logicName && String(entry?.logicName || '') === logicName)
+            || widgets.find((entry) => widgetName && String(entry?.name || '') === widgetName)
+            || (Number.isInteger(widgetIndex) ? widgets[widgetIndex] : null)
+            || null;
     }
 
     _coerceLoadedVariableValue(type, value) {
@@ -17558,10 +17607,10 @@ export class Engine {
             const name = String(normalized.name || '').trim();
             if (!name) return;
             targetMap.set(name, variable);
-            if (!normalized.saveEnabled) return;
             const savedEntry = savedMap.get(name);
             if (!savedEntry) return;
             variable.value = this._coerceLoadedVariableValue(normalized.type, savedEntry.value);
+            variable.saveEnabled = true;
             appliedCount += 1;
         });
 
@@ -17766,8 +17815,13 @@ export class Engine {
         return this._warmupSpawnPrefabPoolForPaths(candidates);
     }
 
+    _getSaveProjectRoot() {
+        const windowProjectRoot = typeof window !== 'undefined' ? window.projectRoot : '';
+        return String(windowProjectRoot || this.projectRoot || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    }
+
     _getSaveStorageRoot() {
-        const projectRoot = String(window.projectRoot || this.projectRoot || '').replace(/\\/g, '/').replace(/\/$/, '');
+        const projectRoot = this._getSaveProjectRoot();
         if (projectRoot) return `${projectRoot}/saves`;
         if (this.currentScenePath) {
             const normalizedScenePath = String(this.currentScenePath).replace(/\\/g, '/');
@@ -17801,6 +17855,132 @@ export class Engine {
         return `${root}/${baseName}_${normalizedSlot}.save`;
     }
 
+    _normalizeSaveLocation(location) {
+        const token = String(location || 'auto').trim().toLowerCase().replace(/[\s_-]+/g, '');
+        if (!token || token === 'auto' || token === 'automatic') return 'auto';
+        if (token === 'user' || token === 'userdata' || token === 'appdata') return 'user';
+        if (token === 'executable' || token === 'exe' || token === 'executablefolder') return 'executable';
+        if (token === 'project' || token === 'projectfolder') return 'project';
+        if (token === 'browser' || token === 'localstorage' || token === 'web') return 'browser';
+        if (token === 'custom' || token === 'directory' || token === 'folder') return 'custom';
+        throw new Error(`Unknown save location: ${location}`);
+    }
+
+    _getSaveHostBridge() {
+        const desktop = globalThis.edgeDesktop;
+        if (desktop && typeof desktop.writeSaveFile === 'function' && typeof desktop.readSaveFile === 'function') {
+            return desktop;
+        }
+        const editorHost = globalThis.edgeHost;
+        if (editorHost && typeof editorHost.writeSaveFile === 'function' && typeof editorHost.readSaveFile === 'function') {
+            return editorHost;
+        }
+        return null;
+    }
+
+    _getSaveNamespace() {
+        const buildConfig = globalThis.__EDGEBuildConfig && typeof globalThis.__EDGEBuildConfig === 'object'
+            ? globalThis.__EDGEBuildConfig
+            : {};
+        const projectRoot = this._getSaveProjectRoot();
+        return String(
+            buildConfig.appId
+            || buildConfig.gameName
+            || (projectRoot ? projectRoot.split('/').filter(Boolean).pop() : '')
+            || 'edge-game'
+        ).trim() || 'edge-game';
+    }
+
+    _getBrowserSaveStorage() {
+        const storage = globalThis.localStorage;
+        return storage && typeof storage.getItem === 'function' && typeof storage.setItem === 'function'
+            ? storage
+            : null;
+    }
+
+    _buildBrowserSaveKey(fileName, slot) {
+        const namespace = this._getSaveNamespace().replace(/[^a-zA-Z0-9._-]+/g, '_');
+        const baseName = this._sanitizeSaveBaseName(fileName);
+        return `EDGE_SAVE:${namespace}:${baseName}:${this._normalizeSaveSlot(slot)}`;
+    }
+
+    _resolveSaveTarget(fileName, slot, location = 'auto', directory = '') {
+        const baseName = this._sanitizeSaveBaseName(fileName);
+        const normalizedSlot = this._normalizeSaveSlot(slot);
+        const hostBridge = this._getSaveHostBridge();
+        const projectRoot = this._getSaveProjectRoot();
+        const buildConfig = globalThis.__EDGEBuildConfig;
+        let resolvedLocation = this._normalizeSaveLocation(location);
+
+        if (resolvedLocation === 'auto') {
+            if (hostBridge) resolvedLocation = buildConfig ? 'user' : (projectRoot ? 'project' : 'user');
+            else if (projectRoot && !buildConfig) resolvedLocation = 'project';
+            else resolvedLocation = 'browser';
+        }
+
+        const usesBrowserFallback = !hostBridge
+            && (resolvedLocation === 'user' || resolvedLocation === 'executable');
+        if (resolvedLocation === 'browser' || usesBrowserFallback) {
+            const storage = this._getBrowserSaveStorage();
+            if (!storage) throw new Error('Browser save storage is unavailable.');
+            const key = this._buildBrowserSaveKey(baseName, normalizedSlot);
+            return {
+                backend: 'browser',
+                location: usesBrowserFallback ? 'browser' : resolvedLocation,
+                storage,
+                key,
+                path: `browser://${key}`,
+                fileName: baseName,
+                slot: normalizedSlot
+            };
+        }
+
+        if (hostBridge) {
+            if (resolvedLocation === 'custom' && !String(directory || '').trim()) {
+                throw new Error('A directory is required when save location is "custom".');
+            }
+            return {
+                backend: 'native',
+                location: resolvedLocation,
+                bridge: hostBridge,
+                request: {
+                    location: resolvedLocation,
+                    directory: String(directory || ''),
+                    projectRoot,
+                    namespace: this._getSaveNamespace(),
+                    fileName: baseName,
+                    slot: normalizedSlot
+                },
+                path: '',
+                fileName: baseName,
+                slot: normalizedSlot
+            };
+        }
+
+        if (resolvedLocation === 'executable' || resolvedLocation === 'user') {
+            throw new Error(`Save location "${resolvedLocation}" requires a desktop build.`);
+        }
+
+        let root = '';
+        if (resolvedLocation === 'project') {
+            root = this._getSaveStorageRoot();
+        } else if (resolvedLocation === 'custom') {
+            root = String(directory || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+        }
+        if (!root) {
+            throw new Error(resolvedLocation === 'custom'
+                ? 'A directory is required when save location is "custom".'
+                : 'Save directory is unavailable.');
+        }
+        return {
+            backend: 'file-server',
+            location: resolvedLocation,
+            path: `${root}/${baseName}_${normalizedSlot}.save`,
+            fileName: baseName,
+            slot: normalizedSlot
+        };
+    }
+
     async _writeExternalTextFile(path, content) {
         const response = await fetch('/api/save', {
             method: 'POST',
@@ -17825,44 +18005,75 @@ export class Engine {
         return response.text();
     }
 
-    async saveGame(fileName, slot = 0) {
-        const savePath = this._resolveSaveFilePath(fileName, slot);
-        if (!savePath) {
-            throw new Error('Save directory is unavailable.');
+    async _writeSaveTarget(target, content) {
+        if (target.backend === 'browser') {
+            target.storage.setItem(target.key, content);
+            return target.path;
         }
+        if (target.backend === 'native') {
+            const result = await target.bridge.writeSaveFile({ ...target.request, content });
+            if (!result || result.ok === false) throw new Error(result?.error || 'Failed to save game data.');
+            return String(result.path || '');
+        }
+        await this._writeExternalTextFile(target.path, content);
+        return target.path;
+    }
 
+    async _readSaveTarget(target) {
+        if (target.backend === 'browser') {
+            const content = target.storage.getItem(target.key);
+            if (content == null) throw new Error(`Save file was not found: ${target.path}`);
+            return { content, path: target.path };
+        }
+        if (target.backend === 'native') {
+            const result = await target.bridge.readSaveFile(target.request);
+            if (!result || result.ok === false) throw new Error(result?.error || 'Failed to load game data.');
+            return { content: String(result.content || ''), path: String(result.path || '') };
+        }
+        return { content: await this._readExternalTextFile(target.path), path: target.path };
+    }
+
+    async saveGame(fileName = 'savegame', slot = 0, location = 'auto', directory = '') {
+        const target = this._resolveSaveTarget(fileName, slot, location, directory);
         const payload = this._collectSaveGamePayload();
-        await this._writeExternalTextFile(savePath, JSON.stringify(payload, null, 2));
+        const savePath = await this._writeSaveTarget(target, JSON.stringify(payload, null, 2));
         return {
             ok: true,
             path: savePath,
-            slot: this._normalizeSaveSlot(slot),
-            fileName: this._sanitizeSaveBaseName(fileName)
+            backend: target.backend,
+            location: target.location,
+            slot: target.slot,
+            fileName: target.fileName,
+            savedGlobals: payload.globals.length,
+            savedObjects: payload.objects.length,
+            savedWidgets: payload.widgets.length
         };
     }
 
-    async loadGame(fileName, slot = 0) {
-        const savePath = this._resolveSaveFilePath(fileName, slot);
-        if (!savePath) {
-            throw new Error('Save directory is unavailable.');
-        }
-
-        const content = await this._readExternalTextFile(savePath);
+    async loadGame(fileName = 'savegame', slot = 0, location = 'auto', directory = '') {
+        const target = this._resolveSaveTarget(fileName, slot, location, directory);
+        const loadedFile = await this._readSaveTarget(target);
+        const content = loadedFile.content;
         const parsed = JSON.parse(content || '{}');
         const savedGlobals = Array.isArray(parsed.globals) ? parsed.globals : [];
         const savedObjects = Array.isArray(parsed.objects) ? parsed.objects : [];
+        const savedWidgets = Array.isArray(parsed.widgets) ? parsed.widgets : [];
 
         let appliedGlobals = 0;
         let appliedObjects = 0;
+        let appliedWidgets = 0;
+        let configuredGlobalCount = 0;
 
         if (typeof window !== 'undefined') {
             if (!window.gcData || typeof window.gcData !== 'object') window.gcData = {};
             if (!Array.isArray(window.gcData.globalVars)) window.gcData.globalVars = [];
-            appliedGlobals += this._applySavedVariablesToTarget(window.gcData.globalVars, savedGlobals, { createMissing: true });
+            configuredGlobalCount = this._applySavedVariablesToTarget(window.gcData.globalVars, savedGlobals, { createMissing: true });
         }
 
         if (this.globalLogicHost && Array.isArray(this.globalLogicHost.vars)) {
             appliedGlobals += this._applySavedVariablesToTarget(this.globalLogicHost.vars, savedGlobals, { createMissing: true });
+        } else {
+            appliedGlobals = configuredGlobalCount;
         }
 
         for (const savedObject of savedObjects) {
@@ -17877,20 +18088,53 @@ export class Engine {
             );
         }
 
+        savedWidgets.forEach((savedWidget) => {
+            const widget = this._findSavedWidgetTarget(savedWidget);
+            if (!widget) return;
+            if (!Array.isArray(widget.vars)) widget.vars = [];
+            appliedWidgets += this._applySavedVariablesToTarget(
+                widget.vars,
+                Array.isArray(savedWidget.vars) ? savedWidget.vars : [],
+                { createMissing: true }
+            );
+        });
+
+        // Loading changes the variable descriptors directly, so it does not pass through
+        // LogicRunner's normal variable-change notification. Reapply every GUI property
+        // binding once after the complete snapshot is restored so widget appearance,
+        // Texture Layers, values, visibility, and other bound properties stay in sync.
+        let appliedBindings = 0;
+        if (this.guiManager) {
+            if (typeof this.guiManager.rebuildPropertyBindingIndex === 'function') {
+                this.guiManager.rebuildPropertyBindingIndex();
+            }
+            if (typeof this.guiManager.applyAllPropertyBindings === 'function') {
+                appliedBindings = Number(this.guiManager.applyAllPropertyBindings()) || 0;
+            }
+        }
+
         const prefabPreloadEntries = [...savedGlobals];
         savedObjects.forEach((savedObject) => {
             if (!savedObject || !Array.isArray(savedObject.vars)) return;
             prefabPreloadEntries.push(...savedObject.vars);
         });
+        savedWidgets.forEach((savedWidget) => {
+            if (!savedWidget || !Array.isArray(savedWidget.vars)) return;
+            prefabPreloadEntries.push(...savedWidget.vars);
+        });
         await this._preloadPrefabsFromVariableEntries(prefabPreloadEntries);
 
         return {
             ok: true,
-            path: savePath,
-            slot: this._normalizeSaveSlot(slot),
-            fileName: this._sanitizeSaveBaseName(fileName),
+            path: loadedFile.path,
+            backend: target.backend,
+            location: target.location,
+            slot: target.slot,
+            fileName: target.fileName,
             appliedGlobals,
-            appliedObjects
+            appliedObjects,
+            appliedWidgets,
+            appliedBindings
         };
     }
 

@@ -171,7 +171,7 @@ export class ObjectStateNodeExecutionService {
             const objectApi = this.engine && this.engine.logic ? this.engine.logic._objects : null;
             if (target) {
                 if (objectApi && typeof objectApi.setVisibility === 'function') {
-                    objectApi.setVisibility(target, !visible, { includeChildren });
+                    objectApi.setVisibility(target, !visible, includeChildren);
                 } else {
                     this._emitUnavailableApi(runtime, node, 'object.setVisibility');
                 }
