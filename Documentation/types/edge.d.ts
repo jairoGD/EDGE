@@ -41,6 +41,8 @@ type EdgeWidgetType =
   | 'grid-layout' | 'virtual-grid-layout'
   | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'popover' | 'dropdown';
 
+type EdgeTextInputMode = 'disabled' | 'focused' | 'always';
+
 /** Exact field names shared by the Get/Set Widget Value Logic Nodes and the scripting API. */
 type EdgeWidgetValueType =
   | 'Position X' | 'Position Y' | 'Width' | 'Height' | 'Rotation'
@@ -862,6 +864,14 @@ interface LogicAPIInternal {
   /** Animates position, opacity, and/or scale from their current values. */
   animateWidget(ref: EdgeWidgetRef, options: EdgeWidgetAnimationOptions): boolean;
   setFocusedWidget(ref: EdgeWidgetRef, options?: Record<string, any>): any;
+  /** Focuses the real Text Input element. Set selectAll to select its current text. */
+  focusTextInput(ref: EdgeWidgetRef, selectAll?: boolean): boolean;
+  /** Removes keyboard focus from a Text Input. */
+  blurTextInput(ref: EdgeWidgetRef): boolean;
+  /** Clears Text Input text and emits its input event. */
+  clearTextInput(ref: EdgeWidgetRef): boolean;
+  /** Returns true only while the real Text Input element owns keyboard focus. */
+  isTextInputFocused(ref: EdgeWidgetRef): boolean;
   getFocusedWidget(): EdgeWidget | null;
   clearGuiFocus(): any;
   setDefaultFocus(ref: EdgeWidgetRef): any;
@@ -969,6 +979,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'getWidgetAppearance' | 'setWidgetAppearance' | 'getWidgetTextureLayers' | 'setWidgetTextureLayers' | 'getWidgetTextureLayerProperty' | 'setWidgetTextureLayerProperty' | 'addWidgetTextureLayer' | 'removeWidgetTextureLayer'
   | 'setWidgetStyleState' | 'setWidgetColor' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
   | 'setFocusedWidget' | 'getFocusedWidget' | 'clearGuiFocus' | 'setDefaultFocus' | 'setFocusNavigation' | 'setFocusScope' | 'getFocusScope' | 'isWidgetFocused' | 'getFocusNeighbor' | 'moveGuiFocus' | 'activateFocusedWidget'
+  | 'focusTextInput' | 'blurTextInput' | 'clearTextInput' | 'isTextInputFocused'
   | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
   | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
@@ -1113,13 +1124,13 @@ interface EdgeInputAPI {
   /** True only during the frame an Input Mapping action is released. This expects an action name. */
   released(actionName: string): boolean;
 
-  /** True while any input is held down. */
+  /** True while any keyboard key, mouse button, or gamepad button is held, including typing in a Text Input. */
   anyDown(): boolean;
 
-  /** True on the frame any input is pressed. */
+  /** True for one frame when any key/button is pressed, including GUI clicks and typing in a Text Input. */
   anyPressed(): boolean;
 
-  /** True on the frame any input is released. */
+  /** True for one frame when any keyboard key, mouse button, or gamepad button is released. */
   anyReleased(): boolean;
 
   /** Reads a named axis from Input Mapping and returns a value from -1 to 1. */
@@ -1587,6 +1598,12 @@ interface EdgeWidget {
   childCount?: number;
   /** Live Text field. Also contains the entered content of a Text Input. */
   text?: string;
+  /** Text Input only: disabled, focused-only, or always listening. */
+  inputMode: EdgeTextInputMode;
+  /** Text Input only: focus automatically when the widget becomes visible. */
+  autoFocus: boolean;
+  /** Text Input only: true while its real input element owns keyboard focus. */
+  readonly focused: boolean;
   /** Live visibility state. */
   visible?: boolean;
   /** Live enabled state. */
@@ -1652,6 +1669,12 @@ interface EdgeWidget {
   setAppearance(propertyPath: string, value: any): boolean;
   getTextureLayers(propertyPath?: string): EdgeWidgetTextureLayerCollection;
   getTextureLayer(propertyPath?: string, layerIndex?: number): EdgeWidgetTextureLayer | null;
+  /** Text Input only: gives keyboard focus and optionally selects all current text. */
+  focus(selectAll?: boolean): boolean;
+  /** Text Input only: removes keyboard focus. */
+  blur(): boolean;
+  /** Text Input only: clears text and emits an input event. */
+  clear(): boolean;
   /**
    * Plays a .action on this widget using the same call shape as game objects.
    * @example

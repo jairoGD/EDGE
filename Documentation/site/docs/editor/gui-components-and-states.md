@@ -88,6 +88,22 @@ For interactive forms (especially `text-input`, `dropdown`, and settings widgets
 
 This keeps UI logic predictable and avoids mixing one-shot actions with live-update actions.
 
+## Text Input Settings
+
+The Text Input tab in the Inspector groups its behavior settings:
+
+- **Input Mode — Disabled:** show the field without accepting keyboard input.
+- **Input Mode — When Focused:** accept text after the player clicks it or code calls `focus()`.
+- **Input Mode — Always:** accept physical-keyboard text while the game window is active, even without element focus.
+- **Auto Focus:** focus the field when it becomes visible.
+- **Placeholder:** text shown while the field is empty.
+- **Max Length:** maximum accepted character count; `0` means unlimited.
+
+Use **When Focused** for normal forms. **Always** is useful for dedicated typing
+screens or search widgets that must work immediately without a click. Runtime
+scripts can read and assign `gui.getWidget(ref).text`, call `focus()`, `blur()`,
+or `clear()`, and poll the `input`, `submit`, and `cancel` events.
+
 ## Widget-Local Runtime Logic
 
 Any widget can have direct runtime attachments in Inspector `Logic` tab:

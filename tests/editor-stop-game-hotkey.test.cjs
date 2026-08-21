@@ -169,6 +169,7 @@ test('Editor clicks stay uncaptured and clicking the running game resumes captur
     const editorTarget = {};
     const gameTarget = {};
     let resumeCalls = 0;
+    let suspendCalls = 0;
     let requestLockCalls = 0;
     manager.engine = {
         isEditorMode: true,
@@ -179,6 +180,7 @@ test('Editor clicks stay uncaptured and clicking the running game resumes captur
             }
         },
         resumeEditorGamePointerCapture() { resumeCalls += 1; },
+        suspendEditorGamePointerCapture() { suspendCalls += 1; },
         isEditorGamePointerCaptureActive: () => true
     };
     manager.viewportFrame = {
@@ -191,10 +193,12 @@ test('Editor clicks stay uncaptured and clicking the running game resumes captur
 
     manager.handlePointerDown({ target: editorTarget });
     assert.equal(resumeCalls, 0);
+    assert.equal(suspendCalls, 1);
     assert.equal(requestLockCalls, 0);
 
     manager.handlePointerDown({ target: gameTarget });
     assert.equal(resumeCalls, 1);
+    assert.equal(suspendCalls, 1);
     assert.equal(requestLockCalls, 1);
 });
 

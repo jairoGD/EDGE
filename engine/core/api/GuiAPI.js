@@ -19,6 +19,7 @@ export const GUI_API_METHODS = Object.freeze([
     'getFocusScope', 'isWidgetFocused', 'getFocusNeighbor', 'moveGuiFocus', 'activateFocusedWidget',
     'setInputContext', 'getInputContext', 'pushUiContext', 'popUiContext', 'getActiveUiContext', 'lockWidgetGroup',
     'widgetEvent', 'widgetClicked', 'widgetReleased', 'widgetHeld', 'isWidgetPressed', 'isWidgetHovered', 'getLastWidgetEvent',
+    'focusTextInput', 'blurTextInput', 'clearTextInput', 'isTextInputFocused',
     'getSliderWidgetPercent', 'setSliderWidgetPercent',
     'getGridLayoutWidgetChildCount', 'getGridLayoutWidgetChildByIndex', 'getGridLayoutWidgetChildByName',
     'setSpriteWidgetAnimation', 'setSpriteWidgetTexture', 'setSpriteWidgetFrameRange', 'setSpriteWidgetAnimationFps',

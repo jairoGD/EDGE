@@ -26,6 +26,14 @@ export class InputSystem {
         this.keys = new Map();
         this.keysPressed = new Set();
         this.keysReleased = new Set();
+        // Physical activity is separate from gameplay keys. Text fields suppress
+        // keyboardDown/Pressed/Released, but any* must still see their input.
+        this.activityKeys = new Map();
+        this.activityKeysPressed = new Set();
+        this.activityKeysReleased = new Set();
+        this.activityMouseButtons = new Map();
+        this.activityMouseButtonsPressed = new Set();
+        this.activityMouseButtonsReleased = new Set();
 
         this.mouse = {
             buttons: new Map(),
@@ -58,8 +66,12 @@ export class InputSystem {
 
         this._onKeyDown = this._onKeyDown.bind(this);
         this._onKeyUp = this._onKeyUp.bind(this);
+        this._onKeyboardActivityDown = this._onKeyboardActivityDown.bind(this);
+        this._onKeyboardActivityUp = this._onKeyboardActivityUp.bind(this);
         this._onMouseDown = this._onMouseDown.bind(this);
         this._onMouseUp = this._onMouseUp.bind(this);
+        this._onMouseActivityDown = this._onMouseActivityDown.bind(this);
+        this._onMouseActivityUp = this._onMouseActivityUp.bind(this);
         this._onMouseMove = this._onMouseMove.bind(this);
         this._onWheel = this._onWheel.bind(this);
         this._onContextMenu = this._onContextMenu.bind(this);
@@ -69,8 +81,17 @@ export class InputSystem {
     }
 
     init() {
+        // Capture before an always-listening GUI Text Input consumes the event.
+        window.addEventListener('keydown', this._onKeyboardActivityDown, true);
+        window.addEventListener('keyup', this._onKeyboardActivityUp, true);
+        // Gameplay listeners remain in bubble phase. A Text Input can consume a
+        // key without making keyboardPressed() or mapped actions fire.
         window.addEventListener('keydown', this._onKeyDown);
         window.addEventListener('keyup', this._onKeyUp);
+        // GUI widgets are DOM elements above the canvas. Window capture plus the
+        // viewport filter lets their clicks count without counting editor panels.
+        window.addEventListener('mousedown', this._onMouseActivityDown, true);
+        window.addEventListener('mouseup', this._onMouseActivityUp, true);
         this.canvas.addEventListener('mousedown', this._onMouseDown);
         window.addEventListener('mouseup', this._onMouseUp);
         window.addEventListener('mousemove', this._onMouseMove);
@@ -90,6 +111,11 @@ export class InputSystem {
         if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') return true;
         return typeof target.closest === 'function'
             && !!target.closest('[data-EDGE-widget-kind="text-input"]');
+    }
+
+    _isRuntimeTextInputEventTarget(target) {
+        if (!target || typeof target !== 'object' || typeof target.closest !== 'function') return false;
+        return !!target.closest('#EDGE-runtime-gui-root, [data-EDGE-widget-kind="text-input"]');
     }
 
     // --- PUBLIC API ---
@@ -161,21 +187,25 @@ export class InputSystem {
 
     anyDown() {
         this._ensureGamepadSnapshot();
-        return this._hasAnyKeyboardDown()
-            || this._hasAnyMouseButtonDown()
+        return this._hasAnyActivityKeyboardDown()
+            || this._hasAnyActivityMouseButtonDown()
             || this._hasAnyGamepadButtonDown();
     }
 
     anyPressed() {
         this._ensureGamepadSnapshot();
-        return this.keysPressed.size > 0
+        return this.activityKeysPressed.size > 0
+            || this.keysPressed.size > 0
+            || this.activityMouseButtonsPressed.size > 0
             || this.mouse.buttonsPressed.size > 0
             || this._hasAnyGamepadButtonPressed();
     }
 
     anyReleased() {
         this._ensureGamepadSnapshot();
-        return this.keysReleased.size > 0
+        return this.activityKeysReleased.size > 0
+            || this.keysReleased.size > 0
+            || this.activityMouseButtonsReleased.size > 0
             || this.mouse.buttonsReleased.size > 0
             || this._hasAnyGamepadButtonReleased();
     }
@@ -185,6 +215,10 @@ export class InputSystem {
     postUpdate() {
         this.keysPressed.clear();
         this.keysReleased.clear();
+        this.activityKeysPressed.clear();
+        this.activityKeysReleased.clear();
+        this.activityMouseButtonsPressed.clear();
+        this.activityMouseButtonsReleased.clear();
         this.mouse.buttonsPressed.clear();
         this.mouse.buttonsReleased.clear();
         this.mouse.dx = 0;
@@ -281,11 +315,46 @@ export class InputSystem {
         return false;
     }
 
+    _hasAnyActivityKeyboardDown() {
+        for (const isDown of this.activityKeys.values()) {
+            if (isDown === true) return true;
+        }
+        // Preserve support for tests/integrations that inject raw key state.
+        return this._hasAnyKeyboardDown();
+    }
+
+    _isMouseEventInsideGameSurface(event) {
+        if (!event || !this.canvas) return false;
+        if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) return true;
+
+        const target = event.target;
+        if (target === this.canvas) return true;
+        if (typeof this.canvas.contains === 'function' && target && this.canvas.contains(target)) return true;
+        if (typeof this.canvas.getBoundingClientRect !== 'function') return false;
+
+        const rect = this.canvas.getBoundingClientRect();
+        const x = Number(event.clientX);
+        const y = Number(event.clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        const left = Number(rect.left) || 0;
+        const top = Number(rect.top) || 0;
+        const width = Math.max(0, Number(rect.width) || Number(this.canvas.clientWidth) || 0);
+        const height = Math.max(0, Number(rect.height) || Number(this.canvas.clientHeight) || 0);
+        return x >= left && x < left + width && y >= top && y < top + height;
+    }
+
     _hasAnyMouseButtonDown() {
         for (const isDown of this.mouse.buttons.values()) {
             if (isDown === true) return true;
         }
         return false;
+    }
+
+    _hasAnyActivityMouseButtonDown() {
+        for (const isDown of this.activityMouseButtons.values()) {
+            if (isDown === true) return true;
+        }
+        return this._hasAnyMouseButtonDown();
     }
 
     _hasAnyGamepadButtonDown() {
@@ -404,10 +473,26 @@ export class InputSystem {
 
     // --- EVENT HANDLERS ---
 
+    _onKeyboardActivityDown(e) {
+        if (e.repeat) return;
+        if (this._isEditableEventTarget(e.target) && !this._isRuntimeTextInputEventTarget(e.target)) return;
+        const key = this._normalizeKeyboardKeyName(e.key);
+        if (this.activityKeys.get(key)) return;
+        this.activityKeys.set(key, true);
+        this.activityKeysPressed.add(key);
+    }
+
+    _onKeyboardActivityUp(e) {
+        if (this._isEditableEventTarget(e.target) && !this._isRuntimeTextInputEventTarget(e.target)) return;
+        const key = this._normalizeKeyboardKeyName(e.key);
+        this.activityKeys.set(key, false);
+        this.activityKeysReleased.add(key);
+    }
+
     _onKeyDown(e) {
-        if (this._isEditableEventTarget(e.target)) return;
         if (e.repeat) return;
         const key = this._normalizeKeyboardKeyName(e.key);
+        if (this._isEditableEventTarget(e.target)) return;
         if (!this.keys.get(key)) {
             this.keys.set(key, true);
             this.keysPressed.add(key);
@@ -416,8 +501,8 @@ export class InputSystem {
     }
 
     _onKeyUp(e) {
-        if (this._isEditableEventTarget(e.target)) return;
         const key = this._normalizeKeyboardKeyName(e.key);
+        if (this._isEditableEventTarget(e.target)) return;
         this.keys.set(key, false);
         this.keysReleased.add(key);
     }
@@ -431,8 +516,22 @@ export class InputSystem {
     }
 
     _onMouseUp(e) {
+        if (this.mouse.buttons.get(e.button) !== true) return;
         this.mouse.buttons.set(e.button, false);
         this.mouse.buttonsReleased.add(e.button);
+    }
+
+    _onMouseActivityDown(e) {
+        if (!this._isMouseEventInsideGameSurface(e)) return;
+        if (this.activityMouseButtons.get(e.button)) return;
+        this.activityMouseButtons.set(e.button, true);
+        this.activityMouseButtonsPressed.add(e.button);
+    }
+
+    _onMouseActivityUp(e) {
+        if (this.activityMouseButtons.get(e.button) !== true) return;
+        this.activityMouseButtons.set(e.button, false);
+        this.activityMouseButtonsReleased.add(e.button);
     }
 
     _onMouseMove(e) {

@@ -12,7 +12,7 @@ import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
-import { InputSystem } from './InputSystem.js?v=108'; // Mapping Input System
+import { InputSystem } from './InputSystem.js?v=109'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=140';
 import { Camera } from './Camera.js?v=119';
 import { DirectionalLight } from './DirectionalLight.js?v=118';
@@ -22,7 +22,7 @@ import { SpotLight } from './SpotLight.js?v=118';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=48';
+import { LogicAPI } from './api/LogicAPI.js?v=49';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -31,7 +31,7 @@ import { LogicRunner } from './LogicRunner.js?v=262';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=148';
+import { GUIManager } from './GUIManager.js?v=151';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     SCRIPT_EXECUTION_MODES,
@@ -1462,6 +1462,13 @@ export class Engine {
     resumeEditorGamePointerCapture() {
         if (!this.isEditorMode || !this.isPlaying) return false;
         this._editorGamePointerCaptureActive = true;
+        this._syncEditorPointerLockState();
+        return true;
+    }
+
+    suspendEditorGamePointerCapture() {
+        if (!this.isEditorMode) return false;
+        this._editorGamePointerCaptureActive = false;
         this._syncEditorPointerLockState();
         return true;
     }

@@ -113,6 +113,10 @@ test('widget appearance references mutate colors and Texture Layers live', async
     assert.equal(widget.colorTextureLayers['buttonStates.over.backgroundColor'][0].spriteFrame, 5);
     assert.equal(button.hoverColor.textureLayers.get(0).frameIndex, 5);
     assert.ok(manager.styleApplyCount >= 5);
+
+    assert.equal(typeof button.background.textureLayers.py_clear, 'function');
+    assert.equal(button.background.textureLayers.py_clear(), true);
+    assert.deepEqual(button.background.textureLayers.toArray(), []);
 });
 
 test('GUI appearance methods support aliases and exact dotted paths', async () => {

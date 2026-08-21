@@ -4,7 +4,7 @@ import { AudioAPI } from './AudioAPI.js?v=3';
 import { CameraAPI } from './CameraAPI.js?v=6';
 import { SystemAPI } from './SystemAPI.js?v=3';
 import { CharacterAPI } from './CharacterAPI.js?v=10';
-import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=10';
+import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=11';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=11';
 
 const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);
@@ -1312,6 +1312,22 @@ export class LogicAPI {
 
     getWidgetText(ref) {
         return this.engine.guiManager ? this.engine.guiManager.getWidgetText(ref) : '';
+    }
+
+    focusTextInput(ref, selectAll = false) {
+        return this.engine.guiManager ? this.engine.guiManager.focusTextInput(ref, selectAll) : false;
+    }
+
+    blurTextInput(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.blurTextInput(ref) : false;
+    }
+
+    clearTextInput(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.clearTextInput(ref) : false;
+    }
+
+    isTextInputFocused(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.isTextInputFocused(ref) : false;
     }
 
     getWidgetValue(ref, valueType) {

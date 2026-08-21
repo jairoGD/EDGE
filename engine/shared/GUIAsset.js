@@ -657,6 +657,12 @@ function normalizeBoolean(value, fallback = true) {
     return typeof value === 'boolean' ? value : fallback;
 }
 
+export function normalizeTextInputMode(value, fallback = 'focused') {
+    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (normalized === 'disabled' || normalized === 'always' || normalized === 'focused') return normalized;
+    return fallback;
+}
+
 function normalizeWidgetScriptEntry(rawEntry = {}) {
     const source = rawEntry && typeof rawEntry === 'object' ? rawEntry : {};
     const path = normalizeAssetRelativePath(
@@ -2259,6 +2265,8 @@ function getWidgetDefaults(type) {
             placeholder: 'Enter text...',
             placeholderColor: 'rgba(229, 236, 250, 0.46)',
             maxLength: 0,
+            inputMode: 'focused',
+            autoFocus: false,
             color: '#f4f6fb',
             backgroundColor: '#1a2333',
             borderColor: '#8db8ff',
@@ -3027,6 +3035,8 @@ export function sanitizeWidget(raw = {}) {
     } else if (type === 'text-input') {
         sanitized.placeholder = normalizeString(raw.placeholder, defaults.placeholder);
         sanitized.placeholderColor = normalizeColor(raw.placeholderColor, defaults.placeholderColor);
+        sanitized.inputMode = normalizeTextInputMode(raw.inputMode, defaults.inputMode);
+        sanitized.autoFocus = normalizeBoolean(raw.autoFocus, defaults.autoFocus);
         sanitized.maxLength = clampInteger(
             raw.maxLength,
             Number.isFinite(Number(defaults.maxLength)) ? Number(defaults.maxLength) : 0,
@@ -3249,6 +3259,8 @@ export function createWidget(type = 'panel', overrides = {}) {
         tabActiveColor: overrides.tabActiveColor ?? overrides.activeTabColor ?? defaults.tabActiveColor,
         tabInactiveColor: overrides.tabInactiveColor ?? overrides.inactiveTabColor ?? defaults.tabInactiveColor,
         tabTextColor: overrides.tabTextColor ?? defaults.tabTextColor,
+        inputMode: overrides.inputMode ?? defaults.inputMode,
+        autoFocus: overrides.autoFocus ?? defaults.autoFocus,
         activeOptionIndex: overrides.activeOptionIndex ?? defaults.activeOptionIndex,
         dropdownArrowColor: overrides.dropdownArrowColor ?? defaults.dropdownArrowColor,
         popoverArrowColor: overrides.popoverArrowColor ?? defaults.popoverArrowColor

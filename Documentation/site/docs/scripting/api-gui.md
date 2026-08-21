@@ -303,7 +303,8 @@ gui.animateWidget('pause_panel', {
   `setProgressBarWidgetPercent()`; range setters are
   `setProgressBarWidgetMin()` and `setProgressBarWidgetMax()`.
 - Switch: the Inspector **Checked** field is `gui.getWidget(ref).checked`.
-- Text Input: entered content is `gui.getWidget(ref).text`.
+- Text Input: entered content is the live `gui.getWidget(ref).text` property. It
+  can be read, assigned, or cleared without rebuilding the GUI.
 - Tabs: selection is the zero-based `gui.getWidget(ref).activeTabIndex`.
 - Dropdown: selection is the zero-based `activeOptionIndex`; `-1` means none.
 - Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.
@@ -317,6 +318,40 @@ const normalizedPercent = gui.getSliderWidgetPercent(slider);
 const switchWidget = gui.getWidget('music_switch');
 const checked = switchWidget.checked;
 ```
+
+### Text Input
+
+The Text Input Inspector has three **Input Mode** values:
+
+- `Disabled`: displays the field but rejects keyboard input and focus.
+- `When Focused`: accepts input only after a click, Auto Focus, or `focus()` call.
+- `Always`: accepts keyboard characters while the game window is active even
+  when the HTML input itself is not focused. If several widgets use `Always`,
+  the GUI-focused one has priority; otherwise the first visible one is used.
+
+**Auto Focus** focuses the input when it becomes visible. The runtime restores
+that focus if another GUI change rebuilds the interface. Input capture is
+event-driven and does not run a text-input polling loop in `update()`.
+
+```js
+const playerName = gui.getWidget('player_name');
+
+playerName.text = 'Jairo';       // Edit
+console.log(playerName.text);    // Read
+playerName.clear();              // Clear and emit "input"
+playerName.focus(true);          // Focus and select all
+playerName.blur();
+
+playerName.inputMode = 'always';
+playerName.autoFocus = true;
+const ownsKeyboardFocus = playerName.focused;
+```
+
+The namespace equivalents are `gui.focusTextInput(ref, selectAll)`,
+`gui.blurTextInput(ref)`, `gui.clearTextInput(ref)`, and
+`gui.isTextInputFocused(ref)`. Poll `input`, `change`, `submit`, `cancel`,
+`focus`, and `blur` with `gui.widgetEvent(ref, state)`. Enter emits `submit`;
+Escape emits `cancel`.
 
 For Python examples and the complete per-type property table, see
 [Python Widget Property Reference](/python/widget-properties).

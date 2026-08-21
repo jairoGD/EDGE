@@ -85,7 +85,17 @@ Returns:
 ### `input.anyPressed()`
 ### `input.anyReleased()`
 
-Useful for generic input detection and idle logic.
+These methods detect keyboard keys, mouse buttons, and gamepad buttons without requiring Input Mapping. Mouse clicks on GUI widgets also count. Typing in a Text Input counts for these generic activity methods, while `keyboardPressed()` and mapped actions remain suppressed so text entry does not accidentally move or control the game.
+
+`anyPressed()` is a one-frame pulse, so check it from `update()`:
+
+```python
+from edge import input
+
+def update():
+    if input.anyPressed():
+        print("Any key or button was pressed")
+```
 
 ## Pointer lock
 

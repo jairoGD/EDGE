@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=64';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=65';
 
 import {
     createWidget,
@@ -26,11 +26,12 @@ import {
     normalizeProgressBarFillMode,
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
+    normalizeTextInputMode,
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=64';
+} from '../shared/GUIAsset.js?v=65';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -565,7 +566,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '50';
+        this.runtimeVersion = '51';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetLogicRevision = 0;
@@ -609,6 +610,8 @@ export class GUIManager {
         this.inputContextName = 'default';
         this.uiContextStack = [];
         this.focusNavigationByWidgetId = new Map();
+        this.alwaysTextInputRecords = new Set();
+        this.renderedAutoFocusTextInputIds = new Set();
         this.widgetEventsById = new Map();
         this.lastWidgetEventById = new Map();
         this.lastWidgetEvent = null;
@@ -646,6 +649,8 @@ export class GUIManager {
         this.boundLockedCanvasPointerCancel = this.handleLockedCanvasPointerCancel.bind(this);
         this.boundLockedCanvasWheel = this.handleLockedCanvasWheel.bind(this);
         this.boundWheel = this.handleWheel.bind(this);
+        this.boundAlwaysTextInputKeyDown = this.handleAlwaysTextInputKeyDown.bind(this);
+        this.boundAlwaysTextInputPaste = this.handleAlwaysTextInputPaste.bind(this);
         this.boundRootSelectStart = (event) => {
             const tagName = String(event?.target?.tagName || '').toUpperCase();
             if (tagName === 'INPUT' || tagName === 'TEXTAREA') return;
@@ -678,6 +683,8 @@ export class GUIManager {
         window.addEventListener('blur', this.boundWindowBlur);
         document.addEventListener('visibilitychange', this.boundVisibilityChange);
         document.addEventListener('pointerlockchange', this.boundPointerLockChange);
+        document.addEventListener('keydown', this.boundAlwaysTextInputKeyDown, true);
+        document.addEventListener('paste', this.boundAlwaysTextInputPaste, true);
         window.addEventListener('pointerdown', this.boundPointerDown, true);
         window.addEventListener('pointerup', this.boundUncapturedPointerUp);
         window.addEventListener('pointercancel', this.boundUncapturedPointerCancel);
@@ -704,6 +711,8 @@ export class GUIManager {
         window.removeEventListener('blur', this.boundWindowBlur);
         document.removeEventListener('visibilitychange', this.boundVisibilityChange);
         document.removeEventListener('pointerlockchange', this.boundPointerLockChange);
+        document.removeEventListener('keydown', this.boundAlwaysTextInputKeyDown, true);
+        document.removeEventListener('paste', this.boundAlwaysTextInputPaste, true);
         window.removeEventListener('pointerdown', this.boundPointerDown, true);
         window.removeEventListener('pointerup', this.boundUncapturedPointerUp);
         window.removeEventListener('pointercancel', this.boundUncapturedPointerCancel);
@@ -724,6 +733,8 @@ export class GUIManager {
         this.animatedSpriteWidgetRecords.clear();
         this.animatedDefaultButtonScaleRecords.clear();
         this.animatedColorLayerRecords.clear();
+        this.alwaysTextInputRecords.clear();
+        this.renderedAutoFocusTextInputIds.clear();
         this.pendingWidgetTextByRef.clear();
         this.pendingWidgetValueByRefType.clear();
         this.pendingWidgetBooleanFlagByRefField.clear();
@@ -1262,6 +1273,24 @@ export class GUIManager {
     }
 
     handlePointerDown(event) {
+        const target = event ? event.target : null;
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        const targetsRuntimeViewport = !!(
+            target
+            && (
+                (this.viewportFrame && (target === this.viewportFrame || this.viewportFrame.contains(target)))
+                || target === canvas
+                || (canvas && typeof canvas.contains === 'function' && canvas.contains(target))
+            )
+        );
+        if (this.engine?.isEditorMode && this.engine?.isPlaying) {
+            if (targetsRuntimeViewport && typeof this.engine.resumeEditorGamePointerCapture === 'function') {
+                this.engine.resumeEditorGamePointerCapture();
+            } else if (!targetsRuntimeViewport && typeof this.engine.suspendEditorGamePointerCapture === 'function') {
+                this.engine.suspendEditorGamePointerCapture();
+            }
+        }
+
         // Avoid pointer lock when user is interacting with a GUI button.
         // Non-interactive GUI areas can still lock for gameplay.
         // While pointer lock is active, browser pointer events target the canvas rather
@@ -1286,25 +1315,13 @@ export class GUIManager {
                 return;
             }
         }
-        const target = event ? event.target : null;
-        const targetsRuntimeViewport = !!(
-            target
-            && this.viewportFrame
-            && (target === this.viewportFrame || this.viewportFrame.contains(target))
-        );
         if (!targetsRuntimeViewport) return;
-        if (
-            this.engine?.isEditorMode
-            && this.engine?.isPlaying
-            && typeof this.engine.resumeEditorGamePointerCapture === 'function'
-        ) {
-            this.engine.resumeEditorGamePointerCapture();
+        if (this.engine?.isEditorMode && this.engine?.isPlaying) {
             this.syncSystemCursorVisibility();
             this.refreshCursorElement();
         }
         if (!this.shouldHideSystemCursor()) return;
 
-        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
         if (!canvas || typeof canvas.requestPointerLock !== 'function') return;
 
         if (typeof document !== 'undefined' && document.pointerLockElement === canvas) return;
@@ -1355,6 +1372,90 @@ export class GUIManager {
                 inputElement.focus();
             }
         }
+    }
+
+    getAlwaysTextInputTargetRecord() {
+        const focusedRecord = this.focusedWidgetId
+            ? (this.widgetRecordsById.get(this.focusedWidgetId) || null)
+            : null;
+        const isEligible = (record) => !!(
+            record?.widget
+            && record?.contentElement?.isConnected
+            && record.widget.type === 'text-input'
+            && record.widget.visible !== false
+            && record.widget.enabled !== false
+            && normalizeTextInputMode(record.widget.inputMode, 'focused') === 'always'
+        );
+        if (isEligible(focusedRecord)) return focusedRecord;
+        for (const record of this.alwaysTextInputRecords) {
+            if (isEligible(record)) return record;
+        }
+        return null;
+    }
+
+    updateTextInputRecordValue(record, value, eventState = 'input') {
+        if (!record?.widget || record.widget.type !== 'text-input') return false;
+        const maxLength = Math.max(0, Math.floor(Number(record.widget.maxLength) || 0));
+        let nextText = value == null ? '' : String(value);
+        if (maxLength > 0 && nextText.length > maxLength) nextText = nextText.slice(0, maxLength);
+        if (record.widget.text === nextText && record.contentElement?.value === nextText) return false;
+        record.widget.text = nextText;
+        if (record.contentElement && record.contentElement.value !== nextText) record.contentElement.value = nextText;
+        if (eventState) this.emitWidgetEvent(record.interfaceId, record.widget, record, eventState);
+        return true;
+    }
+
+    canCaptureRuntimeKeyboardInput() {
+        if (!this.engine?.isEditorMode) return true;
+        if (!this.engine.isPlaying) return false;
+        if (typeof this.engine.isEditorGamePointerCaptureActive === 'function') {
+            return this.engine.isEditorGamePointerCaptureActive();
+        }
+        return this.engine._editorGamePointerCaptureActive === true;
+    }
+
+    handleAlwaysTextInputKeyDown(event) {
+        if (!event || event.defaultPrevented || event.isComposing || !this.windowActive || !this.pageVisible) return;
+        if (!this.canCaptureRuntimeKeyboardInput()) return;
+        if (this.alwaysTextInputRecords.size === 0 || this.isEditableTarget(event.target)) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+        const record = this.getAlwaysTextInputTargetRecord();
+        if (!record) return;
+        const currentText = record.widget.text == null ? '' : String(record.widget.text);
+        let handled = false;
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+            const characters = Array.from(currentText);
+            characters.pop();
+            this.updateTextInputRecordValue(record, characters.join(''), 'input');
+            handled = true;
+        } else if (event.key === 'Enter') {
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'submit');
+            handled = true;
+        } else if (event.key === 'Escape') {
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'cancel');
+            handled = true;
+        } else if (typeof event.key === 'string' && Array.from(event.key).length === 1) {
+            this.updateTextInputRecordValue(record, currentText + event.key, 'input');
+            handled = true;
+        }
+
+        if (!handled) return;
+        event.preventDefault();
+        event.stopPropagation();
+    }
+
+    handleAlwaysTextInputPaste(event) {
+        if (!event || event.defaultPrevented || !this.windowActive || !this.pageVisible) return;
+        if (!this.canCaptureRuntimeKeyboardInput()) return;
+        if (this.alwaysTextInputRecords.size === 0 || this.isEditableTarget(event.target)) return;
+        const record = this.getAlwaysTextInputTargetRecord();
+        const pastedText = event.clipboardData?.getData?.('text') || '';
+        if (!record || !pastedText) return;
+        const currentText = record.widget.text == null ? '' : String(record.widget.text);
+        this.updateTextInputRecordValue(record, currentText + pastedText, 'input');
+        event.preventDefault();
+        event.stopPropagation();
     }
 
     getWidgetRecordFromTarget(target) {
@@ -4839,13 +4940,16 @@ export class GUIManager {
         const maxLength = Math.max(0, Math.floor(Number(widget.maxLength) || 0));
         const nextValue = widget.text == null ? '' : String(widget.text);
         const nextPlaceholder = widget.placeholder == null ? '' : String(widget.placeholder);
+        const inputMode = normalizeTextInputMode(widget.inputMode, 'focused');
+        const acceptsInput = widget.enabled !== false && inputMode !== 'disabled';
+        widget.inputMode = inputMode;
 
         contentElement.classList.add('EDGE-gui-text-input');
         contentElement.style.display = 'block';
         contentElement.style.padding = '0 12px';
         contentElement.style.background = 'transparent';
         contentElement.style.backgroundColor = 'transparent';
-        contentElement.style.cursor = widget.enabled ? 'text' : 'default';
+        contentElement.style.cursor = acceptsInput ? 'text' : 'default';
         contentElement.style.userSelect = 'text';
         contentElement.style.WebkitUserSelect = 'text';
         contentElement.style.touchAction = 'manipulation';
@@ -4863,8 +4967,10 @@ export class GUIManager {
         contentElement.style.transition = 'none';
         contentElement.style.transformOrigin = 'center center';
         contentElement.style.setProperty('--EDGE-input-placeholder-color', placeholderColor);
-        contentElement.disabled = !widget.enabled;
-        contentElement.readOnly = !widget.enabled;
+        contentElement.disabled = !acceptsInput;
+        contentElement.readOnly = !acceptsInput;
+        contentElement.tabIndex = acceptsInput ? 0 : -1;
+        contentElement.setAttribute('aria-disabled', acceptsInput ? 'false' : 'true');
         contentElement.spellcheck = false;
         contentElement.autocomplete = 'off';
         contentElement.autocapitalize = 'off';
@@ -6227,6 +6333,9 @@ export class GUIManager {
         this.pendingScrollbarSyncRecords = [];
         this.widgetRecordsById.clear();
         this.widgetRecordsByLogicName.clear();
+        const previouslyRenderedAutoFocusIds = this.renderedAutoFocusTextInputIds;
+        this.renderedAutoFocusTextInputIds = new Set();
+        this.alwaysTextInputRecords.clear();
         this.activeHoldWidgets.clear();
         this.animatedButtonRecords.clear();
         this.animatedSwitchSpriteRecords.clear();
@@ -6280,6 +6389,16 @@ export class GUIManager {
         this.applyPendingWidgetValueUpdates();
         this.applyPendingWidgetBooleanFlagUpdates();
         this.applyGuiFocusVisuals();
+        const focusedTextInputRecord = this.focusedWidgetId
+            ? (this.widgetRecordsById.get(this.focusedWidgetId) || null)
+            : null;
+        if (focusedTextInputRecord?.widget?.type === 'text-input') {
+            this.focusTextInput(focusedTextInputRecord.widget);
+        } else {
+            const newAutoFocusId = [...this.renderedAutoFocusTextInputIds]
+                .find((widgetId) => !previouslyRenderedAutoFocusIds.has(widgetId));
+            if (newAutoFocusId) this.focusTextInput(newAutoFocusId);
+        }
         this.schedulePanelScrollbarSync();
     }
 
@@ -6567,6 +6686,14 @@ export class GUIManager {
         if (widget.logicName) {
             this.widgetRecordsByLogicName.set(widget.logicName, record);
         }
+        if (widget.type === 'text-input') {
+            const inputMode = normalizeTextInputMode(widget.inputMode, 'focused');
+            widget.inputMode = inputMode;
+            if (inputMode === 'always') this.alwaysTextInputRecords.add(record);
+            if (widget.autoFocus === true && inputMode !== 'disabled' && widget.enabled !== false) {
+                this.renderedAutoFocusTextInputIds.add(widget.id);
+            }
+        }
 
         const allDirectChildren = (guiInterface.widgets || [])
             .filter((child) => child.parentId === widget.id);
@@ -6709,15 +6836,22 @@ export class GUIManager {
         if (widget.type === 'text-input') {
             content.addEventListener('pointerdown', (event) => {
                 event.stopPropagation();
+                if (normalizeTextInputMode(widget.inputMode, 'focused') === 'disabled') return;
                 this.prepareTextInputInteraction(content);
             });
             content.addEventListener('click', (event) => {
                 event.stopPropagation();
+                if (normalizeTextInputMode(widget.inputMode, 'focused') === 'disabled') return;
                 this.prepareTextInputInteraction(content);
             });
             content.addEventListener('focus', (event) => {
                 event.stopPropagation();
+                if (normalizeTextInputMode(widget.inputMode, 'focused') === 'disabled') {
+                    content.blur();
+                    return;
+                }
                 this.prepareTextInputInteraction(content);
+                this.setFocusedWidget(widget, { domFocus: false });
                 this.syncSystemCursorVisibility();
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'focus');
             });
@@ -6729,8 +6863,7 @@ export class GUIManager {
             });
             content.addEventListener('input', (event) => {
                 event.stopPropagation();
-                widget.text = content.value == null ? '' : String(content.value);
-                this.emitWidgetEvent(guiInterface.id, widget, record, 'input');
+                this.updateTextInputRecordValue(record, content.value, 'input');
             });
             content.addEventListener('change', (event) => {
                 event.stopPropagation();
@@ -6742,6 +6875,11 @@ export class GUIManager {
                 if (event.key === 'Enter') {
                     widget.text = content.value == null ? '' : String(content.value);
                     this.emitWidgetEvent(guiInterface.id, widget, record, 'submit');
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    widget.text = content.value == null ? '' : String(content.value);
+                    this.emitWidgetEvent(guiInterface.id, widget, record, 'cancel');
+                    content.blur();
                 }
             });
         }
@@ -7371,6 +7509,11 @@ export class GUIManager {
                 return this.toArray()[Symbol.iterator]();
             }
         };
+        Object.defineProperty(base, 'py_clear', {
+            configurable: true,
+            enumerable: false,
+            value: base.clear
+        });
         return new Proxy(base, {
             get(target, property, receiver) {
                 if (typeof property === 'symbol' || Reflect.has(target, property)) {
@@ -7445,6 +7588,8 @@ export class GUIManager {
             text: widget.text == null ? '' : String(widget.text),
             placeholder: widget.placeholder == null ? '' : String(widget.placeholder),
             textValue: widget.text == null ? '' : String(widget.text),
+            inputMode: normalizeTextInputMode(widget.inputMode, 'focused'),
+            autoFocus: widget.autoFocus === true,
             vars: normalizeWidgetVariables(widget.vars).map((variable) => ({
                 ...variable,
                 value: this.cloneWidgetRuntimeValue(variable.value)
@@ -7497,6 +7642,9 @@ export class GUIManager {
         defineLiveProperty('interactive', () => widget.interactive !== false, (value) => this.setWidgetInteractive(widget, value));
         defineLiveProperty('text', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.TEXT), (value) => this.setWidgetText(widget, value));
         defineLiveProperty('textValue', () => widgetRef.text, (value) => { widgetRef.text = value; });
+        defineLiveProperty('inputMode', () => normalizeTextInputMode(widget.inputMode, 'focused'), (value) => this.setTextInputMode(widget, value));
+        defineLiveProperty('autoFocus', () => widget.autoFocus === true, (value) => this.setTextInputAutoFocus(widget, value));
+        defineLiveProperty('focused', () => this.isTextInputFocused(widget));
         defineLiveProperty('value', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.VALUE), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.VALUE, value));
         defineLiveProperty('checked', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.CHECKED) > 0.5, (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.CHECKED, value));
         defineLiveProperty('x', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_X, value));
@@ -7586,6 +7734,17 @@ export class GUIManager {
         widgetRef.playAction = (...args) => this.playWidgetAction(widgetRef, ...args);
         widgetRef.getActionStatus = (actionName = '') => this.getWidgetActionStatus(widgetRef, actionName);
         widgetRef.stopAction = (actionName = '') => this.stopWidgetAction(widgetRef, actionName);
+        widgetRef.focus = (selectAll = false) => this.focusTextInput(widgetRef, selectAll);
+        widgetRef.blur = () => this.blurTextInput(widgetRef);
+        widgetRef.clear = () => this.clearTextInput(widgetRef);
+        // Transcrypt protects Python's built-in container method names by
+        // compiling obj.clear() as obj.py_clear(). Native runtime references
+        // expose both spellings so the documented Python API remains natural.
+        Object.defineProperty(widgetRef, 'py_clear', {
+            configurable: true,
+            enumerable: false,
+            value: widgetRef.clear
+        });
         return widgetRef;
     }
 
@@ -9882,11 +10041,15 @@ export class GUIManager {
     setFocusedWidget(ref, options = {}) {
         const target = this.resolveWidgetHierarchyTarget(ref);
         if (!target?.widget || target.widget.visible === false || target.widget.enabled === false) return false;
+        if (target.widget.type === 'text-input' && normalizeTextInputMode(target.widget.inputMode, 'focused') === 'disabled') return false;
         const previousId = this.focusedWidgetId || '';
         const nextId = target.widget.id || '';
         if (!nextId) return false;
         this.focusedWidgetId = nextId;
         this.applyGuiFocusVisuals();
+        if (target.widget.type === 'text-input' && options.domFocus !== false) {
+            this.focusTextInput(target.widget, options.selectAll === true, { updateGuiFocus: false });
+        }
 
         if (options.emit !== false && previousId !== nextId) {
             const currentRecord = this.widgetRecordsById.get(nextId) || null;
@@ -9914,6 +10077,10 @@ export class GUIManager {
     }
 
     clearGuiFocus() {
+        const activeRecord = this.focusedWidgetId ? (this.widgetRecordsById.get(this.focusedWidgetId) || null) : null;
+        if (activeRecord?.widget?.type === 'text-input' && typeof activeRecord.contentElement?.blur === 'function') {
+            activeRecord.contentElement.blur();
+        }
         this.focusedWidgetId = '';
         this.applyGuiFocusVisuals();
         return true;
@@ -10158,6 +10325,76 @@ export class GUIManager {
 
     getWidgetText(ref) {
         return this.getWidgetValue(ref, GUI_WIDGET_VALUE_TYPES.TEXT);
+    }
+
+    focusTextInput(ref, selectAll = false, options = {}) {
+        const record = this.resolveWidgetRecord(ref);
+        if (!record?.widget || record.widget.type !== 'text-input') return false;
+        if (record.widget.visible === false || record.widget.enabled === false) return false;
+        if (normalizeTextInputMode(record.widget.inputMode, 'focused') === 'disabled') return false;
+        if (options.updateGuiFocus !== false) this.setFocusedWidget(record.widget, { domFocus: false });
+        this.prepareTextInputInteraction(record.contentElement);
+        if (selectAll === true && typeof record.contentElement?.select === 'function') record.contentElement.select();
+        return typeof document === 'undefined' || document.activeElement === record.contentElement;
+    }
+
+    blurTextInput(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        if (!record?.widget || record.widget.type !== 'text-input') return false;
+        if (typeof record.contentElement?.blur === 'function') record.contentElement.blur();
+        if (this.focusedWidgetId === record.widget.id) {
+            this.focusedWidgetId = '';
+            this.applyGuiFocusVisuals();
+        }
+        return true;
+    }
+
+    clearTextInput(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'text-input') return false;
+        if (record) {
+            this.updateTextInputRecordValue(record, '', 'input');
+            return true;
+        }
+        widget.text = '';
+        return true;
+    }
+
+    isTextInputFocused(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        if (!record?.widget || record.widget.type !== 'text-input') return false;
+        return typeof document !== 'undefined' && document.activeElement === record.contentElement;
+    }
+
+    setTextInputMode(ref, mode = 'focused') {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'text-input') return false;
+        const nextMode = normalizeTextInputMode(mode, 'focused');
+        widget.inputMode = nextMode;
+        if (record) {
+            this.alwaysTextInputRecords.delete(record);
+            if (nextMode === 'always') this.alwaysTextInputRecords.add(record);
+            if (nextMode === 'disabled') {
+                if (typeof record.contentElement?.blur === 'function') record.contentElement.blur();
+                if (this.focusedWidgetId === widget.id) {
+                    this.focusedWidgetId = '';
+                    this.applyGuiFocusVisuals();
+                }
+            }
+            this.applyTextInputWidgetStyles(record);
+        }
+        return true;
+    }
+
+    setTextInputAutoFocus(ref, autoFocus = true) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'text-input') return false;
+        widget.autoFocus = autoFocus === true;
+        if (widget.autoFocus && record) this.focusTextInput(record.widget);
+        return true;
     }
 
     _setWidgetBooleanFlag(ref, fieldName, value, options = {}) {

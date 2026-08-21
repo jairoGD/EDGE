@@ -182,18 +182,50 @@ event.
 | --- | --- | --- |
 | Button | `text`, `enabled`, `interactive`, `visible` | `widgetClicked`, `widgetHeld`, `widgetReleased`, `isWidgetHovered` |
 | Label | `text`, `parentScale`, `visible`, `opacity` | Direct property access |
-| Text Input | `text`, `enabled`, `interactive` | `widgetEvent(ref, "input")`, `"change"`, `"submit"`, `"cancel"` |
+| Text Input | `text`, `inputMode`, `autoFocus`, `focused`, `enabled`, `interactive` | `focus()`, `blur()`, `clear()`, plus `"input"`, `"change"`, `"submit"`, `"cancel"`, `"focus"`, and `"blur"` events |
 
 ```python
 name_input = gui.getWidget("player_name")
-if name_input is not None and gui.widgetEvent(name_input, "input"):
-    typed_text = name_input.text
+if name_input is not None:
+    name_input.text = "Jairo"       # Edit the current content
+    typed_text = name_input.text     # Read the current content
+    name_input.focus(True)           # Focus and select all current text
+
+    if gui.widgetEvent(name_input, "submit"):
+        submitted_name = name_input.text
 
 gui.getWidget("status_label").text = "Ready"
 gui.getWidget("confirm_button").enabled = True
 ```
 
 For Text Input, the entered content is `widget.text`, not `widget.value`.
+
+The **Input Mode** dropdown controls keyboard capture:
+
+| Inspector value | Python value | Behavior |
+| --- | --- | --- |
+| Disabled | `"disabled"` | Visible, but cannot receive keyboard input or focus |
+| When Focused | `"focused"` | Receives input after a click, Auto Focus, or `focus()` |
+| Always | `"always"` | Receives characters while the game window is active, even without HTML focus |
+
+```python
+name_input = gui.getWidget("player_name")
+if name_input is not None:
+    name_input.inputMode = "focused"
+    name_input.autoFocus = True
+
+    has_focus = name_input.focused
+    name_input.clear()       # Sets text to "" and emits the input event
+    name_input.focus()       # Give keyboard focus
+    name_input.blur()        # Release keyboard focus
+```
+
+The equivalent namespace functions are
+`gui.focusTextInput("player_name", selectAll=False)`,
+`gui.blurTextInput("player_name")`, `gui.clearTextInput("player_name")`, and
+`gui.isTextInputFocused("player_name")`. Enter emits `"submit"`; Escape emits
+`"cancel"`. Keyboard capture is event-driven, so these features do not require
+placing text-processing code in `update()`.
 
 Configuration-only fields can also be inspected:
 

@@ -161,6 +161,25 @@ for common properties and a per-widget table covering Slider, Progress Bar,
 Switch, Button, Label, Text Input, Tabs, Dropdown, layouts, Sprite, Mask, and
 their type-specific appearance fields.
 
+Text Input exposes its entered text and focus controls directly:
+
+```python
+name_input = gui.getWidget("player_name")
+if name_input is not None:
+    name_input.text = "Player"
+    name_input.inputMode = "focused"  # "disabled", "focused", or "always"
+    name_input.autoFocus = True
+    name_input.focus(True)             # True selects all text
+
+    if gui.widgetEvent(name_input, "submit"):
+        print(name_input.text)
+```
+
+Use `name_input.clear()`, `name_input.blur()`, and `name_input.focused` for the
+common operations. Namespace equivalents such as
+`gui.focusTextInput("player_name")` are available when you do not want to keep
+a widget reference.
+
 ## Position, Size, and Generic Values
 
 Python exposes the same generic operations as the **GET WIDGET VALUE** and

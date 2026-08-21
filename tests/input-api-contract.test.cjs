@@ -64,6 +64,76 @@ test('input exposes mapped and raw keyboard/mouse helpers', async () => {
     }
 });
 
+test('anyPressed sees Text Input typing and GUI clicks without leaking typed keys into gameplay', async () => {
+    const previousWindow = global.window;
+    const previousDocument = global.document;
+    const windowListeners = new Map();
+    global.window = {
+        addEventListener(type, handler, options) {
+            if (!windowListeners.has(type)) windowListeners.set(type, []);
+            windowListeners.get(type).push({ handler, options });
+        },
+        innerWidth: 1280,
+        innerHeight: 720
+    };
+    global.document = {
+        addEventListener() {},
+        pointerLockElement: null
+    };
+
+    try {
+        const { InputSystem } = await loadEsmModuleFromRepo('engine/core/InputSystem.js');
+        const canvas = {
+            addEventListener() {},
+            requestPointerLock() {},
+            contains: () => false,
+            getBoundingClientRect: () => ({ left: 100, top: 50, width: 800, height: 600 })
+        };
+        const input = new InputSystem(canvas);
+
+        assert.equal(windowListeners.get('keydown').some((entry) => entry.options === true), true);
+        assert.equal(windowListeners.get('keydown').some((entry) => entry.options !== true), true);
+        assert.equal(windowListeners.get('mousedown').some((entry) => entry.options === true), true);
+
+        const runtimeTextInputTarget = {
+            tagName: 'INPUT',
+            closest: (selector) => selector.includes('EDGE-runtime-gui-root') ? {} : null
+        };
+        input._onKeyboardActivityDown({ key: 't', repeat: false, target: runtimeTextInputTarget });
+        input._onKeyDown({ key: 't', repeat: false, target: runtimeTextInputTarget });
+        assert.equal(input.anyPressed(), true);
+        assert.equal(input.anyDown(), true);
+        assert.equal(input.keyboardPressed('t'), false);
+        assert.equal(input.keyboardDown('t'), false);
+
+        input.postUpdate();
+        assert.equal(input.anyPressed(), false);
+        assert.equal(input.anyDown(), true);
+        input._onKeyboardActivityUp({ key: 't', target: runtimeTextInputTarget });
+        input._onKeyUp({ key: 't', target: runtimeTextInputTarget });
+        assert.equal(input.anyReleased(), true);
+        assert.equal(input.anyDown(), false);
+
+        input.postUpdate();
+        input._onKeyboardActivityDown({ key: 'x', repeat: false, target: { tagName: 'INPUT' } });
+        assert.equal(input.anyPressed(), false);
+
+        input.postUpdate();
+        input._onMouseActivityDown({ button: 0, clientX: 200, clientY: 100, target: {} });
+        assert.equal(input.anyPressed(), true);
+        assert.equal(input.mousePressed(0), false);
+
+        input.postUpdate();
+        input._onMouseActivityUp({ button: 0, clientX: 200, clientY: 100, target: {} });
+        input.postUpdate();
+        input._onMouseActivityDown({ button: 0, clientX: 20, clientY: 20, target: {} });
+        assert.equal(input.anyPressed(), false);
+    } finally {
+        global.window = previousWindow;
+        global.document = previousDocument;
+    }
+});
+
 test('runtime, stubs, autocomplete, and docs expose lowercase input', async () => {
     const [engine, logicApi, compiler, dts, pyi, autocomplete, docs] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8'),

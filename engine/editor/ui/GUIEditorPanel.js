@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=60';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=61';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -31,7 +31,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=64';
+} from '../../shared/GUIAsset.js?v=65';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -6432,14 +6432,6 @@ class GUIEditorPanelController {
             this.attachWidgetPropertyBinding(textField, { widgetId: widget.id, targetPath: 'text', label: 'Text' });
             identityBlock.body.appendChild(textField);
         }
-        if (widget.type === 'text-input') {
-            identityBlock.body.appendChild(this.createTextField('Placeholder', widget.placeholder || '', (value) => {
-                this.recordEditorMutation('GUI: Update Input Placeholder', () => {
-                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { placeholder: value });
-                });
-                this.renderStage();
-            }));
-        }
         identityBlock.body.appendChild(this.createTextField('ID', widget.logicName, (value) => {
             this.recordEditorMutation('GUI: Update Widget ID', () => {
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { logicName: value });
@@ -6737,6 +6729,41 @@ class GUIEditorPanelController {
             });
             this.attachWidgetPropertyBinding(buttonTextField, { widgetId: widget.id, targetPath: 'text', label: 'Text' });
             buttonTypeSection.body.appendChild(buttonTextField);
+        }
+
+        if (widget.type === 'text-input') {
+            const inputTypeSection = this.createInspectorSectionCard('Text Input', `widget-${widget.type}-type-input`);
+            typeTab.appendChild(inputTypeSection.section);
+            inputTypeSection.body.appendChild(this.createSelectField('Input Mode', widget.inputMode || 'focused', [
+                { value: 'disabled', label: 'Disabled' },
+                { value: 'focused', label: 'When Focused' },
+                { value: 'always', label: 'Always' }
+            ], (value) => {
+                this.recordEditorMutation('GUI: Change Text Input Mode', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { inputMode: value });
+                });
+                this.renderStage();
+            }));
+            inputTypeSection.body.appendChild(this.createCheckboxField('Auto Focus', widget.autoFocus === true, (checked) => {
+                this.recordEditorMutation('GUI: Toggle Text Input Auto Focus', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { autoFocus: checked });
+                });
+                this.renderStage();
+            }, {
+                title: 'Focus this Text Input automatically when it becomes visible in the running game.'
+            }));
+            inputTypeSection.body.appendChild(this.createTextField('Placeholder', widget.placeholder || '', (value) => {
+                this.recordEditorMutation('GUI: Update Input Placeholder', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { placeholder: value });
+                });
+                this.renderStage();
+            }));
+            inputTypeSection.body.appendChild(this.createNumberField('Max Length', widget.maxLength || 0, (value) => {
+                this.recordEditorMutation('GUI: Input Max Length', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { maxLength: Math.max(0, Math.floor(value || 0)) });
+                });
+                this.renderStage();
+            }).wrapper);
         }
 
         if (supportsFontControls) {
@@ -7108,13 +7135,7 @@ class GUIEditorPanelController {
                     });
                     this.renderStage();
                 }
-            ), { marginBottom: '6px' }));
-            inputStyleBlock.body.appendChild(this.compactifyField(this.createNumberField('Max Length', widget.maxLength || 0, (value) => {
-                this.recordEditorMutation('GUI: Input Max Length', () => {
-                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { maxLength: Math.max(0, Math.floor(value || 0)) });
-                });
-                this.renderStage();
-            }).wrapper, { marginBottom: '0px' }));
+            ), { marginBottom: '0px' }));
             styleBody.appendChild(inputStyleBlock.container);
         }
 
