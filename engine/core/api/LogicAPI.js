@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=20';
+import { ObjectAPI } from './ObjectAPI.js?v=21';
 import { AudioAPI } from './AudioAPI.js?v=3';
 import { CameraAPI } from './CameraAPI.js?v=6';
 import { SystemAPI } from './SystemAPI.js?v=3';

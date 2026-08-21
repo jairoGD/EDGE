@@ -77,6 +77,7 @@ const THREE = {
     },
     LoadingManager: class {}
 };
+function getRuntimeConsoleBridge() { return null; }
 function createFakeManagedTextureImage() {
     const listeners = new Map();
     return {
@@ -579,4 +580,55 @@ test('Engine scene color capture materials stay disabled after legacy layer clea
 
     assert.equal(captureMaterial, null);
     assert.equal(rebuildCalls.length, 0);
+});
+
+test('Engine applies a runtime material only to the selected mesh and deduplicates update calls', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    const material = {
+        name: 'Runtime Cloth',
+        needsUpdate: false,
+        customDepthMaterial: { name: 'depth' },
+        customDistanceMaterial: { name: 'distance' }
+    };
+    let resolveMaterial;
+    let loadCount = 0;
+    let loadedPath = '';
+    engine.loadMaterial = (path) => {
+        loadCount += 1;
+        loadedPath = path;
+        return new Promise((resolve) => { resolveMaterial = resolve; });
+    };
+    engine.applyMaterialRenderPriority = () => {};
+    engine._applyNodeShadowStateFromMaterials = () => {};
+    engine._applyNodeRenderPriorityFromMaterials = () => {};
+    engine._ensureMaterialFaceOrientationRenderBinding = () => {};
+    engine._ensureShaderGraphObjectInfoRenderBinding = () => {};
+
+    const selectedMesh = {
+        isMesh: true,
+        material: [{ name: 'A' }, { name: 'B' }]
+    };
+    const untouchedMesh = {
+        isMesh: true,
+        material: { name: 'Other' }
+    };
+    const gameObject = { name: 'Character' };
+
+    const first = engine.setGameObjectMeshMaterialRuntime(gameObject, selectedMesh, 'costumes/cloth.mat');
+    const repeated = engine.setGameObjectMeshMaterialRuntime(gameObject, selectedMesh, 'costumes/cloth.mat');
+    assert.equal(loadCount, 1);
+    assert.equal(loadedPath, 'materials/costumes/cloth.mat');
+
+    resolveMaterial(material);
+    assert.equal(await first, true);
+    assert.equal(await repeated, true);
+    assert.deepEqual(selectedMesh.material, [material, material]);
+    assert.equal(untouchedMesh.material.name, 'Other');
+    assert.equal(selectedMesh.customDepthMaterial, material.customDepthMaterial);
+    assert.equal(selectedMesh.customDistanceMaterial, material.customDistanceMaterial);
+    assert.equal(material.needsUpdate, true);
+
+    assert.equal(await engine.setGameObjectMeshMaterialRuntime(gameObject, selectedMesh, 'costumes/cloth.mat'), true);
+    assert.equal(loadCount, 1);
 });

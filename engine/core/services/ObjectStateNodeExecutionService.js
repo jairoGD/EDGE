@@ -298,7 +298,7 @@ export class ObjectStateNodeExecutionService {
             const slotIndex = Math.max(0, Math.floor(Number(runtime.resolveData(node, 'slotIndex')) || 0));
             const materialPath = runtime.resolveData(node, 'materialPath');
             if (target && this.engine && this.engine.logic) {
-                const operation = this.engine.logic._objects.setMaterialSlot(target, slotIndex, materialPath);
+                const operation = this.engine.logic._objects._setMaterialSlot(target, slotIndex, materialPath);
                 if (operation && typeof operation.catch === 'function') {
                     operation.catch((error) => console.error('[EDGE] SET MATERIAL node failed:', error));
                 }

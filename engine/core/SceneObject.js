@@ -239,14 +239,6 @@ export class SceneObject {
         return this._getObjectAPI()?.resetBonePose(this) ?? false;
     }
 
-    setMaterial(slotIndex, materialRef) {
-        return this._getObjectAPI()?.setMaterial(this, slotIndex, materialRef) ?? false;
-    }
-
-    setMaterialSlot(slotIndex, materialRef) {
-        return this._getObjectAPI()?.setMaterialSlot(this, slotIndex, materialRef) ?? false;
-    }
-
     setColor(slotIndex, color, influence = 1) {
         return this._getObjectAPI()?.setColor(this, slotIndex, color, influence) ?? false;
     }

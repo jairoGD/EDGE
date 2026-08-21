@@ -135,11 +135,17 @@ test('Mesh API exposes inspection and isolated vertex editing contracts', async 
     assert.match(objectApiSource, /node\.geometry = node\.geometry\.clone\(\)/);
     assert.match(objectApiSource, /worldToLocal/);
     assert.match(objectApiSource, /__edgeRuntimeMeshVisible/);
+    assert.match(objectApiSource, /setMaterial\(materialRef\)/);
+    assert.match(objectApiSource, /setGameObjectMeshMaterialRuntime/);
     assert.doesNotMatch(objectApiSource, /^\s{4}setMeshVisible\(/m);
     assert.doesNotMatch(sceneObjectSource, /^\s{4}setMeshVisible\(/m);
+    assert.doesNotMatch(sceneObjectSource, /^\s{4}setMaterial\(/m);
     assert.match(engineSource, /node\.userData\?\.__edgeRuntimeMeshVisible !== false/);
+    assert.match(engineSource, /^\s{4}async setGameObjectMeshMaterialRuntime\(/m);
+    assert.match(engineSource, /mesh\.material = mesh\.material\.map\(\(\) => material\)/);
     assert.match(javascriptStub, /interface EdgeMeshInfo/);
     assert.match(javascriptStub, /interface EdgeMeshView/);
+    assert.match(javascriptStub, /setMaterial\(materialRef: string\): Promise<boolean>/);
     assert.match(javascriptStub, /visible: boolean/);
     assert.match(javascriptStub, /readonly visibleInHierarchy: boolean/);
     assert.match(javascriptStub, /readonly meshes: EdgeMeshCollection/);
@@ -147,6 +153,7 @@ test('Mesh API exposes inspection and isolated vertex editing contracts', async 
     assert.match(javascriptStub, /exact `name` or `uuid` returned by `getMeshes\(\)`/);
     assert.match(pythonStub, /class EdgeMeshInfo\(TypedDict\):/);
     assert.match(pythonStub, /class EdgeMeshView\(Protocol\):/);
+    assert.match(pythonStub, /def setMaterial\(self, materialRef: str\) -> Any:/);
     assert.match(pythonStub, /@visible\.setter/);
     assert.match(pythonStub, /def visibleInHierarchy\(self\) -> bool/);
     assert.match(pythonStub, /meshes: Optional\[EdgeMeshCollection\]/);
@@ -156,12 +163,20 @@ test('Mesh API exposes inspection and isolated vertex editing contracts', async 
     assert.match(docsSource, /hero\.setMeshVertex\('Body', 0/);
     assert.match(docsSource, /body\.visible = false/);
     assert.match(docsSource, /hero\.mesh\["skirt"\]\.visible/);
+    assert.match(docsSource, /self\.meshes\["meshName"\]\.setMaterial\(materialPath\)/);
+    assert.match(docsSource, /body\.setMaterial\("player_body\.mat"\)/);
 });
 
 test('Mesh views expose live readable and writable properties by name and index', async () => {
     const { ObjectAPI } = await loadObjectAPIForMeshTest();
-    const objectAPI = new ObjectAPI({});
-    const { gameObject, root } = createMeshFixture();
+    let materialAssignment = null;
+    const objectAPI = new ObjectAPI({
+        setGameObjectMeshMaterialRuntime(target, mesh, materialRef) {
+            materialAssignment = { target, mesh, materialRef };
+            return Promise.resolve(true);
+        }
+    });
+    const { gameObject, root, mesh } = createMeshFixture();
 
     assert.equal(objectAPI.refreshMeshAccessors(gameObject), true);
     const collection = objectAPI.getMeshCollection(gameObject);
@@ -201,6 +216,13 @@ test('Mesh views expose live readable and writable properties by name and index'
     assert.deepEqual({ x: byName.position.x, y: byName.position.y, z: byName.position.z }, { x: 1, y: 2, z: 3 });
     assert.equal(byName.rotation.y, 0.5);
     assert.deepEqual({ x: byName.scale.x, y: byName.scale.y, z: byName.scale.z }, { x: 2, y: 2, z: 2 });
+
+    assert.equal(await byName.setMaterial('silk.mat'), true);
+    assert.deepEqual(materialAssignment, {
+        target: gameObject,
+        mesh,
+        materialRef: 'silk.mat'
+    });
 
     root.visible = false;
     byName.visible = true;

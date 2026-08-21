@@ -325,7 +325,8 @@ test('LogicAPI does not expose object mutators at top level', async () => {
         'playAction',
         'applyImpulse',
         'setVelocity',
-        'getBone'
+        'getBone',
+        'setMaterial'
     ];
 
     forbiddenMethods.forEach((methodName) => {

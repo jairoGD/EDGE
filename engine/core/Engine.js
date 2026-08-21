@@ -13,21 +13,21 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=109'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=140';
-import { Camera } from './Camera.js?v=119';
-import { DirectionalLight } from './DirectionalLight.js?v=118';
+import { GameObject } from './GameObject.js?v=141';
+import { Camera } from './Camera.js?v=120';
+import { DirectionalLight } from './DirectionalLight.js?v=119';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=118';
-import { SpotLight } from './SpotLight.js?v=118';
+import { PointLight } from './PointLight.js?v=119';
+import { SpotLight } from './SpotLight.js?v=119';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=49';
+import { LogicAPI } from './api/LogicAPI.js?v=50';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=262';
+import { LogicRunner } from './LogicRunner.js?v=263';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
@@ -12471,9 +12471,9 @@ export class Engine {
         }
 
         const isAbsolute = /^[a-zA-Z]:/.test(normalized) || normalized.startsWith('//');
-        const hasFolder = normalized.includes('/');
         const isEnginePath = normalized.startsWith('engine/');
-        if (!isAbsolute && !hasFolder && !isEnginePath) normalized = 'materials/' + normalized;
+        const isMaterialCategoryPath = normalized.toLowerCase().startsWith('materials/');
+        if (!isAbsolute && !isEnginePath && !isMaterialCategoryPath) normalized = 'materials/' + normalized;
         return normalized;
     }
 
@@ -12615,6 +12615,67 @@ export class Engine {
         }
 
         return true;
+    }
+
+    async setGameObjectMeshMaterialRuntime(gameObjectRef, meshRef, materialRef = null) {
+        const gameObject = gameObjectRef || null;
+        const mesh = meshRef && meshRef.isMesh ? meshRef : null;
+        if (!gameObject || !mesh) return false;
+
+        const normalizedPath = this._normalizeMaterialAssetInput(materialRef);
+        if (!normalizedPath) return false;
+
+        if (!this._meshMaterialRuntimeStates) this._meshMaterialRuntimeStates = new WeakMap();
+        const currentState = this._meshMaterialRuntimeStates.get(mesh);
+        if (currentState?.path === normalizedPath) {
+            if (currentState.applied === true) return true;
+            if (currentState.operation) return currentState.operation;
+        }
+
+        const requestToken = {};
+        const state = {
+            path: normalizedPath,
+            token: requestToken,
+            applied: false,
+            operation: null
+        };
+        const operation = (async () => {
+            const material = await this.loadMaterial(normalizedPath, gameObject).catch((error) => {
+                console.error('[EDGE] Failed to load runtime mesh material:', error);
+                return null;
+            });
+            const latestState = this._meshMaterialRuntimeStates?.get(mesh);
+            if (latestState?.token !== requestToken) return false;
+            if (!material) {
+                this._meshMaterialRuntimeStates.delete(mesh);
+                return false;
+            }
+
+            this.applyMaterialRenderPriority(material);
+            if (Array.isArray(mesh.material)) {
+                mesh.material = mesh.material.map(() => material);
+            } else {
+                mesh.material = material;
+            }
+            material.needsUpdate = true;
+
+            if (material.customDepthMaterial) mesh.customDepthMaterial = material.customDepthMaterial;
+            else if (mesh.customDepthMaterial) delete mesh.customDepthMaterial;
+            if (material.customDistanceMaterial) mesh.customDistanceMaterial = material.customDistanceMaterial;
+            else if (mesh.customDistanceMaterial) delete mesh.customDistanceMaterial;
+
+            this._applyNodeShadowStateFromMaterials(mesh);
+            this._applyNodeRenderPriorityFromMaterials(mesh);
+            this._ensureMaterialFaceOrientationRenderBinding(mesh);
+            this._ensureShaderGraphObjectInfoRenderBinding(mesh);
+
+            state.applied = true;
+            state.operation = null;
+            return true;
+        })();
+        state.operation = operation;
+        this._meshMaterialRuntimeStates.set(mesh, state);
+        return operation;
     }
 
     setGameObjectMaterialSlotColor(gameObjectRef, slotIndex = 0, color = null, options = {}) {

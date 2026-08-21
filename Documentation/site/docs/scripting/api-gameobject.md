@@ -344,9 +344,32 @@ Changes runtime dynamic flags.
 
 ## 4. Materials and Mesh
 
-### `self.setMaterial(slotIndex, materialRef)`
+### `self.meshes["meshName"].setMaterial(materialPath)`
 
-Sets material slot by runtime material reference/path.
+Applies a `.mat` asset to one exact render mesh inside the object. Use a name from
+`self.meshNames` or `self.getMeshNames()`. Other meshes in the same model are not
+changed. If the selected mesh has multiple submaterial slots, the material is applied
+to all of them.
+
+```python
+body = self.meshes["Body"]
+if body:
+    body.setMaterial("player_body.mat")
+```
+
+```js
+const body = self.meshes['Body'];
+if (body) {
+  body.setMaterial('player_body.mat');
+}
+```
+
+The `materials/` prefix is implicit and should be omitted. Subfolders are relative to
+that category: `body.setMaterial("characters/player_body.mat")` resolves to
+`materials/characters/player_body.mat`. The `.mat` extension is also optional, so
+`body.setMaterial("player_body")` is valid. The operation starts immediately and returns
+a promise. Usually no `await` is necessary; use `await body.setMaterial(...)` only when
+the next line must wait for loading to finish.
 
 ### `self.setColor(slotIndex, color, influence = 1)`
 
@@ -357,10 +380,6 @@ Sets material color for slot.
 ### `logic.getColor(target, slotIndex = 0)`
 
 Reads slot color as `{ x, y, z }`.
-
-### `self.setMaterialSlot(slotIndex, materialRef)`
-
-Direct-object variant of material assignment.
 
 ### `self.setMaterialColor(slotIndex, color, influence = 1)`
 
@@ -413,6 +432,7 @@ directly:
 const skirt = hero.meshes['skirt'];
 if (skirt) {
   if (skirt.visible) console.log(skirt.vertexCount, skirt.materialNames);
+  skirt.setMaterial('cotton.mat');
   skirt.visible = false;
   skirt.castShadow = false;
   skirt.receiveShadow = true;
@@ -434,6 +454,7 @@ skirt = hero.meshes["skirt"]
 if skirt:
     if skirt.visible:
         print(skirt.vertexCount, skirt.materialNames)
+    skirt.setMaterial("cotton.mat")
     skirt.visible = False
     skirt.castShadow = False
     skirt.receiveShadow = True
@@ -453,7 +474,8 @@ on the internal Three.js root and cannot replace native root property names such
 `position`, `children`, or `visible`.
 
 Writable properties are `visible`, `castShadow`, `receiveShadow`, `frustumCulled`,
-`renderOrder`, `position`, `rotation`, and `scale`. The three transforms are local to
+`renderOrder`, `position`, `rotation`, and `scale`. Use `setMaterial(path)` on the mesh
+view to replace its material. The three transforms are local to
 the mesh parent inside the model. `visibleInHierarchy` is read-only and also checks
 hidden parents. Metadata such as material details, attribute availability,
 morph-target count, bounds, vertex/triangle counts, and skinning remains read-only.

@@ -281,6 +281,8 @@ interface EdgeMeshView {
   hasAttribute(attributeName: string): boolean;
   getMaterialName(materialIndex?: number): string;
   getTextureName(materialIndex?: number): string;
+  /** Applies one `.mat` asset from Materials to this exact mesh. Example: `mesh.setMaterial('armor.mat')`. */
+  setMaterial(materialRef: string): Promise<boolean>;
   getVertex(vertexIndex: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getVertices(options?: EdgeMeshVertexReadOptions): EdgeVector3[];
   getIndices(): number[];
@@ -1057,7 +1059,6 @@ interface EdgeObjectAPI {
   setDynamics(target: EdgeTargetRef, options?: Record<string, any>): any;
   setValue(target: EdgeTargetRef, valueType: EdgeTransformValueType, value: any, influence?: number): any;
   getValue(target: EdgeTargetRef, valueType?: EdgeTransformValueType): any;
-  setMaterial(target: EdgeTargetRef, slotIndex: number, materialRef: string): any;
   setColor(target: EdgeTargetRef, slotIndex: number, color: EdgeColor, influence?: number): any;
   getColor(target: EdgeTargetRef, slotIndex?: number): EdgeColor | null;
   getOwner(): EdgeGameObject | null;
@@ -1319,8 +1320,6 @@ interface EdgeGameObject {
   lookAt(target: EdgeLookAtTarget, front?: EdgeAxisName, rotationAxis?: EdgeLookAtRotationAxis, influence?: number, turnSpeed?: number, mode?: EdgeLookAtMode): boolean;
   /** Horizontal-plane-only look-at; changes yaw without pitching up/down. */
   lookAt2D(target: EdgeLookAtTarget, front?: EdgeLookAt2DFrontAxis, influence?: number, turnSpeed?: number): boolean;
-  setMaterial(slotIndex: number, materialRef: string): boolean;
-  setMaterialSlot(slotIndex: number, materialRef: string): boolean;
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   setMaterialColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   getMeshes(): EdgeMeshInfo[];

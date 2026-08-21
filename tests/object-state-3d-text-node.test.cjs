@@ -121,3 +121,33 @@ test('ObjectStateNodeExecutionService passes Include Children as a direct visibi
     assert.deepEqual(calls, [[target, true, true]]);
     assert.deepEqual(runtime.followedExecPorts, ['execOut']);
 });
+
+test('ObjectStateNodeExecutionService keeps material-slot assignment internal to the logic node', async () => {
+    const target = { name: 'Root' };
+    const calls = [];
+    const service = await createService({
+        logic: {
+            _objects: {
+                _setMaterialSlot(...args) {
+                    calls.push(args);
+                    return Promise.resolve(true);
+                }
+            }
+        }
+    });
+    const node = {
+        type: 'EDGE-set-material',
+        data: {
+            target,
+            slotIndex: 2,
+            materialPath: 'materials/metal.mat'
+        }
+    };
+    const runtime = createRuntime(target);
+
+    const result = service.handleNode(node, runtime);
+
+    assert.deepEqual(result, { handled: true, stop: true });
+    assert.deepEqual(calls, [[target, 2, 'materials/metal.mat']]);
+    assert.deepEqual(runtime.followedExecPorts, ['execOut']);
+});

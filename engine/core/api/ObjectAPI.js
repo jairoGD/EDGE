@@ -110,6 +110,10 @@ class EdgeMeshView {
         return this.materials[materialIndex]?.textureName ?? '';
     }
 
+    setMaterial(materialRef) {
+        return this._api._setMeshMaterial(this._target, this._reference, materialRef);
+    }
+
     getVertex(vertexIndex, options = {}) {
         return this._api.getMeshVertex(this._target, this._reference, vertexIndex, options);
     }
@@ -820,6 +824,16 @@ export class ObjectAPI {
         return false;
     }
 
+    _setMeshMaterial(targetReference, meshReference, materialRef) {
+        const engine = this.engine;
+        const target = this._resolveGameObject(targetReference);
+        const entry = this._resolveMeshEntry(target, meshReference);
+        if (!target || !entry?.node || !engine || typeof engine.setGameObjectMeshMaterialRuntime !== 'function') {
+            return Promise.resolve(false);
+        }
+        return engine.setGameObjectMeshMaterialRuntime(target, entry.node, materialRef);
+    }
+
     setMeshVertex(targetReference, meshReference, vertexIndex, value, options = {}) {
         return this.setMeshVertices(targetReference, meshReference, [value], {
             ...(options && typeof options === 'object' ? options : {}),
@@ -1403,15 +1417,11 @@ export class ObjectAPI {
         };
     }
 
-    setMaterial(targetReference, slotIndex, materialRef) {
+    _setMaterialSlot(targetReference, slotIndex, materialRef) {
         const engine = this.engine;
         const target = this._resolveGameObject(targetReference);
         if (!target || !engine || typeof engine.setGameObjectMaterialSlotRuntime !== 'function') return false;
         return engine.setGameObjectMaterialSlotRuntime(target, slotIndex, materialRef);
-    }
-
-    setMaterialSlot(targetReference, slotIndex, materialRef) {
-        return this.setMaterial(targetReference, slotIndex, materialRef);
     }
 
     setColor(targetReference, slotIndex, color, influence = 1) {

@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=14';
+import { SceneObject } from './SceneObject.js?v=15';
 import {
     BonePhysicsRuntime,
     findBonePhysicsSettings,
