@@ -566,7 +566,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '51';
+        this.runtimeVersion = '52';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetLogicRevision = 0;
@@ -604,6 +604,9 @@ export class GUIManager {
         this.runtimeContainerElement = null;
         this.runtimeContainerRectResolver = null;
         this.expandedPopupWidgetId = null;
+        this.dropdownPortalElement = null;
+        this.dropdownPortalWidgetIds = new Set();
+        this.dropdownPortalEntries = [];
         this.focusedWidgetId = '';
         this.defaultFocusWidgetId = '';
         this.focusScopeWidgetId = '';
@@ -727,6 +730,8 @@ export class GUIManager {
             canvas.removeEventListener('wheel', this.boundLockedCanvasWheel, true);
         }
 
+        this.clearDropdownPortal();
+        this.dropdownPortalElement = null;
         this.activeHoldWidgets.clear();
         this.animatedButtonRecords.clear();
         this.animatedSwitchSpriteRecords.clear();
@@ -1303,7 +1308,7 @@ export class GUIManager {
         if (expandedPopupId) {
             const hitWidgetId = String(hitRecord?.widget?.id || '').trim();
             if (!this.isWidgetInsidePopup(hitWidgetId, expandedPopupId)) {
-                if (this.setExpandedPopup(null)) this.render();
+                this.setExpandedPopupAndRefresh(null);
             }
         }
         if (hitRecord && hitRecord.widget && hitRecord.widget.enabled) {
@@ -2149,11 +2154,9 @@ export class GUIManager {
         if (POPUP_WIDGET_TYPES.has(record.widget.type)) {
             const expanded = this.isPopupExpanded(record.widget);
             if (record.widget.type === 'dropdown') {
-                this.setExpandedPopup(expanded ? null : record.widget.id);
-                this.render();
+                this.setExpandedPopupAndRefresh(expanded ? null : record.widget.id);
             } else if (!expanded) {
-                this.setExpandedPopup(record.widget.id);
-                this.render();
+                this.setExpandedPopupAndRefresh(record.widget.id);
             }
             this.emitWidgetEvent(record.interfaceId, record.widget, record, 'click');
             this.emitWidgetEvent(record.interfaceId, record.widget, record, 'released');
@@ -3865,6 +3868,203 @@ export class GUIManager {
         const normalizedNextId = nextId || null;
         if (this.expandedPopupWidgetId === normalizedNextId) return false;
         this.expandedPopupWidgetId = normalizedNextId;
+        return true;
+    }
+
+    clearDropdownPortal() {
+        const portalWidgetIds = this.dropdownPortalWidgetIds instanceof Set
+            ? this.dropdownPortalWidgetIds
+            : new Set();
+        portalWidgetIds.forEach((widgetId) => {
+            const record = this.widgetRecordsById?.get(widgetId) || null;
+            if (!record) return;
+            if (this.widgetRecordsById.get(widgetId) === record) {
+                this.widgetRecordsById.delete(widgetId);
+            }
+            const logicName = String(record.widget?.logicName || '').trim();
+            if (logicName && this.widgetRecordsByLogicName?.get(logicName) === record) {
+                this.widgetRecordsByLogicName.delete(logicName);
+            }
+            this.animatedButtonRecords?.delete(record);
+            this.animatedSwitchSpriteRecords?.delete(record);
+            this.animatedSpriteWidgetRecords?.delete(record);
+            this.animatedDefaultButtonScaleRecords?.delete(record);
+            this.animatedColorLayerRecords?.delete(record);
+            this.alwaysTextInputRecords?.delete(record);
+            if (this.focusedWidgetId === widgetId) this.focusedWidgetId = '';
+        });
+        if (Array.isArray(this.pendingScrollbarSyncRecords) && portalWidgetIds.size > 0) {
+            this.pendingScrollbarSyncRecords = this.pendingScrollbarSyncRecords.filter(
+                (record) => !portalWidgetIds.has(String(record?.widget?.id || ''))
+            );
+        }
+        if (this.activeHoldWidgets instanceof Map && portalWidgetIds.size > 0) {
+            this.activeHoldWidgets.forEach((payload, key) => {
+                if (portalWidgetIds.has(String(payload?.widget?.id || ''))) {
+                    this.activeHoldWidgets.delete(key);
+                }
+            });
+        }
+        this.dropdownPortalWidgetIds = new Set();
+        this.dropdownPortalEntries = [];
+        if (this.dropdownPortalElement) this.dropdownPortalElement.textContent = '';
+    }
+
+    ensureDropdownPortal() {
+        if (!this.viewportFrame) return null;
+        if (this.dropdownPortalElement?.isConnected) return this.dropdownPortalElement;
+        this.dropdownPortalElement = createElement('div', {
+            position: 'absolute',
+            inset: '0',
+            zIndex: '2147483000',
+            overflow: 'visible',
+            pointerEvents: 'none'
+        });
+        this.dropdownPortalElement.dataset.edgeGuiDropdownPortal = 'true';
+        this.viewportFrame.appendChild(this.dropdownPortalElement);
+        return this.dropdownPortalElement;
+    }
+
+    getDropdownPortalTriggerRect(record) {
+        const triggerElement = record?.element || null;
+        const frameElement = this.viewportFrame || null;
+        if (
+            triggerElement
+            && frameElement
+            && typeof triggerElement.getBoundingClientRect === 'function'
+            && typeof frameElement.getBoundingClientRect === 'function'
+        ) {
+            const triggerRect = triggerElement.getBoundingClientRect();
+            const frameRect = frameElement.getBoundingClientRect();
+            const layout = this.getRuntimeLayoutSpace(this.getRuntimeContainerRect());
+            const scaleX = Math.max(0.0001, (Number(frameRect.width) || layout.layoutWidth) / Math.max(1, layout.layoutWidth));
+            const scaleY = Math.max(0.0001, (Number(frameRect.height) || layout.layoutHeight) / Math.max(1, layout.layoutHeight));
+            return {
+                x: ((Number(triggerRect.left) || 0) - (Number(frameRect.left) || 0)) / scaleX,
+                y: ((Number(triggerRect.top) || 0) - (Number(frameRect.top) || 0)) / scaleY,
+                width: Math.max(0, (Number(triggerRect.width) || 0) / scaleX),
+                height: Math.max(0, (Number(triggerRect.height) || 0) / scaleY)
+            };
+        }
+        return this.getWidgetRuntimeLocalRectFromElement(record);
+    }
+
+    getDropdownPortalLayout(record, children = null) {
+        if (!record?.widget || record.widget.type !== 'dropdown' || !record.element) return null;
+        const optionChildren = Array.isArray(children)
+            ? children.filter((child) => child?.visible !== false)
+            : (record.dropdownOptionChildren || []).filter((child) => child?.visible !== false);
+        const triggerRect = this.getDropdownPortalTriggerRect(record);
+        const sourceRect = record.layoutRect || getWidgetLocalRect(
+            record.widget,
+            Math.max(1, Number(record.containerWidth) || 1),
+            Math.max(1, Number(record.containerHeight) || 1)
+        );
+        const sourceWidth = Math.max(0.0001, Number(sourceRect?.width) || Number(record.widget.width) || 1);
+        const sourceHeight = Math.max(0.0001, Number(sourceRect?.height) || Number(record.widget.height) || 1);
+        const scaleX = Math.max(0.0001, Number(triggerRect?.width) || sourceWidth) / sourceWidth;
+        const scaleY = Math.max(0.0001, Number(triggerRect?.height) || sourceHeight) / sourceHeight;
+        const sourceChildRects = this.getPopupChildRects(record.widget, optionChildren, sourceRect);
+        const rects = new Map();
+        optionChildren.forEach((child) => {
+            const childRect = sourceChildRects.get(child.id);
+            if (!childRect) return;
+            rects.set(child.id, {
+                x: (Number(triggerRect.x) || 0) + (Number(childRect.x) || 0) * scaleX,
+                y: (Number(triggerRect.y) || 0) + (Number(childRect.y) || 0) * scaleY,
+                width: Math.max(1, (Number(childRect.width) || sourceWidth) * scaleX),
+                height: Math.max(1, (Number(childRect.height) || sourceHeight) * scaleY)
+            });
+        });
+        return { optionChildren, rects };
+    }
+
+    syncDropdownPortalLayout() {
+        if (!Array.isArray(this.dropdownPortalEntries) || this.dropdownPortalEntries.length === 0) return false;
+        const dropdownRecord = this.widgetRecordsById?.get(String(this.expandedPopupWidgetId || '')) || null;
+        const layout = this.getDropdownPortalLayout(dropdownRecord, this.dropdownPortalEntries.map((entry) => entry.widget));
+        if (!layout) return false;
+        this.dropdownPortalEntries.forEach((entry) => {
+            const rect = layout.rects.get(entry.widget?.id);
+            const element = entry.element;
+            if (!rect || !element?.style) return;
+            element.style.left = `${rect.x}px`;
+            element.style.top = `${rect.y}px`;
+            element.style.width = `${rect.width}px`;
+            element.style.height = `${rect.height}px`;
+            const childRecord = this.widgetRecordsById.get(entry.widget.id);
+            if (childRecord) {
+                childRecord.layoutOverride = rect;
+                childRecord.layoutRect = rect;
+            }
+        });
+        return true;
+    }
+
+    renderExpandedDropdownPortal() {
+        this.clearDropdownPortal();
+        const dropdownId = String(this.expandedPopupWidgetId || '').trim();
+        if (!dropdownId) return false;
+        const dropdownRecord = this.widgetRecordsById?.get(dropdownId) || null;
+        const dropdown = dropdownRecord?.widget || null;
+        if (!dropdownRecord || dropdown?.type !== 'dropdown') return false;
+        const guiInterface = (this.asset?.interfaces || []).find((entry) => entry?.id === dropdownRecord.interfaceId) || null;
+        const portal = this.ensureDropdownPortal();
+        const layout = this.getDropdownPortalLayout(dropdownRecord);
+        if (!guiInterface || !portal || !layout) return false;
+
+        const runtimeLayout = this.getRuntimeLayoutSpace(this.getRuntimeContainerRect());
+        layout.optionChildren.forEach((child) => {
+            const rect = layout.rects.get(child.id);
+            if (!rect) return;
+            const childElement = this.renderWidget(
+                guiInterface,
+                child,
+                runtimeLayout.layoutWidth,
+                runtimeLayout.layoutHeight,
+                rect,
+                dropdownRecord.inheritedPointerInteractive !== false
+            );
+            portal.appendChild(childElement);
+            const descendants = typeof childElement.querySelectorAll === 'function'
+                ? Array.from(childElement.querySelectorAll('[data-widget-id]'))
+                : [];
+            const renderedElements = [childElement, ...descendants];
+            renderedElements.forEach((element) => {
+                const widgetId = String(element?.dataset?.widgetId || '').trim();
+                if (widgetId) this.dropdownPortalWidgetIds.add(widgetId);
+            });
+            this.dropdownPortalEntries.push({ widget: child, element: childElement });
+        });
+        this.syncDropdownPortalLayout();
+        return true;
+    }
+
+    refreshDropdownPresentation(previousDropdownId = null) {
+        const affectedIds = new Set([
+            String(previousDropdownId || '').trim(),
+            String(this.expandedPopupWidgetId || '').trim()
+        ].filter(Boolean));
+        this.renderExpandedDropdownPortal();
+        affectedIds.forEach((widgetId) => {
+            const record = this.widgetRecordsById?.get(widgetId) || null;
+            if (record?.widget?.type === 'dropdown' && record.element && record.contentElement) {
+                this.applyWidgetStyles(record);
+            }
+        });
+        return true;
+    }
+
+    setExpandedPopupAndRefresh(widgetOrId = null) {
+        const previousId = String(this.expandedPopupWidgetId || '').trim();
+        if (!this.setExpandedPopup(widgetOrId)) return false;
+        const previousWidget = previousId ? this.resolveWidgetInAsset(previousId) : null;
+        const nextWidget = this.expandedPopupWidgetId ? this.resolveWidgetInAsset(this.expandedPopupWidgetId) : null;
+        if (previousWidget?.type === 'popover' || nextWidget?.type === 'popover') {
+            this.render();
+        } else {
+            this.refreshDropdownPresentation(previousId);
+        }
         return true;
     }
 
@@ -5946,6 +6146,7 @@ export class GUIManager {
         this.updateColorLayerAnimations(dt);
         this.updateWidgetActionPlayers(dt);
         this.updateWidgetRuntimeAnimations(dt);
+        this.syncDropdownPortalLayout();
     }
 
     emitWidgetEvent(guiInterfaceId, widget, record, state = 'click') {
@@ -5981,7 +6182,7 @@ export class GUIManager {
         try {
             if (this.engine?.triggerGUIEvent) this.engine.triggerGUIEvent(event);
         } finally {
-            if (dropdownToClose && this.setExpandedPopup(null)) this.render();
+            if (dropdownToClose) this.setExpandedPopupAndRefresh(null);
         }
     }
 
@@ -6330,6 +6531,9 @@ export class GUIManager {
         }
 
         this.viewportFrame.innerHTML = '';
+        this.dropdownPortalElement = null;
+        this.dropdownPortalWidgetIds = new Set();
+        this.dropdownPortalEntries = [];
         this.pendingScrollbarSyncRecords = [];
         this.widgetRecordsById.clear();
         this.widgetRecordsByLogicName.clear();
@@ -6384,6 +6588,9 @@ export class GUIManager {
 
             this.viewportFrame.appendChild(layer);
         });
+
+        this.ensureDropdownPortal();
+        this.renderExpandedDropdownPortal();
 
         this.applyPendingWidgetTextUpdates();
         this.applyPendingWidgetValueUpdates();
@@ -6822,11 +7029,9 @@ export class GUIManager {
                 event.stopPropagation();
                 const expanded = this.isPopupExpanded(widget);
                 if (widget.type === 'dropdown') {
-                    this.setExpandedPopup(expanded ? null : widget.id);
-                    this.render();
+                    this.setExpandedPopupAndRefresh(expanded ? null : widget.id);
                 } else if (!expanded) {
-                    this.setExpandedPopup(widget.id);
-                    this.render();
+                    this.setExpandedPopupAndRefresh(widget.id);
                 }
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
@@ -6973,7 +7178,9 @@ export class GUIManager {
             const activeChild = allDirectChildren[activeTabIndex] || null;
             orderedChildren = (activeChild && activeChild.visible) ? [activeChild] : [];
         } else if (isPopup) {
-            orderedChildren = this.isPopupExpanded(widget) ? children.slice() : [];
+            orderedChildren = widget.type === 'dropdown'
+                ? []
+                : (this.isPopupExpanded(widget) ? children.slice() : []);
         } else if (isGridLayout) {
             orderedChildren = children;
         } else {
@@ -7768,31 +7975,36 @@ export class GUIManager {
         if (candidates.length === 0) return null;
         const loweredCandidates = candidates.map((value) => value.toLowerCase());
         const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
-        for (const guiInterface of interfaces) {
-            const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
-            for (const widget of widgets) {
-                const widgetId = widget?.id == null ? '' : String(widget.id).trim();
-                const widgetLogicName = widget?.logicName == null ? '' : String(widget.logicName).trim();
-                const widgetName = widget?.name == null ? '' : String(widget.name).trim();
+        const widgets = interfaces.flatMap((guiInterface) => (
+            Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : []
+        ));
 
-                if (
-                    (widgetId && candidates.includes(widgetId))
-                    || (widgetLogicName && candidates.includes(widgetLogicName))
-                    || (widgetName && candidates.includes(widgetName))
-                ) {
-                    return widget;
-                }
+        // IDs identify one exact prefab instance. Resolve them across the whole
+        // asset before considering shared logic/name fields; otherwise a hidden
+        // instance can be redirected to the currently rendered sibling.
+        const idMatch = widgets.find((widget) => {
+            const widgetId = widget?.id == null ? '' : String(widget.id).trim();
+            return widgetId && (
+                candidates.includes(widgetId)
+                || loweredCandidates.includes(widgetId.toLowerCase())
+            );
+        });
+        if (idMatch) return idMatch;
 
-                const widgetIdLower = widgetId.toLowerCase();
-                const widgetLogicNameLower = widgetLogicName.toLowerCase();
-                const widgetNameLower = widgetName.toLowerCase();
-                if (
-                    (widgetId && loweredCandidates.includes(widgetIdLower))
-                    || (widgetLogicName && loweredCandidates.includes(widgetLogicNameLower))
-                    || (widgetName && loweredCandidates.includes(widgetNameLower))
-                ) {
-                    return widget;
-                }
+        for (const widget of widgets) {
+            const widgetLogicName = widget?.logicName == null ? '' : String(widget.logicName).trim();
+            const widgetName = widget?.name == null ? '' : String(widget.name).trim();
+            if (
+                (widgetLogicName && (
+                    candidates.includes(widgetLogicName)
+                    || loweredCandidates.includes(widgetLogicName.toLowerCase())
+                ))
+                || (widgetName && (
+                    candidates.includes(widgetName)
+                    || loweredCandidates.includes(widgetName.toLowerCase())
+                ))
+            ) {
+                return widget;
             }
         }
         return null;
@@ -8131,7 +8343,7 @@ export class GUIManager {
             const optionChildren = record?.dropdownOptionChildren || this.getTabPageChildrenFromAsset(widget);
             const options = this.getDropdownOptionLabels(widget, optionChildren);
             widget.activeOptionIndex = clampInt(safeValue, -1, Math.max(-1, options.length - 1), -1);
-            this.render();
+            if (record) this.applyWidgetStyles(record);
             return true;
         } else {
             return false;
@@ -8183,6 +8395,16 @@ export class GUIManager {
                 if (idKey && this.widgetRecordsById.has(idKey)) {
                     return this.widgetRecordsById.get(idKey);
                 }
+            }
+
+            // An object carrying an instance ID is already an exact reference.
+            // If that ID is not rendered, let callers update its asset widget;
+            // never fall back to a duplicate prefab logicName.
+            if (
+                (widgetHostId != null && String(widgetHostId).trim())
+                || (ref.id != null && String(ref.id).trim())
+            ) {
+                return null;
             }
             if (ref.logicName != null) {
                 const logicKey = String(ref.logicName).trim();

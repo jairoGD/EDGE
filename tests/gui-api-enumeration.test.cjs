@@ -78,6 +78,32 @@ test('GUI API lists and filters widgets while exposing their exact type', async 
     assert.equal(manager.getWidgetByIndex('PauseMenu', 0).id, 'resume');
 });
 
+test('widget list references update the exact hidden prefab instance when logic names repeat', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = createManager(GUIManager);
+    const visibleWidget = manager.asset.interfaces[0].widgets[1];
+    const hiddenWidget = manager.asset.interfaces[1].widgets[0];
+    visibleWidget.logicName = 'shared_prefab_label';
+    visibleWidget.text = 'Visible original';
+    hiddenWidget.logicName = 'shared_prefab_label';
+    hiddenWidget.text = 'Hidden original';
+
+    const visibleRecord = { widget: visibleWidget };
+    manager.widgetRecordsById.set(visibleWidget.id, visibleRecord);
+    manager.widgetRecordsByLogicName.set(visibleWidget.logicName, visibleRecord);
+    manager.applyWidgetStyles = () => {};
+
+    const hiddenRef = manager.getWidgetList().find((widget) => widget.id === hiddenWidget.id);
+    hiddenRef.text = 'Hidden translated';
+
+    assert.equal(visibleWidget.text, 'Visible original');
+    assert.equal(hiddenWidget.text, 'Hidden translated');
+    assert.equal(
+        manager.resolveWidgetInAsset({ id: hiddenWidget.id, logicName: hiddenWidget.logicName }),
+        hiddenWidget
+    );
+});
+
 test('GuiAPI namespace delegates interface and widget enumeration', async () => {
     const { GuiAPI } = await loadEsmModuleFromRepo('engine/core/api/GuiAPI.js');
     const calls = [];

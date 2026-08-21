@@ -1,4 +1,4 @@
-import { PROFILER_EVENT_NAME } from './EditorRuntimeProfiler.js?v=3';
+import { PROFILER_EVENT_NAME } from './EditorRuntimeProfiler.js?v=4';
 
 const STYLE_ID = 'edge-editor-profiler-styles';
 

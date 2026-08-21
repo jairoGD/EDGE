@@ -33,7 +33,17 @@ def start():
 
 Use this same reference in complete scripts and isolated functions.
 
-For widget attachments, the owner is an internal widget script host. Manipulate the visible widget through `gui` and its `logicName` or id.
+For widget attachments, `self` exposes the widget identity directly:
+
+```python
+def choose_language():
+    print(self.name)       # Exact Inspector Name, for example: 日本語
+    print(self.type)       # Widget type, for example: button
+    print(self.logicName)  # Optional scripting name
+    print(self.id)         # Stable widget id
+```
+
+`self.name` never adds a debug prefix such as `[GUI Widget]`. Use `gui.getWidget(self)` when you need the complete live widget reference and its visual properties.
 
 ## Entire Script Lifecycle
 

@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 MANIFEST_RELATIVE_PATH = Path('.edge') / 'python-assets.json'
 OUTPUT_RELATIVE_DIR = Path('.edge') / 'python'
 MANIFEST_VERSION = 1
-PYTHON_BUNDLE_FORMAT_VERSION = 4
+PYTHON_BUNDLE_FORMAT_VERSION = 6
 EDGE_RUNTIME_RESERVED_GLOBALS = {'input'}
 LEGACY_OWNER_PROXY_MARKERS = (
     '__edgeScriptObject',
@@ -250,6 +250,76 @@ def strip_edge_type_imports(source_text):
         re.MULTILINE
     )
     return pattern.sub('', str(source_text or ''))
+
+
+def stage_transcrypt_source_tree(source, temp_dir, pragmas=''):
+    """Stage local script modules after removing runtime-only ``edge`` imports.
+
+    Transcrypt resolves imports from disk itself. Previously only the entry script
+    was sanitized, so ``import language`` failed as soon as language.py contained
+    ``from edge import gui``. Staging the complete local script tree keeps normal
+    Python module imports working while runtime globals remain factory parameters.
+    """
+    source = Path(source).resolve()
+    project_root = find_project_root(source)
+    scripts_root = (project_root / 'scripts') if project_root else source.parent
+    try:
+        source_relative = source.relative_to(scripts_root)
+    except ValueError:
+        scripts_root = source.parent
+        source_relative = Path(source.name)
+
+    staged_root = Path(temp_dir) / 'project-scripts'
+    for candidate in scripts_root.rglob('*'):
+        if not candidate.is_file() or candidate.suffix.lower() not in {'.py', '.js'}:
+            continue
+        relative = candidate.relative_to(scripts_root)
+        if any(part.startswith('.') or part == '__pycache__' for part in relative.parts[:-1]):
+            continue
+        staged_path = staged_root / relative
+        staged_path.parent.mkdir(parents=True, exist_ok=True)
+        if candidate.suffix.lower() == '.py':
+            prepared = strip_edge_type_imports(candidate.read_text(encoding='utf-8'))
+            if candidate == source:
+                prepared = pragmas + prepared
+            staged_path.write_text(prepared, encoding='utf-8')
+        else:
+            shutil.copy2(candidate, staged_path)
+
+    staged_source = staged_root / source_relative
+    if not staged_source.is_file():
+        staged_source.parent.mkdir(parents=True, exist_ok=True)
+        staged_source.write_text(
+            pragmas + strip_edge_type_imports(source.read_text(encoding='utf-8')),
+            encoding='utf-8'
+        )
+    return staged_source, staged_root
+
+
+def hash_transcrypt_source_tree(source):
+    """Hash every local module that can become part of a compiled script bundle."""
+    source = Path(source).resolve()
+    project_root = find_project_root(source)
+    scripts_root = (project_root / 'scripts') if project_root else source.parent
+    candidates = []
+    if scripts_root.is_dir():
+        for candidate in scripts_root.rglob('*'):
+            if not candidate.is_file() or candidate.suffix.lower() not in {'.py', '.js'}:
+                continue
+            relative = candidate.relative_to(scripts_root)
+            if any(part.startswith('.') or part == '__pycache__' for part in relative.parts[:-1]):
+                continue
+            candidates.append((relative.as_posix(), candidate))
+    if not candidates:
+        candidates.append((source.name, source))
+
+    digest = hashlib.sha256()
+    for relative_path, candidate in sorted(candidates, key=lambda item: item[0].lower()):
+        digest.update(relative_path.encode('utf-8'))
+        digest.update(b'\0')
+        digest.update(candidate.read_bytes())
+        digest.update(b'\0')
+    return digest.hexdigest()
 
 
 def _python_version(command):
@@ -601,8 +671,10 @@ def compile_python_asset(source_path, force=True):
         }
         manifest['assets'][asset_id] = entry
 
-    source_text = source.read_text(encoding='utf-8')
-    source_hash = hashlib.sha256(source_text.encode('utf-8')).hexdigest()
+    # A Transcrypt entry bundle contains its imported local modules. Hash the
+    # complete script tree so changing language.py (or any other helper) also
+    # invalidates mainLogic.py before Play and Build.
+    source_hash = hash_transcrypt_source_tree(source)
     output_path = project_root / entry['outputPath']
     if (
         not force
@@ -631,9 +703,8 @@ def compile_python_asset(source_path, force=True):
     try:
         with tempfile.TemporaryDirectory(prefix='edge-transcrypt-') as temp_dir_name:
             temp_dir = Path(temp_dir_name)
-            temp_source = temp_dir / source.name
             pragmas = "__pragma__('noalias', 'name')\n__pragma__('noalias', 'update')\n"
-            temp_source.write_text(pragmas + strip_edge_type_imports(source_text), encoding='utf-8')
+            temp_source, staged_source_root = stage_transcrypt_source_tree(source, temp_dir, pragmas)
             generated_dir = temp_dir / 'generated'
             generated_dir.mkdir(parents=True, exist_ok=True)
             command = [
@@ -645,7 +716,7 @@ def compile_python_asset(source_path, force=True):
                 '-p',
                 '.none',
                 '-xp',
-                str(source.parent),
+                str(staged_source_root),
                 '-od',
                 str(generated_dir),
                 str(temp_source)

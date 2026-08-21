@@ -40,7 +40,10 @@ function percentile(values, ratio) {
 }
 
 function ownerName(owner) {
-    return normalizeText(owner && owner.name, normalizeText(owner && owner.type, 'Runtime'));
+    return normalizeText(
+        owner && (owner._debugName || owner.name),
+        normalizeText(owner && owner.type, 'Runtime')
+    );
 }
 
 function ownerId(owner) {

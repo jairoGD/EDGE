@@ -55,6 +55,31 @@ def update():
         self.jump(6.5, 1)
 ```
 
+## Importing Another Project Script
+
+Python scripts in the project's `scripts/` folder can import sibling modules normally. EDGE bundles the imported module together with the entry script and also removes its autocomplete-only `from edge import ...` line before Transcrypt runs.
+
+```python
+# language.py
+from edge import gui
+
+def apply(table):
+    for widget_name in table.keys():
+        widget = gui.getWidget(widget_name)
+        if widget is not None:
+            widget.text = table[widget_name]
+```
+
+```python
+# mainLogic.py
+import language
+
+def start():
+    language.apply({"playButton": "Play", "exitButton": "Exit"})
+```
+
+The imported file must be part of the local `scripts/` tree. Native CPython packages still cannot be imported into the browser runtime.
+
 ## Python Runtime Rules
 
 - API method names stay in `camelCase`, exactly like JavaScript.

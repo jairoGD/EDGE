@@ -14,16 +14,53 @@ import re
 import tempfile
 import struct
 import uuid
+import importlib
+import threading
 from pathlib import Path
 
-from engine.editor.python_compiler import (
-    compile_project_python_assets,
-    compile_python_asset,
-    delete_python_asset,
-    get_asset_status,
-    rename_python_asset,
-)
+from engine.editor import python_compiler as _python_compiler_module
 from engine.editor.web_build_packager import build_edgepack
+
+
+_python_compiler_module_mtime_ns = None
+_python_compiler_reload_lock = threading.Lock()
+
+
+def _get_python_compiler_module():
+    """Keep editor compile routes in sync without requiring a server restart."""
+    global _python_compiler_module, _python_compiler_module_mtime_ns
+    module_path = Path(_python_compiler_module.__file__).resolve()
+    current_mtime_ns = module_path.stat().st_mtime_ns
+    if current_mtime_ns == _python_compiler_module_mtime_ns:
+        return _python_compiler_module
+
+    with _python_compiler_reload_lock:
+        current_mtime_ns = module_path.stat().st_mtime_ns
+        if current_mtime_ns != _python_compiler_module_mtime_ns:
+            importlib.invalidate_caches()
+            _python_compiler_module = importlib.reload(_python_compiler_module)
+            _python_compiler_module_mtime_ns = current_mtime_ns
+    return _python_compiler_module
+
+
+def compile_project_python_assets(*args, **kwargs):
+    return _get_python_compiler_module().compile_project_python_assets(*args, **kwargs)
+
+
+def compile_python_asset(*args, **kwargs):
+    return _get_python_compiler_module().compile_python_asset(*args, **kwargs)
+
+
+def delete_python_asset(*args, **kwargs):
+    return _get_python_compiler_module().delete_python_asset(*args, **kwargs)
+
+
+def get_asset_status(*args, **kwargs):
+    return _get_python_compiler_module().get_asset_status(*args, **kwargs)
+
+
+def rename_python_asset(*args, **kwargs):
+    return _get_python_compiler_module().rename_python_asset(*args, **kwargs)
 
 PORT = 8080
 ENGINE_ROOT = Path(__file__).resolve().parent

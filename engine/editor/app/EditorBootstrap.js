@@ -1,9 +1,9 @@
-import { Engine } from '../../core/Engine.js?v=454';
+import { Engine } from '../../core/Engine.js?v=456';
 import { ActionHistory } from '../history/ActionHistory.js';
 import { LayoutManager } from '../ui/PanelManager.js?v=43';
 import { createPanelContent } from '../ui/Panels.js?v=298';
 import { setEditorContextValue } from './EditorContext.js?v=1';
-import { installEditorRuntimeProfiler } from '../profiling/EditorRuntimeProfiler.js?v=3';
+import { installEditorRuntimeProfiler } from '../profiling/EditorRuntimeProfiler.js?v=4';
 
 const DEFAULT_LAYOUT_STORAGE_KEY = 'EDGE_editor_layout';
 const LAYOUT_STORAGE_FORMAT_VERSION = 2;

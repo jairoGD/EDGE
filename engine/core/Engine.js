@@ -31,7 +31,7 @@ import { LogicRunner } from './LogicRunner.js?v=262';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=151';
+import { GUIManager } from './GUIManager.js?v=153';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     SCRIPT_EXECUTION_MODES,
@@ -16874,11 +16874,17 @@ export class Engine {
     _createWidgetLogicHost(interfaceId, widget) {
         const safeInterfaceId = String(interfaceId || '').trim();
         const safeWidgetId = String(widget && widget.id || '').trim();
-        const safeWidgetName = String(widget && widget.name || safeWidgetId || 'Widget').trim();
+        const widgetName = widget && widget.name != null ? String(widget.name) : '';
+        const debugWidgetName = widgetName.trim() || safeWidgetId || 'Widget';
+        const safeWidgetType = String(widget && widget.type || '').trim();
+        const safeLogicName = String(widget && widget.logicName || '').trim();
         const host = {
-            name: `[GUI Widget] ${safeWidgetName}`,
+            id: safeWidgetId,
+            name: widgetName,
             uuid: `__gui_widget_logic_host__:${safeInterfaceId}:${safeWidgetId}`,
-            type: 'GUIWidgetLogicHost',
+            type: safeWidgetType,
+            logicName: safeLogicName,
+            interfaceId: safeInterfaceId,
             vars: [],
             tags: [],
             scripts: [],
@@ -16892,9 +16898,11 @@ export class Engine {
             _logicStates: new Map(),
             _EDGE_timers: new Map(),
             _EDGE_node_data: new Map(),
+            _logicHostType: 'GUIWidgetLogicHost',
+            _debugName: `[GUI Widget] ${debugWidgetName}`,
             _widgetInterfaceId: safeInterfaceId,
             _widgetId: safeWidgetId,
-            _widgetLogicName: String(widget && widget.logicName || '').trim()
+            _widgetLogicName: safeLogicName
         };
         return this._bindWidgetLogicHostVariableAPI(host, widget);
     }
@@ -16903,10 +16911,16 @@ export class Engine {
         if (!host) return null;
         const safeInterfaceId = String(interfaceId || '').trim();
         const safeWidgetId = String(widget && widget.id || '').trim();
-        const safeWidgetName = String(widget && widget.name || safeWidgetId || 'Widget').trim();
-        host.name = `[GUI Widget] ${safeWidgetName}`;
+        const widgetName = widget && widget.name != null ? String(widget.name) : '';
+        const debugWidgetName = widgetName.trim() || safeWidgetId || 'Widget';
+        const safeWidgetType = String(widget && widget.type || '').trim();
+        const safeLogicName = String(widget && widget.logicName || '').trim();
+        host.id = safeWidgetId;
+        host.name = widgetName;
         host.uuid = `__gui_widget_logic_host__:${safeInterfaceId}:${safeWidgetId}`;
-        host.type = 'GUIWidgetLogicHost';
+        host.type = safeWidgetType;
+        host.logicName = safeLogicName;
+        host.interfaceId = safeInterfaceId;
         if (!Array.isArray(host.vars)) host.vars = [];
         if (!Array.isArray(host.tags)) host.tags = [];
         if (!Array.isArray(host.scripts)) host.scripts = [];
@@ -16920,9 +16934,11 @@ export class Engine {
         if (!(host._logicStates instanceof Map)) host._logicStates = new Map();
         if (!(host._EDGE_timers instanceof Map)) host._EDGE_timers = new Map();
         if (!(host._EDGE_node_data instanceof Map)) host._EDGE_node_data = new Map();
+        host._logicHostType = 'GUIWidgetLogicHost';
+        host._debugName = `[GUI Widget] ${debugWidgetName}`;
         host._widgetInterfaceId = safeInterfaceId;
         host._widgetId = safeWidgetId;
-        host._widgetLogicName = String(widget && widget.logicName || '').trim();
+        host._widgetLogicName = safeLogicName;
         return this._bindWidgetLogicHostVariableAPI(host, widget);
     }
 

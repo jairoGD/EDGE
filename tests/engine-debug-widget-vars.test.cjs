@@ -431,6 +431,7 @@ test('widget script owner exposes the widget Inspector variable API', async () =
     const widget = {
         id: 'button_1',
         name: 'Button 1',
+        type: 'button',
         logicName: 'button_one',
         vars: [{ name: 'newVar', type: 'Float', value: 69 }]
     };
@@ -454,6 +455,13 @@ test('widget script owner exposes the widget Inspector variable API', async () =
     } };
 
     const host = engine._createWidgetLogicHost('hud', widget);
+    assert.equal(host.id, 'button_1');
+    assert.equal(host.name, 'Button 1');
+    assert.equal(host.type, 'button');
+    assert.equal(host.logicName, 'button_one');
+    assert.equal(host.interfaceId, 'hud');
+    assert.equal(host._logicHostType, 'GUIWidgetLogicHost');
+    assert.equal(host._debugName, '[GUI Widget] Button 1');
     assert.equal(host.vars, widget.vars);
     assert.equal(host.getVariable('newVar'), 69);
     assert.equal(host['newVar'], 69);
@@ -466,8 +474,13 @@ test('widget script owner exposes the widget Inspector variable API', async () =
     assert.equal(widget.vars[0].value, 50);
 
     const replacementVariables = [{ name: 'action', type: 'String', value: 'jump' }];
+    widget.name = ' Primary Button ';
+    widget.type = 'dropdown';
     widget.vars = replacementVariables;
     engine._refreshWidgetLogicHost(host, 'hud', widget);
+    assert.equal(host.name, ' Primary Button ');
+    assert.equal(host.type, 'dropdown');
+    assert.equal(host._debugName, '[GUI Widget] Primary Button');
     assert.equal(host['newVar'], undefined);
     assert.equal(host.vars, replacementVariables);
     assert.equal(host.getVariable('action'), 'jump');

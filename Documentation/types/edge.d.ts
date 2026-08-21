@@ -327,8 +327,11 @@ declare global {
    */
   const gui: GuiAPI;
 
-  /** The object or widget that owns the current script. Global scripts use a virtual global host object. */
-  const self: EdgeGameObject;
+  /**
+   * The object or widget that owns the current script.
+   * Widget scripts expose the exact Inspector `name` and their real widget `type`.
+   */
+  const self: EdgeScriptOwner;
 
   /** Input manager exposed to scripts. Use mapped actions or the documented raw keyboard/mouse state. */
   const input: EdgeInputAPI;
@@ -1358,6 +1361,26 @@ interface EdgeGameObject {
   resetBonePose(): boolean;
   [key: string]: any;
 }
+
+/** Widget identity exposed as `self` inside a widget-attached script. */
+interface EdgeWidgetScriptOwner {
+  /** Stable widget id. */
+  id: string;
+  /** Exact value of the Inspector Name field; no debug prefix is added. */
+  name: string;
+  /** Real widget type, such as `button`, `dropdown`, or `slider`. */
+  type: EdgeWidgetType | '';
+  logicName: string;
+  interfaceId: string;
+  vars: EdgeVariable[];
+  getVariable(variableName: string, fallback?: any): any;
+  setVariable(variableName: string, value: any): boolean;
+  hasVariable(variableName: string): boolean;
+  getVariableNames(): string[];
+  [variableName: string]: any;
+}
+
+type EdgeScriptOwner = EdgeGameObject | EdgeWidgetScriptOwner;
 
 interface EdgeQuaternion {
   x: number;

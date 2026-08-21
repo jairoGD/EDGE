@@ -33,6 +33,8 @@ test('Dropdown dispatches a nested option click before selecting it and closing'
     manager.createWidgetRef = () => ({ id: option.id });
     let renderCount = 0;
     manager.render = () => { renderCount += 1; };
+    let refreshCount = 0;
+    manager.refreshDropdownPresentation = () => { refreshCount += 1; };
     let dispatchedEvent = null;
     manager.engine = {
         triggerGUIEvent(event) {
@@ -48,7 +50,8 @@ test('Dropdown dispatches a nested option click before selecting it and closing'
     assert.equal(dispatchedEvent.widgetId, option.id);
     assert.equal(manager.hasWidgetEvent(option.id, 'click'), true);
     assert.equal(manager.expandedPopupWidgetId, null);
-    assert.equal(renderCount, 1);
+    assert.equal(renderCount, 0);
+    assert.equal(refreshCount, 1);
 });
 
 test('Popover dispatches descendant clicks without selecting or closing', async () => {
@@ -147,11 +150,14 @@ test('Expanded Dropdown toggles closed when its header is pressed', async () => 
     manager.engine = { triggerGUIEvent() {} };
     let renderCount = 0;
     manager.render = () => { renderCount += 1; };
+    let refreshCount = 0;
+    manager.refreshDropdownPresentation = () => { refreshCount += 1; };
 
     manager.handleLockedCanvasPointerDown({ preventDefault() {}, stopPropagation() {} });
 
     assert.equal(manager.expandedPopupWidgetId, null);
-    assert.equal(renderCount, 1);
+    assert.equal(renderCount, 0);
+    assert.equal(refreshCount, 1);
 });
 
 test('Expanded popup closes when the pointer presses outside it', async () => {
@@ -159,6 +165,13 @@ test('Expanded popup closes when the pointer presses outside it', async () => {
     const manager = Object.create(GUIManager.prototype);
     manager.widgetRecordsById = new Map();
     manager.expandedPopupWidgetId = 'popover-actions';
+    manager.asset = {
+        interfaces: [{
+            id: 'game',
+            visible: true,
+            widgets: [{ id: 'popover-actions', type: 'popover', enabled: true }]
+        }]
+    };
     manager.isPointerLockedToCanvas = () => false;
     manager.getWidgetRecordFromTarget = () => null;
     manager.viewportFrame = null;
@@ -169,4 +182,68 @@ test('Expanded popup closes when the pointer presses outside it', async () => {
 
     assert.equal(manager.expandedPopupWidgetId, null);
     assert.equal(renderCount, 1);
+});
+
+test('Dropdown options use a root portal and preserve the trigger screen layout', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const dropdown = { id: 'language', type: 'dropdown', width: 240, height: 40 };
+    const first = { id: 'english', parentId: dropdown.id, type: 'button', visible: true, height: 36 };
+    const second = { id: 'japanese', parentId: dropdown.id, type: 'button', visible: true, height: 36 };
+    const record = {
+        widget: dropdown,
+        element: {},
+        layoutRect: { x: 20, y: 30, width: 240, height: 40 },
+        containerWidth: 1280,
+        containerHeight: 720,
+        dropdownOptionChildren: [first, second]
+    };
+    manager.getWidgetRuntimeLocalRectFromElement = () => ({ x: 400, y: 260, width: 240, height: 40 });
+
+    const layout = manager.getDropdownPortalLayout(record);
+
+    assert.deepEqual(layout.rects.get(first.id), { x: 400, y: 302, width: 240, height: 36 });
+    assert.deepEqual(layout.rects.get(second.id), { x: 400, y: 340, width: 240, height: 36 });
+});
+
+test('Dropdown runtime avoids full GUI renders for toggle, selection, and portal children', async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'engine', 'core', 'GUIManager.js'), 'utf8');
+
+    assert.match(source, /zIndex:\s*'2147483000'/);
+    assert.match(source, /orderedChildren = widget\.type === 'dropdown'\s*\? \[\]/);
+    assert.match(source, /setExpandedPopupAndRefresh\(expanded \? null : widget\.id\)/);
+    assert.match(source, /if \(record\) this\.applyWidgetStyles\(record\);\s*return true;/);
+});
+
+test('Closing a Dropdown removes only portal records and keeps unrelated animation state', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const logoRecord = { widget: { id: 'logo', type: 'sprite' } };
+    const optionRecord = { widget: { id: 'option', type: 'button', logicName: 'option' } };
+    manager.widgetRecordsById = new Map([
+        ['logo', logoRecord],
+        ['option', optionRecord]
+    ]);
+    manager.widgetRecordsByLogicName = new Map([['option', optionRecord]]);
+    manager.dropdownPortalWidgetIds = new Set(['option']);
+    manager.dropdownPortalEntries = [{ widget: optionRecord.widget, element: {} }];
+    manager.dropdownPortalElement = { textContent: 'option' };
+    manager.animatedButtonRecords = new Set([optionRecord]);
+    manager.animatedSwitchSpriteRecords = new Set();
+    manager.animatedSpriteWidgetRecords = new Set([logoRecord]);
+    manager.animatedDefaultButtonScaleRecords = new Set();
+    manager.animatedColorLayerRecords = new Set();
+    manager.alwaysTextInputRecords = new Set();
+    manager.activeHoldWidgets = new Map();
+    manager.pendingScrollbarSyncRecords = [];
+    manager.focusedWidgetId = '';
+
+    manager.clearDropdownPortal();
+
+    assert.equal(manager.widgetRecordsById.get('logo'), logoRecord);
+    assert.equal(manager.widgetRecordsById.has('option'), false);
+    assert.equal(manager.animatedSpriteWidgetRecords.has(logoRecord), true);
+    assert.equal(manager.animatedButtonRecords.has(optionRecord), false);
 });

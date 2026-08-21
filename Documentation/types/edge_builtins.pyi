@@ -1,9 +1,9 @@
 from typing import TypeVar
-from edge import EdgeGameObject, EdgeStateMachineAPI
+from edge import EdgeScriptOwner, EdgeStateMachineAPI
 
 _EdgeLerpT = TypeVar("_EdgeLerpT")
 
-self: EdgeGameObject
+self: EdgeScriptOwner
 state: EdgeStateMachineAPI
 
 def call(scriptPath: str) -> None: ...
