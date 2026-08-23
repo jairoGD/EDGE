@@ -44,6 +44,8 @@ Important editor rules:
 
 These can be handled in scripts and in logic flows.
 
+For callbacks, polling methods such as `self.collisionEnter()` and `self.triggerStay()`, parameters, return values, and JavaScript/Python examples, see [Collision and Trigger API](/scripting/api-collisions).
+
 ## Authoring Guidelines
 
 1. Prefer simple colliders first (Box/Capsule/Sphere), then move to complex only if needed.

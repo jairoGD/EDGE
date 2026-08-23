@@ -1317,6 +1317,34 @@ export class GameObject extends SceneObject {
         }
     }
 
+    collisionEnter(target = null, tag = '') {
+        return this._getObjectAPI()?.collisionEnter(this, target, tag) ?? null;
+    }
+
+    collisionStay(target = null, tag = '') {
+        return this._getObjectAPI()?.collisionStay(this, target, tag) ?? null;
+    }
+
+    checkCollision(target = null, tag = '') {
+        return this._getObjectAPI()?.checkCollision(this, target, tag) ?? null;
+    }
+
+    collisionExit(target = null, tag = '') {
+        return this._getObjectAPI()?.collisionExit(this, target, tag) ?? null;
+    }
+
+    triggerEnter(target = null, tag = '') {
+        return this._getObjectAPI()?.triggerEnter(this, target, tag) ?? null;
+    }
+
+    triggerStay(target = null, tag = '') {
+        return this._getObjectAPI()?.triggerStay(this, target, tag) ?? null;
+    }
+
+    triggerExit(target = null, tag = '') {
+        return this._getObjectAPI()?.triggerExit(this, target, tag) ?? null;
+    }
+
     // Set parent-child relationship
     setParent(newParent) {
         // Remove from old parent

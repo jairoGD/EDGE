@@ -1,6 +1,6 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
-import { getScriptTemplate, getScriptTemplates } from '../templates/ScriptTemplateCatalog.js?v=1';
+import { getScriptTemplate, getScriptTemplates } from '../templates/ScriptTemplateCatalog.js?v=2';
 
 export function createProjectAssetCreationController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

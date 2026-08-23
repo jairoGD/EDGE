@@ -6,6 +6,13 @@ export const SCRIPT_TEMPLATE_CATALOG = Object.freeze({
             filename: 'state_machine.py',
             sourcePath: 'engine/editor/templates/python/state_machine.py',
             description: 'Native per-script state machine with START, MENU, and GAME example states.'
+        }),
+        Object.freeze({
+            id: 'character-controller',
+            label: 'Character Controller',
+            filename: 'character_controller.py',
+            sourcePath: 'engine/editor/templates/python/character_controller.py',
+            description: 'Simple camera-relative character movement using the active camera and default input axes.'
         })
     ])
 });

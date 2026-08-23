@@ -13,26 +13,27 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=109'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=141';
+import { GameObject } from './GameObject.js?v=142';
 import { Camera } from './Camera.js?v=120';
 import { DirectionalLight } from './DirectionalLight.js?v=119';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=119';
 import { SpotLight } from './SpotLight.js?v=119';
-import { ParticleEmitter } from './ParticleEmitter.js?v=10';
+import { ParticleEmitter } from './ParticleEmitter.js?v=11';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=51';
-import { PrefabActor } from './PrefabActor.js?v=103';
-import { Empty } from './Empty.js?v=103';
-import { Speaker } from './Speaker.js?v=1';
-import { Text3D } from './Text3D.js?v=7';
+import { LogicAPI } from './api/LogicAPI.js?v=53';
+import { PrefabActor } from './PrefabActor.js?v=104';
+import { Empty } from './Empty.js?v=104';
+import { Speaker } from './Speaker.js?v=2';
+import { Text3D } from './Text3D.js?v=8';
 import { LogicRunner } from './LogicRunner.js?v=263';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
 import { GUIManager } from './GUIManager.js?v=153';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
+import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import {
     SCRIPT_EXECUTION_MODES,
     normalizeScriptExecutionMode,
@@ -376,6 +377,7 @@ export class Engine {
         this._savedWindowedBounds = null;
         this._activeCollisionPairs = new Map();
         this._activeTriggerPairs = new Map();
+        this.physicsContacts = new PhysicsContactState();
         this.physicsEventQueue = null;
         this.characterController = null;
         this._physicsStepActive = false;
@@ -1663,6 +1665,7 @@ export class Engine {
         this.runtimeLoadingScreen?.hide();
         this._editorGamePointerCaptureActive = false;
         this.isPlaying = false;
+        this.physicsContacts?.clear();
         this.logic?._resetCameraControllerStates?.();
         this._resetRuntimeGlobalScopeForPlay();
         if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
@@ -3595,6 +3598,8 @@ export class Engine {
     checkCollisions() {
         if (!this.physicsWorld || !this.isPlaying) return;
 
+        this.physicsContacts.beginFrame();
+
         const processedPairs = new Set();
         const nextActivePairs = new Map();
         const previousTriggerPairs = this._activeTriggerPairs || new Map();
@@ -4057,9 +4062,13 @@ export class Engine {
             const isNewPair = !this._activeCollisionPairs.has(pairKey);
 
             // Trigger Collision Event.
+            this.physicsContacts.record('collision', 'stay', go1, go2);
+            this.physicsContacts.record('collision', 'stay', go2, go1);
             this.triggerCollision(go1, go2, pairMeta.collision);
             this.triggerCollision(go2, go1, pairMeta.collision);
             if (isNewPair) {
+                this.physicsContacts.record('collision', 'enter', go1, go2);
+                this.physicsContacts.record('collision', 'enter', go2, go1);
                 this.triggerCollisionEnter(go1, go2, pairMeta.collision);
                 this.triggerCollisionEnter(go2, go1, pairMeta.collision);
             }
@@ -4141,6 +4150,8 @@ export class Engine {
             const go2 = pairMeta && pairMeta.go2 ? pairMeta.go2 : null;
             const collision = pairMeta && pairMeta.collision ? pairMeta.collision : null;
             if (go1 && go2) {
+                this.physicsContacts.record('collision', 'exit', go1, go2);
+                this.physicsContacts.record('collision', 'exit', go2, go1);
                 this.triggerCollisionExit(go1, go2, collision);
                 this.triggerCollisionExit(go2, go1, collision);
             }
@@ -4154,8 +4165,14 @@ export class Engine {
             const go2 = pairMeta && pairMeta.go2 ? pairMeta.go2 : null;
             const trigger = pairMeta && pairMeta.trigger ? pairMeta.trigger : null;
             if (go1 && go2) {
-                if (go1.physicsType === 'TRIGGER') this.triggerTriggerExit(go1, go2, trigger);
-                if (go2.physicsType === 'TRIGGER') this.triggerTriggerExit(go2, go1, trigger);
+                if (go1.physicsType === 'TRIGGER') {
+                    this.physicsContacts.record('trigger', 'exit', go1, go2);
+                    this.triggerTriggerExit(go1, go2, trigger);
+                }
+                if (go2.physicsType === 'TRIGGER') {
+                    this.physicsContacts.record('trigger', 'exit', go2, go1);
+                    this.triggerTriggerExit(go2, go1, trigger);
+                }
             }
         });
 
@@ -4163,11 +4180,23 @@ export class Engine {
             if (!pairMeta || !pairMeta.go1 || !pairMeta.go2) return;
             const isNewPair = !previousTriggerPairs.has(pairKey);
             if (isNewPair) {
-                if (pairMeta.go1.physicsType === 'TRIGGER') this.triggerTriggerEnter(pairMeta.go1, pairMeta.go2, pairMeta.trigger);
-                if (pairMeta.go2.physicsType === 'TRIGGER') this.triggerTriggerEnter(pairMeta.go2, pairMeta.go1, pairMeta.trigger);
+                if (pairMeta.go1.physicsType === 'TRIGGER') {
+                    this.physicsContacts.record('trigger', 'enter', pairMeta.go1, pairMeta.go2);
+                    this.triggerTriggerEnter(pairMeta.go1, pairMeta.go2, pairMeta.trigger);
+                }
+                if (pairMeta.go2.physicsType === 'TRIGGER') {
+                    this.physicsContacts.record('trigger', 'enter', pairMeta.go2, pairMeta.go1);
+                    this.triggerTriggerEnter(pairMeta.go2, pairMeta.go1, pairMeta.trigger);
+                }
             }
-            if (pairMeta.go1.physicsType === 'TRIGGER') this.triggerTrigger(pairMeta.go1, pairMeta.go2, pairMeta.trigger);
-            if (pairMeta.go2.physicsType === 'TRIGGER') this.triggerTrigger(pairMeta.go2, pairMeta.go1, pairMeta.trigger);
+            if (pairMeta.go1.physicsType === 'TRIGGER') {
+                this.physicsContacts.record('trigger', 'stay', pairMeta.go1, pairMeta.go2);
+                this.triggerTrigger(pairMeta.go1, pairMeta.go2, pairMeta.trigger);
+            }
+            if (pairMeta.go2.physicsType === 'TRIGGER') {
+                this.physicsContacts.record('trigger', 'stay', pairMeta.go2, pairMeta.go1);
+                this.triggerTrigger(pairMeta.go2, pairMeta.go1, pairMeta.trigger);
+            }
         });
 
         this._activeTriggerPairs = nextActiveTriggerPairs;
@@ -9526,6 +9555,7 @@ export class Engine {
 
     _clearCollisionPairsForGameObject(go) {
         if (!go) return;
+        this.physicsContacts?.removeObject(go);
         if (this._activeCollisionPairs && this._activeCollisionPairs.size > 0) {
             const nextPairs = new Map();
             this._activeCollisionPairs.forEach((pairMeta, pairKey) => {
@@ -10853,6 +10883,7 @@ export class Engine {
         this.clearScene();
         this._activeCollisionPairs = new Map();
         this._activeTriggerPairs = new Map();
+        this.physicsContacts.clear();
         if (typeof window !== 'undefined' && window.currentScenePath) {
             this.currentScenePath = String(window.currentScenePath);
         }

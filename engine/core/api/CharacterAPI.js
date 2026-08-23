@@ -96,7 +96,6 @@ export class CharacterAPI {
         if (relTo && relTo.mesh && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
             const camFwd = new THREE.Vector3();
             relTo.mesh.getWorldDirection(camFwd);
-            camFwd.negate();
 
             const fwd2d = camFwd.clone();
             fwd2d.y = 0;

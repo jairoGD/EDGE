@@ -173,3 +173,4 @@ make the pulse unstable. Use `resetDoOnce("interact")` only when you need to rea
 - [Script Attachments and Isolated Functions](/scripting/script-attachments)
 - [Native Script State Machine](/scripting/state-machine)
 - [Lifecycle and Events](/scripting/events-lifecycle)
+- [Collision and Trigger API](/scripting/api-collisions)

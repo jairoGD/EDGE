@@ -36,7 +36,7 @@ Use for:
 - force/impulse-related logic
 - stable physics cadence work
 
-## Runtime Event Hooks (`.js` scripts)
+## Runtime Event Hooks (JavaScript and Python)
 
 ### GUI
 
@@ -68,6 +68,8 @@ Useful payload fields:
 - `onTriggerExit(other)`
 
 `other` is the other runtime object involved in the event.
+
+Scripts can also poll the same indexed physics state through `self.collisionEnter()`, `self.collisionStay()`, `self.checkCollision()`, `self.collisionExit()`, `self.triggerEnter()`, `self.triggerStay()`, and `self.triggerExit()`. See [Collision and Trigger API](/scripting/api-collisions) for parameters, return values, Python examples, and timing details.
 
 ## Isolated Function Execution
 

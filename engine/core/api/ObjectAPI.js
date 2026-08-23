@@ -1922,6 +1922,41 @@ export class ObjectAPI {
         return this.setParent(targetReference, null, options);
     }
 
+    _queryPhysicsContact(selfReference, kind, phase, target = null, tag = '') {
+        const self = this._resolveGameObject(selfReference);
+        const engine = this.engine;
+        if (!self || !engine || engine.isPlaying !== true || !engine.physicsContacts) return null;
+        return engine.physicsContacts.query(self, kind, phase, target, tag);
+    }
+
+    collisionEnter(selfReference, target = null, tag = '') {
+        return this._queryPhysicsContact(selfReference, 'collision', 'enter', target, tag);
+    }
+
+    collisionStay(selfReference, target = null, tag = '') {
+        return this._queryPhysicsContact(selfReference, 'collision', 'stay', target, tag);
+    }
+
+    checkCollision(selfReference, target = null, tag = '') {
+        return this.collisionStay(selfReference, target, tag);
+    }
+
+    collisionExit(selfReference, target = null, tag = '') {
+        return this._queryPhysicsContact(selfReference, 'collision', 'exit', target, tag);
+    }
+
+    triggerEnter(selfReference, target = null, tag = '') {
+        return this._queryPhysicsContact(selfReference, 'trigger', 'enter', target, tag);
+    }
+
+    triggerStay(selfReference, target = null, tag = '') {
+        return this._queryPhysicsContact(selfReference, 'trigger', 'stay', target, tag);
+    }
+
+    triggerExit(selfReference, target = null, tag = '') {
+        return this._queryPhysicsContact(selfReference, 'trigger', 'exit', target, tag);
+    }
+
     characterController(targetReference, options = {}) {
         const characterAPI = this.engine && this.engine.logic ? this.engine.logic._character : null;
         return characterAPI && typeof characterAPI.characterController === 'function'

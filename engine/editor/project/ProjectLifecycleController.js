@@ -336,8 +336,40 @@ export function createProjectLifecycleController(options = {}) {
                     })
                 });
 
+                const defaultGlobalScriptPath = 'scripts/global.py';
+                let globalScriptContent = `from edge import logic, input, Time, State, self
+
+
+def start():
+    # Runs once when the project starts.
+    pass
+
+
+def update():
+    # Runs once per rendered frame in every scene.
+    pass
+`;
+
+                try {
+                    const templateRes = await windowRef.fetch(
+                        '/fs/read?path=' + encodeURIComponent('engine/editor/templates/python/global.py')
+                    );
+                    if (templateRes.ok) globalScriptContent = await templateRes.text();
+                } catch (_error) {
+                    // Fallback to the embedded template.
+                }
+
+                await windowRef.fetch('/api/save', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        path: fullPath + '/' + defaultGlobalScriptPath,
+                        content: globalScriptContent
+                    })
+                });
+
                 const newProjectGcData = createDefaultGameControllerData({
-                    globalLogicPath: 'logics/global.logic'
+                    globalLogicPath: 'logics/global.logic',
+                    globalScripts: [{ path: defaultGlobalScriptPath, enabled: true }]
                 });
                 setGameControllerData(newProjectGcData);
                 await windowRef.fetch('/api/save', {

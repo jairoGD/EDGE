@@ -420,6 +420,24 @@ declare global {
   /** Called when a GUI widget is clicked. */
   function onGUIClick(event: EdgeGUIEvent): void;
 
+  /** Called every physics step while this object is colliding with another object. */
+  function onCollision(other: EdgeGameObject): void;
+
+  /** Called once when a collision begins. */
+  function onCollisionEnter(other: EdgeGameObject): void;
+
+  /** Called once when a collision ends. */
+  function onCollisionExit(other: EdgeGameObject): void;
+
+  /** Called every physics step while this trigger overlaps another object. */
+  function onTrigger(other: EdgeGameObject): void;
+
+  /** Called once when another object enters this trigger. */
+  function onTriggerEnter(other: EdgeGameObject): void;
+
+  /** Called once when another object exits this trigger. */
+  function onTriggerExit(other: EdgeGameObject): void;
+
   /**
    * Receives messages sent with logic.sendMessage().
    *
@@ -1254,6 +1272,20 @@ interface EdgeGameObject {
   rotation?: EdgeVector3;
   scale?: EdgeVector3;
   physicsType?: 'NONE' | 'STATIC' | 'DYNAMIC' | 'KINEMATIC' | 'CHARACTER' | string;
+  /** Returns the first matching collision that began during the latest physics step, or null. */
+  collisionEnter(target?: EdgeTargetRef | null, tag?: string): EdgePhysicsContact | null;
+  /** Returns the first matching collision active during the latest physics step, or null. */
+  collisionStay(target?: EdgeTargetRef | null, tag?: string): EdgePhysicsContact | null;
+  /** Alias of collisionStay(). */
+  checkCollision(target?: EdgeTargetRef | null, tag?: string): EdgePhysicsContact | null;
+  /** Returns the first matching collision that ended during the latest physics step, or null. */
+  collisionExit(target?: EdgeTargetRef | null, tag?: string): EdgePhysicsContact | null;
+  /** Returns the first matching trigger overlap that began during the latest physics step, or null. */
+  triggerEnter(target?: EdgeTargetRef | null, tag?: string): EdgePhysicsContact | null;
+  /** Returns the first matching trigger overlap active during the latest physics step, or null. */
+  triggerStay(target?: EdgeTargetRef | null, tag?: string): EdgePhysicsContact | null;
+  /** Returns the first matching trigger overlap that ended during the latest physics step, or null. */
+  triggerExit(target?: EdgeTargetRef | null, tag?: string): EdgePhysicsContact | null;
   /**
    * Applies direct transform movement in units per second, multiplied by `Time.deltaTime`.
    * This does not apply force, velocity, or collision-resolved physics movement.
@@ -1752,6 +1784,16 @@ interface EdgeColorObject {
 
 type EdgeColor = string | number | EdgeColorObject | [number, number, number] | [number, number, number, number];
 type EdgeTargetRef = string | EdgeGameObject | EdgeBone;
+
+type EdgePhysicsContactKind = 'collision' | 'trigger';
+type EdgePhysicsContactPhase = 'enter' | 'stay' | 'exit';
+
+interface EdgePhysicsContact {
+  readonly kind: EdgePhysicsContactKind;
+  readonly phase: EdgePhysicsContactPhase;
+  readonly self: EdgeGameObject;
+  readonly other: EdgeGameObject;
+}
 /** Object/name reference or explicit world-space position accepted as a look-at focus. */
 type EdgeLookAtTarget = EdgeTargetRef | EdgeVector3;
 type EdgeInterfaceRef = string | EdgeGUIInterface;
