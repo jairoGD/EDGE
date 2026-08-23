@@ -228,6 +228,11 @@ test('Main Play button switches its label and accessible state between Play and 
     const label = { textContent: '' };
     const attributes = new Map();
     const classes = new Set();
+    const documentClasses = new Set();
+    const controlsAttributes = new Map();
+    const viewportControls = {
+        setAttribute(name, value) { controlsAttributes.set(name, value); }
+    };
     const button = {
         title: '',
         disabled: false,
@@ -245,7 +250,19 @@ test('Main Play button switches its label and accessible state between Play and 
         setAttribute(name, value) { attributes.set(name, value); }
     };
     const documentRef = {
-        getElementById(id) { return id === 'toolbar-main-play' ? button : null; },
+        documentElement: {
+            classList: {
+                toggle(name, active) {
+                    if (active) documentClasses.add(name);
+                    else documentClasses.delete(name);
+                }
+            }
+        },
+        getElementById(id) {
+            if (id === 'toolbar-main-play') return button;
+            if (id === 'viewport-transform-controls') return viewportControls;
+            return null;
+        },
         querySelector() { return null; }
     };
     const windowRef = { engineRef: { isPlaying: false } };
@@ -256,10 +273,69 @@ test('Main Play button switches its label and accessible state between Play and 
     assert.equal(icon.textContent, '\u25A0');
     assert.equal(attributes.get('aria-pressed'), 'true');
     assert.equal(classes.has('is-playing'), true);
+    assert.equal(documentClasses.has('EDGE-editor-play-mode'), true);
+    assert.equal(controlsAttributes.get('aria-hidden'), 'true');
 
     controller.syncMainPlayButtonState(false);
     assert.equal(label.textContent, 'Play');
     assert.equal(icon.textContent, '\u25B6');
     assert.equal(attributes.get('aria-pressed'), 'false');
     assert.equal(classes.has('is-playing'), false);
+    assert.equal(documentClasses.has('EDGE-editor-play-mode'), false);
+    assert.equal(controlsAttributes.get('aria-hidden'), 'false');
+});
+
+test('stopping in-editor Play restores Game Controller global variable defaults', async () => {
+    const { createDebugDisplayController } = await loadEsmModuleFromRepo('engine/editor/ui/DebugDisplayController.js');
+    const windowRef = {
+        gcData: {
+            globalVars: [{
+                name: 'Unlocked',
+                type: 'Dictionary',
+                value: {},
+                saveEnabled: true
+            }]
+        }
+    };
+    const documentRef = {
+        getElementById() { return null; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; }
+    };
+    const engine = {
+        isPlaying: false,
+        projectScriptCache: new Map(),
+        guiManager: {
+            setRuntimeContainerRectResolver() {},
+            setRuntimeContainerElement() {},
+            setCursorVisible() {},
+            setCursor() {},
+            syncSystemCursorVisibility() {},
+            refreshCursorElement() {}
+        },
+        toJSON() { return { gameObjects: [] }; },
+        async fromJSON() {},
+        async start() { this.isPlaying = true; },
+        stop() { this.isPlaying = false; },
+        startEditor() { this.isPlaying = false; }
+    };
+    windowRef.engineRef = engine;
+    const controller = createDebugDisplayController({ windowRef, documentRef });
+
+    await controller.startEditorSimulation();
+    windowRef.gcData.globalVars[0].value['6'] = true;
+    windowRef.gcData.globalVars.push({
+        name: 'RuntimeOnly',
+        type: 'Int',
+        value: 9,
+        saveEnabled: true
+    });
+    await controller.stopEditorSimulation();
+
+    assert.deepEqual(windowRef.gcData.globalVars, [{
+        name: 'Unlocked',
+        type: 'Dictionary',
+        value: {},
+        saveEnabled: true
+    }]);
 });

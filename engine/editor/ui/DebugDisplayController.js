@@ -36,14 +36,29 @@ export function createDebugDisplayController(options = {}) {
     let simulationSession = null;
     let simulationTransitionInProgress = false;
 
+    function syncViewportTransformControlsState(isPlaying = !!getEngine()?.isPlaying) {
+        const playing = !!isPlaying;
+        const documentElement = documentRef.documentElement;
+        if (documentElement?.classList && typeof documentElement.classList.toggle === 'function') {
+            documentElement.classList.toggle('EDGE-editor-play-mode', playing);
+        }
+
+        const controls = documentRef.getElementById('viewport-transform-controls');
+        if (controls && typeof controls.setAttribute === 'function') {
+            controls.setAttribute('aria-hidden', String(playing));
+        }
+    }
+
     function syncMainPlayButtonState(isPlaying = !!getEngine()?.isPlaying) {
+        const playing = !!isPlaying;
+        syncViewportTransformControlsState(playing);
+
         const playButton = documentRef.getElementById('toolbar-main-play')
             || (typeof documentRef.querySelector === 'function'
                 ? documentRef.querySelector('.toolbar-main-play')
                 : null);
         if (!playButton) return;
 
-        const playing = !!isPlaying;
         const icon = playButton.querySelector('.toolbar-play-icon');
         const label = playButton.querySelector('.toolbar-play-label');
         if (icon) icon.textContent = playing ? '\u25A0' : '\u25B6';
@@ -148,6 +163,30 @@ export function createDebugDisplayController(options = {}) {
         if (typeof windowRef.clearSelection === 'function') {
             windowRef.clearSelection(false);
         }
+    }
+
+    function cloneGameControllerGlobalVariables() {
+        const variables = Array.isArray(windowRef.gcData?.globalVars)
+            ? windowRef.gcData.globalVars
+            : [];
+        if (typeof globalThis.structuredClone === 'function') {
+            try {
+                return globalThis.structuredClone(variables);
+            } catch (_error) {
+                // Fall through to the JSON clone used for serializable editor data.
+            }
+        }
+        try {
+            return JSON.parse(JSON.stringify(variables));
+        } catch (_error) {
+            return variables.map((variable) => ({ ...variable }));
+        }
+    }
+
+    function restoreGameControllerGlobalVariables(snapshot) {
+        if (!Array.isArray(snapshot)) return;
+        if (!windowRef.gcData || typeof windowRef.gcData !== 'object') windowRef.gcData = {};
+        windowRef.gcData.globalVars = snapshot;
     }
 
     function applySceneInitialCameraForSimulation(engine, preferredCameraName = '') {
@@ -317,6 +356,7 @@ export function createDebugDisplayController(options = {}) {
         const snapshot = engine.toJSON();
         simulationSession = {
             sceneSnapshotText: JSON.stringify(snapshot),
+            gameControllerGlobalVarsSnapshot: cloneGameControllerGlobalVariables(),
             selectedUUIDs: captureSelectionUUIDs(),
             lockedInspectorUUID: windowRef.lockedInspectorUUID || null,
             wasSceneDirty: typeof windowRef.getIsSceneDirty === 'function' ? !!windowRef.getIsSceneDirty() : null,
@@ -351,6 +391,7 @@ export function createDebugDisplayController(options = {}) {
             if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerElement === 'function') {
                 engine.guiManager.setRuntimeContainerElement(null);
             }
+            restoreGameControllerGlobalVariables(simulationSession?.gameControllerGlobalVarsSnapshot);
             simulationSession = null;
             throw error;
         }
@@ -366,6 +407,7 @@ export function createDebugDisplayController(options = {}) {
 
         const session = simulationSession;
         simulationSession = null;
+        restoreGameControllerGlobalVariables(session?.gameControllerGlobalVarsSnapshot);
         if (!session || !session.sceneSnapshotText) {
             restoreEditorViewportCameraBinding(engine);
             if (typeof engine.startEditor === 'function') engine.startEditor();
@@ -547,6 +589,7 @@ export function createDebugDisplayController(options = {}) {
         toggleShowFPS,
         updateWindowsMenu,
         syncMainPlayButtonState,
+        syncViewportTransformControlsState,
         installGlobals
     };
 

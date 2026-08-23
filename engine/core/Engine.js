@@ -18146,18 +18146,18 @@ export class Engine {
         let appliedGlobals = 0;
         let appliedObjects = 0;
         let appliedWidgets = 0;
-        let configuredGlobalCount = 0;
+        const hasRuntimeGlobalVariables = !!(
+            this.isPlaying
+            && this.globalLogicHost
+            && Array.isArray(this.globalLogicHost.vars)
+        );
 
-        if (typeof window !== 'undefined') {
+        if (hasRuntimeGlobalVariables) {
+            appliedGlobals += this._applySavedVariablesToTarget(this.globalLogicHost.vars, savedGlobals, { createMissing: true });
+        } else if (typeof window !== 'undefined') {
             if (!window.gcData || typeof window.gcData !== 'object') window.gcData = {};
             if (!Array.isArray(window.gcData.globalVars)) window.gcData.globalVars = [];
-            configuredGlobalCount = this._applySavedVariablesToTarget(window.gcData.globalVars, savedGlobals, { createMissing: true });
-        }
-
-        if (this.globalLogicHost && Array.isArray(this.globalLogicHost.vars)) {
-            appliedGlobals += this._applySavedVariablesToTarget(this.globalLogicHost.vars, savedGlobals, { createMissing: true });
-        } else {
-            appliedGlobals = configuredGlobalCount;
+            appliedGlobals = this._applySavedVariablesToTarget(window.gcData.globalVars, savedGlobals, { createMissing: true });
         }
 
         for (const savedObject of savedObjects) {

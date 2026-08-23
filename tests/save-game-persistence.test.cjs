@@ -173,6 +173,60 @@ test('saveGame executable location falls back to persistent browser storage in w
     }
 });
 
+test('loadGame keeps editor-configured global values isolated from Play runtime values', async () => {
+    const { Engine } = await loadEngineForSaveGameTest();
+    const storage = createStorage();
+    const previousStorage = globalThis.localStorage;
+    const previousBuildConfig = globalThis.__EDGEBuildConfig;
+    const previousDesktop = globalThis.edgeDesktop;
+    const previousHost = globalThis.edgeHost;
+    const previousWindow = globalThis.window;
+    globalThis.localStorage = storage;
+    globalThis.__EDGEBuildConfig = { gameName: 'Runtime Isolation Test' };
+    globalThis.window = {
+        gcData: {
+            globalVars: [
+                { name: 'Score', type: 'Int', value: 0, saveEnabled: true },
+                { name: 'Unlocked', type: 'Dictionary', value: {}, saveEnabled: true }
+            ]
+        }
+    };
+    delete globalThis.edgeDesktop;
+    delete globalThis.edgeHost;
+
+    try {
+        const { engine } = createEngineState(Engine);
+        engine.globalLogicHost.vars.push({
+            name: 'Unlocked',
+            type: 'Dictionary',
+            value: { '6': true },
+            saveEnabled: true
+        });
+        await engine.saveGame('profile', 7, 'executable');
+
+        engine.globalLogicHost.vars[0].value = 0;
+        engine.globalLogicHost.vars[2].value = {};
+        const loaded = await engine.loadGame('profile', 7, 'executable');
+
+        assert.equal(loaded.appliedGlobals, 2);
+        assert.equal(engine.globalLogicHost.vars[0].value, 120);
+        assert.deepEqual(engine.globalLogicHost.vars[2].value, { '6': true });
+        assert.equal(globalThis.window.gcData.globalVars[0].value, 0);
+        assert.deepEqual(globalThis.window.gcData.globalVars[1].value, {});
+    } finally {
+        if (previousStorage === undefined) delete globalThis.localStorage;
+        else globalThis.localStorage = previousStorage;
+        if (previousBuildConfig === undefined) delete globalThis.__EDGEBuildConfig;
+        else globalThis.__EDGEBuildConfig = previousBuildConfig;
+        if (previousDesktop === undefined) delete globalThis.edgeDesktop;
+        else globalThis.edgeDesktop = previousDesktop;
+        if (previousHost === undefined) delete globalThis.edgeHost;
+        else globalThis.edgeHost = previousHost;
+        if (previousWindow === undefined) delete globalThis.window;
+        else globalThis.window = previousWindow;
+    }
+});
+
 test('saveGame executable location uses the native desktop bridge', async () => {
     const { Engine } = await loadEngineForSaveGameTest();
     const previousDesktop = globalThis.edgeDesktop;
