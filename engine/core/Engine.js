@@ -52,7 +52,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=8';
+} from './postprocess/PostProcessRegistry.js?v=9';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -5983,10 +5983,24 @@ export class Engine {
         if (!material) return false;
         if (!materialNameSet || materialNameSet.size === 0) return true;
         const materialName = String(material.name || '').trim().toLowerCase();
+        const normalizeMaterialIdentity = (value) => {
+            const normalized = String(value || '').trim().replace(/\\/g, '/').toLowerCase();
+            if (!normalized) return '';
+            const basename = normalized.split('/').pop() || normalized;
+            return basename.endsWith('.mat') ? basename.slice(0, -4) : basename;
+        };
         const materialAssetUUID = String(material.userData && material.userData.assetUUID ? material.userData.assetUUID : '')
             .trim()
             .toLowerCase();
         const materialUUID = String(material.uuid || '').trim().toLowerCase();
+        const materialIdentitySet = new Set([
+            materialName,
+            normalizeMaterialIdentity(materialName),
+            normalizeMaterialIdentity(material.userData && material.userData._EDGEAssetName),
+            normalizeMaterialIdentity(material.userData && material.userData._EDGEAssetPath),
+            normalizeMaterialIdentity(material.userData && material.userData._EDGEAssetAbsolutePath),
+            normalizeMaterialIdentity(material.userData && material.userData._EDGERuntimeSourcePath)
+        ].filter(Boolean));
         const matchesMaterialFilter = Array.from(materialNameSet).some((selector) => {
             const normalizedSelector = String(selector || '').trim().toLowerCase();
             const uuidMatch = normalizedSelector.match(/(?:^uuid:|\[uuid:)([a-f0-9-]+)\]?\s*$/i);
@@ -5994,7 +6008,9 @@ export class Engine {
                 const selectedUUID = String(uuidMatch[1] || '').toLowerCase();
                 return selectedUUID === materialAssetUUID || selectedUUID === materialUUID;
             }
-            return !!materialName && normalizedSelector === materialName;
+            const selectorIdentity = normalizeMaterialIdentity(normalizedSelector);
+            return materialIdentitySet.has(normalizedSelector)
+                || (!!selectorIdentity && materialIdentitySet.has(selectorIdentity));
         });
         return invertMaterialFilter ? !matchesMaterialFilter : matchesMaterialFilter;
     }
@@ -16366,6 +16382,13 @@ export class Engine {
 
                 const material = loader.parse(json);
                 material.name = json.name || 'CustomMaterial';
+                material.userData = material.userData || {};
+                Object.defineProperty(material.userData, '_EDGEAssetName', {
+                    value: (normalizeAssetPath(path).split('/').pop() || '').replace(/\.mat$/i, ''),
+                    writable: true,
+                    configurable: true,
+                    enumerable: false
+                });
 
                 // Vertex Colors Support
                 if (json.vertexColors !== undefined) {

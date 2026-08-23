@@ -58,7 +58,16 @@ export const toonLinePostProcessEffect = {
         { key: 'toonLineInvert', label: 'Invert Materials', type: 'checkbox' },
         { key: 'toonLineSuppressFilteredBoundaries', label: 'Suppress Filter Borders', type: 'checkbox' },
         { key: 'toonLineRespectOcclusion', label: 'Respect Occlusion', type: 'checkbox' },
-        { key: 'toonLineMaterialNames', label: 'Material Names', type: 'textarea', rows: 2, placeholder: 'BodyMat, WeaponMat', eyedrop: 'material' }
+        {
+            key: 'toonLineMaterialNames',
+            label: 'Material Names',
+            type: 'textarea',
+            rows: 2,
+            placeholder: 'BodyMat, WeaponMat',
+            help: 'Type material names directly; UUID is optional.',
+            eyedrop: 'material',
+            picker: 'material'
+        }
     ],
     normalizeConfig(source = {}, helpers = {}) {
         const normalizeNameList = typeof helpers.normalizeNameList === 'function'

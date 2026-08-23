@@ -182,15 +182,25 @@ export function createSceneInspectorController(options = {}) {
                     const rows = Number(field.rows) > 0 ? Number(field.rows) : 2;
                     const placeholder = field.placeholder ? ` placeholder="${escapeInspectorHtml(field.placeholder)}"` : '';
                     const textArea = `<textarea class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" rows="${rows}" style="${inputStyle} resize:vertical; min-height:44px;"${placeholder}>${escapeInspectorHtml(rawValue || '')}</textarea>`;
-                    if (String(field.eyedrop || '').toLowerCase() === 'material') {
+                    const help = field.help
+                        ? `<div style="font-size:9px; color:var(--editor-text-muted); margin-top:3px; line-height:1.25;">${escapeInspectorHtml(field.help)}</div>`
+                        : '';
+                    const hasMaterialEyedrop = String(field.eyedrop || '').toLowerCase() === 'material';
+                    const hasMaterialPicker = String(field.picker || '').toLowerCase() === 'material';
+                    if (hasMaterialEyedrop || hasMaterialPicker) {
                         return `<div style="display:flex; gap:6px; align-items:flex-start;">
-                            <div style="flex:1; min-width:0;">${textArea}</div>
-                            <button type="button" class="gc-btn-small scene-pp-eyedrop" data-pp-index="${index}" data-pp-field="${fieldKey}" data-pp-eyedrop="material" title="Pick material from viewport" style="width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center;">
-                                <span style="width:14px; height:14px; display:block; background:var(--editor-text); -webkit-mask-image:url('engine/editor/ui/icons/eyedropper.svg'); mask-image:url('engine/editor/ui/icons/eyedropper.svg'); -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; -webkit-mask-position:center; mask-position:center; -webkit-mask-size:contain; mask-size:contain;"></span>
-                            </button>
+                            <div style="flex:1; min-width:0;">${textArea}${help}</div>
+                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                ${hasMaterialEyedrop ? `<button type="button" class="gc-btn-small scene-pp-eyedrop" data-pp-index="${index}" data-pp-field="${fieldKey}" data-pp-eyedrop="material" title="Pick material name from viewport" style="width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center;">
+                                    <span style="width:14px; height:14px; display:block; background:var(--editor-text); -webkit-mask-image:url('engine/editor/ui/icons/eyedropper.svg'); mask-image:url('engine/editor/ui/icons/eyedropper.svg'); -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; -webkit-mask-position:center; mask-position:center; -webkit-mask-size:contain; mask-size:contain;"></span>
+                                </button>` : ''}
+                                ${hasMaterialPicker ? `<button type="button" class="gc-btn-small scene-pp-browse" data-pp-index="${index}" data-pp-field="${fieldKey}" data-pp-picker="material" title="Select material asset" style="width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center;">
+                                    <span style="width:14px; height:14px; display:block; background:var(--editor-text); -webkit-mask-image:url('engine/editor/ui/icons/assetbrowser.svg'); mask-image:url('engine/editor/ui/icons/assetbrowser.svg'); -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; -webkit-mask-position:center; mask-position:center; -webkit-mask-size:contain; mask-size:contain;"></span>
+                                </button>` : ''}
+                            </div>
                         </div>`;
                     }
-                    return textArea;
+                    return `${textArea}${help}`;
                 }
                 if (type === 'checkbox' || type === 'boolean') {
                     return `<input type="checkbox" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" ${rawValue ? 'checked' : ''}>`;
@@ -677,6 +687,44 @@ export function createSceneInspectorController(options = {}) {
             };
         });
 
+        const appendPostProcessMaterialSelector = (index, field, materialSelector) => {
+            const selector = String(materialSelector || '').trim();
+            if (!selector) return;
+            const stack = getScenePostProcessStack();
+            if (index < 0 || index >= stack.length) return;
+            const entry = { ...stack[index] };
+            const raw = String(entry[field] || '').trim();
+            const names = raw
+                ? raw.split(/[\n,;]+/).map((name) => name.trim()).filter(Boolean)
+                : [];
+            if (!names.some((name) => String(name).toLowerCase() === selector.toLowerCase())) {
+                names.push(selector);
+            }
+            entry[field] = names.join(', ');
+            stack[index] = entry;
+            applyScenePostProcessStack(stack, true);
+        };
+
+        const resolveMaterialSelectorFromAsset = async (pickedPath) => {
+            const normalizedPath = normalizePath(pickedPath).trim();
+            const basename = normalizedPath.split('/').pop() || normalizedPath;
+            const fallbackName = basename.replace(/\.mat$/i, '') || 'Material';
+            try {
+                const fetchImpl = typeof windowRef.fetch === 'function'
+                    ? windowRef.fetch.bind(windowRef)
+                    : globalThis.fetch;
+                if (typeof fetchImpl !== 'function') return fallbackName;
+                const response = await fetchImpl(`/fs/read?path=${encodeURIComponent(normalizedPath)}`);
+                if (!response.ok) return fallbackName;
+                const json = await response.json();
+                const name = String(json && json.name ? json.name : fallbackName).trim() || fallbackName;
+                const uuid = String(json && json.uuid ? json.uuid : '').trim();
+                return uuid ? `${name} [uuid:${uuid}]` : name;
+            } catch (_error) {
+                return fallbackName;
+            }
+        };
+
         const postProcessBrowseButtons = document.querySelectorAll('.scene-pp-browse');
         postProcessBrowseButtons.forEach((button) => {
             button.onclick = () => {
@@ -687,6 +735,21 @@ export function createSceneInspectorController(options = {}) {
 
                 const stack = getScenePostProcessStack();
                 if (index < 0 || index >= stack.length) return;
+
+                if (pickerKind === 'material') {
+                    const projectRoot = normalizePath(getProjectRoot()).replace(/\/+$/, '');
+                    const materialsRoot = projectRoot ? `${projectRoot}/materials` : 'C:/';
+                    showPicker('Select Material (.mat)', materialsRoot, async (pickedPath) => {
+                        if (!pickedPath) return;
+                        const selector = await resolveMaterialSelectorFromAsset(pickedPath);
+                        appendPostProcessMaterialSelector(index, field, selector);
+                    }, ['.mat'], projectRoot ? {
+                        rootPath: materialsRoot,
+                        rootLabel: 'Materials',
+                        confirmLabel: 'Select Material'
+                    } : null);
+                    return;
+                }
 
                 const currentPath = String(stack[index][field] || '').trim();
                 let startPath = getProjectRoot() || 'C:/';
@@ -748,9 +811,7 @@ export function createSceneInspectorController(options = {}) {
             }
             if (!material) return '';
             const name = String(material.name || 'Material').trim() || 'Material';
-            const assetUUID = String(material.userData && material.userData.assetUUID ? material.userData.assetUUID : '').trim();
-            const stableUUID = assetUUID || String(material.uuid || '').trim();
-            return stableUUID ? `${name} [uuid:${stableUUID}]` : name;
+            return name;
         };
 
         const pickMaterialNameFromViewport = (onPicked) => {
@@ -823,19 +884,7 @@ export function createSceneInspectorController(options = {}) {
                 if (Number.isNaN(index) || !field) return;
 
                 pickMaterialNameFromViewport((materialSelector) => {
-                    const stack = getScenePostProcessStack();
-                    if (index < 0 || index >= stack.length) return;
-                    const entry = { ...stack[index] };
-                    const raw = String(entry[field] || '').trim();
-                    const names = raw
-                        ? raw.split(/[\n,;]+/).map((name) => name.trim()).filter(Boolean)
-                        : [];
-                    if (!names.some((name) => String(name).toLowerCase() === materialSelector.toLowerCase())) {
-                        names.push(materialSelector);
-                    }
-                    entry[field] = names.join(', ');
-                    stack[index] = entry;
-                    applyScenePostProcessStack(stack, true);
+                    appendPostProcessMaterialSelector(index, field, materialSelector);
                 });
             };
         });

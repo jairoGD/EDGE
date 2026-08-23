@@ -133,7 +133,7 @@ test('Toon Line filters individual material slots on shared geometry', async () 
     assert.equal(weaponMaterial.visible, true);
 });
 
-test('Toon Line material picker UUID distinguishes duplicate material names', async () => {
+test('Post-process material selectors distinguish duplicate names by UUID', async () => {
     const { Engine } = await loadEngineForToonLineTest();
     const engine = Object.create(Engine.prototype);
     const selectedMaterial = {
@@ -160,7 +160,34 @@ test('Toon Line material picker UUID distinguishes duplicate material names', as
         'utf8'
     );
     assert.match(inspectorSource, /resolveMaterialSelectorFromHit/);
-    assert.match(inspectorSource, /\[uuid:\$\{stableUUID\}\]/);
+    assert.match(inspectorSource, /return name;/);
+    assert.match(inspectorSource, /resolveMaterialSelectorFromAsset/);
+    assert.match(inspectorSource, /\[uuid:\$\{uuid\}\]/);
+    assert.match(inspectorSource, /data-pp-picker="material"/);
+    assert.match(inspectorSource, /Select Material \(\.mat\)/);
+});
+
+test('Post-process material filters accept plain names and material asset filenames', async () => {
+    const { Engine } = await loadEngineForToonLineTest();
+    const engine = Object.create(Engine.prototype);
+    const material = {
+        name: 'heroinSkin',
+        uuid: 'runtime-material',
+        userData: {
+            assetUUID: '11111111-1111-4111-8111-111111111111',
+            _EDGEAssetName: 'heroinSkin'
+        }
+    };
+
+    const plainNameFilter = new Set(engine._normalizePostProcessMaterialFilterNames(['heroinSkin']));
+    assert.equal(engine._postProcessMaterialIncludedByFilter(material, plainNameFilter), true);
+
+    const caseInsensitiveFilter = new Set(engine._normalizePostProcessMaterialFilterNames(['HEROINSKIN']));
+    assert.equal(engine._postProcessMaterialIncludedByFilter(material, caseInsensitiveFilter), true);
+
+    material.name = 'CustomMaterial';
+    const assetFilenameFilter = new Set(engine._normalizePostProcessMaterialFilterNames(['heroinSkin.mat']));
+    assert.equal(engine._postProcessMaterialIncludedByFilter(material, assetFilenameFilter), true);
 });
 
 test('Toon Line exposes configurable lightweight capture paths', async () => {

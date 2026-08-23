@@ -101,7 +101,7 @@ Key notes for users:
 
 - Keep stack small while building gameplay.
 - Add expensive effects later, after mechanics are stable.
-- `Toon Line`, `Mosaic`, and `Outline` can be selective by names. `Mosaic` can target material names or materials picked directly from the viewport, which is useful for pixelated censorship on only part of a model.
+- `Toon Line`, `Mosaic`, and `Outline` can be selective by names. For `Mosaic`, type a material name directly, use the viewport eyedropper, or choose a `.mat` asset with the asset button. UUIDs are optional and only needed to distinguish materials that share the same name.
 
 ## Recommended Workflow
 

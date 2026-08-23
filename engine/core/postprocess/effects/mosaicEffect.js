@@ -34,7 +34,16 @@ export const mosaicPostProcessEffect = {
         { key: 'mosaicBufferScale', label: 'Mask Buffer Scale', type: 'number', min: 0.25, max: 1, step: 0.05, decimals: 2 },
         { key: 'mosaicInvert', label: 'Invert Materials', type: 'checkbox' },
         { key: 'mosaicRespectOcclusion', label: 'Respect Occlusion', type: 'checkbox' },
-        { key: 'mosaicMaterialNames', label: 'Material Names', type: 'textarea', rows: 2, placeholder: 'BodyMat, WeaponMat', eyedrop: 'material' }
+        {
+            key: 'mosaicMaterialNames',
+            label: 'Material Names',
+            type: 'textarea',
+            rows: 2,
+            placeholder: 'BodyMat, WeaponMat',
+            help: 'Type material names directly; UUID is optional.',
+            eyedrop: 'material',
+            picker: 'material'
+        }
     ],
     normalizeConfig(source = {}, helpers = {}) {
         const normalizeNameList = typeof helpers.normalizeNameList === 'function'

@@ -43,6 +43,11 @@ test('Mosaic normalizes pixelization, opacity, and material selectors', async ()
     assert.equal(normalized.mosaicMaterialNames, 'BodyMat, WeaponMat');
     assert.equal(normalized.mosaicInvert, true);
     assert.equal(normalized.mosaicRespectOcclusion, true);
+
+    const materialField = mosaicPostProcessEffect.fields.find((field) => field.key === 'mosaicMaterialNames');
+    assert.equal(materialField.eyedrop, 'material');
+    assert.equal(materialField.picker, 'material');
+    assert.match(materialField.help, /UUID is optional/);
 });
 
 test('Mosaic only captures masks when a material filter is active', async () => {
