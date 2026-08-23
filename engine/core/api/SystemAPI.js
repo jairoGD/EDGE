@@ -169,6 +169,43 @@ export class SystemAPI {
         return this.setScene(currentPath, options);
     }
 
+    setPostProcessFilterEnabled(index, enabled) {
+        const engine = this.engine;
+        if (
+            !engine
+            || typeof engine.getScenePostProcessStack !== 'function'
+            || typeof engine.setScenePostProcessStack !== 'function'
+            || !Number.isInteger(index)
+            || index < 0
+        ) {
+            return false;
+        }
+
+        const stack = engine.getScenePostProcessStack();
+        if (!Array.isArray(stack) || index >= stack.length || !stack[index] || typeof stack[index] !== 'object') {
+            return false;
+        }
+
+        const nextEnabled = Boolean(enabled);
+        const currentEnabled = stack[index].enabled !== false;
+        if (currentEnabled === nextEnabled) return true;
+
+        stack[index] = {
+            ...stack[index],
+            enabled: nextEnabled
+        };
+        engine.setScenePostProcessStack(stack);
+        return true;
+    }
+
+    enablePostProcessFilter(index) {
+        return this.setPostProcessFilterEnabled(index, true);
+    }
+
+    disablePostProcessFilter(index) {
+        return this.setPostProcessFilterEnabled(index, false);
+    }
+
     setTimeScale(scale) {
         const engine = this.engine;
         const rawScale = Number(scale);

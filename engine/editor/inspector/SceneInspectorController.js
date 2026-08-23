@@ -221,6 +221,7 @@ export function createSceneInspectorController(options = {}) {
             ? postProcessStack.map((entry, index) => `
                 <div style="border:1px solid var(--editor-border); border-radius:6px; background:color-mix(in srgb, var(--editor-surface-2) 84%, transparent); padding:8px; margin-bottom:8px;" data-pp-index="${index}">
                     <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">
+                        <span title="Scripting API filter index" aria-label="Post-process filter index ${index}" style="flex:0 0 auto; min-width:24px; padding:3px 4px; border:1px solid var(--editor-border-strong); border-radius:3px; background:var(--editor-surface-1); color:var(--editor-accent); font-size:10px; font-weight:bold; text-align:center;">#${index}</span>
                         <select class="scene-pp-field" data-pp-index="${index}" data-pp-field="effect" style="flex:1; min-width:0; padding:4px 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 11px; cursor:pointer;">
                             ${postProcessEffectOptions.map((opt) => `<option value="${opt.value}" ${String(entry.effect || '').toLowerCase() === opt.value ? 'selected' : ''}>${opt.label}</option>`).join('')}
                         </select>
@@ -245,7 +246,7 @@ export function createSceneInspectorController(options = {}) {
                 <div id="scene-pp-list">
                     ${postProcessRows}
                 </div>
-                <div style="font-size:10px; color:var(--editor-text-muted); margin-top:6px;">Filters are applied in list order (top to bottom).</div>
+                <div style="font-size:10px; color:var(--editor-text-muted); margin-top:6px;">Filters are applied in list order (top to bottom). The # number is the scripting API index.</div>
             </div>
         `;
 

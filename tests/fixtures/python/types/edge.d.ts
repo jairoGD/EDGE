@@ -986,6 +986,15 @@ interface EdgeSystemAPI {
   /** Reloads the current scene. */
   reloadScene(options?: { activateInitialCamera?: boolean }): Promise<EdgeSceneLoadResult>;
 
+  /** Sets a zero-based post-process filter index enabled or disabled. Returns false when the index does not exist. */
+  setPostProcessFilterEnabled(index: number, enabled: boolean): boolean;
+
+  /** Enables a zero-based post-process filter index. Returns false when the index does not exist. */
+  enablePostProcessFilter(index: number): boolean;
+
+  /** Disables a zero-based post-process filter index. Returns false when the index does not exist. */
+  disablePostProcessFilter(index: number): boolean;
+
   /** Sets global time scale. */
   setTimeScale(scale: number): boolean;
 

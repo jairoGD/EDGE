@@ -19,6 +19,9 @@ Main namespace:
 - `logic.System.getCurrentScenePath()`
 - `logic.System.setScene(...)`
 - `logic.System.reloadScene(...)`
+- `logic.System.setPostProcessFilterEnabled(...)`
+- `logic.System.enablePostProcessFilter(...)`
+- `logic.System.disablePostProcessFilter(...)`
 - `logic.System.setTimeScale(...)`
 - `logic.System.getTimeScale()`
 - `logic.System.getDeltaTime()`
@@ -92,6 +95,31 @@ Return:
 
 - Promise from `setScene(...)`.
 - Throws error when current scene path cannot be resolved.
+
+### Post-process filter control
+
+Post-process filters use the zero-based `#` index shown beside each filter in the Scene Inspector. The first filter is `#0`, the second is `#1`, and so on.
+
+- `logic.System.enablePostProcessFilter(index)` enables a filter.
+- `logic.System.disablePostProcessFilter(index)` disables a filter.
+- `logic.System.setPostProcessFilterEnabled(index, enabled)` sets either state from a boolean.
+
+All three methods return `true` when the filter exists. If the index is invalid or no filter was created at that position, they safely do nothing and return `false`. Removing a filter shifts the indexes of every filter below it.
+
+```js
+// Enable the first filter and disable the second.
+logic.System.enablePostProcessFilter(0);
+logic.System.disablePostProcessFilter(1);
+
+// Equivalent dynamic form.
+logic.System.setPostProcessFilterEnabled(1, shouldUseMosaic);
+```
+
+```python
+# Python uses the same indexes shown in the Inspector.
+logic.System.enablePostProcessFilter(0)
+logic.System.disablePostProcessFilter(1)
+```
 
 ## 3. Time Scale and Delta Time
 
