@@ -44,6 +44,7 @@ import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShad
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
 import { SOLID_COLOR_POST_SHADER } from './postprocess/shaders/SolidColorPostShader.js';
 import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=8';
+import { MOSAIC_POST_SHADER } from './postprocess/shaders/MosaicPostShader.js?v=1';
 import {
     createDefaultPostProcessConfig,
     getPostProcessEffectCatalog,
@@ -51,7 +52,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=7';
+} from './postprocess/PostProcessRegistry.js?v=8';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -459,6 +460,7 @@ export class Engine {
         this.layerSceneColorTarget = null;
         this.postProcessOutlinePass = null;
         this.postProcessToonLinePass = null;
+        this.postProcessMosaicPass = null;
         this.postProcessMonochromePass = null;
         this.postProcessSolidColorPass = null;
         this.postProcessInvertPass = null;
@@ -7375,7 +7377,8 @@ export class Engine {
                 monochrome: MONOCHROME_POST_SHADER,
                 invertColor: INVERT_POST_SHADER,
                 solidColor: SOLID_COLOR_POST_SHADER,
-                toonLine: TOON_LINE_POST_SHADER
+                toonLine: TOON_LINE_POST_SHADER,
+                mosaic: MOSAIC_POST_SHADER
             }
         };
 
@@ -7401,7 +7404,8 @@ export class Engine {
                 monochrome: MONOCHROME_POST_SHADER,
                 invertColor: INVERT_POST_SHADER,
                 solidColor: SOLID_COLOR_POST_SHADER,
-                toonLine: TOON_LINE_POST_SHADER
+                toonLine: TOON_LINE_POST_SHADER,
+                mosaic: MOSAIC_POST_SHADER
             }
         };
 

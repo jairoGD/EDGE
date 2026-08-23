@@ -3,6 +3,7 @@ import { vignettePostProcessEffect } from './effects/vignetteEffect.js';
 import { bloomPostProcessEffect } from './effects/bloomEffect.js';
 import { outlinePostProcessEffect } from './effects/outlineEffect.js';
 import { toonLinePostProcessEffect } from './effects/toonLineEffect.js?v=7';
+import { mosaicPostProcessEffect } from './effects/mosaicEffect.js?v=1';
 import { monochromePostProcessEffect } from './effects/monochromeEffect.js';
 import { solidColorPostProcessEffect } from './effects/solidColorEffect.js';
 import { invertColorPostProcessEffect } from './effects/invertColorEffect.js';
@@ -13,6 +14,7 @@ const EFFECTS = [
     bloomPostProcessEffect,
     outlinePostProcessEffect,
     toonLinePostProcessEffect,
+    mosaicPostProcessEffect,
     monochromePostProcessEffect,
     solidColorPostProcessEffect,
     invertColorPostProcessEffect

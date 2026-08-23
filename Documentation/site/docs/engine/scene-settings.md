@@ -92,6 +92,7 @@ Current built-in effects:
 - `Bloom`
 - `Outline`
 - `Toon Line`
+- `Mosaic`
 - `Monochrome`
 - `Solid Color`
 - `Invert Color`
@@ -100,7 +101,7 @@ Key notes for users:
 
 - Keep stack small while building gameplay.
 - Add expensive effects later, after mechanics are stable.
-- `Toon Line` and `Outline` can be selective by names, useful for stylized highlights.
+- `Toon Line`, `Mosaic`, and `Outline` can be selective by names. `Mosaic` can target material names or materials picked directly from the viewport, which is useful for pixelated censorship on only part of a model.
 
 ## Recommended Workflow
 
