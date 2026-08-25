@@ -40,7 +40,7 @@ import { createInspectorRefreshController } from '../inspector/InspectorRefreshC
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=2';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
-import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=32';
+import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=33';
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
 import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=2';
 import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=28';

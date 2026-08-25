@@ -231,7 +231,6 @@ function clearLegacyTextureLayerUserData(userData) {
         '_hasVertexPaintLayerSource',
         '_baseVertexColors',
         '_baseRenderState',
-        '_basePolygonOffsetState',
         '_layerCount',
         '_layerVersion',
         '_layerSignature',
@@ -15962,6 +15961,27 @@ export class Engine {
         return Number.isFinite(value) ? value : 0;
     }
 
+    _migrateLegacyMaterialRenderPriorityState(serializedMaterial, material) {
+        if (!serializedMaterial || !material) return false;
+        const hasRenderPriority = (
+            Object.prototype.hasOwnProperty.call(serializedMaterial, 'renderPriority')
+            || Object.prototype.hasOwnProperty.call(serializedMaterial, 'zOffset')
+            || Object.prototype.hasOwnProperty.call(serializedMaterial.userData || {}, 'renderPriority')
+        );
+        const stateVersion = Number(serializedMaterial.renderPriorityStateVersion);
+        if (!hasRenderPriority || (Number.isFinite(stateVersion) && stateVersion >= 2)) return false;
+
+        // Older saves serialized the temporary bias produced by Render Priority as
+        // the material's base polygon offset. Reset it before the runtime captures
+        // the base state, otherwise setting Render Priority back to zero keeps the bias.
+        material.polygonOffset = false;
+        material.polygonOffsetFactor = 0;
+        material.polygonOffsetUnits = 0;
+        material.userData = material.userData || {};
+        delete material.userData._basePolygonOffsetState;
+        return true;
+    }
+
     applyMaterialRenderPriority(material) {
         if (!material) return;
         material.userData = material.userData || {};
@@ -16414,6 +16434,7 @@ export class Engine {
                 const material = loader.parse(json);
                 material.name = json.name || 'CustomMaterial';
                 material.userData = material.userData || {};
+                const migratedRenderPriorityState = this._migrateLegacyMaterialRenderPriorityState(json, material);
                 Object.defineProperty(material.userData, '_EDGEAssetName', {
                     value: (normalizeAssetPath(path).split('/').pop() || '').replace(/\.mat$/i, ''),
                     writable: true,
@@ -16507,7 +16528,7 @@ export class Engine {
                 // Global Management
                 this.managedMaterials.add(material);
                 material.needsUpdate = true;
-                material._unsaved = false;
+                material._unsaved = migratedRenderPriorityState;
 
                 // Cache it
                 this.materialCache.set(absolutePath, material);

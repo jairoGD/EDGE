@@ -582,6 +582,39 @@ test('Engine scene color capture materials stay disabled after legacy layer clea
     assert.equal(rebuildCalls.length, 0);
 });
 
+test('Engine migrates legacy render-priority bias and restores normal depth at zero', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    const material = {
+        userData: { renderPriority: 5 },
+        polygonOffset: true,
+        polygonOffsetFactor: 0,
+        polygonOffsetUnits: -400000,
+        needsUpdate: false
+    };
+
+    assert.equal(engine._migrateLegacyMaterialRenderPriorityState({ renderPriority: 5 }, material), true);
+    assert.equal(material.polygonOffset, false);
+    assert.equal(material.polygonOffsetFactor, 0);
+    assert.equal(material.polygonOffsetUnits, 0);
+
+    engine.ensureMaterialLightingOverride = () => {};
+    engine._applyManagedMaterialRuntimeState(material, { skipShaderGraph: true });
+    assert.equal(material.polygonOffset, true);
+    assert.equal(material.polygonOffsetUnits, -20);
+
+    // Rebuilding the runtime shader must keep the original base instead of
+    // capturing and accumulating the already-applied priority bias.
+    engine._applyManagedMaterialRuntimeState(material, { skipShaderGraph: true });
+    assert.equal(material.polygonOffsetUnits, -20);
+
+    material.userData.renderPriority = 0;
+    engine.applyMaterialRenderPriority(material);
+    assert.equal(material.polygonOffset, false);
+    assert.equal(material.polygonOffsetFactor, 0);
+    assert.equal(material.polygonOffsetUnits, 0);
+});
+
 test('Engine applies a runtime material only to the selected mesh and deduplicates update calls', async () => {
     const { Engine } = await loadEngineForManagedTextureTest();
     const engine = Object.create(Engine.prototype);

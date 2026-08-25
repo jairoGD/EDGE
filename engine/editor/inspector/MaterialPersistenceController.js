@@ -271,6 +271,30 @@ export function createMaterialPersistenceController(options = {}) {
         }
         json.renderPriority = Number(material.userData && material.userData.renderPriority);
         if (!Number.isFinite(json.renderPriority)) json.renderPriority = 0;
+        json.renderPriorityStateVersion = 2;
+
+        // Render Priority temporarily changes polygon offset at runtime. Persist the
+        // captured base values instead of baking that temporary bias into the asset.
+        const storedPolygonOffsetBase = material.userData && material.userData._basePolygonOffsetState;
+        const polygonOffsetBase = storedPolygonOffsetBase || {
+            polygonOffset: material.polygonOffset,
+            polygonOffsetFactor: material.polygonOffsetFactor,
+            polygonOffsetUnits: material.polygonOffsetUnits
+        };
+        const basePolygonOffsetFactor = Number(polygonOffsetBase.polygonOffsetFactor);
+        const basePolygonOffsetUnits = Number(polygonOffsetBase.polygonOffsetUnits);
+        if (polygonOffsetBase.polygonOffset === true) json.polygonOffset = true;
+        else delete json.polygonOffset;
+        if (Number.isFinite(basePolygonOffsetFactor) && basePolygonOffsetFactor !== 0) {
+            json.polygonOffsetFactor = basePolygonOffsetFactor;
+        } else {
+            delete json.polygonOffsetFactor;
+        }
+        if (Number.isFinite(basePolygonOffsetUnits) && basePolygonOffsetUnits !== 0) {
+            json.polygonOffsetUnits = basePolygonOffsetUnits;
+        } else {
+            delete json.polygonOffsetUnits;
+        }
 
         try {
             const serializedContent = shouldMinifyJsonAsset(absPath)

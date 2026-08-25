@@ -7559,6 +7559,86 @@ test('Material save serializes detached clone without mutating live runtime stat
     assert.doesNotMatch(savedContent, /_shaderGraphGpuBackend/);
 });
 
+test('Material save excludes the temporary render-priority polygon offset', async () => {
+    const controllerUrl = `${pathToFileURL(path.resolve(REPO_ROOT, 'engine/editor/inspector/MaterialPersistenceController.js')).href}?test=${Date.now()}`;
+    const { createMaterialPersistenceController } = await import(controllerUrl);
+    const material = {
+        type: 'MeshStandardMaterial',
+        userData: {
+            renderPriority: 0,
+            _basePolygonOffsetState: {
+                polygonOffset: false,
+                polygonOffsetFactor: 0,
+                polygonOffsetUnits: 0
+            }
+        },
+        polygonOffset: true,
+        polygonOffsetFactor: 0,
+        polygonOffsetUnits: -400000,
+        roughness: 1,
+        metalness: 0,
+        vertexColors: false,
+        side: 0,
+        clone() {
+            return {
+                type: this.type,
+                userData: JSON.parse(JSON.stringify(this.userData)),
+                polygonOffset: this.polygonOffset,
+                polygonOffsetFactor: this.polygonOffsetFactor,
+                polygonOffsetUnits: this.polygonOffsetUnits,
+                map: null,
+                normalMap: null,
+                roughnessMap: null,
+                metalnessMap: null,
+                emissiveMap: null,
+                aoMap: null,
+                alphaMap: null,
+                lightMap: null,
+                bumpMap: null,
+                toJSON() {
+                    return {
+                        userData: JSON.parse(JSON.stringify(this.userData || {})),
+                        polygonOffset: this.polygonOffset,
+                        polygonOffsetFactor: this.polygonOffsetFactor,
+                        polygonOffsetUnits: this.polygonOffsetUnits
+                    };
+                }
+            };
+        }
+    };
+    const engine = {
+        materialCache: new Map(),
+        absolutizePath(pathValue) {
+            return `abs/${String(pathValue || '').replace(/\\/g, '/')}`;
+        }
+    };
+    engine.materialCache.set('abs/materials/test.mat', material);
+    let savedJson = null;
+    const windowRef = {
+        engineRef: engine,
+        THREE: {},
+        fetch: async (_url, options) => {
+            savedJson = JSON.parse(JSON.parse(options.body).content);
+            return { ok: true, status: 200 };
+        }
+    };
+
+    const controller = createMaterialPersistenceController({ windowRef });
+    await controller.saveMaterial('materials/test.mat', material, true, {
+        skipShaderGraphApply: true,
+        skipPreviewRefresh: true,
+        suppressAssetHotReload: true
+    });
+
+    assert.equal(savedJson.renderPriority, 0);
+    assert.equal(savedJson.renderPriorityStateVersion, 2);
+    assert.equal(savedJson.polygonOffset, undefined);
+    assert.equal(savedJson.polygonOffsetFactor, undefined);
+    assert.equal(savedJson.polygonOffsetUnits, undefined);
+    assert.equal(material.polygonOffset, true, 'saving must not mutate the live material');
+    assert.equal(material.polygonOffsetUnits, -400000, 'saving must not mutate the live material');
+});
+
 test('Material save preserves shader graph repeat wrapping for GPU image samplers', async () => {
     const controllerUrl = `${pathToFileURL(path.resolve(REPO_ROOT, 'engine/editor/inspector/MaterialPersistenceController.js')).href}?test=${Date.now()}`;
     const { createMaterialPersistenceController } = await import(controllerUrl);
