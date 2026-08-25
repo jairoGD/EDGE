@@ -16,7 +16,7 @@ import { createAssetFileOperationsController } from '../assets/AssetFileOperatio
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=8';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
-import { createOutlinerController } from '../outliner/OutlinerController.js?v=26';
+import { createOutlinerController } from '../outliner/OutlinerController.js?v=28';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=9';
 import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=14';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=3';

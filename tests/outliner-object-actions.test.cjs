@@ -58,6 +58,10 @@ test('Outliner Delete Selected executes one command for every selected object', 
     assert.equal(controller.showGameObjectContextMenu({ preventDefault() {} }, first), true);
     const deleteItem = menuItems.find((item) => item.label === 'Delete Selected');
     assert.ok(deleteItem);
+    const savePrefabIndex = menuItems.findIndex((item) => item.label === 'Save Selected as Prefab');
+    const exportGeometryIndex = menuItems.findIndex((item) => item.label === 'Export Selected Geometry (.glb)');
+    assert.ok(savePrefabIndex >= 0);
+    assert.equal(exportGeometryIndex, savePrefabIndex + 1);
     deleteItem.action();
     assert.deepEqual(engine.gameObjects, []);
 });

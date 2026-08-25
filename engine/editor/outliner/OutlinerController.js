@@ -11,6 +11,7 @@ import {
     hasGameObjectsInClipboard,
     pasteGameObjectsFromClipboard
 } from '../objects/ObjectClipboard.js?v=1';
+import { exportGameObjectGeometry } from '../objects/GeometryExportController.js?v=2';
 
 export function createOutlinerController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -293,6 +294,39 @@ export function createOutlinerController(options = {}) {
                 }
             );
         }
+
+        menuItems.push({
+            label: targetCount > 1 ? 'Export Selected Geometry (.glb)' : 'Export Geometry (.glb)',
+            action: async () => {
+                try {
+                    const result = await exportGameObjectGeometry({
+                        windowRef,
+                        THREE: windowRef.THREE,
+                        objects: targets
+                    });
+                    if (!result.exported && result.reason === 'NO_GEOMETRY') {
+                        if (typeof windowRef.showToast === 'function') {
+                            windowRef.showToast('No exportable geometry found in the selected objects.', 'warning');
+                        }
+                        return;
+                    }
+                    if (!result.exported && result.reason === 'PICKER_UNAVAILABLE') {
+                        if (typeof windowRef.showToast === 'function') {
+                            windowRef.showToast('The engine file explorer is unavailable.', 'error');
+                        }
+                        return;
+                    }
+                    if (result.exported && typeof windowRef.showToast === 'function') {
+                        windowRef.showToast(`Exported ${result.meshCount} mesh${result.meshCount === 1 ? '' : 'es'} to ${result.filePath}.`, 'success');
+                    }
+                } catch (error) {
+                    console.error('Geometry export failed:', error);
+                    if (typeof windowRef.showToast === 'function') {
+                        windowRef.showToast(`Geometry export failed: ${error && error.message ? error.message : error}`, 'error');
+                    }
+                }
+            }
+        });
 
         const prefabTargets = targets.filter((target) => (
             target &&
