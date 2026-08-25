@@ -1,5 +1,5 @@
 import { createEditorStartupInteractionBootstrapController } from './EditorStartupInteractionBootstrapController.js?v=3';
-import { getEditorStartupInteractionBootstrapDependencies } from './EditorStartupInteractionBootstrapDependencies.js?v=47';
+import { getEditorStartupInteractionBootstrapDependencies } from './EditorStartupInteractionBootstrapDependencies.js?v=48';
 
 export function wireEditorRuntimeStartup({
     THREE,

@@ -6,6 +6,11 @@ import {
     OUTLINER_BONE_PHYSICS_FILTER,
     outlinerModelSubtreeMatchesFilters
 } from './OutlinerModelFilter.js?v=2';
+import {
+    copyGameObjectsToClipboard,
+    hasGameObjectsInClipboard,
+    pasteGameObjectsFromClipboard
+} from '../objects/ObjectClipboard.js?v=1';
 
 export function createOutlinerController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -227,16 +232,37 @@ export function createOutlinerController(options = {}) {
         });
 
         menuItems.push({
+            label: targetCount > 1 ? 'Copy Selected (Ctrl+C)' : 'Copy (Ctrl+C)',
+            action: () => {
+                copyGameObjectsToClipboard(windowRef.engineRef, targets.map((target) => target.uuid));
+            }
+        });
+
+        if (hasGameObjectsInClipboard()) {
+            menuItems.push({
+                label: 'Paste (Ctrl+V)',
+                action: () => {
+                    pasteGameObjectsFromClipboard(windowRef.engineRef, windowRef.historyRef);
+                }
+            });
+        }
+
+        menuItems.push({
             label: targetCount > 1 ? 'Duplicate Selected' : 'Duplicate (Ctrl+D)',
             action: () => {
                 if (!windowRef.engineRef || !windowRef.historyRef || !DuplicateObjectCommand) return;
-                if (targetCount > 1 && CompositeCommand) {
-                    const commands = targets.map((target) => new DuplicateObjectCommand(windowRef.engineRef, target.uuid));
+                const commands = targets.map((target) => new DuplicateObjectCommand(windowRef.engineRef, target.uuid));
+                if (commands.length > 1 && CompositeCommand) {
                     windowRef.historyRef.execute(new CompositeCommand('Duplicate Selected Objects', commands));
-                    return;
+                } else {
+                    commands.forEach((command) => windowRef.historyRef.execute(command));
                 }
-                const cmd = new DuplicateObjectCommand(windowRef.engineRef, go.uuid);
-                windowRef.historyRef.execute(cmd);
+                const duplicatedUUIDs = commands
+                    .map((command) => command.newObjectUUID)
+                    .filter(Boolean);
+                if (duplicatedUUIDs.length > 0 && typeof windowRef.applySelectionState === 'function') {
+                    windowRef.applySelectionState(duplicatedUUIDs);
+                }
             }
         });
 
@@ -244,13 +270,15 @@ export function createOutlinerController(options = {}) {
             label: targetCount > 1 ? 'Delete Selected' : 'Delete (Del)',
             action: () => {
                 if (!windowRef.engineRef || !windowRef.historyRef || !DeleteObjectCommand) return;
-                if (targetCount > 1 && CompositeCommand) {
-                    const commands = targets.map((target) => new DeleteObjectCommand(windowRef.engineRef, target.uuid));
+                const commands = targets.map((target) => new DeleteObjectCommand(windowRef.engineRef, target.uuid));
+                if (commands.length > 1 && CompositeCommand) {
                     windowRef.historyRef.execute(new CompositeCommand('Delete Selected Objects', commands));
-                    return;
+                } else {
+                    commands.forEach((command) => windowRef.historyRef.execute(command));
                 }
-                const cmd = new DeleteObjectCommand(windowRef.engineRef, go.uuid);
-                windowRef.historyRef.execute(cmd);
+                if (typeof windowRef.applySelectionState === 'function') {
+                    windowRef.applySelectionState([]);
+                }
             }
         });
 

@@ -4,9 +4,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createEditorModalController } from '../ui/EditorModalController.js?v=2';
 import { createEditorCoreBootstrapController } from './EditorCoreBootstrapController.js?v=3';
 import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=237';
-import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=5';
-import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=154';
-import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=47';
+import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=6';
+import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=155';
+import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=48';
 
 function createStartupProgressReporter(windowRef, documentRef) {
     if (typeof windowRef.__setStartupLoadingProgress === 'function' && typeof windowRef.__finishStartupLoading === 'function') {

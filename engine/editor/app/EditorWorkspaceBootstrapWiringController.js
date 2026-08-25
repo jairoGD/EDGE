@@ -19,6 +19,7 @@
     CreateObjectCommand,
     DeleteObjectCommand,
     DuplicateObjectCommand,
+    CompositeCommand,
     ReparentCommand,
     PropertyChangeCommand
 }) {
@@ -81,6 +82,7 @@
         CreateObjectCommand,
         DeleteObjectCommand,
         DuplicateObjectCommand,
+        CompositeCommand,
         ReparentCommand,
         PropertyChangeCommand
     });

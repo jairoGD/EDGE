@@ -1,5 +1,10 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+import {
+    copyGameObjectsToClipboard,
+    pasteGameObjectsFromClipboard
+} from '../objects/ObjectClipboard.js?v=1';
+
 export function createEditorHotkeysController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -746,6 +751,12 @@ export function createEditorHotkeysController(options = {}) {
     function handleFileClipboard(event) {
         if (!(event.ctrlKey || event.metaKey)) return false;
 
+        const layoutMgr = getLayoutManager();
+        const hoveredType = layoutMgr && layoutMgr.hoveredPanel
+            ? String(layoutMgr.hoveredPanel.type || '').toLowerCase()
+            : '';
+        if (hoveredType && hoveredType !== 'files') return false;
+
         const key = String(event.key || '').toLowerCase();
         const selectedFilePaths = getSelectedFilePaths() || [];
 
@@ -772,6 +783,36 @@ export function createEditorHotkeysController(options = {}) {
         }
 
         return false;
+    }
+
+    function handleObjectClipboard(event) {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+
+        const key = String(event.key || '').toLowerCase();
+        if (key !== 'c' && key !== 'v') return false;
+
+        const layoutMgr = getLayoutManager();
+        const hoveredType = layoutMgr && layoutMgr.hoveredPanel
+            ? String(layoutMgr.hoveredPanel.type || '').toLowerCase()
+            : '';
+        if (hoveredType && hoveredType !== 'viewport' && hoveredType !== 'outliner') return false;
+
+        const engine = getEngine();
+        if (!engine) return false;
+
+        if (key === 'c') {
+            const copiedCount = copyGameObjectsToClipboard(engine, getSelectedObjectUUIDs() || []);
+            if (copiedCount <= 0) return false;
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+        }
+
+        const pastedUUIDs = pasteGameObjectsFromClipboard(engine, getHistory());
+        if (pastedUUIDs.length === 0) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
     }
 
     function handleFileRename(event) {
@@ -916,6 +957,7 @@ export function createEditorHotkeysController(options = {}) {
         if (handleDelete(event)) return;
         if (handleFileRename(event)) return;
         if (handleFileClipboard(event)) return;
+        if (handleObjectClipboard(event)) return;
         if (handleDuplicate(event)) return;
         handleTransformReset(event);
     }
