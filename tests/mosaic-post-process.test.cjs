@@ -43,11 +43,66 @@ test('Mosaic normalizes pixelization, opacity, and material selectors', async ()
     assert.equal(normalized.mosaicMaterialNames, 'BodyMat, WeaponMat');
     assert.equal(normalized.mosaicInvert, true);
     assert.equal(normalized.mosaicRespectOcclusion, true);
+    assert.equal(normalized.mosaicFisheyeSync, true);
+    assert.equal(normalized.mosaicFisheyeResolution, 256);
+    assert.equal(normalized.mosaicFisheyeCaptureInterval, 2);
 
     const materialField = mosaicPostProcessEffect.fields.find((field) => field.key === 'mosaicMaterialNames');
     assert.equal(materialField.eyedrop, 'material');
     assert.equal(materialField.picker, 'material');
     assert.match(materialField.help, /UUID is optional/);
+});
+
+test('Mosaic fisheye sync uses one throttled cubemap visibility mask', async () => {
+    const { mosaicPostProcessEffect } = await loadMosaicEffect();
+    const fisheyeCaptures = [];
+    const perspectiveCaptures = [];
+    const pass = {
+        uniforms: {
+            resolution: { value: { x: 1, y: 1 } },
+            pixelSize: { value: 1 },
+            opacity: { value: 0 },
+            hasMaterialFilter: { value: 0 },
+            tSceneDepth: { value: null },
+            tSelectedDepth: { value: null }
+        }
+    };
+    const engine = {
+        postProcessMosaicPass: pass,
+        _getPostProcessViewportSize: () => ({ width: 1280, height: 720 }),
+        _getActiveFisheyeCameraObject: () => ({ projectionType: 'fisheye' }),
+        _renderPostProcessFisheyeMaterialMask: (options) => {
+            fisheyeCaptures.push(options);
+            return { fisheyeMask: fisheyeCaptures.length };
+        },
+        _renderPostProcessAODepthTexture: (options) => {
+            perspectiveCaptures.push(options);
+            return { perspectiveDepth: perspectiveCaptures.length };
+        }
+    };
+    const config = {
+        mosaicMaterialNameList: ['FaceMat'],
+        mosaicFisheyeSync: true,
+        mosaicFisheyeResolution: 256,
+        mosaicFisheyeCaptureInterval: 2,
+        mosaicBufferScale: 0.5,
+        mosaicRespectOcclusion: true
+    };
+
+    mosaicPostProcessEffect.updatePerFrame(engine, config);
+    assert.equal(fisheyeCaptures.length, 1);
+    assert.equal(perspectiveCaptures.length, 0);
+    assert.equal(fisheyeCaptures[0].captureResolution, 256);
+    assert.equal(fisheyeCaptures[0].respectOcclusion, true);
+    assert.equal(pass.uniforms.tSceneDepth.value, pass.uniforms.tSelectedDepth.value);
+
+    mosaicPostProcessEffect.updatePerFrame(engine, config);
+    assert.equal(fisheyeCaptures.length, 1);
+    mosaicPostProcessEffect.updatePerFrame(engine, config);
+    assert.equal(fisheyeCaptures.length, 2);
+
+    mosaicPostProcessEffect.updatePerFrame(engine, { ...config, mosaicFisheyeSync: false });
+    assert.equal(perspectiveCaptures.length, 2);
 });
 
 test('Mosaic only captures masks when a material filter is active', async () => {
@@ -124,6 +179,10 @@ test('Mosaic shader pixelates sampled color and masks visible selected materials
         path.join(REPO_ROOT, 'engine/core/Engine.js'),
         'utf8'
     );
+    const fisheyeMaskSource = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/core/camera/FisheyeMaterialMaskRenderer.js'),
+        'utf8'
+    );
 
     assert.match(shaderSource, /floor\(vUv \/ cellSize\)/);
     assert.match(shaderSource, /selectedSurfaceCoverage\(vUv\)/);
@@ -132,4 +191,7 @@ test('Mosaic shader pixelates sampled color and masks visible selected materials
     assert.match(shaderSource, /vec4\(mix\(base\.rgb, mosaicColor, mixAmount\), base\.a\)/);
     assert.match(registrySource, /mosaicPostProcessEffect/);
     assert.match(engineSource, /mosaic: MOSAIC_POST_SHADER/);
+    assert.match(fisheyeMaskSource, /new THREE\.CubeCamera/);
+    assert.match(fisheyeMaskSource, /FisheyeMaterialMaskProjection/);
+    assert.match(fisheyeMaskSource, /renderer\.shadowMap\.autoUpdate = false/);
 });

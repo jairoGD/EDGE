@@ -11,7 +11,22 @@ import { allocateAssetDuplicateName } from './AssetDuplicateNaming.js?v=1';
 import {
     createAssetBatchRenamePlans,
     showAssetBatchRenameDialog
-} from './AssetBatchRename.js?v=1';
+} from './AssetBatchRename.js?v=2';
+
+export function remapAssetReferencePath(referencePath, oldPath, newPath) {
+    const reference = String(referencePath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const previous = String(oldPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const next = String(newPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!reference || !previous || !next) return referencePath;
+
+    const referenceLower = reference.toLowerCase();
+    const previousLower = previous.toLowerCase();
+    if (referenceLower === previousLower) return next;
+    if (referenceLower.startsWith(previousLower + '/')) {
+        return next + reference.slice(previous.length);
+    }
+    return referencePath;
+}
 
 export function createAssetFileOperationsController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -145,6 +160,13 @@ export function createAssetFileOperationsController(options = {}) {
 
     function splitNameAndExtension(fileName) {
         const safeName = String(fileName || '');
+        const terrainExtension = '.terrain.model';
+        if (safeName.toLowerCase().endsWith(terrainExtension)) {
+            return {
+                baseName: safeName.slice(0, -terrainExtension.length),
+                extension: safeName.slice(-terrainExtension.length)
+            };
+        }
         const lastDotIndex = safeName.lastIndexOf('.');
         if (lastDotIndex <= 0) {
             return { baseName: safeName, extension: '' };
@@ -201,6 +223,32 @@ export function createAssetFileOperationsController(options = {}) {
         if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
     }
 
+    function syncTerrainAssetRename(oldPath, newPath) {
+        const engine = windowRef.engineRef;
+        if (!engine || !Array.isArray(engine.gameObjects)) return false;
+
+        const oldRelative = normalizePath(
+            typeof windowRef.relativizePath === 'function' ? windowRef.relativizePath(oldPath) : oldPath
+        );
+        const newRelative = normalizePath(
+            typeof windowRef.relativizePath === 'function' ? windowRef.relativizePath(newPath) : newPath
+        );
+        let changed = false;
+
+        engine.gameObjects.forEach((gameObject) => {
+            if (!gameObject || gameObject.type !== 'Terrain' || !gameObject.terrainAssetPath) return;
+            const remappedPath = remapAssetReferencePath(gameObject.terrainAssetPath, oldRelative, newRelative);
+            if (remappedPath === gameObject.terrainAssetPath) return;
+            gameObject.terrainAssetPath = remappedPath;
+            changed = true;
+        });
+
+        if (!changed) return false;
+        if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
+        if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
+        return true;
+    }
+
     async function renameAssetPath(oldPath, newPath) {
         const response = await windowRef.fetch('/api/rename', {
             method: 'POST',
@@ -212,6 +260,7 @@ export function createAssetFileOperationsController(options = {}) {
         }
         const payload = await response.json().catch(() => ({}));
         syncPythonAssetRename(oldPath, newPath, payload);
+        syncTerrainAssetRename(oldPath, newPath);
         return payload;
     }
 
@@ -460,13 +509,10 @@ export function createAssetFileOperationsController(options = {}) {
 
                 if (src === newPath) continue;
 
-                const res = await windowRef.fetch('/api/rename', {
-                    method: 'POST',
-                    body: JSON.stringify({ oldPath: src, newPath })
-                });
-                if (!res.ok) {
-                    const err = await res.text();
-                    console.error('Move failed for ' + src + ': ' + err);
+                try {
+                    await renameAssetPath(src, newPath);
+                } catch (error) {
+                    console.error('Move failed for ' + src + ': ' + (error?.message || error));
                 }
             }
 
@@ -615,10 +661,15 @@ export function createAssetFileOperationsController(options = {}) {
                         body: JSON.stringify({ sourcePath, destinationPath })
                     });
                 } else {
-                    res = await windowRef.fetch('/api/rename', {
-                        method: 'POST',
-                        body: JSON.stringify({ oldPath: sourcePath, newPath: destinationPath })
-                    });
+                    try {
+                        await renameAssetPath(sourcePath, destinationPath);
+                        res = { ok: true };
+                    } catch (error) {
+                        res = {
+                            ok: false,
+                            text: async () => String(error?.message || error)
+                        };
+                    }
                 }
 
                 if (!res.ok) {

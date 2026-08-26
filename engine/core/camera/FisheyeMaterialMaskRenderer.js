@@ -1,0 +1,319 @@
+import * as THREE from 'three';
+
+function normalizeResolution(value) {
+    const parsed = Number(value);
+    const clamped = THREE.MathUtils.clamp(Number.isFinite(parsed) ? parsed : 256, 64, 1024);
+    return 2 ** Math.round(Math.log2(clamped));
+}
+
+function forceMaskOutput(shader, selected) {
+    const maskValue = selected ? '0.0' : '1.0';
+    const output = `gl_FragColor = vec4(vec3(${maskValue}), 1.0);`;
+    if (shader.fragmentShader.includes('#include <dithering_fragment>')) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <dithering_fragment>',
+            `#include <dithering_fragment>\n${output}`
+        );
+        return;
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(/\}\s*$/, `${output}\n}`);
+}
+
+/**
+ * Produces a screen-space material visibility mask matching a fisheye camera.
+ * One lightweight cubemap replaces the two perspective depth captures normally
+ * used by material-filtered post effects.
+ */
+export class FisheyeMaterialMaskRenderer {
+    constructor() {
+        this._captureResolution = 0;
+        this._cubeTarget = null;
+        this._cubeCamera = null;
+        this._screenTarget = null;
+        this._materialCache = new WeakMap();
+        this._materialEntries = new Set();
+        this._captureSerial = 0;
+        this._worldPosition = new THREE.Vector3();
+        this._worldQuaternion = new THREE.Quaternion();
+
+        this._projectionScene = new THREE.Scene();
+        this._projectionCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+        this._projectionMaterial = new THREE.ShaderMaterial({
+            name: 'FisheyeMaterialMaskProjection',
+            depthTest: false,
+            depthWrite: false,
+            toneMapped: false,
+            uniforms: {
+                tCubeMask: { value: null },
+                uAspect: { value: 1 },
+                uFieldOfView: { value: Math.PI },
+                uZoom: { value: 1 },
+                uEdgeFeather: { value: 0.015 }
+            },
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = vec4(position.xy, 0.0, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform samplerCube tCubeMask;
+                uniform float uAspect;
+                uniform float uFieldOfView;
+                uniform float uZoom;
+                uniform float uEdgeFeather;
+                varying vec2 vUv;
+
+                void main() {
+                    vec2 lens = vUv * 2.0 - 1.0;
+                    lens.x *= uAspect;
+                    lens /= max(uZoom, 0.0001);
+                    float radius = length(lens);
+                    if (radius >= 1.0) {
+                        gl_FragColor = vec4(1.0);
+                        return;
+                    }
+
+                    float theta = radius * uFieldOfView * 0.5;
+                    vec2 radial = radius > 0.00001 ? lens / radius : vec2(0.0);
+                    float sinTheta = sin(theta);
+                    vec3 direction = normalize(vec3(
+                        radial.x * sinTheta,
+                        radial.y * sinTheta,
+                        -cos(theta)
+                    ));
+                    float mask = textureCube(tCubeMask, direction).r;
+                    float feather = max(uEdgeFeather, 0.00001);
+                    float lensWeight = 1.0 - smoothstep(1.0 - feather, 1.0, radius);
+                    float projectedMask = mix(1.0, mask, lensWeight);
+                    gl_FragColor = vec4(vec3(projectedMask), 1.0);
+                }
+            `
+        });
+        this._projectionQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._projectionMaterial);
+        this._projectionQuad.frustumCulled = false;
+        this._projectionScene.add(this._projectionQuad);
+    }
+
+    _ensureTargets(captureResolution, width, height, near, far) {
+        const normalizedCaptureResolution = normalizeResolution(captureResolution);
+        if (!this._cubeTarget || this._captureResolution !== normalizedCaptureResolution) {
+            if (this._cubeTarget) this._cubeTarget.dispose();
+            this._cubeTarget = new THREE.WebGLCubeRenderTarget(normalizedCaptureResolution, {
+                generateMipmaps: false,
+                minFilter: THREE.NearestFilter,
+                magFilter: THREE.NearestFilter,
+                depthBuffer: true
+            });
+            this._cubeTarget.texture.name = 'FisheyeMaterialMaskCube';
+            this._cubeCamera = new THREE.CubeCamera(near, far, this._cubeTarget);
+            this._captureResolution = normalizedCaptureResolution;
+        }
+
+        const safeWidth = Math.max(1, Math.floor(Number(width) || 1));
+        const safeHeight = Math.max(1, Math.floor(Number(height) || 1));
+        if (!this._screenTarget) {
+            this._screenTarget = new THREE.WebGLRenderTarget(safeWidth, safeHeight, {
+                minFilter: THREE.NearestFilter,
+                magFilter: THREE.NearestFilter,
+                format: THREE.RGBAFormat,
+                depthBuffer: false,
+                stencilBuffer: false
+            });
+            this._screenTarget.texture.name = 'FisheyeMaterialMask';
+        } else if (this._screenTarget.width !== safeWidth || this._screenTarget.height !== safeHeight) {
+            this._screenTarget.setSize(safeWidth, safeHeight);
+        }
+
+        for (const faceCamera of this._cubeCamera.children) {
+            if (!faceCamera || !faceCamera.isCamera) continue;
+            faceCamera.near = near;
+            faceCamera.far = far;
+            faceCamera.updateProjectionMatrix();
+        }
+    }
+
+    _getMaskMaterial(original, selected, transparentDetail, visible = true) {
+        if (!original || original.visible === false) return null;
+        const alphaTest = Math.max(
+            Number(original.alphaTest) || 0,
+            transparentDetail && original.transparent === true ? 0.5 : 0
+        );
+        const signature = [
+            selected ? 1 : 0,
+            transparentDetail ? 1 : 0,
+            visible ? 1 : 0,
+            original.map && original.map.uuid || '',
+            original.alphaMap && original.alphaMap.uuid || '',
+            original.side,
+            alphaTest,
+            Number(original.opacity) || 0
+        ].join(':');
+        let entry = this._materialCache.get(original);
+        if (entry && entry.signature === signature) {
+            entry.lastUsed = this._captureSerial;
+            return entry.material;
+        }
+        if (entry && entry.material) {
+            entry.material.dispose();
+            this._materialEntries.delete(entry);
+        }
+
+        const material = new THREE.MeshBasicMaterial({
+            color: selected ? 0x000000 : 0xffffff,
+            map: original.map || null,
+            alphaMap: original.alphaMap || null,
+            alphaTest,
+            opacity: Number.isFinite(Number(original.opacity)) ? Number(original.opacity) : 1,
+            side: original.side,
+            fog: false,
+            depthTest: original.depthTest !== false,
+            depthWrite: true,
+            transparent: false,
+            blending: THREE.NoBlending,
+            polygonOffset: original.polygonOffset === true,
+            polygonOffsetFactor: Number(original.polygonOffsetFactor) || 0,
+            polygonOffsetUnits: Number(original.polygonOffsetUnits) || 0
+        });
+        material.clippingPlanes = original.clippingPlanes || null;
+        material.clipIntersection = original.clipIntersection === true;
+        material.name = `FisheyeMask:${original.name || original.uuid}`;
+        material.visible = visible;
+        material.toneMapped = false;
+        material.onBeforeCompile = (shader) => forceMaskOutput(shader, selected);
+        material.customProgramCacheKey = () => `fisheye-mask:${selected ? 1 : 0}:${transparentDetail ? 1 : 0}`;
+        entry = { original, signature, material, lastUsed: this._captureSerial };
+        this._materialCache.set(original, entry);
+        this._materialEntries.add(entry);
+        return material;
+    }
+
+    _pruneUnusedMaterials() {
+        for (const entry of this._materialEntries) {
+            if (!entry || entry.lastUsed === this._captureSerial) continue;
+            if (entry.material) entry.material.dispose();
+            if (entry.original) this._materialCache.delete(entry.original);
+            this._materialEntries.delete(entry);
+        }
+    }
+
+    render(renderer, scene, camera, cameraObject, options = {}) {
+        if (!renderer || !scene || !camera || !cameraObject) return null;
+        const width = Math.max(1, Math.floor(Number(options.width) || 1));
+        const height = Math.max(1, Math.floor(Number(options.height) || 1));
+        const near = Math.max(0.001, Number(camera.near) || 0.1);
+        const far = Math.max(near + 0.001, Number(camera.far) || 1000);
+        this._ensureTargets(options.captureResolution, width, height, near, far);
+
+        const isMaterialSelected = typeof options.isMaterialSelected === 'function'
+            ? options.isMaterialSelected
+            : () => false;
+        const respectOcclusion = options.respectOcclusion !== false;
+        const transparentDetail = options.transparentDetail !== false;
+        this._captureSerial += 1;
+        const materialRecords = [];
+        const hiddenNodes = [];
+
+        scene.traverse((node) => {
+            if (!node || node.visible !== true) return;
+            if (node.userData && node.userData.isHelper) {
+                hiddenNodes.push(node);
+                node.visible = false;
+                return;
+            }
+            if (!node.isMesh) {
+                if (node.isLine || node.isLineSegments || node.isLineLoop || node.isPoints || node.isSprite) {
+                    hiddenNodes.push(node);
+                    node.visible = false;
+                }
+                return;
+            }
+
+            const originals = Array.isArray(node.material) ? node.material : [node.material];
+            const replacements = originals.map((material) => {
+                const selected = !!isMaterialSelected(material);
+                return this._getMaskMaterial(
+                    material,
+                    selected,
+                    transparentDetail,
+                    selected || respectOcclusion
+                );
+            });
+            materialRecords.push({ node, material: node.material });
+            node.material = Array.isArray(node.material) ? replacements : replacements[0];
+        });
+
+        const previousTarget = renderer.getRenderTarget();
+        const previousAutoClear = renderer.autoClear;
+        const previousBackground = scene.background;
+        const previousShadowAutoUpdate = renderer.shadowMap ? renderer.shadowMap.autoUpdate : null;
+        const previousShadowNeedsUpdate = renderer.shadowMap ? renderer.shadowMap.needsUpdate : null;
+
+        try {
+            scene.background = new THREE.Color(0xffffff);
+            renderer.autoClear = true;
+            if (renderer.shadowMap) {
+                renderer.shadowMap.autoUpdate = false;
+                renderer.shadowMap.needsUpdate = false;
+            }
+            camera.updateMatrixWorld(true);
+            camera.getWorldPosition(this._worldPosition);
+            camera.getWorldQuaternion(this._worldQuaternion);
+            this._cubeCamera.position.copy(this._worldPosition);
+            this._cubeCamera.quaternion.copy(this._worldQuaternion);
+            for (const faceCamera of this._cubeCamera.children) {
+                if (faceCamera && faceCamera.layers) faceCamera.layers.mask = camera.layers.mask;
+            }
+            this._cubeCamera.update(renderer, scene);
+
+            this._projectionMaterial.uniforms.tCubeMask.value = this._cubeTarget.texture;
+            this._projectionMaterial.uniforms.uAspect.value = width / height;
+            this._projectionMaterial.uniforms.uFieldOfView.value = THREE.MathUtils.degToRad(
+                THREE.MathUtils.clamp(Number(cameraObject.fisheyeFov) || 180, 30, 360)
+            );
+            this._projectionMaterial.uniforms.uZoom.value = THREE.MathUtils.clamp(
+                Number(cameraObject.fisheyeZoom) || 1,
+                0.1,
+                4
+            );
+            this._projectionMaterial.uniforms.uEdgeFeather.value = THREE.MathUtils.clamp(
+                Number(cameraObject.fisheyeEdgeFeather) || 0,
+                0,
+                0.25
+            );
+            renderer.setRenderTarget(this._screenTarget);
+            renderer.clear(true, true, true);
+            renderer.render(this._projectionScene, this._projectionCamera);
+        } finally {
+            renderer.setRenderTarget(previousTarget || null);
+            renderer.autoClear = previousAutoClear;
+            scene.background = previousBackground;
+            if (renderer.shadowMap) {
+                if (typeof previousShadowAutoUpdate === 'boolean') renderer.shadowMap.autoUpdate = previousShadowAutoUpdate;
+                if (typeof previousShadowNeedsUpdate === 'boolean') renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
+            }
+            for (let i = materialRecords.length - 1; i >= 0; i--) {
+                materialRecords[i].node.material = materialRecords[i].material;
+            }
+            for (let i = hiddenNodes.length - 1; i >= 0; i--) hiddenNodes[i].visible = true;
+            this._pruneUnusedMaterials();
+        }
+
+        return this._screenTarget.texture;
+    }
+
+    dispose() {
+        if (this._cubeTarget) this._cubeTarget.dispose();
+        if (this._screenTarget) this._screenTarget.dispose();
+        for (const entry of this._materialEntries) {
+            if (entry && entry.material) entry.material.dispose();
+        }
+        this._materialEntries.clear();
+        this._projectionQuad.geometry.dispose();
+        this._projectionMaterial.dispose();
+        this._cubeTarget = null;
+        this._cubeCamera = null;
+        this._screenTarget = null;
+    }
+}

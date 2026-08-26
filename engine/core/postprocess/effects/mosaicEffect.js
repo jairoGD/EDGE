@@ -11,6 +11,9 @@ export const mosaicPostProcessEffect = {
         mosaicCaptureInterval: 1,
         mosaicTransparentDetail: true,
         mosaicBufferScale: 1.0,
+        mosaicFisheyeSync: true,
+        mosaicFisheyeResolution: 256,
+        mosaicFisheyeCaptureInterval: 2,
         mosaicInvert: false,
         mosaicRespectOcclusion: true,
         mosaicMaterialNames: '',
@@ -32,6 +35,32 @@ export const mosaicPostProcessEffect = {
         },
         { key: 'mosaicTransparentDetail', label: 'Transparent Detail', type: 'checkbox' },
         { key: 'mosaicBufferScale', label: 'Mask Buffer Scale', type: 'number', min: 0.25, max: 1, step: 0.05, decimals: 2 },
+        { key: 'mosaicFisheyeSync', label: 'Fisheye Sync', type: 'checkbox' },
+        {
+            key: 'mosaicFisheyeResolution',
+            label: 'Fisheye Quality',
+            type: 'select',
+            options: [
+                { value: 64, label: '64 (Fastest)' },
+                { value: 128, label: '128 (Fast)' },
+                { value: 256, label: '256 (Balanced)' },
+                { value: 512, label: '512 (High)' },
+                { value: 1024, label: '1024 (Ultra)' }
+            ]
+        },
+        {
+            key: 'mosaicFisheyeCaptureInterval',
+            label: 'Fisheye Refresh',
+            type: 'select',
+            options: [
+                { value: 1, label: 'Every Frame' },
+                { value: 2, label: 'Every 2 Frames' },
+                { value: 3, label: 'Every 3 Frames' },
+                { value: 4, label: 'Every 4 Frames' },
+                { value: 6, label: 'Every 6 Frames' },
+                { value: 8, label: 'Every 8 Frames' }
+            ]
+        },
         { key: 'mosaicInvert', label: 'Invert Materials', type: 'checkbox' },
         { key: 'mosaicRespectOcclusion', label: 'Respect Occlusion', type: 'checkbox' },
         {
@@ -66,6 +95,16 @@ export const mosaicPostProcessEffect = {
                 ? true
                 : !!source.mosaicTransparentDetail,
             mosaicBufferScale: clampNumber(source.mosaicBufferScale, 1.0, 0.25, 1),
+            mosaicFisheyeSync: source.mosaicFisheyeSync === undefined ? true : !!source.mosaicFisheyeSync,
+            mosaicFisheyeResolution: Math.pow(2, Math.round(Math.log2(
+                clampNumber(source.mosaicFisheyeResolution, 256, 64, 1024)
+            ))),
+            mosaicFisheyeCaptureInterval: Math.round(clampNumber(
+                source.mosaicFisheyeCaptureInterval,
+                2,
+                1,
+                8
+            )),
             mosaicInvert: !!source.mosaicInvert,
             mosaicRespectOcclusion: source.mosaicRespectOcclusion === undefined
                 ? true
@@ -121,7 +160,20 @@ export const mosaicPostProcessEffect = {
         }
 
         const bufferScale = clampNumber(config.mosaicBufferScale, 1.0, 0.25, 1);
-        const captureInterval = Math.round(clampNumber(config.mosaicCaptureInterval, 1, 1, 4));
+        const fisheyeCameraObject = config.mosaicFisheyeSync !== false
+            && typeof engine._getActiveFisheyeCameraObject === 'function'
+            ? engine._getActiveFisheyeCameraObject()
+            : null;
+        const useFisheyeSync = !!(
+            fisheyeCameraObject
+            && typeof engine._renderPostProcessFisheyeMaterialMask === 'function'
+        );
+        const fisheyeResolution = Math.pow(2, Math.round(Math.log2(
+            clampNumber(config.mosaicFisheyeResolution, 256, 64, 1024)
+        )));
+        const captureInterval = useFisheyeSync
+            ? Math.round(clampNumber(config.mosaicFisheyeCaptureInterval, 2, 1, 8))
+            : Math.round(clampNumber(config.mosaicCaptureInterval, 1, 1, 4));
         const transparentDetail = config.mosaicTransparentDetail !== false;
         const invertMaterialFilter = config.mosaicInvert === true;
         const bufferWidth = Math.max(1, Math.floor(width * bufferScale));
@@ -134,6 +186,8 @@ export const mosaicPostProcessEffect = {
             bufferHeight,
             transparentDetail ? 1 : 0,
             captureInterval,
+            useFisheyeSync ? 'fisheye' : 'perspective',
+            useFisheyeSync ? fisheyeResolution : 0,
             invertMaterialFilter ? 1 : 0,
             normalizedMaterialNames.join('|')
         ].join(':');
@@ -150,7 +204,7 @@ export const mosaicPostProcessEffect = {
             || !captureState.sceneDepthTexture
             || !captureState.selectedDepthTexture;
 
-        if (shouldRefresh && typeof engine._renderPostProcessAODepthTexture === 'function') {
+        if (shouldRefresh) {
             const commonCaptureOptions = {
                 excludeHelpers: true,
                 onlyMeshes: true,
@@ -158,16 +212,30 @@ export const mosaicPostProcessEffect = {
                 useTransparentAlphaMask: transparentDetail,
                 transparentAlphaThreshold: 0.5
             };
-            const sceneDepthTexture = engine._renderPostProcessAODepthTexture({
-                ...commonCaptureOptions,
-                depthSlot: 'mosaic-scene'
-            });
-            const selectedDepthTexture = engine._renderPostProcessAODepthTexture({
-                ...commonCaptureOptions,
-                materialNames,
-                invertMaterialFilter,
-                depthSlot: 'mosaic-selected'
-            });
+            let sceneDepthTexture = null;
+            let selectedDepthTexture = null;
+            if (useFisheyeSync) {
+                const fisheyeMaskTexture = engine._renderPostProcessFisheyeMaterialMask({
+                    ...commonCaptureOptions,
+                    materialNames,
+                    invertMaterialFilter,
+                    respectOcclusion: config.mosaicRespectOcclusion !== false,
+                    captureResolution: fisheyeResolution
+                });
+                sceneDepthTexture = fisheyeMaskTexture;
+                selectedDepthTexture = fisheyeMaskTexture;
+            } else if (typeof engine._renderPostProcessAODepthTexture === 'function') {
+                sceneDepthTexture = engine._renderPostProcessAODepthTexture({
+                    ...commonCaptureOptions,
+                    depthSlot: 'mosaic-scene'
+                });
+                selectedDepthTexture = engine._renderPostProcessAODepthTexture({
+                    ...commonCaptureOptions,
+                    materialNames,
+                    invertMaterialFilter,
+                    depthSlot: 'mosaic-selected'
+                });
+            }
             if (sceneDepthTexture) captureState.sceneDepthTexture = sceneDepthTexture;
             if (selectedDepthTexture) captureState.selectedDepthTexture = selectedDepthTexture;
             captureState.signature = captureSignature;

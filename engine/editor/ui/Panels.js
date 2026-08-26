@@ -1,6 +1,6 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=166';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=154';
+import { LogicSystem } from '../logic/LogicSystem.js?v=167';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=155';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=6';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
 import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=36';
@@ -21,7 +21,7 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=48';
+} from '../../shared/MaterialShaderGraph.js?v=52';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,

@@ -356,6 +356,9 @@ export function createDebugDisplayController(options = {}) {
         const snapshot = engine.toJSON();
         simulationSession = {
             sceneSnapshotText: JSON.stringify(snapshot),
+            terrainDensitySnapshots: new Map((engine.gameObjects || [])
+                .filter((object) => object?.type === 'Terrain' && typeof object.captureDensity === 'function')
+                .map((terrain) => [terrain.uuid, terrain.captureDensity()])),
             gameControllerGlobalVarsSnapshot: cloneGameControllerGlobalVariables(),
             selectedUUIDs: captureSelectionUUIDs(),
             lockedInspectorUUID: windowRef.lockedInspectorUUID || null,
@@ -423,6 +426,14 @@ export function createDebugDisplayController(options = {}) {
 
         const sceneSnapshot = JSON.parse(session.sceneSnapshotText);
         await engine.fromJSON(sceneSnapshot);
+        if (session.terrainDensitySnapshots instanceof Map) {
+            (engine.gameObjects || []).forEach((object) => {
+                const density = object?.type === 'Terrain'
+                    ? session.terrainDensitySnapshots.get(object.uuid)
+                    : null;
+                if (density && typeof object.restoreDensity === 'function') object.restoreDensity(density);
+            });
+        }
 
         windowRef.currentSceneInitialCamera = session.currentSceneInitialCamera || '';
         const hasLockedUUID = typeof session.lockedInspectorUUID === 'string' && session.lockedInspectorUUID.length > 0;

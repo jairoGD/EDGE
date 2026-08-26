@@ -8,14 +8,14 @@ import { createEditorInteractionBootstrapController } from './EditorInteractionB
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=3';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
 import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=17';
-import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=32';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=34';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=3';
 import {
     DeleteObjectCommand,
     CompositeCommand,
     DuplicateObjectCommand,
     SetTransformCommand
-} from '../history/Commands.js?v=13';
+} from '../history/Commands.js?v=18';
 
 export function getEditorStartupInteractionBootstrapDependencies() {
     return {

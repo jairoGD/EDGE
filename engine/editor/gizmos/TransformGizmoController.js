@@ -139,7 +139,10 @@ export function createTransformGizmoController(options = {}) {
 
         syncLocalSpaceToolbarButton();
 
-        if (!Array.isArray(getSelectedUUIDs()) || getSelectedUUIDs().length === 0) return;
+        const transformableSelection = getSelectedObjects().filter((object) => (
+            object && object.type !== 'Terrain' && object.editorTransformLocked !== true
+        ));
+        if (transformableSelection.length === 0) return;
 
         const activeId = state.currentMode === 'rotate'
             ? 'btn-rotate'
@@ -154,6 +157,15 @@ export function createTransformGizmoController(options = {}) {
         if (state.scaleGizmo) state.scaleGizmo.detach();
 
         if (!targetMesh) {
+            state.activeGizmo = null;
+            return;
+        }
+
+        const targetOwner = targetMesh.userData && targetMesh.userData.gameObject
+            ? targetMesh.userData.gameObject
+            : null;
+        if ((targetOwner && (targetOwner.type === 'Terrain' || targetOwner.editorTransformLocked === true))
+            || targetMesh.type === 'Terrain') {
             state.activeGizmo = null;
             return;
         }
@@ -223,7 +235,11 @@ export function createTransformGizmoController(options = {}) {
         if (!engine) return;
 
         const selectedObjects = getSelectedObjects();
-        const editableObjects = selectedObjects.filter((object) => !(object.isVirtual && object.type !== 'Bone'));
+        const editableObjects = selectedObjects.filter((object) => (
+            object.type !== 'Terrain'
+            && object.editorTransformLocked !== true
+            && !(object.isVirtual && object.type !== 'Bone')
+        ));
         if (editableObjects.length === 1) {
             const target = editableObjects[0];
             updateGizmoWithTarget(target.mesh || target);

@@ -145,7 +145,7 @@ export function createTexturePickerController(options = {}) {
         uiShowMaterialTexturePicker(matPath, prop, targetElement);
     }
 
-    async function uiShowMaterialTexturePicker(matPath, prop, targetElement) {
+    async function uiShowMaterialTexturePicker(matPath, prop, targetElement, selectionCallback = null) {
         const existingMenu = documentRef.getElementById('material-texture-picker-menu');
         if (existingMenu) {
             existingMenu.remove();
@@ -203,6 +203,13 @@ export function createTexturePickerController(options = {}) {
             windowRef._lastMaterialTexturePickerProp = null;
             windowRef._lastMaterialTexturePickerMatPath = null;
         };
+        const selectTexture = async (texturePath) => {
+            if (typeof selectionCallback === 'function') {
+                await selectionCallback(texturePath);
+                return;
+            }
+            await setMaterialTexture(matPath, prop, texturePath);
+        };
 
         const renderList = (filter = '') => {
             const normalizedFilter = String(filter || '').trim().toLowerCase();
@@ -211,8 +218,8 @@ export function createTexturePickerController(options = {}) {
 
             itemsContainer.appendChild(uiCreateTexturePickerItem(
                 { name: 'None', path: null },
-                () => {
-                    setMaterialTexture(matPath, prop, null);
+                async () => {
+                    await selectTexture(null);
                     closeMenu();
                 },
                 { color: '#ffb4b4', title: 'Clear texture slot' }
@@ -221,8 +228,8 @@ export function createTexturePickerController(options = {}) {
             filteredItems.forEach((item) => {
                 itemsContainer.appendChild(uiCreateTexturePickerItem(
                     item,
-                    () => {
-                        setMaterialTexture(matPath, prop, relativizePath(item.path));
+                    async () => {
+                        await selectTexture(relativizePath(item.path));
                         closeMenu();
                     }
                 ));
@@ -263,18 +270,24 @@ export function createTexturePickerController(options = {}) {
         searchInput.focus();
     }
 
+    function uiShowTextureAssetPicker(targetElement, onSelect) {
+        return uiShowMaterialTexturePicker('__texture-asset-picker__', 'asset', targetElement, onSelect);
+    }
+
     const controller = {
         uiGetTexturePreviewUrl,
         uiCreateTexturePickerItem,
         fetchTextureList,
         uiPickMaterialTexture,
         uiShowMaterialTexturePicker,
+        uiShowTextureAssetPicker,
         installGlobals() {
             windowRef.uiGetTexturePreviewUrl = uiGetTexturePreviewUrl;
             windowRef.uiCreateTexturePickerItem = uiCreateTexturePickerItem;
             windowRef.fetchTextureList = fetchTextureList;
             windowRef.uiPickMaterialTexture = uiPickMaterialTexture;
             windowRef.uiShowMaterialTexturePicker = uiShowMaterialTexturePicker;
+            windowRef.uiShowTextureAssetPicker = uiShowTextureAssetPicker;
             return controller;
         }
     };

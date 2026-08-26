@@ -133,6 +133,10 @@ export function createInspectorValueSyncController(options = {}) {
             updateInput('inspector-camera-ortho-size', go.orthographicSize ? go.orthographicSize.toFixed(2) : '10');
             updateInput('inspector-focal-len', go.focalLength ? go.focalLength.toFixed(1) : '35');
             updateInput('inspector-fov', go.fov ? go.fov.toFixed(1) : '50');
+            updateInput('inspector-camera-fisheye-fov', Number(go.fisheyeFov || 180).toFixed(1));
+            updateInput('inspector-camera-fisheye-zoom', Number(go.fisheyeZoom || 1).toFixed(2));
+            updateInput('inspector-camera-fisheye-feather', Number(go.fisheyeEdgeFeather || 0).toFixed(3));
+            updateInput('inspector-camera-fisheye-resolution', String(go.fisheyeResolution || 512));
         }
     }
 

@@ -27,10 +27,31 @@ export function createObjectCreationController(options = {}) {
         if (typeof windowRef.relativizePath === 'function') return windowRef.relativizePath(...args);
         return args[0];
     };
+    const showToast = (...args) => {
+        if (typeof options.showToast === 'function') return options.showToast(...args);
+        if (typeof windowRef.showToast === 'function') return windowRef.showToast(...args);
+        return undefined;
+    };
+    const refreshAssetSidebar = (...args) => {
+        if (typeof options.refreshAssetSidebar === 'function') return options.refreshAssetSidebar(...args);
+        if (typeof windowRef.refreshAssetSidebar === 'function') return windowRef.refreshAssetSidebar(...args);
+        return undefined;
+    };
+    const loadDirectory = (...args) => {
+        if (typeof options.loadDirectory === 'function') return options.loadDirectory(...args);
+        if (typeof windowRef.loadDirectory === 'function') return windowRef.loadDirectory(...args);
+        return undefined;
+    };
+    const getProjectRoot = () => (
+        typeof options.getProjectRoot === 'function'
+            ? options.getProjectRoot()
+            : (windowRef.projectRoot || getEngine()?.projectRoot || '')
+    );
 
     const CreateObjectCommandRef = options.CreateObjectCommand || windowRef.CreateObjectCommand;
     const OBJECT_TYPE_LABELS = Object.freeze({
-        Text3D: '3D Text'
+        Text3D: '3D Text',
+        Terrain: 'Terrain'
     });
 
     async function uiAddGameObject(type = 'GameObject') {
@@ -43,9 +64,25 @@ export function createObjectCreationController(options = {}) {
         const name = await editorModal.prompt(`${label} Name:`, `New ${label}`);
         if (!name) return;
 
+        if (type === 'Terrain' && typeof engine.hasSceneTerrain === 'function' && engine.hasSceneTerrain()) {
+            try {
+                const fetchRef = typeof windowRef.fetch === 'function' ? windowRef.fetch.bind(windowRef) : globalThis.fetch;
+                const assetPath = await engine.createTerrainAssetOnly(name, getProjectRoot(), fetchRef);
+                const browserElement = windowRef.document?.getElementById?.('browser-content');
+                const currentBrowserPath = browserElement?.dataset?.currentPath || '';
+                if (currentBrowserPath) await Promise.resolve(loadDirectory(currentBrowserPath));
+                await Promise.resolve(refreshAssetSidebar());
+                showToast(`Terrain asset created at ${assetPath}. This scene already has a Terrain.`, 'success');
+            } catch (error) {
+                showToast(`Could not create Terrain asset: ${error?.message || error}`, 'error');
+            }
+            return;
+        }
+
         const cmd = new CreateObjectCommandRef(engine, name, type);
         const parentUUID = getSelectedObjectUUID();
         if (parentUUID) cmd.parentUUID = parentUUID;
+        if (type === 'Terrain') windowRef.inspectorTab = 'data';
         history.execute(cmd);
     }
 
@@ -65,7 +102,27 @@ export function createObjectCreationController(options = {}) {
         history.execute(cmd);
     }
 
-    function uiCreateGameObjectFromModel(modelPath, position = null) {
+    async function isTerrainModelAsset(modelPath, relativePath) {
+        if (String(modelPath || '').toLowerCase().endsWith('.terrain.model')) return true;
+        if (typeof windowRef.fetch !== 'function') return false;
+
+        const engine = getEngine();
+        const readablePath = engine && typeof engine.absolutizePath === 'function'
+            ? engine.absolutizePath(relativePath)
+            : modelPath;
+        try {
+            const response = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(readablePath), {
+                cache: 'no-store'
+            });
+            if (!response.ok) return false;
+            const asset = JSON.parse(await response.text());
+            return asset?.metadata?.type === 'EDGEVoxelTerrain';
+        } catch (_error) {
+            return false;
+        }
+    }
+
+    async function uiCreateGameObjectFromModel(modelPath, position = null) {
         const engine = getEngine();
         const history = getHistory();
         if (!engine || !history || !CreateObjectCommandRef || !modelPath) return null;
@@ -73,7 +130,8 @@ export function createObjectCreationController(options = {}) {
         const normalizedPath = String(modelPath).replace(/\\/g, '/');
         const relativePath = relativizePath(normalizedPath) || normalizedPath;
         const fileName = normalizedPath.split('/').pop() || 'Model';
-        const objectName = fileName.replace(/\.model$/i, '') || 'Model';
+        const isTerrainAsset = await isTerrainModelAsset(normalizedPath, relativePath);
+        const objectName = fileName.replace(/\.terrain\.model$/i, '').replace(/\.model$/i, '') || 'Model';
         const initialPosition = position && typeof position === 'object'
             ? {
                 x: Number(position.x) || 0,
@@ -82,8 +140,20 @@ export function createObjectCreationController(options = {}) {
             }
             : null;
 
-        const cmd = new CreateObjectCommandRef(engine, objectName, 'GameObject', relativePath, initialPosition);
+        if (isTerrainAsset && typeof engine.hasSceneTerrain === 'function' && engine.hasSceneTerrain()) {
+            showToast('This scene already has a Terrain. Delete it before adding another terrain asset.', 'warning');
+            return null;
+        }
+
+        const cmd = new CreateObjectCommandRef(
+            engine,
+            objectName,
+            isTerrainAsset ? 'Terrain' : 'GameObject',
+            relativePath,
+            isTerrainAsset ? null : initialPosition
+        );
         history.execute(cmd);
+        if (cmd.pendingOperation) await cmd.pendingOperation;
         return cmd.createdObjectUUID || null;
     }
 

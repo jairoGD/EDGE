@@ -14,7 +14,9 @@ import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=109'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=142';
-import { Camera } from './Camera.js?v=120';
+import { Camera } from './Camera.js?v=121';
+import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
+import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=1';
 import { DirectionalLight } from './DirectionalLight.js?v=119';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=119';
@@ -27,6 +29,7 @@ import { PrefabActor } from './PrefabActor.js?v=104';
 import { Empty } from './Empty.js?v=104';
 import { Speaker } from './Speaker.js?v=2';
 import { Text3D } from './Text3D.js?v=8';
+import { Terrain } from './Terrain.js?v=18';
 import { LogicRunner } from './LogicRunner.js?v=263';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
@@ -53,7 +56,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=9';
+} from './postprocess/PostProcessRegistry.js?v=10';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -70,7 +73,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=48';
+} from '../shared/MaterialShaderGraph.js?v=52';
 
 const GIZMO_LAYER = 1;
 
@@ -446,6 +449,8 @@ export class Engine {
         this.postProcessEnabled = false;
         this.postProcessComposer = null;
         this.postProcessRenderPass = null;
+        this.fisheyeCameraRenderPass = null;
+        this.fisheyeMaterialMaskRenderer = null;
         this.postProcessOutputPass = null;
         this.postProcessEffectPass = null;
         this.postProcessPassType = 'none';
@@ -3435,6 +3440,13 @@ export class Engine {
             }
         }
 
+        // Terrain streaming runs in editor and at runtime. It only rebuilds a small,
+        // bounded number of visual chunks per frame; collision uses its own detail level.
+        this.gameObjects.forEach((go) => {
+            if (!go || go.enabled === false || typeof go.updateTerrainRuntime !== 'function') return;
+            go.updateTerrainRuntime(this.camera, this.time.deltaTime);
+        });
+
         this.gameObjects.forEach(go => {
             if (typeof go.updateAudioPlayback === 'function') {
                 go.updateAudioPlayback(this);
@@ -3600,6 +3612,7 @@ export class Engine {
         this.physicsContacts.beginFrame();
 
         const processedPairs = new Set();
+        const processedObjectPairs = new Set();
         const nextActivePairs = new Map();
         const previousTriggerPairs = this._activeTriggerPairs || new Map();
         const nextActiveTriggerPairs = new Map();
@@ -4045,6 +4058,9 @@ export class Engine {
             const uuid2 = body2.userData ? body2.userData.uuid : null;
 
             if (!uuid1 || !uuid2) return;
+            const objectPairKey = uuid1 < uuid2 ? `${uuid1}:${uuid2}` : `${uuid2}:${uuid1}`;
+            if (processedObjectPairs.has(objectPairKey)) return;
+            processedObjectPairs.add(objectPairKey);
 
             const go1 = this.gameObjects.find(g => g.uuid === uuid1);
             const go2 = this.gameObjects.find(g => g.uuid === uuid2);
@@ -4057,8 +4073,8 @@ export class Engine {
             const allowKccPush = (narrowTouch === true);
 
             const pairMeta = { go1, go2, collision: null };
-            nextActivePairs.set(pairKey, pairMeta);
-            const isNewPair = !this._activeCollisionPairs.has(pairKey);
+            nextActivePairs.set(objectPairKey, pairMeta);
+            const isNewPair = !this._activeCollisionPairs.has(objectPairKey);
 
             // Trigger Collision Event.
             this.physicsContacts.record('collision', 'stay', go1, go2);
@@ -6954,6 +6970,55 @@ export class Engine {
         this._ensurePostProcessComposerDepthTextures();
     }
 
+    _getActiveFisheyeCameraObject() {
+        const linkedObject = this.camera && this.camera.userData && this.camera.userData.gameObject;
+        if (linkedObject && linkedObject.projectionType === 'fisheye') return linkedObject;
+        const cameraObject = this.resolveCameraGameObject(this.camera, { allowTagLookup: false });
+        return cameraObject && cameraObject.projectionType === 'fisheye' ? cameraObject : null;
+    }
+
+    _ensureFisheyeCameraRenderPass(cameraObject = null) {
+        if (!this.fisheyeCameraRenderPass) {
+            this.fisheyeCameraRenderPass = new FisheyeCameraRenderer();
+        }
+        this.fisheyeCameraRenderPass.configure(this.scene, this.camera, cameraObject);
+        return this.fisheyeCameraRenderPass;
+    }
+
+    _renderPostProcessFisheyeMaterialMask(options = {}) {
+        const cameraObject = this._getActiveFisheyeCameraObject();
+        if (!cameraObject || !this.renderer || !this.scene || !this.camera) return null;
+        if (!this.fisheyeMaterialMaskRenderer) {
+            this.fisheyeMaterialMaskRenderer = new FisheyeMaterialMaskRenderer();
+        }
+
+        const materialNames = this._normalizePostProcessMaterialFilterNames(options.materialNames);
+        if (materialNames.length === 0) return null;
+        const materialNameSet = new Set(materialNames);
+        const invertMaterialFilter = options.invertMaterialFilter === true;
+        const viewport = this._getPostProcessViewportSize();
+        const renderScale = THREE.MathUtils.clamp(Number(options.renderScale) || 1, 0.25, 1);
+
+        return this.fisheyeMaterialMaskRenderer.render(
+            this.renderer,
+            this.scene,
+            this.camera,
+            cameraObject,
+            {
+                width: Math.max(1, Math.floor(viewport.width * renderScale)),
+                height: Math.max(1, Math.floor(viewport.height * renderScale)),
+                captureResolution: options.captureResolution,
+                transparentDetail: options.useTransparentAlphaMask !== false,
+                respectOcclusion: options.respectOcclusion !== false,
+                isMaterialSelected: (material) => this._postProcessMaterialIncludedByFilter(
+                    material,
+                    materialNameSet,
+                    invertMaterialFilter
+                )
+            }
+        );
+    }
+
     _rebuildPostProcessPassChain() {
         if (!this.postProcessComposer || !this.postProcessRenderPass) return;
 
@@ -6964,15 +7029,22 @@ export class Engine {
         if (editorSelectionOutlinePass) {
             effectPasses.push(editorSelectionOutlinePass);
         }
-        const hasN8AOInternalBeautyPass = effectPasses.some((pass) => pass instanceof N8AOPass);
+        const fisheyeCameraObject = this._getActiveFisheyeCameraObject();
+        const fisheyePass = fisheyeCameraObject
+            ? this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
+            : null;
+        const hasN8AOInternalBeautyPass = !fisheyePass && effectPasses.some((pass) => pass instanceof N8AOPass);
         const chain = [];
 
         // N8AOPass already renders beauty internally; keep RenderPass for all other cases.
         if (!hasN8AOInternalBeautyPass) {
-            chain.push(this.postProcessRenderPass);
+            chain.push(fisheyePass || this.postProcessRenderPass);
         }
 
         for (let i = 0; i < effectPasses.length; i++) {
+            // Geometry-aware passes render the perspective scene internally.
+            // Color-only filters can still run after the fisheye projection.
+            if (fisheyePass && (effectPasses[i] instanceof N8AOPass || effectPasses[i] instanceof OutlinePass)) continue;
             chain.push(effectPasses[i]);
         }
         if (this.postProcessOutputPass) chain.push(this.postProcessOutputPass);
@@ -7636,16 +7708,27 @@ export class Engine {
         const shouldUseEditorSelectionOutline = this._shouldUseEditorSelectionOutlinePass();
         const hasAnyEffectPass = baseEffectPasses.length > 0 || shouldUseEditorSelectionOutline;
         const shouldUsePostProcess = (this.postProcessEnabled && baseEffectPasses.length > 0) || shouldUseEditorSelectionOutline;
+        const fisheyeCameraObject = this._getActiveFisheyeCameraObject();
 
         if (!shouldUsePostProcess || !hasAnyEffectPass) {
-            this.renderer.render(this.scene, this.camera);
+            if (fisheyeCameraObject) {
+                this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
+                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null);
+            } else {
+                this.renderer.render(this.scene, this.camera);
+            }
             return;
         }
 
         this._ensurePostProcessComposer();
 
         if (!this.postProcessComposer || !this.postProcessRenderPass) {
-            this.renderer.render(this.scene, this.camera);
+            if (fisheyeCameraObject) {
+                this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
+                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null);
+            } else {
+                this.renderer.render(this.scene, this.camera);
+            }
             return;
         }
 
@@ -8068,7 +8151,7 @@ export class Engine {
         if (parent) {
             go.setParent(parent);
         }
-        this.addGameObject(go);
+        if (!this.addGameObject(go)) return null;
         return go;
     }
 
@@ -8411,6 +8494,7 @@ export class Engine {
 
     _instantiatePrefabNode(prefabData, position = null, parent = null, options = {}) {
         if (!prefabData || typeof prefabData !== 'object') return null;
+        if (prefabData.type === 'Terrain' && this.hasSceneTerrain()) return null;
 
         const name = this.getUniqueName(prefabData.name || "Instance", parent);
         const inheritedPrefabPathStack = Array.isArray(options.prefabPathStack)
@@ -8436,6 +8520,8 @@ export class Engine {
             go = new Text3D(name);
         } else if (prefabData.type === 'ParticleEmitter') {
             go = new ParticleEmitter(name);
+        } else if (prefabData.type === 'Terrain') {
+            go = new Terrain(name);
         } else {
             go = new GameObject(name);
         }
@@ -8460,6 +8546,17 @@ export class Engine {
 
         this.addGameObject(go);
 
+        if (go.type === 'Terrain' && go.terrainAssetPath && options.skipTerrainAssetLoad !== true
+            && !prefabData?.terrain?.density
+            && typeof go.loadTerrainAsset === 'function') {
+            go.loadTerrainAsset(this).catch((error) => {
+                console.error('[Terrain] Failed to load prefab terrain asset:', error);
+            });
+        }
+        if (go.type === 'Terrain' && typeof go.loadTerrainMaterial === 'function') {
+            go.loadTerrainMaterial(this);
+        }
+
         let childPrefabPathStack = inheritedPrefabPathStack;
         if (go.type === 'PrefabActor') {
             const ownPrefabPath = this.normalizePrefabAssetPath(go.prefabPath || prefabData.prefabPath || '');
@@ -8469,6 +8566,7 @@ export class Engine {
         if (prefabData.children && Array.isArray(prefabData.children)) {
             prefabData.children.forEach(childData => {
                 this._instantiatePrefabNode(childData, null, go, {
+                    ...options,
                     prefabPathStack: childPrefabPathStack
                 });
             });
@@ -9529,7 +9627,8 @@ export class Engine {
     }
 
     addGameObject(go) {
-        if (this.gameObjects.find(g => g.uuid === go.uuid)) return;
+        if (!go || this.gameObjects.find(g => g.uuid === go.uuid)) return false;
+        if (go.type === 'Terrain' && this.hasSceneTerrain(go)) return false;
         if (typeof go.bindEngine === 'function') go.bindEngine(this);
         go.__removedFromEngine = false;
         this.ensureUniqueGameObjectName(go);
@@ -9550,6 +9649,7 @@ export class Engine {
         if (this.physicsWorld && go.initPhysicsBody) go.initPhysicsBody(this);
         // Refresh hierarchy if in editor mode.
         this._requestEditorOutlinerRefresh();
+        return true;
     }
 
     _clearCollisionPairsForGameObject(go) {
@@ -9776,6 +9876,7 @@ export class Engine {
         if (typeof newParent === 'string') newParent = this.getGameObjectByUUID(newParent) || this.getGameObjectByName(newParent);
         if (!go || !go.mesh) return false;
         if (newParent === go) return false;
+        if ((go.type === 'Terrain' || go.editorTransformLocked === true) && newParent) return false;
 
         let cursor = newParent;
         while (cursor) {
@@ -9809,6 +9910,12 @@ export class Engine {
         }
 
         go.mesh.updateMatrixWorld(true);
+        if (go.type === 'Terrain' || go.editorTransformLocked === true) {
+            go.mesh.position.set(0, 0, 0);
+            go.mesh.rotation.set(0, 0, 0);
+            go.mesh.scale.set(1, 1, 1);
+            go.mesh.updateMatrixWorld(true);
+        }
         if (typeof go.syncPhysicsToMesh === 'function') go.syncPhysicsToMesh();
         return true;
     }
@@ -9908,6 +10015,42 @@ export class Engine {
         const uniqueName = this.getUniqueName(name, parent);
         const emitter = new ParticleEmitter(uniqueName, uuid);
         return this._initGameObject(emitter, parent);
+    }
+
+    createTerrain(name, uuid = null, parent = null) {
+        if (this.hasSceneTerrain()) return null;
+        const uniqueName = this.getUniqueName(name, null);
+        const terrain = new Terrain(uniqueName, uuid);
+        return this._initGameObject(terrain, null);
+    }
+
+    getSceneTerrain(exclude = null) {
+        return this.gameObjects.find((gameObject) => (
+            gameObject && gameObject !== exclude && gameObject.type === 'Terrain'
+        )) || null;
+    }
+
+    hasSceneTerrain(exclude = null) {
+        return this.getSceneTerrain(exclude) !== null;
+    }
+
+    async createTerrainAssetOnly(name, projectRoot = null, fetchRef = globalThis.fetch) {
+        const root = String(
+            projectRoot
+            || this.projectRoot
+            || (typeof window !== 'undefined' ? window.projectRoot : '')
+            || ''
+        ).replace(/\\/g, '/').replace(/\/+$/, '');
+        if (!root) throw new Error('Open a project before creating a terrain asset.');
+
+        const uniqueName = this.getUniqueName(name || 'Terrain', null);
+        const terrainAsset = new Terrain(uniqueName);
+        try {
+            await terrainAsset.saveTerrainAsset(root, fetchRef);
+            return terrainAsset.terrainAssetPath;
+        } finally {
+            terrainAsset.onRemove();
+        }
     }
 
     clearScene() {
@@ -10517,6 +10660,16 @@ export class Engine {
                         const points = new THREE.Points(geometry, material);
                         points.name = `${data.name || 'ParticleEmitter'}_Preview`;
                         group.add(points);
+                    } else if (data.type === 'Terrain') {
+                        const terrainPreview = new Terrain(data.name || 'Terrain');
+                        terrainPreview.fromJSON(data);
+                        if (terrainPreview.terrainAssetPath && !data?.terrain?.density) {
+                            try { await terrainPreview.loadTerrainAsset(this); }
+                            catch (error) { console.warn('[Terrain] Prefab preview asset could not be loaded:', error); }
+                        }
+                        await terrainPreview.loadTerrainMaterial(this);
+                        terrainPreview.surfaceMesh.userData.editorHelper = true;
+                        group.add(terrainPreview.surfaceMesh);
                     }
 
                     if (data.children) {
@@ -10688,6 +10841,10 @@ export class Engine {
     async applyMaterialsToMesh(gameObject) {
         if (!gameObject || !gameObject.mesh) return;
         const slots = gameObject.materialSlots || [];
+        if (gameObject.type === 'Terrain' && typeof gameObject.setTerrainMaterialAsset === 'function') {
+            await gameObject.setTerrainMaterialAsset(slots[0] || gameObject.terrainMaterialPath || null, this);
+            return;
+        }
         const defaultMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, name: 'DefaultMaterial' });
 
         // Inject Unlit Logic into Default Material
@@ -10924,6 +11081,10 @@ export class Engine {
             const restoredByUUID = new Map();
 
             json.objects.forEach(data => {
+                if (data.type === 'Terrain' && this.hasSceneTerrain()) {
+                    console.warn('[Terrain] Ignored an extra Terrain while loading the scene. A scene supports one Terrain.');
+                    return;
+                }
                 let go;
                 if (data.type === 'Camera') {
                     go = new Camera(data.name, data.uuid);
@@ -10941,6 +11102,8 @@ export class Engine {
                     go = new Text3D(data.name, data.uuid);
                 } else if (data.type === 'ParticleEmitter') {
                     go = new ParticleEmitter(data.name, data.uuid);
+                } else if (data.type === 'Terrain') {
+                    go = new Terrain(data.name, data.uuid);
                 } else if (data.type === 'Empty') {
                     go = new Empty(data.name, data.uuid);
                 } else {
@@ -10953,6 +11116,16 @@ export class Engine {
 
                 if (go.meshPath) {
                     meshLoadPromises.push(this.loadMeshForObject(go));
+                }
+
+                if (go.type === 'Terrain' && go.terrainAssetPath && !data?.terrain?.density
+                    && typeof go.loadTerrainAsset === 'function') {
+                    meshLoadPromises.push(go.loadTerrainAsset(this).catch((error) => {
+                        console.error('[Terrain] Failed to load external terrain asset:', error);
+                    }));
+                }
+                if (go.type === 'Terrain' && typeof go.loadTerrainMaterial === 'function') {
+                    meshLoadPromises.push(go.loadTerrainMaterial(this));
                 }
 
                 if (go.type === 'PrefabActor' && this.isEditorMode) {

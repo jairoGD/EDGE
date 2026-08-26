@@ -15,6 +15,13 @@ function splitAssetPath(pathValue) {
 function splitAssetName(nameValue, isDirectory = false) {
     const name = String(nameValue || '');
     if (isDirectory) return { baseName: name, extension: '' };
+    const terrainExtension = '.terrain.model';
+    if (name.toLowerCase().endsWith(terrainExtension)) {
+        return {
+            baseName: name.slice(0, -terrainExtension.length),
+            extension: name.slice(-terrainExtension.length)
+        };
+    }
     const dotIndex = name.lastIndexOf('.');
     if (dotIndex <= 0) return { baseName: name, extension: '' };
     return {

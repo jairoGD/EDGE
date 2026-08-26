@@ -1,5 +1,15 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+import {
+    bindTerrainInspectorControls,
+    buildTerrainInspectorContent,
+    syncTerrainViewportEditor
+} from '../terrain/TerrainInspectorController.js?v=10';
+import {
+    bindTerrainTexturePaintInspectorControls,
+    buildTerrainTexturePaintInspectorContent
+} from '../terrain/TerrainTexturePaintInspectorController.js?v=6';
+
 export function createInspectorRebuildController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -180,7 +190,8 @@ export function createInspectorRebuildController(options = {}) {
 
             // Reset tab on selection change (Disabled by user request, tab persists)
             const currentSelected = selectedObjectUUIDs.length > 0 ? selectedObjectUUIDs[0] : (selectedFilePaths && selectedFilePaths.length > 0 ? selectedFilePaths[0] : null);
-            if (currentSelected !== window.lastSelectedUUID) {
+            const selectionChanged = currentSelected !== window.lastSelectedUUID;
+            if (selectionChanged) {
                 // window.inspectorTab = 'data';
                 window.lastSelectedUUID = currentSelected;
             }
@@ -189,6 +200,7 @@ export function createInspectorRebuildController(options = {}) {
                 const selectedCount = selectedObjectUUIDs.length;
 
                 if (selectedCount === 0 && (!selectedFilePaths || selectedFilePaths.length === 0)) {
+                    syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
                     const html = buildInspectorTabs(false) + buildSceneInspectorContent() + `</div>`;
                     contentDiv.innerHTML = html;
                     bindSceneInspectorControls();
@@ -197,6 +209,7 @@ export function createInspectorRebuildController(options = {}) {
 
                 // Multi-selection display
                 if (selectedCount > 1) {
+                    syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
                     const notice = `
                         <div style="margin-top: 10px; font-size: 11px; color: var(--editor-text-soft);">
                             ${selectedCount} objects selected. Scene settings remain available below.
@@ -213,9 +226,11 @@ export function createInspectorRebuildController(options = {}) {
                     const selectedObjs = getSelectedObjects();
                     const obj = selectedObjs[0];
                     if (!obj) {
+                        syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
                         contentDiv.innerHTML = '<div style="padding: 10px; color: var(--editor-text-soft);">Object not found</div>';
                         return;
                     }
+                    if (selectionChanged && obj.type === 'Terrain') window.inspectorTab = 'data';
 
                     const isVirtual = obj.isVirtual === true;
                     const target = isVirtual ? obj.mesh : obj;
@@ -242,10 +257,70 @@ export function createInspectorRebuildController(options = {}) {
                             isVirtual,
                             isLockedVirtual
                         });
+                        if (obj.type === 'Terrain') {
+                            html += buildTerrainInspectorContent(obj, {
+                                editorUI: window.editorUI,
+                                createInspectorSection
+                            });
+                        }
                     }
 
                     if (window.inspectorTab === 'render') {
                         // 2. MODEL + MATERIALS SECTIONS
+                        if (obj.type === 'Terrain') {
+                            html += buildTerrainTexturePaintInspectorContent(obj, {
+                                createInspectorSection,
+                                engine
+                            });
+                            if (!window._deferredInspectorBinds) window._deferredInspectorBinds = [];
+                            window._deferredInspectorBinds.push(() => {
+                                bindTerrainTexturePaintInspectorControls(obj, {
+                                    windowRef: window,
+                                    documentRef: document,
+                                    engine,
+                                    rebuildInspector,
+                                    markSceneDirty: window.markSceneDirty
+                                });
+                            });
+                            const activeTerrainMaterialPath = obj.terrainMaterialPath
+                                || (Array.isArray(obj.materialSlots) ? obj.materialSlots[0] : null);
+                            const terrainMaterialName = activeTerrainMaterialPath
+                                ? String(activeTerrainMaterialPath).replace(/\\/g, '/').split('/').pop()
+                                : 'Built-in Terrain Material';
+                            const terrainMaterialContent = `
+                                <div style="display:flex; gap:5px; align-items:stretch;">
+                                    <button type="button" class="gc-btn-small" onclick="window.uiShowMaterialPicker('${escapeHtml(obj.uuid)}', 0, this)" style="flex:1; min-width:0; display:flex; align-items:center; justify-content:space-between; padding:5px 7px;">
+                                        <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(terrainMaterialName)}</span>
+                                        <span style="color:var(--editor-text-soft);">▾</span>
+                                    </button>
+                                    <button type="button" class="gc-btn-small" onclick="window.uiSetMaterialSlot('${escapeHtml(obj.uuid)}', 0, null)" title="Use built-in terrain material" style="width:28px; padding:0;">×</button>
+                                </div>
+                                <div style="margin-top:7px; font-size:9px; line-height:1.4; color:var(--editor-text-soft);">
+                                    Supports standard PBR maps, texture layers, masks, normal layers, UV mapping and triplanar projection.
+                                </div>
+                            `;
+                            html += createInspectorSection('Terrain Material', terrainMaterialContent, 'terrainMaterial');
+
+                            if (activeTerrainMaterialPath) {
+                                const absoluteTerrainMaterialPath = engine.absolutizePath(activeTerrainMaterialPath);
+                                const cachedTerrainMaterial = engine.materialCache.get(absoluteTerrainMaterialPath);
+                                if (!cachedTerrainMaterial) {
+                                    engine.loadMaterial(activeTerrainMaterialPath, obj).then((material) => {
+                                        if (material) {
+                                            obj._setTerrainRenderMaterial?.(material);
+                                            rebuildInspector();
+                                        }
+                                    });
+                                }
+                            } else {
+                                html += createInspectorSection('Fallback Surface', `
+                                    <div style="font-size:10px; line-height:1.45; color:var(--editor-text-soft);">
+                                        Assign a material asset to enable textures and layers. The fallback color remains available in Terrain Volume.
+                                    </div>
+                                `, 'terrainFallbackMaterial');
+                            }
+                        }
+
                         if (obj.type === 'GameObject') {
                             const activeRenderSubTab = typeof window.getInspectorRenderSubTab === 'function'
                                 ? window.getInspectorRenderSubTab()
@@ -343,6 +418,13 @@ export function createInspectorRebuildController(options = {}) {
                     html += `</div>`; // Close padding-top
 
                     contentDiv.innerHTML = html;
+                    syncTerrainViewportEditor(
+                        (window.inspectorTab === 'data' || window.inspectorTab === 'render')
+                            && obj.type === 'Terrain'
+                            ? obj
+                            : null,
+                        { windowRef: window, documentRef: document }
+                    );
                     if (window.inspectorTab === 'scene') {
                         bindSceneInspectorControls();
                     }
@@ -350,6 +432,13 @@ export function createInspectorRebuildController(options = {}) {
                     bindLogicInspectorControls(obj);
 
                     bindDataInspectorControls({ obj, target, isVirtual, isLockedVirtual });
+                    if (window.inspectorTab === 'data' && obj.type === 'Terrain') {
+                        bindTerrainInspectorControls(obj, {
+                            windowRef: window,
+                            documentRef: document,
+                            rebuildInspector
+                        });
+                    }
 
                     bindPhysicsInspectorControls(obj);
                     bindSpeakerAudioControls(obj);
@@ -364,6 +453,7 @@ export function createInspectorRebuildController(options = {}) {
                         window._deferredInspectorBinds = [];
                     }
                 } else if (selectedFilePath) {
+                    syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
                     if (renderSelectedFileInspector({ contentDiv, selectedFilePath })) {
                         return;
                     }

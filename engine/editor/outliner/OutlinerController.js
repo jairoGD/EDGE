@@ -54,6 +54,7 @@ export function createOutlinerController(options = {}) {
         PointLight: 'pointLght.svg',
         SpotLight: 'spotlight.svg',
         ParticleEmitter: 'particle.svg',
+        Terrain: 'grid.svg',
         PrefabActor: 'prefab.svg'
     });
 
@@ -67,6 +68,7 @@ export function createOutlinerController(options = {}) {
         { value: 'PointLight', label: 'Point Light', iconFile: 'pointLght.svg' },
         { value: 'SpotLight', label: 'Spot Light', iconFile: 'spotlight.svg' },
         { value: 'ParticleEmitter', label: 'Particle Emitter', iconFile: 'particle.svg' },
+        { value: 'Terrain', label: 'Terrain', iconFile: 'grid.svg' },
         { value: 'PrefabActor', label: 'Prefab', iconFile: 'prefab.svg' },
         { value: OUTLINER_BONE_PHYSICS_FILTER, label: 'Bone Physics', iconFile: 'physic.svg' }
     ]);

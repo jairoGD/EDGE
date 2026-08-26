@@ -15,6 +15,9 @@ export function createViewportInteractionController(options = {}) {
         if (typeof windowRef.getSelectedObjects === 'function') return windowRef.getSelectedObjects();
         return [];
     };
+    const getTransformableSelectedObjects = () => getSelectedObjects().filter((object) => (
+        object && object.type !== 'Terrain' && object.editorTransformLocked !== true
+    ));
     const getSelectedObjectUUIDs = () => (typeof options.getSelectedObjectUUIDs === 'function' ? (options.getSelectedObjectUUIDs() || []) : []);
 
     const SetTransformCommand = options.SetTransformCommand || globalThis.SetTransformCommand;
@@ -300,7 +303,7 @@ export function createViewportInteractionController(options = {}) {
 
         function captureActiveDragStartState() {
             if (!window.activeGizmo || !window.activeGizmo.target) return;
-            const selected = getSelectedObjects();
+            const selected = getTransformableSelectedObjects();
             if (selected.length === 1) {
                 window.startTransform = captureTransform(selected[0]);
             } else if (selected.length > 1) {
@@ -627,7 +630,7 @@ export function createViewportInteractionController(options = {}) {
 
                         window.activeGizmo.target.getWorldPosition(centerRotateState.pivotWorld);
 
-                        const selected = getSelectedObjects();
+                        const selected = getTransformableSelectedObjects();
                         centerRotateState.entries = selected
                             .filter((go) => go && go.mesh)
                             .map((go) => {
@@ -842,7 +845,7 @@ export function createViewportInteractionController(options = {}) {
                 return;
             }
 
-            const selected = getSelectedObjects();
+            const selected = getTransformableSelectedObjects();
             if (selected.length !== 1 || !window.startTransform) return;
             const go = selected[0];
             if (!go || !go.mesh) return;
@@ -927,7 +930,7 @@ export function createViewportInteractionController(options = {}) {
                 if (window.activeGizmo.target.name === 'MultiSelectionProxy') {
                     if (window.startTransform && Array.isArray(window.startTransform)) {
                         const commands = [];
-                        const selected = getSelectedObjects();
+                        const selected = getTransformableSelectedObjects();
                         window.startTransform.forEach((item) => {
                             const obj = selected.find((s) => s.uuid === item.uuid);
                             if (!obj) return;
@@ -1091,7 +1094,7 @@ export function createViewportInteractionController(options = {}) {
         function startModalTransform(mode, triggerEvent = null) {
             const normalizedMode = String(mode || '').trim().toLowerCase();
             if (normalizedMode !== 'translate' && normalizedMode !== 'rotate' && normalizedMode !== 'scale') return false;
-            const selected = getSelectedObjects();
+            const selected = getTransformableSelectedObjects();
             if (!Array.isArray(selected) || selected.length === 0) return false;
             if (normalizedMode === 'scale' && selected.some((go) => isScaleRestrictedType(go && go.type))) {
                 if (typeof window.showToast === 'function') {
@@ -1453,7 +1456,7 @@ export function createViewportInteractionController(options = {}) {
 
                 // Multi-selection Propagator - Rotation
                 if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
-                    const selected = getSelectedObjects();
+                    const selected = getTransformableSelectedObjects();
                     const pivot = window.activeGizmo.target.position;
                     const axis = window.axisVector; // Already normalized line above
 
@@ -1544,7 +1547,7 @@ export function createViewportInteractionController(options = {}) {
 
                     // Multi-selection Propagator - Translate
                     if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
-                        const selected = getSelectedObjects();
+                        const selected = getTransformableSelectedObjects();
                         selected.forEach(go => {
                             if (go.mesh) {
                                 // Apply the same final movement (after snapping) to all selected objects
@@ -1624,7 +1627,7 @@ export function createViewportInteractionController(options = {}) {
 
                     // Multi-selection Propagator - Scale
                     if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
-                        const selected = getSelectedObjects();
+                        const selected = getTransformableSelectedObjects();
                         const pivot = window.activeGizmo.target.position;
                         const scaleIndividually = !!window.isLocal;
 
@@ -1670,7 +1673,7 @@ export function createViewportInteractionController(options = {}) {
 
                 // Sync physics while dragging so debug wireframes follow instantly
                 if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
-                    getSelectedObjects().forEach(go => {
+                    getTransformableSelectedObjects().forEach(go => {
                         if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
                     });
                 } else if (window.activeGizmo.target.userData && window.activeGizmo.target.userData.gameObject) {

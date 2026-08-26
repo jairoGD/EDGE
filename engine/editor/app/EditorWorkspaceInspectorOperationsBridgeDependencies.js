@@ -8,24 +8,24 @@
 import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=1';
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
 import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=2';
-import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=1';
+import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
 import { createSelectionController } from '../selection/SelectionController.js?v=3';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
 import { createAssetWorkspaceController } from '../assets/AssetWorkspaceController.js?v=2';
-import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=9';
+import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=10';
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=8';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
-import { createOutlinerController } from '../outliner/OutlinerController.js?v=28';
-import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=9';
+import { createOutlinerController } from '../outliner/OutlinerController.js?v=29';
+import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=11';
 import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=14';
-import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=3';
+import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=5';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=3';
-import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=1';
+import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=2';
 import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=3';
 import { createParticleEmitterRenderInspectorController } from '../inspector/ParticleEmitterRenderInspectorController.js?v=5';
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
-import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=13';
+import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=14';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=4';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
@@ -35,19 +35,19 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=1';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=11';
-import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=2';
-import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=2';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=26';
+import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=3';
+import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=3';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
-import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=33';
+import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=37';
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
-import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=2';
-import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=28';
+import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=3';
+import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=32';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=2';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
-import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=7';
-import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=1';
+import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=12';
+import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=4';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
 import { createContextMenuController } from '../ui/ContextMenuController.js?v=2';
 import { createFilePickerController } from '../ui/FilePickerController.js?v=11';
@@ -55,18 +55,18 @@ import { createProjectWorkflowBootstrapController } from '../project/ProjectWork
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=8';
-import { createProjectImportController } from '../project/ProjectImportController.js?v=29';
+import { createProjectImportController } from '../project/ProjectImportController.js?v=33';
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=9';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=8';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=18';
-import { createProjectSaveController } from '../project/ProjectSaveController.js?v=3';
+import { createProjectSaveController } from '../project/ProjectSaveController.js?v=5';
 import { createProjectPlayController } from '../project/ProjectPlayController.js?v=6';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
 import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=1';
-import { createTexturePickerController } from '../inspector/TexturePickerController.js?v=2';
-import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=33';
+import { createTexturePickerController } from '../inspector/TexturePickerController.js?v=3';
+import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=37';
 import {
     CreateObjectCommand,
     DeleteObjectCommand,
@@ -76,7 +76,7 @@ import {
     SelectionCommand,
     SetTransformCommand,
     CompositeCommand
-} from '../history/Commands.js?v=13';
+} from '../history/Commands.js?v=18';
 
 export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
     return {

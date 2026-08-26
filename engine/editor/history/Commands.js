@@ -19,6 +19,7 @@ export class CreateObjectCommand {
             : null;
         this.parentUUID = null;
         this.createdObjectUUID = null; // Store UUID to find it later
+        this.pendingOperation = null;
         console.log("CreateObjectCommand constructor:", this.type, this.prefabPath);
     }
 
@@ -43,6 +44,18 @@ export class CreateObjectCommand {
             obj = this.engine.createSpotLight(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'ParticleEmitter') {
             obj = this.engine.createParticleEmitter(this.objectName, this.createdObjectUUID, parent);
+        } else if (this.type === 'Terrain') {
+            obj = this.engine.createTerrain(this.objectName, this.createdObjectUUID, parent);
+            if (obj && this.prefabPath) {
+                obj.terrainAssetPath = this.prefabPath;
+                if (typeof obj.loadTerrainAsset === 'function') {
+                    this.pendingOperation = obj.loadTerrainAsset(this.engine).then(() => {
+                        if (window.refreshInspector) window.refreshInspector();
+                    }).catch((error) => {
+                        console.error('[Terrain] Failed to load dropped terrain asset:', error);
+                    });
+                }
+            }
         } else if (this.type === 'PrefabActor') {
             obj = this.engine.createPrefabActor(this.objectName, this.prefabPath, this.createdObjectUUID, parent);
         } else if (this.type === 'Empty') {
@@ -57,7 +70,8 @@ export class CreateObjectCommand {
             }
         }
 
-        if (obj && this.initialPosition) {
+        if (!obj) return;
+        if (this.initialPosition) {
             if (typeof obj.setPosition === 'function') {
                 obj.setPosition(this.initialPosition.x, this.initialPosition.y, this.initialPosition.z);
             } else if (obj.mesh && obj.mesh.position) {
@@ -141,7 +155,7 @@ export class TransformCommand {
 
     _applyTransform(t) {
         const obj = findObject(this.engine, this.objectUUID);
-        if (obj) {
+        if (obj && obj.type !== 'Terrain' && obj.editorTransformLocked !== true) {
             const target = obj.mesh || obj;
 
             // Check if scale actually changed to trigger physics rebuild
@@ -173,12 +187,16 @@ export class DeleteObjectCommand {
         this.objectUUID = objectUUID;
         this.serializedObject = null;
         this.index = -1;
+        this.terrainDensity = null;
     }
 
     execute() {
         const go = this.engine.gameObjects.find(g => g.uuid === this.objectUUID);
         if (go) {
             this.serializedObject = go.toJSON(); // Backup state
+            if (go.type === 'Terrain' && typeof go.captureDensity === 'function') {
+                this.terrainDensity = go.captureDensity();
+            }
             this.index = this.engine.gameObjects.indexOf(go);
 
             // Use the engine's standard removal method to trigger lifecycle hooks (onRemove)
@@ -208,6 +226,8 @@ export class DeleteObjectCommand {
                 obj = this.engine.createSpotLight(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'ParticleEmitter') {
                 obj = this.engine.createParticleEmitter(this.serializedObject.name, this.serializedObject.uuid);
+            } else if (this.serializedObject.type === 'Terrain') {
+                obj = this.engine.createTerrain(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'PrefabActor') {
                 obj = this.engine.createPrefabActor(this.serializedObject.name, this.serializedObject.prefabPath, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'Empty') {
@@ -216,8 +236,11 @@ export class DeleteObjectCommand {
                 obj = this.engine.createGameObject(this.serializedObject.name, this.serializedObject.uuid);
             }
 
-            if (obj && this.serializedObject.type === 'Text3D' && typeof obj.fromJSON === 'function') {
+            if (obj && (this.serializedObject.type === 'Text3D' || this.serializedObject.type === 'Terrain') && typeof obj.fromJSON === 'function') {
                 obj.fromJSON(this.serializedObject);
+            }
+            if (obj && obj.type === 'Terrain' && this.terrainDensity && typeof obj.restoreDensity === 'function') {
+                obj.restoreDensity(this.terrainDensity);
             }
 
             // Restore Transform
@@ -280,7 +303,16 @@ export class DuplicateObjectCommand {
 
         // Instantiate using the engine's standard workflow
         // Parent is same as original to maintain hierarchy level
-        const rootNewObj = this.engine.instantiatePrefab(prefabData, null, original.parent);
+        const rootNewObj = this.engine.instantiatePrefab(prefabData, null, original.parent, {
+            skipTerrainAssetLoad: original.type === 'Terrain'
+        });
+        if (!rootNewObj) return;
+
+        if (original.type === 'Terrain' && rootNewObj?.type === 'Terrain' && typeof original.captureDensity === 'function') {
+            rootNewObj.restoreDensity(original.captureDensity());
+            const safeName = String(rootNewObj.name || 'Terrain').replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Terrain';
+            rootNewObj.terrainAssetPath = `models/${safeName}_${String(rootNewObj.uuid).slice(0, 8)}.terrain.model`;
+        }
 
         this.newObjectUUID = rootNewObj.uuid;
 
@@ -342,6 +374,7 @@ export class ReparentCommand {
     _setParent(parentUUID, boneName = null) {
         const go = this.engine.gameObjects.find(g => g.uuid === this.objectUUID);
         if (!go) return;
+        if (go.type === 'Terrain' || go.editorTransformLocked === true) return;
 
         let parent = null;
         if (parentUUID) {

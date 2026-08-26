@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { FisheyeCameraRenderer } from '../../core/camera/FisheyeCameraRenderer.js?v=1';
 
 export function createInspectorRefreshController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -27,8 +28,13 @@ export function createInspectorRefreshController(options = {}) {
 
     let previewRenderer = null;
     let previewRendererCanvas = null;
+    let previewFisheyeRenderer = null;
 
     function disposePreviewRenderer() {
+        if (previewFisheyeRenderer) {
+            previewFisheyeRenderer.dispose();
+            previewFisheyeRenderer = null;
+        }
         if (!previewRenderer) return;
         try {
             previewRenderer.dispose();
@@ -128,7 +134,18 @@ export function createInspectorRefreshController(options = {}) {
 
             renderer.setClearColor(0x333333, 1);
             renderer.clear();
-            renderer.render(engine.scene, selectedObject.cameraComponent);
+            if (selectedObject.projectionType === 'fisheye') {
+                if (!previewFisheyeRenderer) previewFisheyeRenderer = new FisheyeCameraRenderer();
+                previewFisheyeRenderer.renderScene(
+                    renderer,
+                    engine.scene,
+                    selectedObject.cameraComponent,
+                    selectedObject,
+                    null
+                );
+            } else {
+                renderer.render(engine.scene, selectedObject.cameraComponent);
+            }
         } finally {
             if (selectedObject.mesh) selectedObject.mesh.visible = previousVisibility;
             if (typeof selectedObject.restoreProjectionState === 'function') {

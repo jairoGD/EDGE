@@ -17,6 +17,10 @@ export class Camera extends SceneObject {
         this._orthographicSize = 10;
         this._perspectiveFov = 75;
         this._perspectiveFocalLength = null;
+        this._fisheyeFov = 180;
+        this._fisheyeZoom = 1;
+        this._fisheyeEdgeFeather = 0.015;
+        this._fisheyeResolution = 512;
         this._editorHelperCamera = null;
         this._editorViewportSuppressed = false;
         this._editorViewportHideDistance = 1.0;
@@ -71,7 +75,9 @@ export class Camera extends SceneObject {
     }
 
     _normalizeProjectionType(value) {
-        return value === 'orthographic' ? 'orthographic' : 'perspective';
+        if (value === 'orthographic') return 'orthographic';
+        if (value === 'fisheye') return 'fisheye';
+        return 'perspective';
     }
 
     _getTargetAspect(fallback = 1) {
@@ -392,6 +398,32 @@ export class Camera extends SceneObject {
         }
     }
 
+    get fisheyeFov() { return this._fisheyeFov; }
+    set fisheyeFov(value) {
+        if (!Number.isFinite(Number(value))) return;
+        this._fisheyeFov = THREE.MathUtils.clamp(Number(value), 30, 360);
+    }
+
+    get fisheyeZoom() { return this._fisheyeZoom; }
+    set fisheyeZoom(value) {
+        if (!Number.isFinite(Number(value))) return;
+        this._fisheyeZoom = THREE.MathUtils.clamp(Number(value), 0.1, 4);
+    }
+
+    get fisheyeEdgeFeather() { return this._fisheyeEdgeFeather; }
+    set fisheyeEdgeFeather(value) {
+        if (!Number.isFinite(Number(value))) return;
+        this._fisheyeEdgeFeather = THREE.MathUtils.clamp(Number(value), 0, 0.25);
+    }
+
+    get fisheyeResolution() { return this._fisheyeResolution; }
+    set fisheyeResolution(value) {
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed)) return;
+        const power = Math.round(Math.log2(THREE.MathUtils.clamp(parsed, 128, 2048)));
+        this._fisheyeResolution = 2 ** power;
+    }
+
     // Properties
     get fov() {
         if (this.cameraComponent && this.cameraComponent.isPerspectiveCamera) {
@@ -517,6 +549,10 @@ export class Camera extends SceneObject {
             parentUUID: this.parent ? this.parent.uuid : null,
             projectionType: this.projectionType,
             orthographicSize: this.orthographicSize,
+            fisheyeFov: this.fisheyeFov,
+            fisheyeZoom: this.fisheyeZoom,
+            fisheyeEdgeFeather: this.fisheyeEdgeFeather,
+            fisheyeResolution: this.fisheyeResolution,
             focalLength: this.focalLength,
             fov: this.fov,
             aspect: this.aspect,
@@ -588,6 +624,10 @@ export class Camera extends SceneObject {
 
         if (data.projectionType !== undefined) this.projectionType = data.projectionType;
         if (data.orthographicSize !== undefined) this.orthographicSize = data.orthographicSize;
+        if (data.fisheyeFov !== undefined) this.fisheyeFov = data.fisheyeFov;
+        if (data.fisheyeZoom !== undefined) this.fisheyeZoom = data.fisheyeZoom;
+        if (data.fisheyeEdgeFeather !== undefined) this.fisheyeEdgeFeather = data.fisheyeEdgeFeather;
+        if (data.fisheyeResolution !== undefined) this.fisheyeResolution = data.fisheyeResolution;
         if (data.focalLength) this.focalLength = data.focalLength;
         if (data.fov !== undefined) this.fov = data.fov;
         if (data.fixedAspect !== undefined) this.fixedAspect = data.fixedAspect;

@@ -95,7 +95,11 @@ export function createEditorOperationsBootstrapController(options = {}) {
         getSelectedObjectUUID: () => getSelectedObjectUUID(),
         getSingleSelectedUUID: () => getSingleSelectedUUID(),
         getEditorModal: () => getEditorModal(),
-        relativizePath: (...args) => relativizePath(...args)
+        getProjectRoot: () => getProjectRoot(),
+        relativizePath: (...args) => relativizePath(...args),
+        showToast: (...args) => showToast(...args),
+        refreshAssetSidebar: (...args) => (windowRef.refreshAssetSidebar ? windowRef.refreshAssetSidebar(...args) : undefined),
+        loadDirectory: (...args) => loadDirectory(...args)
     });
 
     const anchoredPanelController = createAnchoredPanelControllerRef({ windowRef: windowRef });

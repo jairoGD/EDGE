@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=48';
+import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=52';
 
 export function createPrefabViewportDropController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -23,12 +23,12 @@ export function createPrefabViewportDropController(options = {}) {
     };
     const createGameObjectFromModel = (path, position) => {
         if (typeof options.uiCreateGameObjectFromModel === 'function') {
-            options.uiCreateGameObjectFromModel(path, position);
-            return;
+            return options.uiCreateGameObjectFromModel(path, position);
         }
         if (typeof windowRef.uiCreateGameObjectFromModel === 'function') {
-            windowRef.uiCreateGameObjectFromModel(path, position);
+            return windowRef.uiCreateGameObjectFromModel(path, position);
         }
+        return null;
     };
     const showToast = (...args) => {
         if (typeof options.showToast === 'function') {
@@ -441,12 +441,12 @@ export function createPrefabViewportDropController(options = {}) {
         const targetPos = new THREERef.Vector3();
         if (raycaster.ray.intersectPlane(plane, targetPos)) {
             if (isPrefabDrop) createPrefabProxy(data, targetPos);
-            else createGameObjectFromModel(data, targetPos);
+            else await Promise.resolve(createGameObjectFromModel(data, targetPos));
             return;
         }
 
         if (isPrefabDrop) createPrefabProxy(data, new THREERef.Vector3(0, 0, 0));
-        else createGameObjectFromModel(data, new THREERef.Vector3(0, 0, 0));
+        else await Promise.resolve(createGameObjectFromModel(data, new THREERef.Vector3(0, 0, 0)));
     }
 
     function install() {

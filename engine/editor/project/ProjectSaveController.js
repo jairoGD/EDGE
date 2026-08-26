@@ -101,6 +101,42 @@ export function createProjectSaveController(options = {}) {
             return;
         }
 
+        // Terrain density is intentionally stored outside the scene. Each Terrain owns
+        // one compact asset in models/, keeping .scene files small even for large maps.
+        const terrainAssetPaths = new Set();
+        const terrains = (engine.gameObjects || []).filter((object) => (
+            object && object.type === 'Terrain' && typeof object.saveTerrainAsset === 'function'
+        ));
+        if (terrains.length > 0) {
+            try {
+                await windowRef.fetch('/api/create_folder', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: `${String(projectRoot).replace(/\\/g, '/').replace(/\/$/, '')}/models` })
+                });
+            } catch (_error) {
+                // The folder normally already exists; the asset save below is authoritative.
+            }
+        }
+        for (const terrain of terrains) {
+            let assetPath = String(terrain.terrainAssetPath || '').replace(/\\/g, '/');
+            if (!assetPath || terrainAssetPaths.has(assetPath.toLowerCase())) {
+                const safeName = String(terrain.name || 'Terrain')
+                    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+                    .replace(/^_+|_+$/g, '') || 'Terrain';
+                assetPath = `models/${safeName}_${String(terrain.uuid || '').slice(0, 8)}.terrain.model`;
+                terrain.terrainAssetPath = assetPath;
+            }
+            terrainAssetPaths.add(assetPath.toLowerCase());
+            try {
+                await terrain.saveTerrainAsset(projectRoot, windowRef.fetch.bind(windowRef));
+            } catch (error) {
+                console.error('[SaveProject] Failed to save Terrain asset:', error);
+                showToast('Error saving Terrain asset: ' + error.message, 'error');
+                return;
+            }
+        }
+
         let materialsSaved = 0;
         if (engine.materialCache) {
             for (const [materialPath, material] of engine.materialCache.entries()) {

@@ -64,7 +64,7 @@ export function createDataInspectorController(options = {}) {
         const ui = getEditorUI();
         const dimensions = computeDisplayDimensions(obj, target);
         const renderModeValue = String(obj.editorRenderMode || 'Shaded');
-        const supportsRenderMode = obj.type === 'GameObject' || obj.type === 'Text3D' || obj.type === 'Empty' || obj.type === 'PrefabActor';
+        const supportsRenderMode = obj.type === 'GameObject' || obj.type === 'Text3D' || obj.type === 'Empty' || obj.type === 'PrefabActor' || obj.type === 'Terrain';
         const displayType = obj.type === 'Text3D' ? '3D Text' : obj.type;
 
         const tagBadges = (obj.tags || []).map((tag) => `
@@ -155,7 +155,10 @@ export function createDataInspectorController(options = {}) {
             </div>
         `;
 
-        return createInspectorSection('General', generalContent, 'general') + createInspectorSection('Transform', transformContent, 'transform');
+        const transformSection = obj.type === 'Terrain'
+            ? ''
+            : createInspectorSection('Transform', transformContent, 'transform');
+        return createInspectorSection('General', generalContent, 'general') + transformSection;
     }
 
     const controller = {

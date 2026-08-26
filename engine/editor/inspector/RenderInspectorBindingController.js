@@ -161,6 +161,10 @@ export function createRenderInspectorBindingController(options = {}) {
         const focalInput = document.getElementById('inspector-focal-len');
         const fovInput = document.getElementById('inspector-fov');
         const orthoSizeInput = document.getElementById('inspector-camera-ortho-size');
+        const fisheyeFovInput = document.getElementById('inspector-camera-fisheye-fov');
+        const fisheyeZoomInput = document.getElementById('inspector-camera-fisheye-zoom');
+        const fisheyeFeatherInput = document.getElementById('inspector-camera-fisheye-feather');
+        const fisheyeResolutionInput = document.getElementById('inspector-camera-fisheye-resolution');
 
         if (projectionSelect) {
             projectionSelect.addEventListener('change', () => {
@@ -193,6 +197,25 @@ export function createRenderInspectorBindingController(options = {}) {
                 const value = parseFloat(orthoSizeInput.value);
                 if (!Number.isFinite(value)) return;
                 executePropertyChange(obj, 'orthographicSize', value);
+            });
+        }
+
+        const bindFisheyeNumber = (input, property) => {
+            if (!input) return;
+            input.addEventListener('change', () => {
+                const value = parseFloat(input.value);
+                if (!Number.isFinite(value)) return;
+                if (executePropertyChange(obj, property, value)) updateCameraPreview();
+            });
+        };
+        bindFisheyeNumber(fisheyeFovInput, 'fisheyeFov');
+        bindFisheyeNumber(fisheyeZoomInput, 'fisheyeZoom');
+        bindFisheyeNumber(fisheyeFeatherInput, 'fisheyeEdgeFeather');
+        if (fisheyeResolutionInput) {
+            fisheyeResolutionInput.addEventListener('change', () => {
+                if (executePropertyChange(obj, 'fisheyeResolution', parseInt(fisheyeResolutionInput.value, 10))) {
+                    updateCameraPreview();
+                }
             });
         }
 

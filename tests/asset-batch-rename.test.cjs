@@ -61,6 +61,20 @@ test('Batch Rename Set Name enumerates every selected item', async () => {
     ]);
 });
 
+test('Batch Rename preserves the terrain model compound extension', async () => {
+    const { createAssetBatchRenamePlans } = await loadEsmModuleFromRepo('engine/editor/assets/AssetBatchRename.js');
+    const [plan] = createAssetBatchRenamePlans([
+        { path: 'C:/project/models/World.terrain.model', isDirectory: false }
+    ], {
+        operation: 'findReplace',
+        find: 'World',
+        replace: 'Island'
+    });
+
+    assert.equal(plan.newName, 'Island.terrain.model');
+    assert.equal(plan.extension, '.terrain.model');
+});
+
 test('Asset context menu places Batch Rename below Rename for multiple selection', async () => {
     const { createAssetContextMenuController } = await importRepoModule('engine/editor/assets/AssetContextMenuController.js');
     const calls = [];
@@ -190,5 +204,56 @@ test('Asset Browser directory reload bypasses cached filesystem listings', () =>
     assert.match(
         source,
         /fetch\('\/fs\/list\?path=' \+ encodeURIComponent\(normalizedPath\), \{\s*cache: 'no-store'\s*\}\)/
+    );
+});
+
+test('renaming a terrain asset preserves its compound extension and live scene reference', async () => {
+    const {
+        createAssetFileOperationsController,
+        remapAssetReferencePath
+    } = await importRepoModule('engine/editor/assets/AssetFileOperationsController.js');
+    const oldPath = 'C:/project/models/World.terrain.model';
+    const terrain = { type: 'Terrain', terrainAssetPath: 'models/World.terrain.model' };
+    const renameRequests = [];
+    let dirtyCount = 0;
+    let inspectorRefreshCount = 0;
+    const windowRef = {
+        projectRoot: 'C:/project',
+        engineRef: { gameObjects: [terrain] },
+        EditorModal: { prompt: async () => 'Renamed World' },
+        relativizePath: (value) => String(value).replace(/^C:\/project\//i, ''),
+        markSceneDirty: () => { dirtyCount += 1; },
+        refreshInspector: () => { inspectorRefreshCount += 1; },
+        async fetch(url, init = {}) {
+            assert.equal(url, '/api/rename');
+            renameRequests.push(JSON.parse(init.body));
+            return createJsonResponse({ status: 'success' });
+        }
+    };
+    const documentRef = {
+        querySelector: () => null,
+        getElementById: () => null
+    };
+    const controller = createAssetFileOperationsController({
+        windowRef,
+        documentRef,
+        getProjectRoot: () => 'C:/project',
+        getSelectedFilePath: () => oldPath,
+        loadDirectory() {},
+        selectFile() {}
+    });
+
+    await controller.uiRenameFile(oldPath);
+
+    assert.deepEqual(renameRequests, [{
+        oldPath,
+        newPath: 'C:/project/models/Renamed World.terrain.model'
+    }]);
+    assert.equal(terrain.terrainAssetPath, 'models/Renamed World.terrain.model');
+    assert.equal(dirtyCount, 1);
+    assert.equal(inspectorRefreshCount, 1);
+    assert.equal(
+        remapAssetReferencePath('models/terrain/World.terrain.model', 'models/terrain', 'models/maps'),
+        'models/maps/World.terrain.model'
     );
 });

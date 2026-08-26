@@ -3331,6 +3331,11 @@ function normalizeSignatureNode(node) {
     }
     if (type === 'separateColor' || type === 'combineColor') signature.mode = String(node.mode || 'RGB');
     if (type === 'mapping') signature.mappingType = normalizeShaderGraphMappingType(node.mappingType);
+    if (isShaderGraphTextureSampleNodeType(type)) {
+        signature.triplanarAxis = ['x', 'y', 'z', 'top', 'side', 'bottom'].includes(String(node.triplanarAxis || '').toLowerCase())
+            ? String(node.triplanarAxis).toLowerCase()
+            : '';
+    }
     if (type === 'attribute' || type === 'vertexColor') {
         signature.attributeName = normalizeShaderGraphAttributeName(node.attributeName);
     }
@@ -3602,7 +3607,7 @@ function createShaderGraphGpuUniformValue(uniform, THREERef = null, options = {}
         if (!path || !loadTexture) return uniform.value || null;
         const material = options.material || null;
         const applyRevision = Number(options.applyRevision) || 0;
-        return loadTexture(path, 'map', {
+        return loadTexture(path, uniform.mapProp || 'map', {
             repeatWrapping: uniform.repeatWrapping === true,
             mediaType: uniform.mediaType || 'image',
             autoplay: uniform.autoplay === true,
@@ -4518,8 +4523,8 @@ vec2 shaderGraphBoxUvZ( vec3 vector, vec3 normal ) {
     return vec2( normal.z < 0.0 ? -vector.x : vector.x, vector.y );
 }
 
-vec3 shaderGraphTriplanarWeights( vec3 normal ) {
-    vec3 weights = abs( normal );
+vec3 shaderGraphTriplanarWeights( vec3 normal, float blendSharpness ) {
+    vec3 weights = pow( abs( normal ), vec3( clamp( blendSharpness, 0.25, 16.0 ) ) );
     float total = max( weights.x + weights.y + weights.z, 0.000001 );
     return weights / total;
 }`.trim();
@@ -4556,10 +4561,20 @@ function getShaderGraphGpuMappingBaseExpression(context, node, mappingType) {
     return createShaderGraphGeometryDataExpression('vec3', 'vShaderGraphLocalPosition');
 }
 
-function createShaderGraphImageTextureProjectionSampleCode(mappingType, samplerCode, vectorCode, normalCode, tilingCode, offsetCode) {
+function createShaderGraphImageTextureProjectionSampleCode(mappingType, samplerCode, vectorCode, normalCode, tilingCode, offsetCode, triplanarAxis = '', triplanarBlendCode = '1.0') {
     const uvX = `( shaderGraphBoxUvX( ${vectorCode}, ${normalCode} ) * ${tilingCode} + ${offsetCode} )`;
     const uvY = `( shaderGraphBoxUvY( ${vectorCode}, ${normalCode} ) * ${tilingCode} + ${offsetCode} )`;
     const uvZ = `( shaderGraphBoxUvZ( ${vectorCode}, ${normalCode} ) * ${tilingCode} + ${offsetCode} )`;
+    const axis = String(triplanarAxis || '').toLowerCase();
+    if (axis === 'x') return `texture2D( ${samplerCode}, ${uvX} )`;
+    if (axis === 'y') return `texture2D( ${samplerCode}, ${uvY} )`;
+    if (axis === 'z') return `texture2D( ${samplerCode}, ${uvZ} )`;
+    if (axis === 'top' || axis === 'bottom') return `texture2D( ${samplerCode}, ${uvY} )`;
+    if (axis === 'side') {
+        const sideTotal = `max( abs( ${normalCode} ).x + abs( ${normalCode} ).z, 0.000001 )`;
+        return `( texture2D( ${samplerCode}, ${uvX} ) * ( abs( ${normalCode} ).x / ${sideTotal} )
+            + texture2D( ${samplerCode}, ${uvZ} ) * ( abs( ${normalCode} ).z / ${sideTotal} ) )`;
+    }
     if (mappingType === 'Box / Cubic') {
         return `( abs( ${normalCode} ).x >= abs( ${normalCode} ).y && abs( ${normalCode} ).x >= abs( ${normalCode} ).z
             ? texture2D( ${samplerCode}, ${uvX} )
@@ -4567,7 +4582,7 @@ function createShaderGraphImageTextureProjectionSampleCode(mappingType, samplerC
                 ? texture2D( ${samplerCode}, ${uvY} )
                 : texture2D( ${samplerCode}, ${uvZ} ) ) )`;
     }
-    const weights = `shaderGraphTriplanarWeights( ${normalCode} )`;
+    const weights = `shaderGraphTriplanarWeights( ${normalCode}, ${triplanarBlendCode} )`;
     return `( texture2D( ${samplerCode}, ${uvX} ) * ${weights}.x
         + texture2D( ${samplerCode}, ${uvY} ) * ${weights}.y
         + texture2D( ${samplerCode}, ${uvZ} ) * ${weights}.z )`;
@@ -5609,6 +5624,11 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 : getShaderGraphGpuVectorInputExpression(context, node, 'Vector');
             const tiling = getShaderGraphGpuInputExpression(context, node, 'Tiling', 'tiling', 'vec2');
             const offset = getShaderGraphGpuInputExpression(context, node, 'Offset', 'offset', 'vec2');
+            const usesTriplanarBlend = vectorSourceMappingType === 'Triplanar'
+                && !String(node.triplanarAxis || '').trim();
+            const triplanarBlend = usesTriplanarBlend
+                ? createShaderGraphUniformExpression(context, node, 'triplanarBlend', 'float')
+                : null;
             if (sampler && vector && tiling && offset) {
                 const normalCode = `normalize( vShaderGraphLocalNormal )`;
                 const sampleCode = projectionMapping
@@ -5618,13 +5638,15 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                         vector.code,
                         normalCode,
                         tiling.code,
-                        offset.code
+                        offset.code,
+                        node.triplanarAxis,
+                        triplanarBlend?.code || '1.0'
                     )
                     : `texture2D( ${sampler.code}, ( ( ${vector.code} ) * ${tiling.code} ) + ${offset.code} )`;
                 expression = {
                     glslType: socket === 'Alpha' ? 'float' : 'vec3',
                     code: socket === 'Alpha' ? `${sampleCode}.a` : `${sampleCode}.rgb`,
-                    uniforms: mergeShaderGraphGpuUniforms(sampler, vector, tiling, offset),
+                    uniforms: mergeShaderGraphGpuUniforms(sampler, vector, tiling, offset, triplanarBlend),
                     helpers: mergeShaderGraphGpuHelpers(vector, tiling, offset, projectionMapping ? { helpers: ['geometryData'] } : null),
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
                         vector,
@@ -8001,6 +8023,7 @@ function createUniformEntry(node, key, type, value, usedNames, spec = {}) {
         value: JSON.parse(JSON.stringify(value)),
         repeatWrapping: spec.repeatWrapping === true,
         mediaType: spec.mediaType || '',
+        mapProp: typeof spec.mapProp === 'string' ? spec.mapProp : '',
         autoplay: spec.autoplay === true,
         loop: spec.loop !== false
     };
@@ -8063,11 +8086,13 @@ function getNodeUniformSpecs(node) {
                 value: normalizeTexturePath(node.path),
                 repeatWrapping: true,
                 mediaType: isVideo ? 'video' : 'image',
+                mapProp: typeof node.mapProp === 'string' ? node.mapProp : '',
                 autoplay: isVideo ? node.autoplay !== false : false,
                 loop: isVideo ? node.loop !== false : false
             },
             { key: 'tiling', type: 'vec2', value: normalizeShaderGraphVectorUniformValue(node.tiling, 2, [1, 1]) },
-            { key: 'offset', type: 'vec2', value: normalizeShaderGraphVectorUniformValue(node.offset, 2, [0, 0]) }
+            { key: 'offset', type: 'vec2', value: normalizeShaderGraphVectorUniformValue(node.offset, 2, [0, 0]) },
+            { key: 'triplanarBlend', type: 'float', value: Math.min(16, Math.max(0.25, Number(node.triplanarBlend) || 1)) }
         ];
     }
     if (type === 'mapping') {
@@ -8320,6 +8345,7 @@ function isMaterialShaderGraphStructuralNodeKey(key) {
         'title',
         'attributeName',
         'mappingType',
+        'triplanarAxis',
         'shadingModel',
         'specular',
         'shininess',

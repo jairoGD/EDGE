@@ -161,6 +161,17 @@ export function createMaterialSlotController(options = {}) {
         while (go.materialSlots.length <= slotIndex) go.materialSlots.push(null);
         go.materialSlots[slotIndex] = matPath;
 
+        if (go.type === 'Terrain' && typeof go.setTerrainMaterialAsset === 'function') {
+            await go.setTerrainMaterialAsset(matPath, engine);
+            if (engine.renderer && engine.scene && engine.camera) {
+                engine.renderer.clear();
+                engine.renderer.render(engine.scene, engine.camera);
+            }
+            refreshInspector();
+            markSceneDirty();
+            return;
+        }
+
         try {
             await persistModelMaterialSlotReferences(go, engine);
         } catch (error) {
