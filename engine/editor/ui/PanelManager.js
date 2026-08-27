@@ -1422,11 +1422,15 @@ export class LayoutManager {
         return sibling;
     }
 
-    removePanel(panel) {
+    removePanel(panel, options = {}) {
         // Full removal: from tree AND registry
         if (!panel.isFloating) {
-            if (this.root === panel) return; // Silent restriction: At least one docked panel must remain
-            if (panel.parent instanceof TabGroup) {
+            if (this.root === panel) {
+                // Interactive closes keep one docked panel alive, but layout replacement/reset
+                // must be able to dispose it so it cannot remain registered as a ghost panel.
+                if (options.allowEmptyWorkspace !== true) return;
+                this._removeFromTree(panel);
+            } else if (panel.parent instanceof TabGroup) {
                 const group = panel.parent;
                 group.removePanel(panel);
                 this._collapseTabGroupIfNeeded(group);
@@ -2081,7 +2085,7 @@ export class LayoutManager {
         // 1. Clear everything
         const allPanels = Array.from(this.panels);
         for (const p of allPanels) {
-            this.removePanel(p);
+            this.removePanel(p, { allowEmptyWorkspace: true });
         }
         this.root = null;
         this.rootElement.innerHTML = '';
@@ -2145,7 +2149,7 @@ export class LayoutManager {
     resetToDefaultLayout() {
         const allPanels = Array.from(this.panels);
         for (const p of allPanels) {
-            this.removePanel(p);
+            this.removePanel(p, { allowEmptyWorkspace: true });
         }
         this.root = null;
         this.rootElement.innerHTML = '';

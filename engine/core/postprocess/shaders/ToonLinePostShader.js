@@ -6,6 +6,7 @@ export const TOON_LINE_POST_SHADER = {
         tNormals: { value: null },
         tDepth: { value: null },
         tSceneDepth: { value: null },
+        tFisheyeGeometry: { value: null },
         resolution: { value: { x: 1, y: 1 } },
         nearPlane: { value: 0.01 },
         farPlane: { value: 1000.0 },
@@ -17,6 +18,8 @@ export const TOON_LINE_POST_SHADER = {
         useNormalEdges: { value: 1.0 },
         useDepthEdges: { value: 1.0 },
         hasMaterialFilter: { value: 0.0 },
+        useFisheyeGeometry: { value: 0.0 },
+        useDirectMaterialMask: { value: 0.0 },
         sampleQuality: { value: 2.0 },
         mixAmount: { value: 1.0 },
         suppressFilteredBoundaries: { value: 1.0 },
@@ -29,6 +32,7 @@ export const TOON_LINE_POST_SHADER = {
         uniform sampler2D tNormals;
         uniform sampler2D tDepth;
         uniform sampler2D tSceneDepth;
+        uniform sampler2D tFisheyeGeometry;
         uniform vec2 resolution;
         uniform float nearPlane;
         uniform float farPlane;
@@ -40,6 +44,8 @@ export const TOON_LINE_POST_SHADER = {
         uniform float useNormalEdges;
         uniform float useDepthEdges;
         uniform float hasMaterialFilter;
+        uniform float useFisheyeGeometry;
+        uniform float useDirectMaterialMask;
         uniform float sampleQuality;
         uniform float mixAmount;
         uniform float suppressFilteredBoundaries;
@@ -49,10 +55,12 @@ export const TOON_LINE_POST_SHADER = {
         varying vec2 vUv;
 
         float readSelectedDepthRaw(vec2 uv) {
+            if (useDirectMaterialMask > 0.5) return texture2D(tFisheyeGeometry, uv).a;
             return texture2D(tDepth, uv).x;
         }
 
         float readSceneDepthRaw(vec2 uv) {
+            if (useDirectMaterialMask > 0.5) return texture2D(tFisheyeGeometry, uv).a;
             return texture2D(tSceneDepth, uv).x;
         }
 
@@ -67,25 +75,48 @@ export const TOON_LINE_POST_SHADER = {
             return hasSelectedSurface * sameSurface;
         }
 
+        float directSelectedCoverage(float encodedMask) {
+            return 1.0 - step(0.25, encodedMask);
+        }
+
+        float directBackgroundCoverage(float encodedMask) {
+            return step(0.75, encodedMask);
+        }
+
+        vec2 octahedralSignNotZero(vec2 value) {
+            return vec2(value.x >= 0.0 ? 1.0 : -1.0, value.y >= 0.0 ? 1.0 : -1.0);
+        }
+
+        vec3 decodeOctahedralNormal(vec2 encoded) {
+            vec2 oct = encoded * 2.0 - 1.0;
+            vec3 normalValue = vec3(oct, 1.0 - abs(oct.x) - abs(oct.y));
+            if (normalValue.z < 0.0) {
+                normalValue.xy = (1.0 - abs(normalValue.yx)) * octahedralSignNotZero(normalValue.xy);
+            }
+            return normalize(normalValue);
+        }
+
         float readSceneDepthLinear(vec2 uv) {
+            if (useFisheyeGeometry > 0.5) {
+                return nearPlane + texture2D(tFisheyeGeometry, uv).b * (farPlane - nearPlane);
+            }
             float z = readSceneDepthRaw(uv);
             float ndc = z * 2.0 - 1.0;
             return (2.0 * nearPlane * farPlane) / (farPlane + nearPlane - ndc * (farPlane - nearPlane));
         }
 
         vec3 readNormal(vec2 uv) {
+            if (useFisheyeGeometry > 0.5) {
+                return decodeOctahedralNormal(texture2D(tFisheyeGeometry, uv).rg);
+            }
             return normalize(texture2D(tNormals, uv).xyz * 2.0 - 1.0);
         }
 
         vec4 sampleEdge(vec2 uv, vec2 texel) {
             vec3 n0 = vec3(0.0);
             float d0 = 0.0;
-            if (useNormalEdges > 0.5) {
-                n0 = readNormal(uv);
-            }
-            if (useDepthEdges > 0.5) {
-                d0 = readSceneDepthLinear(uv);
-            }
+            if (useNormalEdges > 0.5) n0 = readNormal(uv);
+            if (useDepthEdges > 0.5) d0 = readSceneDepthLinear(uv);
 
             vec3 nAccum = vec3(0.0);
             float dAccum = 0.0;
@@ -114,23 +145,19 @@ export const TOON_LINE_POST_SHADER = {
                 vec2 suv = uv + offsets[i];
                 vec3 nn = n0;
                 float dd = d0;
-                if (useNormalEdges > 0.5) {
-                    nn = readNormal(suv);
-                }
-                if (useDepthEdges > 0.5) {
-                    dd = readSceneDepthLinear(suv);
-                }
+                if (useNormalEdges > 0.5) nn = readNormal(suv);
+                if (useDepthEdges > 0.5) dd = readSceneDepthLinear(suv);
 
                 float sampleAllowed = 1.0;
                 if (hasMaterialFilter > 0.5) {
                     float neighborSceneDepthRaw = readSceneDepthRaw(suv);
                     float neighborSelectedDepthRaw = readSelectedDepthRaw(suv);
-                    float neighborHasSceneSurface = hasDepthSurface(neighborSceneDepthRaw);
-                    float neighborIsSelected = selectedSurfaceIsVisible(
-                        neighborSelectedDepthRaw,
-                        neighborSceneDepthRaw
-                    );
-                    float neighborIsBackground = 1.0 - neighborHasSceneSurface;
+                    float neighborIsSelected = useDirectMaterialMask > 0.5
+                        ? directSelectedCoverage(neighborSelectedDepthRaw)
+                        : selectedSurfaceIsVisible(neighborSelectedDepthRaw, neighborSceneDepthRaw);
+                    float neighborIsBackground = useDirectMaterialMask > 0.5
+                        ? directBackgroundCoverage(neighborSceneDepthRaw)
+                        : 1.0 - hasDepthSurface(neighborSceneDepthRaw);
                     float filteredSampleAllowed = max(neighborIsBackground, neighborIsSelected);
                     sampleAllowed = suppressFilteredBoundaries > 0.5
                         ? filteredSampleAllowed
@@ -176,8 +203,10 @@ export const TOON_LINE_POST_SHADER = {
             float selectedCenterCoverage = 1.0;
             if (hasMaterialFilter > 0.5) {
                 float selectedDepthRaw = readSelectedDepthRaw(vUv);
-                selectedCenterCoverage = hasDepthSurface(selectedDepthRaw);
-                if (respectOcclusion > 0.5) {
+                selectedCenterCoverage = useDirectMaterialMask > 0.5
+                    ? directSelectedCoverage(selectedDepthRaw)
+                    : hasDepthSurface(selectedDepthRaw);
+                if (respectOcclusion > 0.5 && useDirectMaterialMask < 0.5) {
                     float sceneDepthRaw = readSceneDepthRaw(vUv);
                     selectedCenterCoverage = selectedSurfaceIsVisible(selectedDepthRaw, sceneDepthRaw);
                 }

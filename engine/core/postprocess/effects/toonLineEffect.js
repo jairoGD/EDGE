@@ -18,6 +18,9 @@ export const toonLinePostProcessEffect = {
         toonLineBufferScale: 1.0,
         toonLineSampleQuality: 2.0,
         toonLineMixAmount: 1.0,
+        toonLineFisheyeSync: true,
+        toonLineFisheyeResolution: 256,
+        toonLineFisheyeCaptureInterval: 2,
         toonLineInvert: false,
         toonLineSuppressFilteredBoundaries: true,
         toonLineRespectOcclusion: true,
@@ -55,6 +58,32 @@ export const toonLinePostProcessEffect = {
         { key: 'toonLineBufferScale', label: 'Buffer Scale', type: 'number', min: 0.25, max: 1, step: 0.05, decimals: 2 },
         { key: 'toonLineSampleQuality', label: 'Samples', type: 'number', min: 1, max: 3, step: 1, decimals: 0 },
         { key: 'toonLineMixAmount', label: 'Multiply Mix', type: 'number', min: 0, max: 1, step: 0.01, decimals: 2 },
+        { key: 'toonLineFisheyeSync', label: 'Fisheye Sync', type: 'checkbox' },
+        {
+            key: 'toonLineFisheyeResolution',
+            label: 'Fisheye Quality',
+            type: 'select',
+            options: [
+                { value: 64, label: '64 (Fastest)' },
+                { value: 128, label: '128 (Fast)' },
+                { value: 256, label: '256 (Balanced)' },
+                { value: 512, label: '512 (High)' },
+                { value: 1024, label: '1024 (Ultra)' }
+            ]
+        },
+        {
+            key: 'toonLineFisheyeCaptureInterval',
+            label: 'Fisheye Refresh',
+            type: 'select',
+            options: [
+                { value: 1, label: 'Every Frame' },
+                { value: 2, label: 'Every 2 Frames' },
+                { value: 3, label: 'Every 3 Frames' },
+                { value: 4, label: 'Every 4 Frames' },
+                { value: 6, label: 'Every 6 Frames' },
+                { value: 8, label: 'Every 8 Frames' }
+            ]
+        },
         { key: 'toonLineInvert', label: 'Invert Materials', type: 'checkbox' },
         { key: 'toonLineSuppressFilteredBoundaries', label: 'Suppress Filter Borders', type: 'checkbox' },
         { key: 'toonLineRespectOcclusion', label: 'Respect Occlusion', type: 'checkbox' },
@@ -105,6 +134,16 @@ export const toonLinePostProcessEffect = {
             toonLineBufferScale: clampNumber(source.toonLineBufferScale, 1.0, 0.25, 1),
             toonLineSampleQuality: clampNumber(source.toonLineSampleQuality, 2.0, 1, 3),
             toonLineMixAmount: clampNumber(source.toonLineMixAmount, 1.0, 0, 1),
+            toonLineFisheyeSync: source.toonLineFisheyeSync === undefined ? true : !!source.toonLineFisheyeSync,
+            toonLineFisheyeResolution: Math.pow(2, Math.round(Math.log2(
+                clampNumber(source.toonLineFisheyeResolution, 256, 64, 1024)
+            ))),
+            toonLineFisheyeCaptureInterval: Math.round(clampNumber(
+                source.toonLineFisheyeCaptureInterval,
+                2,
+                1,
+                8
+            )),
             toonLineInvert: !!source.toonLineInvert,
             toonLineSuppressFilteredBoundaries: source.toonLineSuppressFilteredBoundaries === undefined
                 ? true
@@ -168,11 +207,26 @@ export const toonLinePostProcessEffect = {
         const useNormalEdges = edgeMode !== 'depth';
         const useDepthEdges = edgeMode !== 'normal';
         const hasMaterialFilter = materialNames.length > 0;
-        const captureInterval = Math.round(clampNumber(config.toonLineCaptureInterval, 1, 1, 4));
+        const fisheyeCameraObject = config.toonLineFisheyeSync !== false
+            && typeof engine._getActiveFisheyeCameraObject === 'function'
+            ? engine._getActiveFisheyeCameraObject()
+            : null;
+        const canRenderFisheyeGeometry = typeof engine._renderPostProcessFisheyeToonGeometry === 'function';
+        const useFisheyeSync = !!fisheyeCameraObject && canRenderFisheyeGeometry;
+        const fisheyeResolution = Math.pow(2, Math.round(Math.log2(
+            clampNumber(config.toonLineFisheyeResolution, 256, 64, 1024)
+        )));
+        const captureInterval = useFisheyeSync
+            ? Math.round(clampNumber(config.toonLineFisheyeCaptureInterval, 2, 1, 8))
+            : Math.round(clampNumber(config.toonLineCaptureInterval, 1, 1, 4));
         const transparentDetail = config.toonLineTransparentDetail !== false;
         if (pass.uniforms.useNormalEdges) pass.uniforms.useNormalEdges.value = useNormalEdges ? 1.0 : 0.0;
         if (pass.uniforms.useDepthEdges) pass.uniforms.useDepthEdges.value = useDepthEdges ? 1.0 : 0.0;
         if (pass.uniforms.hasMaterialFilter) pass.uniforms.hasMaterialFilter.value = hasMaterialFilter ? 1.0 : 0.0;
+        if (pass.uniforms.useFisheyeGeometry) pass.uniforms.useFisheyeGeometry.value = useFisheyeSync ? 1.0 : 0.0;
+        if (pass.uniforms.useDirectMaterialMask) {
+            pass.uniforms.useDirectMaterialMask.value = useFisheyeSync && hasMaterialFilter ? 1.0 : 0.0;
+        }
 
         const selectedCaptureOptions = {
             excludeHelpers: true,
@@ -197,7 +251,11 @@ export const toonLinePostProcessEffect = {
             bufferHeight,
             transparentDetail ? 1 : 0,
             captureInterval,
+            useFisheyeSync ? 'fisheye' : 'perspective',
+            useFisheyeSync ? fisheyeResolution : 0,
+            useFisheyeSync ? String(fisheyeCameraObject.uuid || fisheyeCameraObject.name || '') : '',
             config.toonLineInvert === true ? 1 : 0,
+            config.toonLineRespectOcclusion === false ? 0 : 1,
             materialNames.map((name) => String(name || '').trim().toLowerCase()).join('|')
         ].join(':');
         const captureState = pass.__edgeToonLineCaptureState || {
@@ -205,19 +263,40 @@ export const toonLinePostProcessEffect = {
             framesUntilRefresh: 0,
             normalTexture: null,
             sceneDepthTexture: null,
-            selectedDepthTexture: null
+            selectedDepthTexture: null,
+            fisheyeGeometryTexture: null
         };
         pass.__edgeToonLineCaptureState = captureState;
 
-        const needsSceneDepth = useDepthEdges || hasMaterialFilter;
+        if (captureState.signature !== captureSignature) {
+            captureState.normalTexture = null;
+            captureState.sceneDepthTexture = null;
+            captureState.selectedDepthTexture = null;
+            captureState.fisheyeGeometryTexture = null;
+        }
+
+        const needsSceneDepth = !useFisheyeSync && (useDepthEdges || hasMaterialFilter);
+        const needsNormalTexture = !useFisheyeSync && useNormalEdges;
+        const needsSelectedTexture = !useFisheyeSync && hasMaterialFilter;
         const shouldRefresh = captureState.signature !== captureSignature
             || captureState.framesUntilRefresh <= 0
-            || (useNormalEdges && !captureState.normalTexture)
+            || (useFisheyeSync && !captureState.fisheyeGeometryTexture)
+            || (needsNormalTexture && !captureState.normalTexture)
             || (needsSceneDepth && !captureState.sceneDepthTexture)
-            || (hasMaterialFilter && !captureState.selectedDepthTexture);
+            || (needsSelectedTexture && !captureState.selectedDepthTexture);
 
         if (shouldRefresh) {
-            if (useNormalEdges && typeof engine._renderPostProcessNormalTexture === 'function') {
+            if (useFisheyeSync) {
+                const fisheyeGeometryTexture = engine._renderPostProcessFisheyeToonGeometry({
+                    ...selectedCaptureOptions,
+                    respectOcclusion: config.toonLineRespectOcclusion !== false,
+                    captureResolution: fisheyeResolution
+                });
+                if (fisheyeGeometryTexture) {
+                    captureState.fisheyeGeometryTexture = fisheyeGeometryTexture;
+                }
+            }
+            if (needsNormalTexture && typeof engine._renderPostProcessNormalTexture === 'function') {
                 const normalTexture = engine._renderPostProcessNormalTexture(sceneCaptureOptions);
                 if (normalTexture) captureState.normalTexture = normalTexture;
             }
@@ -229,12 +308,14 @@ export const toonLinePostProcessEffect = {
                 if (sceneDepthTexture) captureState.sceneDepthTexture = sceneDepthTexture;
             }
             if (hasMaterialFilter && typeof engine._renderPostProcessAODepthTexture === 'function') {
-                const selectedDepthTexture = engine._renderPostProcessAODepthTexture({
-                    ...selectedCaptureOptions,
-                    depthSlot: 'toon-line-selected'
-                });
-                if (selectedDepthTexture) captureState.selectedDepthTexture = selectedDepthTexture;
-            } else {
+                if (!useFisheyeSync) {
+                    const selectedDepthTexture = engine._renderPostProcessAODepthTexture({
+                        ...selectedCaptureOptions,
+                        depthSlot: 'toon-line-selected'
+                    });
+                    if (selectedDepthTexture) captureState.selectedDepthTexture = selectedDepthTexture;
+                }
+            } else if (!hasMaterialFilter) {
                 captureState.selectedDepthTexture = captureState.sceneDepthTexture;
             }
             captureState.signature = captureSignature;
@@ -246,6 +327,9 @@ export const toonLinePostProcessEffect = {
         if (pass.uniforms.tNormals && captureState.normalTexture) pass.uniforms.tNormals.value = captureState.normalTexture;
         if (pass.uniforms.tSceneDepth && captureState.sceneDepthTexture) pass.uniforms.tSceneDepth.value = captureState.sceneDepthTexture;
         if (pass.uniforms.tDepth && captureState.selectedDepthTexture) pass.uniforms.tDepth.value = captureState.selectedDepthTexture;
+        if (pass.uniforms.tFisheyeGeometry && captureState.fisheyeGeometryTexture) {
+            pass.uniforms.tFisheyeGeometry.value = captureState.fisheyeGeometryTexture;
+        }
     },
     apply(engine, config = {}, runtime = {}) {
         const { ShaderPass, shaders } = runtime;

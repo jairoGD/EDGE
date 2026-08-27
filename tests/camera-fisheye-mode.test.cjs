@@ -33,10 +33,33 @@ test('Fisheye camera captures a cubemap and applies an equidistant lens projecti
     assert.match(rendererSource, /textureCube\(tCube, direction\)/);
     assert.match(engineSource, /projectionType === 'fisheye'/);
     assert.match(engineSource, /new FisheyeCameraRenderer\(\)/);
+    assert.match(engineSource, /_postProcessChainFisheyeCameraObject/);
+    assert.match(engineSource, /this\._rebuildPostProcessPassChain\(\)/);
+    assert.match(engineSource, /this\._syncActiveCameraDependencies\(\);\s*if \(this\.postProcessComposer && this\.postProcessRenderPass\)/);
 });
 
 test('Camera inspector preview uses the same fisheye renderer as runtime', async () => {
     const previewSource = await read('engine/editor/inspector/InspectorRefreshController.js');
     assert.match(previewSource, /selectedObject\.projectionType === 'fisheye'/);
     assert.match(previewSource, /previewFisheyeRenderer\.renderScene/);
+});
+
+test('Fisheye Toon Line captures normals, radial depth, and material selection together', async () => {
+    const rendererSource = await read('engine/core/camera/FisheyeToonLineBufferRenderer.js');
+    const engineSource = await read('engine/core/Engine.js');
+
+    assert.match(rendererSource, /encodeOctahedralNormal/);
+    assert.match(rendererSource, /length\(vEdgeWorldPosition - cameraPosition\)/);
+    assert.match(rendererSource, /gl_FragColor = vec4\(encodedNormal, radialDepth, uSelectionCode\)/);
+    assert.match(rendererSource, /sourceSide === THREE\.BackSide \|\| sourceSide === THREE\.DoubleSide/);
+    assert.match(rendererSource, /side,/);
+    assert.match(rendererSource, /depthTest: true/);
+    assert.match(rendererSource, /#ifndef DOUBLE_SIDED/);
+    assert.match(rendererSource, /dot\(worldNormal, cameraPosition - vEdgeWorldPosition\) <= 0\.0/);
+    assert.match(rendererSource, /_shaderGraphGpuBackend/);
+    assert.match(rendererSource, /program\.expressions\.alpha/);
+    assert.match(rendererSource, /coverage \*= clamp\( \$\{shaderGraphAlpha\.code\}, 0\.0, 1\.0 \)/);
+    assert.match(rendererSource, /_compiledShaderGraphGpuShader/);
+    assert.match(rendererSource, /new THREE\.WebGLCubeRenderTarget/);
+    assert.match(engineSource, /_renderPostProcessFisheyeToonGeometry/);
 });

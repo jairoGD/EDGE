@@ -16,7 +16,8 @@ import { InputSystem } from './InputSystem.js?v=109'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=142';
 import { Camera } from './Camera.js?v=121';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
-import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=1';
+import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
+import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
 import { DirectionalLight } from './DirectionalLight.js?v=119';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=119';
@@ -47,7 +48,7 @@ import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.j
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
 import { SOLID_COLOR_POST_SHADER } from './postprocess/shaders/SolidColorPostShader.js';
-import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=8';
+import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=11';
 import { MOSAIC_POST_SHADER } from './postprocess/shaders/MosaicPostShader.js?v=1';
 import {
     createDefaultPostProcessConfig,
@@ -56,7 +57,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=10';
+} from './postprocess/PostProcessRegistry.js?v=12';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -451,6 +452,8 @@ export class Engine {
         this.postProcessRenderPass = null;
         this.fisheyeCameraRenderPass = null;
         this.fisheyeMaterialMaskRenderer = null;
+        this.fisheyeToonLineBufferRenderer = null;
+        this._postProcessChainFisheyeCameraObject = null;
         this.postProcessOutputPass = null;
         this.postProcessEffectPass = null;
         this.postProcessPassType = 'none';
@@ -2232,6 +2235,9 @@ export class Engine {
         }
 
         this._syncActiveCameraDependencies();
+        if (this.postProcessComposer && this.postProcessRenderPass) {
+            this._rebuildPostProcessPassChain();
+        }
         this.onResize();
         return true;
     }
@@ -7007,10 +7013,47 @@ export class Engine {
             {
                 width: Math.max(1, Math.floor(viewport.width * renderScale)),
                 height: Math.max(1, Math.floor(viewport.height * renderScale)),
+                outputSlot: options.outputSlot,
                 captureResolution: options.captureResolution,
                 transparentDetail: options.useTransparentAlphaMask !== false,
                 respectOcclusion: options.respectOcclusion !== false,
+                encodeBackground: options.encodeBackground === true,
                 isMaterialSelected: (material) => this._postProcessMaterialIncludedByFilter(
+                    material,
+                    materialNameSet,
+                    invertMaterialFilter
+                )
+            }
+        );
+    }
+
+    _renderPostProcessFisheyeToonGeometry(options = {}) {
+        const cameraObject = this._getActiveFisheyeCameraObject();
+        if (!cameraObject || !this.renderer || !this.scene || !this.camera) return null;
+        if (!this.fisheyeToonLineBufferRenderer) {
+            this.fisheyeToonLineBufferRenderer = new FisheyeToonLineBufferRenderer();
+        }
+
+        const materialNames = this._normalizePostProcessMaterialFilterNames(options.materialNames);
+        const hasMaterialFilter = materialNames.length > 0;
+        const materialNameSet = new Set(materialNames);
+        const invertMaterialFilter = options.invertMaterialFilter === true;
+        const viewport = this._getPostProcessViewportSize();
+        const renderScale = THREE.MathUtils.clamp(Number(options.renderScale) || 1, 0.25, 1);
+
+        return this.fisheyeToonLineBufferRenderer.render(
+            this.renderer,
+            this.scene,
+            this.camera,
+            cameraObject,
+            {
+                width: Math.max(1, Math.floor(viewport.width * renderScale)),
+                height: Math.max(1, Math.floor(viewport.height * renderScale)),
+                captureResolution: options.captureResolution,
+                transparentDetail: options.useTransparentAlphaMask !== false,
+                respectOcclusion: options.respectOcclusion !== false,
+                hasMaterialFilter,
+                isMaterialSelected: (material) => !hasMaterialFilter || this._postProcessMaterialIncludedByFilter(
                     material,
                     materialNameSet,
                     invertMaterialFilter
@@ -7033,6 +7076,7 @@ export class Engine {
         const fisheyePass = fisheyeCameraObject
             ? this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
             : null;
+        this._postProcessChainFisheyeCameraObject = fisheyeCameraObject || null;
         const hasN8AOInternalBeautyPass = !fisheyePass && effectPasses.some((pass) => pass instanceof N8AOPass);
         const chain = [];
 
@@ -7730,6 +7774,13 @@ export class Engine {
                 this.renderer.render(this.scene, this.camera);
             }
             return;
+        }
+
+        // The active camera can change while the game is running. The composer
+        // chain must swap RenderPass <-> fisheye projection at that moment; a
+        // resize alone only updates targets and does not rebuild its passes.
+        if ((this._postProcessChainFisheyeCameraObject || null) !== (fisheyeCameraObject || null)) {
+            this._rebuildPostProcessPassChain();
         }
 
         this.postProcessRenderPass.scene = this.scene;

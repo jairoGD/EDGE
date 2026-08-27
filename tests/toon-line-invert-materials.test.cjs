@@ -67,8 +67,10 @@ test('Toon Line invert excludes listed materials instead of inverting final pixe
     assert.match(effectSource, /\.\.\.selectedCaptureOptions,\s*depthSlot: 'toon-line-selected'/);
     assert.doesNotMatch(shaderSource, /uniform float invert/);
     assert.doesNotMatch(shaderSource, /lineFactor = edgeMask/);
-    assert.match(shaderSource, /if \(useDepthEdges > 0\.5\) \{\s*d0 = readSceneDepthLinear\(uv\)/);
-    assert.match(shaderSource, /if \(useDepthEdges > 0\.5\) \{\s*dd = readSceneDepthLinear\(suv\)/);
+    assert.match(shaderSource, /if \(useDepthEdges > 0\.5\) d0 = readSceneDepthLinear\(uv\)/);
+    assert.match(shaderSource, /if \(useDepthEdges > 0\.5\) dd = readSceneDepthLinear\(suv\)/);
+    assert.match(shaderSource, /decodeOctahedralNormal/);
+    assert.match(shaderSource, /texture2D\(tFisheyeGeometry, uv\)\.b/);
     assert.match(shaderSource, /float selectedDepthRaw = readSelectedDepthRaw\(vUv\)/);
     assert.match(shaderSource, /float filteredSampleAllowed = max\(neighborIsBackground, neighborIsSelected\)/);
     assert.match(shaderSource, /float sampleAllowed = 1\.0/);
@@ -284,4 +286,85 @@ const clampNumber = (value, fallback, min, max) => {
     assert.deepEqual(counters, { normal: 2, depth: 4 });
     assert.equal(pass.uniforms.useNormalEdges.value, 0);
     assert.equal(pass.uniforms.hasMaterialFilter.value, 1);
+});
+
+test('Toon Line uses one throttled fisheye geometry and material buffer', async () => {
+    const source = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/core/postprocess/effects/toonLineEffect.js'),
+        'utf8'
+    );
+    const executableSource = source
+        .replace(/^import .*?;\s*$/gm, '')
+        .replace('export const toonLinePostProcessEffect', 'const toonLinePostProcessEffect');
+    const stubs = `
+const THREE = {};
+const clampNumber = (value, fallback, min, max) => {
+    const number = Number(value);
+    return Math.min(max, Math.max(min, Number.isFinite(number) ? number : fallback));
+};
+`;
+    const module = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(
+        `${stubs}\n${executableSource}\nexport { toonLinePostProcessEffect };`
+    )}`);
+    const effect = module.toonLinePostProcessEffect;
+    const counters = { fisheye: 0, normal: 0, depth: 0 };
+    let lastFisheyeOptions = null;
+    const fisheyeGeometry = { kind: 'fisheye-geometry' };
+    const pass = {
+        uniforms: {
+            resolution: { value: { x: 1, y: 1 } },
+            tNormals: { value: null },
+            tDepth: { value: null },
+            tSceneDepth: { value: null },
+            tFisheyeGeometry: { value: null },
+            useNormalEdges: { value: 0 },
+            useDepthEdges: { value: 0 },
+            hasMaterialFilter: { value: 0 },
+            useFisheyeGeometry: { value: 0 },
+            useDirectMaterialMask: { value: 0 }
+        }
+    };
+    const engine = {
+        postProcessToonLinePass: pass,
+        camera: { near: 0.1, far: 100 },
+        _getPostProcessViewportSize: () => ({ width: 800, height: 600 }),
+        _getActiveFisheyeCameraObject: () => ({ projectionType: 'fisheye' }),
+        _renderPostProcessFisheyeToonGeometry: (options) => {
+            counters.fisheye += 1;
+            lastFisheyeOptions = options;
+            return fisheyeGeometry;
+        },
+        _renderPostProcessNormalTexture: () => {
+            counters.normal += 1;
+            return { kind: 'normal' };
+        },
+        _renderPostProcessAODepthTexture: () => {
+            counters.depth += 1;
+            return { kind: 'depth' };
+        }
+    };
+    const config = {
+        toonLineEdgeMode: 'normal-depth',
+        toonLineMaterialNameList: ['BodyMat'],
+        toonLineFisheyeSync: true,
+        toonLineFisheyeResolution: 256,
+        toonLineFisheyeCaptureInterval: 2
+    };
+
+    effect.updatePerFrame(engine, config);
+    assert.deepEqual(counters, { fisheye: 1, normal: 0, depth: 0 });
+    assert.equal(pass.uniforms.useFisheyeGeometry.value, 1);
+    assert.equal(pass.uniforms.useDirectMaterialMask.value, 1);
+    assert.equal(pass.uniforms.tFisheyeGeometry.value, fisheyeGeometry);
+    assert.equal(lastFisheyeOptions.captureResolution, 256);
+
+    effect.updatePerFrame(engine, config);
+    assert.deepEqual(counters, { fisheye: 1, normal: 0, depth: 0 });
+    effect.updatePerFrame(engine, config);
+    assert.deepEqual(counters, { fisheye: 2, normal: 0, depth: 0 });
+
+    effect.updatePerFrame(engine, { ...config, toonLineFisheyeSync: false });
+    assert.deepEqual(counters, { fisheye: 2, normal: 1, depth: 2 });
+    assert.equal(pass.uniforms.useFisheyeGeometry.value, 0);
+    assert.equal(pass.uniforms.useDirectMaterialMask.value, 0);
 });

@@ -220,6 +220,7 @@ export const mosaicPostProcessEffect = {
                     materialNames,
                     invertMaterialFilter,
                     respectOcclusion: config.mosaicRespectOcclusion !== false,
+                    outputSlot: 'mosaic',
                     captureResolution: fisheyeResolution
                 });
                 sceneDepthTexture = fisheyeMaskTexture;

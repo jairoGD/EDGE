@@ -3,7 +3,7 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createEditorModalController } from '../ui/EditorModalController.js?v=2';
 import { createEditorCoreBootstrapController } from './EditorCoreBootstrapController.js?v=3';
-import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=254';
+import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=260';
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=6';
 import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=174';
 import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=53';

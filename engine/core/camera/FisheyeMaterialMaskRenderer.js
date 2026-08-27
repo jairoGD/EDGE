@@ -6,9 +6,9 @@ function normalizeResolution(value) {
     return 2 ** Math.round(Math.log2(clamped));
 }
 
-function forceMaskOutput(shader, selected) {
-    const maskValue = selected ? '0.0' : '1.0';
-    const output = `gl_FragColor = vec4(vec3(${maskValue}), 1.0);`;
+function forceMaskOutput(shader, maskValue) {
+    const encodedValue = Number(maskValue).toFixed(1);
+    const output = `gl_FragColor = vec4(vec3(${encodedValue}), 1.0);`;
     if (shader.fragmentShader.includes('#include <dithering_fragment>')) {
         shader.fragmentShader = shader.fragmentShader.replace(
             '#include <dithering_fragment>',
@@ -30,6 +30,7 @@ export class FisheyeMaterialMaskRenderer {
         this._cubeTarget = null;
         this._cubeCamera = null;
         this._screenTarget = null;
+        this._screenTargets = new Map();
         this._materialCache = new WeakMap();
         this._materialEntries = new Set();
         this._captureSerial = 0;
@@ -96,7 +97,7 @@ export class FisheyeMaterialMaskRenderer {
         this._projectionScene.add(this._projectionQuad);
     }
 
-    _ensureTargets(captureResolution, width, height, near, far) {
+    _ensureTargets(captureResolution, width, height, near, far, outputSlot = 'default') {
         const normalizedCaptureResolution = normalizeResolution(captureResolution);
         if (!this._cubeTarget || this._captureResolution !== normalizedCaptureResolution) {
             if (this._cubeTarget) this._cubeTarget.dispose();
@@ -113,18 +114,22 @@ export class FisheyeMaterialMaskRenderer {
 
         const safeWidth = Math.max(1, Math.floor(Number(width) || 1));
         const safeHeight = Math.max(1, Math.floor(Number(height) || 1));
-        if (!this._screenTarget) {
-            this._screenTarget = new THREE.WebGLRenderTarget(safeWidth, safeHeight, {
+        const normalizedOutputSlot = String(outputSlot || 'default');
+        let screenTarget = this._screenTargets.get(normalizedOutputSlot);
+        if (!screenTarget) {
+            screenTarget = new THREE.WebGLRenderTarget(safeWidth, safeHeight, {
                 minFilter: THREE.NearestFilter,
                 magFilter: THREE.NearestFilter,
                 format: THREE.RGBAFormat,
                 depthBuffer: false,
                 stencilBuffer: false
             });
-            this._screenTarget.texture.name = 'FisheyeMaterialMask';
-        } else if (this._screenTarget.width !== safeWidth || this._screenTarget.height !== safeHeight) {
-            this._screenTarget.setSize(safeWidth, safeHeight);
+            screenTarget.texture.name = `FisheyeMaterialMask:${normalizedOutputSlot}`;
+            this._screenTargets.set(normalizedOutputSlot, screenTarget);
+        } else if (screenTarget.width !== safeWidth || screenTarget.height !== safeHeight) {
+            screenTarget.setSize(safeWidth, safeHeight);
         }
+        this._screenTarget = screenTarget;
 
         for (const faceCamera of this._cubeCamera.children) {
             if (!faceCamera || !faceCamera.isCamera) continue;
@@ -134,14 +139,14 @@ export class FisheyeMaterialMaskRenderer {
         }
     }
 
-    _getMaskMaterial(original, selected, transparentDetail, visible = true) {
+    _getMaskMaterial(original, maskValue, transparentDetail, visible = true) {
         if (!original || original.visible === false) return null;
         const alphaTest = Math.max(
             Number(original.alphaTest) || 0,
             transparentDetail && original.transparent === true ? 0.5 : 0
         );
         const signature = [
-            selected ? 1 : 0,
+            maskValue,
             transparentDetail ? 1 : 0,
             visible ? 1 : 0,
             original.map && original.map.uuid || '',
@@ -150,18 +155,19 @@ export class FisheyeMaterialMaskRenderer {
             alphaTest,
             Number(original.opacity) || 0
         ].join(':');
-        let entry = this._materialCache.get(original);
+        let entries = this._materialCache.get(original);
+        if (!entries) {
+            entries = new Map();
+            this._materialCache.set(original, entries);
+        }
+        let entry = entries.get(signature);
         if (entry && entry.signature === signature) {
             entry.lastUsed = this._captureSerial;
             return entry.material;
         }
-        if (entry && entry.material) {
-            entry.material.dispose();
-            this._materialEntries.delete(entry);
-        }
 
         const material = new THREE.MeshBasicMaterial({
-            color: selected ? 0x000000 : 0xffffff,
+            color: new THREE.Color(maskValue, maskValue, maskValue),
             map: original.map || null,
             alphaMap: original.alphaMap || null,
             alphaTest,
@@ -181,19 +187,25 @@ export class FisheyeMaterialMaskRenderer {
         material.name = `FisheyeMask:${original.name || original.uuid}`;
         material.visible = visible;
         material.toneMapped = false;
-        material.onBeforeCompile = (shader) => forceMaskOutput(shader, selected);
-        material.customProgramCacheKey = () => `fisheye-mask:${selected ? 1 : 0}:${transparentDetail ? 1 : 0}`;
+        material.onBeforeCompile = (shader) => forceMaskOutput(shader, maskValue);
+        material.customProgramCacheKey = () => `fisheye-mask:${maskValue}:${transparentDetail ? 1 : 0}`;
         entry = { original, signature, material, lastUsed: this._captureSerial };
-        this._materialCache.set(original, entry);
+        entries.set(signature, entry);
         this._materialEntries.add(entry);
         return material;
     }
 
     _pruneUnusedMaterials() {
         for (const entry of this._materialEntries) {
-            if (!entry || entry.lastUsed === this._captureSerial) continue;
+            if (!entry || entry.lastUsed >= this._captureSerial - 16) continue;
             if (entry.material) entry.material.dispose();
-            if (entry.original) this._materialCache.delete(entry.original);
+            if (entry.original) {
+                const entries = this._materialCache.get(entry.original);
+                if (entries) {
+                    entries.delete(entry.signature);
+                    if (entries.size === 0) this._materialCache.delete(entry.original);
+                }
+            }
             this._materialEntries.delete(entry);
         }
     }
@@ -204,13 +216,14 @@ export class FisheyeMaterialMaskRenderer {
         const height = Math.max(1, Math.floor(Number(options.height) || 1));
         const near = Math.max(0.001, Number(camera.near) || 0.1);
         const far = Math.max(near + 0.001, Number(camera.far) || 1000);
-        this._ensureTargets(options.captureResolution, width, height, near, far);
+        this._ensureTargets(options.captureResolution, width, height, near, far, options.outputSlot);
 
         const isMaterialSelected = typeof options.isMaterialSelected === 'function'
             ? options.isMaterialSelected
             : () => false;
         const respectOcclusion = options.respectOcclusion !== false;
         const transparentDetail = options.transparentDetail !== false;
+        const encodeBackground = options.encodeBackground === true;
         this._captureSerial += 1;
         const materialRecords = [];
         const hiddenNodes = [];
@@ -233,9 +246,12 @@ export class FisheyeMaterialMaskRenderer {
             const originals = Array.isArray(node.material) ? node.material : [node.material];
             const replacements = originals.map((material) => {
                 const selected = !!isMaterialSelected(material);
+                // Toon Line needs to distinguish an unselected surface from the
+                // empty lens background. Mosaic keeps its compact binary mask.
+                const maskValue = selected ? 0 : (encodeBackground ? 0.5 : 1);
                 return this._getMaskMaterial(
                     material,
-                    selected,
+                    maskValue,
                     transparentDetail,
                     selected || respectOcclusion
                 );
@@ -305,7 +321,7 @@ export class FisheyeMaterialMaskRenderer {
 
     dispose() {
         if (this._cubeTarget) this._cubeTarget.dispose();
-        if (this._screenTarget) this._screenTarget.dispose();
+        for (const target of this._screenTargets.values()) target.dispose();
         for (const entry of this._materialEntries) {
             if (entry && entry.material) entry.material.dispose();
         }
@@ -315,5 +331,6 @@ export class FisheyeMaterialMaskRenderer {
         this._cubeTarget = null;
         this._cubeCamera = null;
         this._screenTarget = null;
+        this._screenTargets.clear();
     }
 }
