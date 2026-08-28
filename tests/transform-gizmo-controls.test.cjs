@@ -136,9 +136,12 @@ test('a completed standard gizmo drag records one undoable and redoable transfor
 
     const mesh = new Object3D();
     const gameObject = { uuid: 'cube', type: 'GameObject', mesh, syncPhysicsToMesh() {} };
+    const canvasListeners = {};
+    const windowListeners = {};
+    const dispatchedEvents = [];
     const engine = {
         camera: { position: new Vector3(0, 0, 10) },
-        canvas: {},
+        canvas: { addEventListener(type, callback) { canvasListeners[type] = callback; } },
         gameObjects: [gameObject],
         scene: { add(object) { object.parent = this; }, updateMatrixWorld() {}, matrixWorld: new Matrix4() },
         gizmoScene: { add() {} },
@@ -171,7 +174,8 @@ test('a completed standard gizmo drag records one undoable and redoable transfor
     const windowRef = {
         engineRef: engine,
         historyRef: history,
-        dispatchEvent() {},
+        addEventListener(type, callback) { windowListeners[type] = callback; },
+        dispatchEvent(event) { dispatchedEvents.push(event); },
         updateInspectorValues() {}
     };
     const controller = createTransformGizmoController({
@@ -186,13 +190,25 @@ test('a completed standard gizmo drag records one undoable and redoable transfor
     controller.initGizmos();
 
     const controls = controller.state.standardTransformControls;
+    assert.equal(controls.translationSnap, null);
+    windowListeners.keydown({ key: 'Shift' });
+    assert.equal(controls.translationSnap, 1);
+    assert.equal(controls.rotationSnap, Math.PI / 4);
+    assert.equal(controls.scaleSnap, 1);
+    windowListeners.keyup({ key: 'Shift' });
+    assert.equal(controls.translationSnap, null);
+
+    canvasListeners.pointerdown({ shiftKey: true });
     controls.axis = 'X';
     controls.listeners.mouseDown();
     mesh.position.x = 5;
     controls.listeners.objectChange();
+    canvasListeners.pointerup({ shiftKey: true });
+    assert.equal(controls.translationSnap, null);
     controls.listeners.mouseUp();
 
     assert.equal(history.undoStack.length, 1);
+    assert.equal(dispatchedEvents.some((event) => event.detail && event.detail.action === 'snap'), true);
     assert.equal(mesh.position.x, 5);
     history.undo();
     assert.equal(mesh.position.x, 0);

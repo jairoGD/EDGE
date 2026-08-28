@@ -101,6 +101,7 @@ export function createTransformGizmoController(options = {}) {
         axisVector: new THREERef.Vector3(),
         multiSelectionProxy: null,
         isSnapEnabled: false,
+        modifierSnapActive: false,
         snapSettings: normalizeSnapSettings()
     };
 
@@ -182,11 +183,49 @@ export function createTransformGizmoController(options = {}) {
     function applyStandardControlSettings() {
         const controls = state.standardTransformControls;
         if (!controls) return;
+        const snapActive = state.isSnapEnabled || state.modifierSnapActive;
         controls.setMode(state.currentMode);
         controls.setSpace(state.isLocal ? 'local' : 'world');
-        controls.setTranslationSnap(state.isSnapEnabled ? state.snapSettings.moveStep : null);
-        controls.setRotationSnap(state.isSnapEnabled ? state.snapSettings.rotateStep : null);
-        controls.setScaleSnap(state.isSnapEnabled ? state.snapSettings.scaleStep : null);
+        controls.setTranslationSnap(snapActive ? state.snapSettings.moveStep : null);
+        controls.setRotationSnap(snapActive ? state.snapSettings.rotateStep : null);
+        controls.setScaleSnap(snapActive ? state.snapSettings.scaleStep : null);
+    }
+
+    function setModifierSnapActive(active) {
+        const nextActive = active === true;
+        if (state.modifierSnapActive === nextActive) return;
+        state.modifierSnapActive = nextActive;
+        if (nextActive && state.dragSession) state.dragSession.snapApplied = true;
+        applyStandardControlSettings();
+    }
+
+    function bindModifierSnapEvents(domElement) {
+        if (windowRef.__standardTransformModifierSnapBound) return;
+
+        const syncPointerModifier = (event) => {
+            setModifierSnapActive(event && event.shiftKey === true);
+        };
+        const releasePointerModifier = () => setModifierSnapActive(false);
+
+        if (domElement && typeof domElement.addEventListener === 'function') {
+            // Capture makes the snap state available before TransformControls
+            // processes the same pointer movement.
+            domElement.addEventListener('pointerdown', syncPointerModifier, true);
+            domElement.addEventListener('pointermove', syncPointerModifier, true);
+            domElement.addEventListener('pointerup', releasePointerModifier, true);
+            domElement.addEventListener('pointercancel', releasePointerModifier, true);
+        }
+        if (typeof windowRef.addEventListener === 'function') {
+            windowRef.addEventListener('keydown', (event) => {
+                if (event && event.key === 'Shift') setModifierSnapActive(true);
+            }, true);
+            windowRef.addEventListener('keyup', (event) => {
+                if (event && event.key === 'Shift') setModifierSnapActive(false);
+            }, true);
+            windowRef.addEventListener('blur', releasePointerModifier);
+        }
+
+        windowRef.__standardTransformModifierSnapBound = true;
     }
 
     function createStandardGizmoAdapter(controls, helper) {
@@ -364,6 +403,7 @@ export function createTransformGizmoController(options = {}) {
         state.dragSession = {
             entries,
             isMulti,
+            snapApplied: state.isSnapEnabled || state.modifierSnapActive,
             proxyStartWorldMatrix: isMulti ? proxy.matrixWorld.clone() : null
         };
         state.startTransform = entries.length === 1
@@ -431,13 +471,14 @@ export function createTransformGizmoController(options = {}) {
     }
 
     function finishStandardDrag() {
+        const snapApplied = state.dragSession && state.dragSession.snapApplied === true;
         commitStandardDrag();
         state.dragSession = null;
         state.startTransform = null;
         state.selectedAxis = null;
         state.isDragging = false;
 
-        if (state.isSnapEnabled && typeof windowRef.dispatchEvent === 'function') {
+        if (snapApplied && typeof windowRef.dispatchEvent === 'function') {
             windowRef.dispatchEvent(new CustomEvent(CONTEXT_ACTION_SHOW_EVENT, {
                 detail: {
                     action: 'snap',
@@ -596,6 +637,7 @@ export function createTransformGizmoController(options = {}) {
 
         engine.gizmoScene.add(helper);
         bindStandardControlEvents(controls);
+        bindModifierSnapEvents(domElement);
         applyStandardControlSettings();
         wrapEngineUpdate(engine);
         wrapCreateGameObject(engine);
