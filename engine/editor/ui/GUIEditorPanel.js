@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=61';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=62';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -816,6 +816,7 @@ class GUIEditorPanelController {
         this.variableBindingPanel = null;
         this.variableBindingPreviewTimer = null;
         this.variableBindingPreviewSignatures = new Map();
+        this.variableBindingPreviewEntries = null;
         this.snapMenu = null;
         this.snapMenuAnchor = null;
         this.widgetElementMap = new Map();
@@ -840,6 +841,7 @@ class GUIEditorPanelController {
         this.outlinerSearchQuery = String(this.panel.state.guiOutlinerSearchQuery || '');
         this.outlinerSelectionAnchorRef = null;
         this.outlinerVisibleWidgetRefs = [];
+        this.outlinerWidgetElementMap = new Map();
         this.guiFontItemsCache = null;
         this.guiFontItemsCacheRoot = '';
         this.guiFontItemsLoadingPromise = null;
@@ -855,13 +857,29 @@ class GUIEditorPanelController {
         this.pixelatedTextureUrlPromises = new Map();
         this.pixelatedSpriteSheetUrlsByKey = new Map();
         this.pixelatedSpriteSheetUrlPromises = new Map();
-        this.colorLayerResizeObserverByTarget = typeof WeakMap === 'function' ? new WeakMap() : null;
+        this.colorLayerResizeStateByTarget = new Map();
+        this.colorLayerResizeObserver = typeof ResizeObserver === 'function'
+            ? new ResizeObserver((entries) => {
+                Array.from(entries || []).forEach((entry) => {
+                    const target = entry?.target;
+                    const state = target ? this.colorLayerResizeStateByTarget.get(target) : null;
+                    if (!target || !state) return;
+                    const nextWidth = Math.round(Number(entry?.contentRect?.width) || Number(target.clientWidth) || 0);
+                    const nextHeight = Math.round(Number(entry?.contentRect?.height) || Number(target.clientHeight) || 0);
+                    if (nextWidth === state.lastWidth && nextHeight === state.lastHeight) return;
+                    state.lastWidth = nextWidth;
+                    state.lastHeight = nextHeight;
+                    this.scheduleColorLayerTargetRefresh(target, state.widget, state.bindingKey, state.fallbackColor);
+                });
+            })
+            : null;
         this.pendingColorLayerRefreshByTarget = typeof WeakMap === 'function' ? new WeakMap() : null;
         this.guiFontFamilyByPath = new Map();
         this.guiFontLoadPromises = new Map();
         this.stageColorLayerAnimationTime = 0;
         this.stageHasAnimatedColorLayers = false;
         this.stageHasAnimatedSprites = false;
+        this.stageAnimatedColorLayerTargets = [];
         this.colorLayerPreviewRaf = null;
         this.stageScrollbarStates = [];
         this.stageScrollbarSyncHandle = null;
@@ -925,6 +943,72 @@ class GUIEditorPanelController {
         };
     }
 
+    captureWidgetTransformSnapshot(interfaceId, widgetIds = []) {
+        const uniqueIds = Array.from(new Set(
+            (Array.isArray(widgetIds) ? widgetIds : [widgetIds])
+                .map((widgetId) => String(widgetId || '').trim())
+                .filter(Boolean)
+        ));
+        const widgets = uniqueIds
+            .map((widgetId) => this.editor.getWidgetById(interfaceId, widgetId))
+            .filter(Boolean);
+
+        // Prefab transforms can update the canonical prefab and sibling instances,
+        // so they still require the complete asset snapshot.
+        if (widgets.length !== uniqueIds.length || widgets.some((widget) => widget.prefabId)) {
+            return { snapshotType: 'editor', snapshot: this.captureEditorSnapshot() };
+        }
+
+        return {
+            snapshotType: 'widgets',
+            interfaceId,
+            widgets: widgets.map((widget) => ({
+                id: widget.id,
+                value: this.cloneSnapshotValue(widget)
+            })),
+            selectedInterfaceId: this.editor.selectedInterfaceId,
+            selectedWidgetId: this.editor.selectedWidgetId,
+            selectedWidgetIds: this.editor.getSelectedWidgetIds ? this.editor.getSelectedWidgetIds() : [],
+            selectedWidgetRefs: this.editor.getSelectedWidgetRefs ? this.editor.getSelectedWidgetRefs() : [],
+            dirty: !!this.editor.dirty
+        };
+    }
+
+    applyWidgetTransformSnapshot(snapshot) {
+        if (snapshot?.snapshotType === 'editor') {
+            this.applyEditorSnapshot(snapshot.snapshot);
+            return;
+        }
+        if (!snapshot || snapshot.snapshotType !== 'widgets') return;
+        const guiInterface = this.editor.getInterfaceById(snapshot.interfaceId);
+        if (!guiInterface || !Array.isArray(guiInterface.widgets)) return;
+
+        snapshot.widgets.forEach((entry) => {
+            const index = guiInterface.widgets.findIndex((widget) => widget.id === entry.id);
+            if (index < 0) return;
+            guiInterface.widgets[index] = this.cloneSnapshotValue(entry.value);
+        });
+        this.editor.invalidateWidgetPrefabIndex();
+        this.editor.selectedInterfaceId = snapshot.selectedInterfaceId || null;
+        this.editor.selectedWidgetId = snapshot.selectedWidgetId || null;
+        this.editor.selectedWidgetIds = Array.isArray(snapshot.selectedWidgetIds)
+            ? snapshot.selectedWidgetIds.slice()
+            : (this.editor.selectedWidgetId ? [this.editor.selectedWidgetId] : []);
+        this.editor.selectedWidgetRefs = Array.isArray(snapshot.selectedWidgetRefs)
+            ? snapshot.selectedWidgetRefs.map((ref) => ({ ...ref }))
+            : [];
+        this.editor.dirty = !!snapshot.dirty;
+        this.editor.ensureSelection();
+        this.invalidateVariableBindingPreviewIndex();
+
+        const controllers = getOpenGUIControllers();
+        if (controllers.length === 0) {
+            this.renderAll();
+            return;
+        }
+        controllers.forEach((controller) => controller.renderAll());
+    }
+
     snapshotsEqual(a, b) {
         try {
             return JSON.stringify(a) === JSON.stringify(b);
@@ -976,9 +1060,30 @@ class GUIEditorPanelController {
         ));
     }
 
+    pushWidgetTransformSnapshot(name, beforeSnapshot) {
+        if (!beforeSnapshot) return;
+        if (beforeSnapshot.snapshotType === 'editor') {
+            this.pushEditorSnapshot(name, beforeSnapshot.snapshot);
+            return;
+        }
+        const history = this.getHistory();
+        if (!history || !SnapshotCommand) return;
+        const widgetIds = beforeSnapshot.widgets.map((entry) => entry.id);
+        const afterSnapshot = this.captureWidgetTransformSnapshot(beforeSnapshot.interfaceId, widgetIds);
+        if (afterSnapshot.snapshotType !== 'widgets' || this.snapshotsEqual(beforeSnapshot, afterSnapshot)) return;
+        history.execute(new SnapshotCommand(
+            name,
+            (snapshot) => this.applyWidgetTransformSnapshot(snapshot),
+            beforeSnapshot,
+            afterSnapshot,
+            { alreadyApplied: true }
+        ));
+    }
+
     recordEditorMutation(name, mutator) {
         const beforeSnapshot = this.captureEditorSnapshot();
         const result = mutator();
+        this.invalidateVariableBindingPreviewIndex();
         this.pushEditorSnapshot(name, beforeSnapshot);
         return result;
     }
@@ -1415,6 +1520,7 @@ class GUIEditorPanelController {
 
     destroy() {
         this._panelActive = false;
+        this.resetColorLayerTargetObservers();
         this.hideContextMenu();
         this.hideButtonTexturePicker();
         this.hideColorLayerEditor();
@@ -1550,8 +1656,10 @@ class GUIEditorPanelController {
             return;
         }
         this.stageColorLayerAnimationTime = Number(timestamp) * 0.001;
-        if (this.stageHasAnimatedColorLayers || this.stageHasAnimatedSprites) {
+        if (this.stageHasAnimatedSprites) {
             this.renderStage();
+        } else if (this.stageHasAnimatedColorLayers) {
+            this.refreshStageAnimatedColorLayers();
         }
         this.refreshColorLayerEditorCompositePreview();
         this.syncColorLayerPreviewLoop();
@@ -1567,6 +1675,32 @@ class GUIEditorPanelController {
             return;
         }
         this.stopColorLayerPreviewLoop();
+    }
+
+    trackStageAnimatedColorLayer(target, widget, bindingKey, fallbackColor) {
+        if (!target?.style) return;
+        const existing = this.stageAnimatedColorLayerTargets.find((entry) => (
+            entry.target === target && entry.bindingKey === bindingKey
+        ));
+        if (existing) {
+            existing.widget = widget;
+            existing.fallbackColor = fallbackColor;
+            return;
+        }
+        this.stageAnimatedColorLayerTargets.push({ target, widget, bindingKey, fallbackColor });
+    }
+
+    refreshStageAnimatedColorLayers() {
+        this.stageAnimatedColorLayerTargets = this.stageAnimatedColorLayerTargets.filter((entry) => entry.target?.isConnected);
+        this.stageAnimatedColorLayerTargets.forEach((entry) => {
+            this.applyColorLayerBackground(
+                entry.target,
+                entry.widget,
+                entry.bindingKey,
+                entry.fallbackColor,
+                { trackAnimation: false }
+            );
+        });
     }
 
     applySidePaneLayout() {
@@ -2029,10 +2163,12 @@ class GUIEditorPanelController {
         if (projectChanged || options.resetView === true) {
             this.resetProjectViewState();
             this.variableBindingPreviewSignatures.clear();
+            this.invalidateVariableBindingPreviewIndex();
         }
         this.loadedProjectRoot = normalizedRoot;
 
         await this.editor.ensureLoaded(normalizedRoot || null);
+        this.invalidateVariableBindingPreviewIndex();
         this.loadOutlinerCollapseStateFromAsset();
         const viewport = getGameControllerViewportSize();
         this.editor.syncViewportSize(viewport.width, viewport.height, false);
@@ -2104,6 +2240,7 @@ class GUIEditorPanelController {
     renderOutliner() {
         this.outlinerContent.innerHTML = '';
         this.outlinerVisibleWidgetRefs = [];
+        this.outlinerWidgetElementMap.clear();
         const searchQuery = this.normalizeOutlinerSearchQuery(this.outlinerSearchQuery);
         const searchActive = searchQuery.length > 0;
         let renderedCount = 0;
@@ -2339,6 +2476,10 @@ class GUIEditorPanelController {
             cursor: 'pointer',
             background: this.isWidgetSelected(interfaceId, widget.id) ? 'var(--editor-surface-active)' : 'transparent'
         });
+        this.outlinerWidgetElementMap.set(
+            getGUIOutlinerWidgetRefKey({ interfaceId, widgetId: widget.id }),
+            item
+        );
         item.draggable = true;
         item.addEventListener('click', (event) => {
             const commandSelection = !!(event.ctrlKey || event.metaKey);
@@ -2487,6 +2628,17 @@ class GUIEditorPanelController {
             });
         }
         return container;
+    }
+
+    refreshOutlinerSelectionDecorations() {
+        this.outlinerWidgetElementMap.forEach((item, key) => {
+            const separatorIndex = key.indexOf('\u0000');
+            const interfaceId = separatorIndex >= 0 ? key.slice(0, separatorIndex) : '';
+            const widgetId = separatorIndex >= 0 ? key.slice(separatorIndex + 1) : '';
+            item.style.background = this.isWidgetSelected(interfaceId, widgetId)
+                ? 'var(--editor-surface-active)'
+                : 'transparent';
+        });
     }
 
     createOutlinerWidgetVisibilityToggle(interfaceId, widget) {
@@ -2666,9 +2818,11 @@ class GUIEditorPanelController {
         this.outlinerDragPayload = null;
     }
     renderStage() {
+        this.resetColorLayerTargetObservers();
         this.widgetElementMap.clear();
         this.stageHasAnimatedColorLayers = false;
         this.stageHasAnimatedSprites = false;
+        this.stageAnimatedColorLayerTargets = [];
         this.stageColorLayerAnimationTime = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
         this.stageScrollbarStates = [];
         if (this.stageScrollbarSyncHandle !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
@@ -3336,8 +3490,8 @@ class GUIEditorPanelController {
     }
 
     ensureColorLayerTargetObserver(target, widget, bindingKey, fallbackColor) {
-        if (!target?.style || typeof ResizeObserver !== 'function' || !this.colorLayerResizeObserverByTarget) return;
-        const existing = this.colorLayerResizeObserverByTarget.get(target);
+        if (!target?.style || !this.colorLayerResizeObserver) return;
+        const existing = this.colorLayerResizeStateByTarget.get(target);
         if (existing) {
             existing.widget = widget;
             existing.bindingKey = bindingKey;
@@ -3349,20 +3503,16 @@ class GUIEditorPanelController {
             bindingKey,
             fallbackColor,
             lastWidth: -1,
-            lastHeight: -1,
-            observer: null
+            lastHeight: -1
         };
-        state.observer = new ResizeObserver((entries) => {
-            const entry = Array.isArray(entries) && entries.length > 0 ? entries[0] : null;
-            const nextWidth = Math.round(Number(entry?.contentRect?.width) || Number(target.clientWidth) || 0);
-            const nextHeight = Math.round(Number(entry?.contentRect?.height) || Number(target.clientHeight) || 0);
-            if (nextWidth === state.lastWidth && nextHeight === state.lastHeight) return;
-            state.lastWidth = nextWidth;
-            state.lastHeight = nextHeight;
-            this.scheduleColorLayerTargetRefresh(target, state.widget, state.bindingKey, state.fallbackColor);
-        });
-        state.observer.observe(target);
-        this.colorLayerResizeObserverByTarget.set(target, state);
+        this.colorLayerResizeStateByTarget.set(target, state);
+        this.colorLayerResizeObserver.observe(target);
+    }
+
+    resetColorLayerTargetObservers() {
+        this.colorLayerResizeObserver?.disconnect();
+        this.colorLayerResizeStateByTarget.clear();
+        this.pendingColorLayerRefreshByTarget = typeof WeakMap === 'function' ? new WeakMap() : null;
     }
 
     canUseAnimatedGifColorLayer(texturePath, layer) {
@@ -3563,7 +3713,10 @@ class GUIEditorPanelController {
             target.style.backgroundPosition = '';
             target.style.backgroundRepeat = 'no-repeat';
             target.style.backgroundBlendMode = 'normal';
-            if (animated && options.trackAnimation !== false) this.stageHasAnimatedColorLayers = true;
+            if (animated && options.trackAnimation !== false) {
+                this.stageHasAnimatedColorLayers = true;
+                this.trackStageAnimatedColorLayer(target, widget, bindingKey, safeFallback);
+            }
             return;
         }
         this.syncRotatedColorLayerHost(target, null, bindingKey, resolveTexturePath, targetMetrics);
@@ -3600,6 +3753,7 @@ class GUIEditorPanelController {
         }
         if (layerStyle.animated && options.trackAnimation !== false) {
             this.stageHasAnimatedColorLayers = true;
+            this.trackStageAnimatedColorLayer(target, widget, bindingKey, safeFallback);
         }
         target.style.backgroundColor = safeFallback;
         target.style.backgroundImage = layerStyle.backgroundImage;
@@ -5762,7 +5916,10 @@ class GUIEditorPanelController {
             startHeight: primary.startHeight,
             active: false,
             moved: false,
-            beforeSnapshot: this.captureEditorSnapshot()
+            beforeSnapshot: this.captureWidgetTransformSnapshot(
+                interfaceId,
+                dragTargets.map((entry) => entry.widgetId)
+            )
         };
         window.addEventListener('pointermove', this.boundStagePointerMove);
         window.addEventListener('pointerup', this.boundStagePointerUp);
@@ -5803,7 +5960,7 @@ class GUIEditorPanelController {
             startScaleY: transformState.scaleY,
             active: false,
             moved: false,
-            beforeSnapshot: this.captureEditorSnapshot()
+            beforeSnapshot: this.captureWidgetTransformSnapshot(interfaceId, [liveWidget.id])
         };
         window.addEventListener('pointermove', this.boundStagePointerMove);
         window.addEventListener('pointerup', this.boundStagePointerUp);
@@ -5840,7 +5997,7 @@ class GUIEditorPanelController {
             startRotation: transformState.rotation,
             active: true,
             moved: false,
-            beforeSnapshot: this.captureEditorSnapshot()
+            beforeSnapshot: this.captureWidgetTransformSnapshot(interfaceId, [liveWidget.id])
         };
         window.addEventListener('pointermove', this.boundStagePointerMove);
         window.addEventListener('pointerup', this.boundStagePointerUp);
@@ -5853,6 +6010,7 @@ class GUIEditorPanelController {
             pointerEvents: 'none',
             zIndex: '24'
         });
+        overlay.dataset.guiSelectionDecoration = 'gizmo';
 
         const handleStyles = {
             position: 'absolute',
@@ -5950,6 +6108,73 @@ class GUIEditorPanelController {
         overlay.appendChild(rotateHandle);
 
         return overlay;
+    }
+
+    createWidgetSelectionChip(widget) {
+        const chip = createElement('div', {
+            position: 'absolute',
+            left: '4px',
+            top: '-20px',
+            padding: '2px 6px',
+            borderRadius: '999px',
+            background: 'rgba(5, 8, 14, 0.86)',
+            border: '1px solid rgba(228, 181, 84, 0.4)',
+            color: '#efc46d',
+            fontSize: '10px',
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none'
+        }, widget.name);
+        chip.dataset.guiSelectionDecoration = 'chip';
+        chip.style.WebkitTextFillColor = '#efc46d';
+        chip.style.textShadow = 'none';
+        chip.style.webkitTextStroke = '0px transparent';
+        chip.style.textStroke = '0px transparent';
+        chip.style.writingMode = 'horizontal-tb';
+        chip.style.webkitWritingMode = 'horizontal-tb';
+        chip.style.textOrientation = 'mixed';
+        chip.style.fontStyle = 'normal';
+        chip.style.fontWeight = '700';
+        return chip;
+    }
+
+    applyWidgetSelectionDecoration(interfaceId, widget, wrapper, safeRect = null) {
+        if (!widget || !wrapper || !this.isWidgetSelected(interfaceId, widget.id)) return;
+        const rect = safeRect || this.getWidgetLocalRect(interfaceId, widget) || {
+            x: Number(widget.x) || 0,
+            y: Number(widget.y) || 0,
+            width: Math.max(1, Number(widget.width) || 1),
+            height: Math.max(1, Number(widget.height) || 1)
+        };
+        const isPrimarySelected = (
+            this.editor.selectedInterfaceId === interfaceId
+            && this.editor.selectedWidgetId === widget.id
+        );
+        wrapper.style.overflow = 'visible';
+        wrapper.style.outline = '2px solid var(--editor-accent)';
+        wrapper.style.outlineOffset = '2px';
+        wrapper.style.boxShadow = '0 0 0 1px rgba(255, 189, 99, 0.32), 0 8px 24px rgba(0, 0, 0, 0.35)';
+        if (!this.isWidgetManagedByManagedParent(interfaceId, widget) && isPrimarySelected) {
+            wrapper.appendChild(this.createWidgetGizmoOverlay(interfaceId, widget, rect));
+        }
+        wrapper.appendChild(this.createWidgetSelectionChip(widget));
+    }
+
+    refreshStageSelectionDecorations() {
+        this.widgetElementMap.forEach((wrapper) => {
+            if (!wrapper) return;
+            wrapper.style.overflow = wrapper.dataset.guiBaseOverflow || '';
+            wrapper.style.outline = wrapper.dataset.guiBaseOutline || '';
+            wrapper.style.outlineOffset = wrapper.dataset.guiBaseOutlineOffset || '';
+            wrapper.style.boxShadow = wrapper.dataset.guiBaseBoxShadow || '';
+            Array.from(wrapper.children).forEach((child) => {
+                if (child?.dataset?.guiSelectionDecoration) child.remove();
+            });
+        });
+        this.widgetElementMap.forEach((wrapper, widgetId) => {
+            const interfaceId = wrapper?.dataset?.interfaceId || '';
+            const widget = this.editor.getWidgetById(interfaceId, widgetId);
+            if (widget) this.applyWidgetSelectionDecoration(interfaceId, widget, wrapper);
+        });
     }
 
     applyPanelScrollPreviewBehavior(scrollViewport, scrollContent, widget, scrollbarState = null) {
@@ -6181,51 +6406,14 @@ class GUIEditorPanelController {
 
         wrapper.style.opacity = String(widget.opacity);
         if (!widget.enabled && widget.type !== 'sprite') wrapper.style.filter = 'grayscale(0.35) brightness(0.85)';
-        const managedByParentLayout = this.isWidgetManagedByManagedParent(interfaceId, widget);
         const interactionOwner = this.getStageInteractionOwner(interfaceId, widget) || widget;
         const interactionOwnerId = interactionOwner?.id || widget.id;
         const interactionOwnerManaged = this.isWidgetManagedByManagedParent(interfaceId, interactionOwner);
-        const isSelected = this.isWidgetSelected(interfaceId, widget.id);
-        const isPrimarySelected = (
-            this.editor.selectedInterfaceId === interfaceId
-            && this.editor.selectedWidgetId === widget.id
-        );
-        if (isSelected) {
-            wrapper.style.overflow = 'visible';
-            // Selection must not change the widget's hit-test order. Raising the whole
-            // wrapper made large selected widgets cover their siblings, so Ctrl+click
-            // could only toggle the current widget instead of adding the clicked one.
-            wrapper.style.outline = '2px solid var(--editor-accent)';
-            wrapper.style.outlineOffset = '2px';
-            wrapper.style.boxShadow = '0 0 0 1px rgba(255, 189, 99, 0.32), 0 8px 24px rgba(0, 0, 0, 0.35)';
-            if (!managedByParentLayout && isPrimarySelected) {
-                wrapper.appendChild(this.createWidgetGizmoOverlay(interfaceId, widget, safeRect));
-            }
-        }
-
-        const chip = createElement('div', {
-            position: 'absolute',
-            left: '4px',
-            top: '-20px',
-            padding: '2px 6px',
-            borderRadius: '999px',
-            background: 'rgba(5, 8, 14, 0.86)',
-            border: '1px solid rgba(228, 181, 84, 0.4)',
-            color: '#efc46d',
-            fontSize: '10px',
-            whiteSpace: 'nowrap',
-            pointerEvents: 'none'
-        }, widget.name);
-        chip.style.WebkitTextFillColor = '#efc46d';
-        chip.style.textShadow = 'none';
-        chip.style.webkitTextStroke = '0px transparent';
-        chip.style.textStroke = '0px transparent';
-        chip.style.writingMode = 'horizontal-tb';
-        chip.style.webkitWritingMode = 'horizontal-tb';
-        chip.style.textOrientation = 'mixed';
-        chip.style.fontStyle = 'normal';
-        chip.style.fontWeight = '700';
-        if (isSelected) wrapper.appendChild(chip);
+        wrapper.dataset.guiBaseOverflow = wrapper.style.overflow || '';
+        wrapper.dataset.guiBaseOutline = wrapper.style.outline || '';
+        wrapper.dataset.guiBaseOutlineOffset = wrapper.style.outlineOffset || '';
+        wrapper.dataset.guiBaseBoxShadow = wrapper.style.boxShadow || '';
+        this.applyWidgetSelectionDecoration(interfaceId, widget, wrapper, safeRect);
 
         wrapper.addEventListener('contextmenu', (event) => {
             event.preventDefault();
@@ -6244,9 +6432,18 @@ class GUIEditorPanelController {
                 this.toggleWidgetSelection(interfaceId, interactionOwnerId);
                 this.syncTabsForSelectedWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
             } else {
+                const selectionUnchanged = (
+                    this.isWidgetSelected(interfaceId, interactionOwnerId)
+                    && this.editor.selectedInterfaceId === interfaceId
+                    && this.editor.selectedWidgetId === interactionOwnerId
+                );
+                if (selectionUnchanged) return;
                 this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
             }
-            this.renderAll();
+            this.renderStageHeader();
+            this.refreshOutlinerSelectionDecorations();
+            this.renderInspector();
+            this.refreshStageSelectionDecorations();
         });
 
         wrapper.addEventListener('pointerdown', (event) => {
@@ -6265,9 +6462,10 @@ class GUIEditorPanelController {
 
             if (!this.isWidgetSelected(interfaceId, interactionOwnerId)) {
                 this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
-                this.renderOutliner();
+                this.renderStageHeader();
+                this.refreshOutlinerSelectionDecorations();
                 this.renderInspector();
-                this.renderStage();
+                this.refreshStageSelectionDecorations();
             }
             if (interactionOwnerManaged) return;
             const selectedIds = this.getSelectedWidgetIds();
@@ -12654,45 +12852,65 @@ def update():
         return this.editor.updateWidget(interfaceId, widgetId, { colorTextureLayers });
     }
 
-    refreshEditorPropertyBindingPreview() {
-        if (!this.root?.isConnected || window.engineRef?.isPlaying) return 0;
+    invalidateVariableBindingPreviewIndex() {
+        this.variableBindingPreviewEntries = null;
+    }
+
+    getVariableBindingPreviewEntries() {
+        if (Array.isArray(this.variableBindingPreviewEntries)) return this.variableBindingPreviewEntries;
+        const entries = [];
         const interfaces = Array.isArray(this.editor.asset?.interfaces) ? this.editor.asset.interfaces : [];
-        const activeKeys = new Set();
-        let changed = 0;
         interfaces.forEach((guiInterface) => {
             const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
-            widgets.forEach((widgetEntry) => {
-                normalizeWidgetPropertyBindings(widgetEntry?.propertyBindings).forEach((binding) => {
-                    const widget = this.editor.getWidgetById(guiInterface.id, widgetEntry.id);
-                    if (!widget) return;
-                    const cacheKey = this.getVariableBindingPreviewKey(guiInterface.id, widget.id, binding);
-                    activeKeys.add(cacheKey);
-                    const variable = this.getVariableBindingSourceVariable(binding, widget);
-                    if (!variable || !isWidgetPropertyBindingVariableCompatible(widget, binding, variable)) {
-                        this.variableBindingPreviewSignatures.delete(cacheKey);
-                        return;
-                    }
-                    const sourceSignature = this.getVariableBindingValueSignature(variable.value);
-                    const targetSignature = this.getVariableBindingValueSignature(
-                        getWidgetPropertyBindingTargetValue(widget, binding)
-                    );
-                    const previous = this.variableBindingPreviewSignatures.get(cacheKey);
-                    if (previous?.source === sourceSignature && previous?.target === targetSignature) return;
-                    const updated = this.applyEditorPropertyBindingValue(
-                        guiInterface.id,
-                        widget.id,
+            widgets.forEach((widget) => {
+                normalizeWidgetPropertyBindings(widget?.propertyBindings).forEach((binding) => {
+                    entries.push({
+                        interfaceId: guiInterface.id,
+                        widgetId: widget.id,
                         binding,
-                        variable.value
-                    );
-                    if (!updated) return;
-                    changed += 1;
-                    this.variableBindingPreviewSignatures.set(cacheKey, {
-                        source: sourceSignature,
-                        target: this.getVariableBindingValueSignature(
-                            getWidgetPropertyBindingTargetValue(updated, binding)
-                        )
+                        cacheKey: this.getVariableBindingPreviewKey(guiInterface.id, widget.id, binding)
                     });
                 });
+            });
+        });
+        this.variableBindingPreviewEntries = entries;
+        return entries;
+    }
+
+    refreshEditorPropertyBindingPreview() {
+        if (!this.root?.isConnected || window.engineRef?.isPlaying) return 0;
+        if (this.widgetDrag || this.backgroundSelectionDrag || this.pointerPan || this.colorLayerEditorDrag) return 0;
+        const activeKeys = new Set();
+        let changed = 0;
+        this.getVariableBindingPreviewEntries().forEach((entry) => {
+            const widget = this.editor.getWidgetById(entry.interfaceId, entry.widgetId);
+            if (!widget) return;
+            const { binding, cacheKey } = entry;
+            activeKeys.add(cacheKey);
+            const variable = this.getVariableBindingSourceVariable(binding, widget);
+            if (!variable || !isWidgetPropertyBindingVariableCompatible(widget, binding, variable)) {
+                this.variableBindingPreviewSignatures.delete(cacheKey);
+                return;
+            }
+            const sourceSignature = this.getVariableBindingValueSignature(variable.value);
+            const targetSignature = this.getVariableBindingValueSignature(
+                getWidgetPropertyBindingTargetValue(widget, binding)
+            );
+            const previous = this.variableBindingPreviewSignatures.get(cacheKey);
+            if (previous?.source === sourceSignature && previous?.target === targetSignature) return;
+            const updated = this.applyEditorPropertyBindingValue(
+                entry.interfaceId,
+                entry.widgetId,
+                binding,
+                variable.value
+            );
+            if (!updated) return;
+            changed += 1;
+            this.variableBindingPreviewSignatures.set(cacheKey, {
+                source: sourceSignature,
+                target: this.getVariableBindingValueSignature(
+                    getWidgetPropertyBindingTargetValue(updated, binding)
+                )
             });
         });
         Array.from(this.variableBindingPreviewSignatures.keys()).forEach((key) => {
@@ -15047,7 +15265,10 @@ def update():
         if (this.widgetDrag) {
             if (this.widgetDrag.moved) {
                 this.editor.markDirty();
-                this.pushEditorSnapshot(this.widgetDrag.historyLabel || 'GUI: Transform Widget', this.widgetDrag.beforeSnapshot);
+                this.pushWidgetTransformSnapshot(
+                    this.widgetDrag.historyLabel || 'GUI: Transform Widget',
+                    this.widgetDrag.beforeSnapshot
+                );
                 this.suppressWidgetClick = true;
                 if (this.root && !isTextEditingTarget(document.activeElement)) {
                     this.root.focus({ preventScroll: true });
@@ -15056,9 +15277,14 @@ def update():
                 setTimeout(() => {
                     this.suppressWidgetClick = false;
                 }, 0);
-                this.renderOutliner();
                 this.renderInspector();
-                this.renderStage();
+                if (this.widgetDrag.mode === 'resize') {
+                    this.renderOutliner();
+                    this.renderStage();
+                } else {
+                    this.refreshOutlinerSelectionDecorations();
+                    this.refreshStageSelectionDecorations();
+                }
             }
             this.widgetDrag = null;
         }

@@ -17,6 +17,7 @@ export class Camera extends SceneObject {
         this._orthographicSize = 10;
         this._perspectiveFov = 75;
         this._perspectiveFocalLength = null;
+        this._cameraZoom = 1;
         this._fisheyeFov = 180;
         this._fisheyeZoom = 1;
         this._fisheyeEdgeFeather = 0.015;
@@ -26,9 +27,9 @@ export class Camera extends SceneObject {
         this._editorViewportHideDistance = 1.0;
         this._editorPilotViewSuppressed = false;
 
-        this.fixedAspect = true;
-        this.resolutionWidth = 1920; // Fallback
-        this.resolutionHeight = 1080; // Fallback
+        this._fixedAspect = true;
+        this._resolutionWidth = 1920; // Fallback
+        this._resolutionHeight = 1080; // Fallback
 
         // Try to inherit from Game Controller if available
         if (typeof window !== 'undefined' && window.gcData && window.gcData.windowWidth && window.gcData.windowHeight) {
@@ -75,8 +76,20 @@ export class Camera extends SceneObject {
     }
 
     _normalizeProjectionType(value) {
-        if (value === 'orthographic') return 'orthographic';
-        if (value === 'fisheye') return 'fisheye';
+        if (value === 1) return 'orthographic';
+        if (value === 2) return 'fisheye';
+        if (value === 0) return 'perspective';
+
+        const normalizedValue = String(value ?? '')
+            .trim()
+            .toLowerCase()
+            .replace(/[\s_-]+/g, '');
+        if (normalizedValue === '1' || normalizedValue === 'orthographic' || normalizedValue === 'ortho') {
+            return 'orthographic';
+        }
+        if (normalizedValue === '2' || normalizedValue === 'fisheye' || normalizedValue === 'fish') {
+            return 'fisheye';
+        }
         return 'perspective';
     }
 
@@ -117,6 +130,10 @@ export class Camera extends SceneObject {
             }
         }
 
+        camera.zoom = Number.isFinite(this._cameraZoom) && this._cameraZoom > 0
+            ? this._cameraZoom
+            : 1;
+        camera.updateProjectionMatrix();
         camera.rotation.y = Math.PI; // Flip to look at +Z
         camera.userData.gameObject = this;
         return camera;
@@ -243,6 +260,8 @@ export class Camera extends SceneObject {
 
     _assignCameraComponent(nextCamera, refreshHelper = true) {
         const previousCamera = this.cameraComponent;
+        const engine = typeof window !== 'undefined' ? window.engineRef : null;
+        const wasActiveCamera = !!(engine && previousCamera && engine.camera === previousCamera);
 
         if (previousCamera) {
             nextCamera.position.copy(previousCamera.position);
@@ -254,8 +273,18 @@ export class Camera extends SceneObject {
         this.cameraComponent = nextCamera;
         this.mesh.add(nextCamera);
 
-        if (window.engineRef && window.engineRef.camera === previousCamera) {
-            window.engineRef.camera = nextCamera;
+        if (wasActiveCamera) {
+            engine.camera = nextCamera;
+            if (typeof engine._syncActiveCameraDependencies === 'function') {
+                engine._syncActiveCameraDependencies();
+            }
+            if (engine.postProcessComposer && engine.postProcessRenderPass
+                && typeof engine._rebuildPostProcessPassChain === 'function') {
+                engine._rebuildPostProcessPassChain();
+            }
+            if (typeof engine.onResize === 'function') {
+                engine.onResize();
+            }
         }
 
         if (refreshHelper) {
@@ -377,6 +406,9 @@ export class Camera extends SceneObject {
             this._perspectiveFov = previousCamera.fov;
             this._perspectiveFocalLength = previousCamera.getFocalLength();
         }
+        if (previousCamera && Number.isFinite(previousCamera.zoom) && previousCamera.zoom > 0) {
+            this._cameraZoom = previousCamera.zoom;
+        }
 
         const nextCamera = this._createCameraComponent(normalizedType, {
             near: previousCamera ? previousCamera.near : 0.1,
@@ -389,9 +421,16 @@ export class Camera extends SceneObject {
         this.applyProjectionAspect(this.aspect);
     }
 
+    // Script-facing projection property. The getter always returns the canonical
+    // string while the setter also accepts 0 = perspective, 1 = orthographic,
+    // and 2 = fisheye.
+    get projection() { return this._projectionType; }
+    set projection(value) { this.projectionType = value; }
+
     get orthographicSize() { return this._orthographicSize; }
     set orthographicSize(value) {
-        const nextValue = Number.isFinite(value) ? Math.max(0.01, value) : this._orthographicSize;
+        const parsedValue = Number(value);
+        const nextValue = Number.isFinite(parsedValue) ? Math.max(0.01, parsedValue) : this._orthographicSize;
         this._orthographicSize = nextValue;
         if (this.cameraComponent && this.cameraComponent.isOrthographicCamera) {
             this.applyProjectionAspect(this.aspect);
@@ -432,10 +471,11 @@ export class Camera extends SceneObject {
         return this._perspectiveFov;
     }
     set fov(v) {
-        if (!Number.isFinite(v)) return;
-        this._perspectiveFov = v;
+        const nextValue = Number(v);
+        if (!Number.isFinite(nextValue)) return;
+        this._perspectiveFov = THREE.MathUtils.clamp(nextValue, 1, 179);
         if (this.cameraComponent && this.cameraComponent.isPerspectiveCamera) {
-            this.cameraComponent.fov = v;
+            this.cameraComponent.fov = this._perspectiveFov;
             this.cameraComponent.updateProjectionMatrix();
             this._updateEditorHelper();
         }
@@ -453,16 +493,63 @@ export class Camera extends SceneObject {
         this.applyProjectionAspect(v);
     }
 
+    get fixedAspect() { return this._fixedAspect; }
+    set fixedAspect(value) {
+        this._fixedAspect = value === true;
+        if (this.cameraComponent) this.applyProjectionAspect(this._getTargetAspect(this.aspect));
+    }
+
+    get resolutionWidth() { return this._resolutionWidth; }
+    set resolutionWidth(value) {
+        const nextValue = Number(value);
+        if (!Number.isFinite(nextValue) || nextValue <= 0) return;
+        this._resolutionWidth = nextValue;
+        if (this._fixedAspect && this.cameraComponent) {
+            this.applyProjectionAspect(this._getTargetAspect(1));
+        }
+    }
+
+    get resolutionHeight() { return this._resolutionHeight; }
+    set resolutionHeight(value) {
+        const nextValue = Number(value);
+        if (!Number.isFinite(nextValue) || nextValue <= 0) return;
+        this._resolutionHeight = nextValue;
+        if (this._fixedAspect && this.cameraComponent) {
+            this.applyProjectionAspect(this._getTargetAspect(1));
+        }
+    }
+
+    get zoom() {
+        if (this.cameraComponent && Number.isFinite(this.cameraComponent.zoom)) {
+            return this.cameraComponent.zoom;
+        }
+        return this._cameraZoom;
+    }
+    set zoom(v) {
+        const nextValue = Number(v);
+        if (!Number.isFinite(nextValue) || nextValue <= 0) return;
+        this._cameraZoom = nextValue;
+        if (this.cameraComponent) {
+            this.cameraComponent.zoom = nextValue;
+            this.cameraComponent.updateProjectionMatrix();
+            this._updateEditorHelper();
+        }
+    }
+
     get near() { return this.cameraComponent.near; }
     set near(v) {
-        this.cameraComponent.near = v;
+        const nextValue = Number(v);
+        if (!Number.isFinite(nextValue)) return;
+        this.cameraComponent.near = nextValue;
         this.cameraComponent.updateProjectionMatrix();
         this._updateEditorHelper();
     }
 
     get far() { return this.cameraComponent.far; }
     set far(v) {
-        this.cameraComponent.far = v;
+        const nextValue = Number(v);
+        if (!Number.isFinite(nextValue)) return;
+        this.cameraComponent.far = nextValue;
         this.cameraComponent.updateProjectionMatrix();
         this._updateEditorHelper();
     }
@@ -555,6 +642,7 @@ export class Camera extends SceneObject {
             fisheyeResolution: this.fisheyeResolution,
             focalLength: this.focalLength,
             fov: this.fov,
+            zoom: this.zoom,
             aspect: this.aspect,
             fixedAspect: this.fixedAspect,
             resolutionWidth: this.resolutionWidth,
@@ -630,6 +718,7 @@ export class Camera extends SceneObject {
         if (data.fisheyeResolution !== undefined) this.fisheyeResolution = data.fisheyeResolution;
         if (data.focalLength) this.focalLength = data.focalLength;
         if (data.fov !== undefined) this.fov = data.fov;
+        if (data.zoom !== undefined) this.zoom = data.zoom;
         if (data.fixedAspect !== undefined) this.fixedAspect = data.fixedAspect;
         if (data.resolutionWidth !== undefined) this.resolutionWidth = data.resolutionWidth;
         if (data.resolutionHeight !== undefined) this.resolutionHeight = data.resolutionHeight;

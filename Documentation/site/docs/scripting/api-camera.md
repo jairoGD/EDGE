@@ -8,12 +8,16 @@ This page documents camera control available to runtime scripts in `logic`.
 function start() {
   // Switch active camera to a camera GameObject by name
   logic.Camera.setActive('Main Camera');
+
+  const camera = logic.getActiveCamera();
+  camera.projection = 'perspective';
+  camera.fov = 70;
 }
 ```
 
 ## 1. Core Camera API
 
-## `logic.Camera.setActive(targetReference)`
+## `logic.Camera.setActive(targetReference, source, controlId, explicit)`
 
 Sets a camera GameObject as the active runtime camera.
 
@@ -22,6 +26,11 @@ Accepted references:
 - GameObject instance
 - object name
 - object UUID
+
+The remaining arguments are optional regular values, not a configuration
+dictionary: `source` identifies who requested the switch, `controlId` identifies
+the controller, and `explicit` determines whether automatic camera controllers
+may replace it.
 
 Requirements:
 
@@ -60,6 +69,67 @@ if (activeCam) {
 ```
 
 This is the only camera getter. Camera activation remains `logic.Camera.setActive(...)`.
+
+## Camera properties
+
+Camera settings are regular readable and writable properties. They work on the
+camera object returned by `logic.getActiveCamera()` and on `logic.Camera`, which
+forwards them to the active camera. No configuration object is required.
+
+Projection accepts either a name or a numeric alias:
+
+- `"perspective"` or `0`
+- `"orthographic"` or `1`
+- `"fisheye"` or `2`
+
+The getter always returns the canonical string name.
+
+```js
+const camera = logic.getActiveCamera();
+
+camera.projection = 'orthographic';
+camera.orthographicSize = 18;
+camera.near = 0.05;
+camera.far = 2000;
+
+// Numeric form is equivalent.
+camera.projection = 0;
+camera.fov = 65;
+camera.zoom = 1.2;
+```
+
+```python
+from edge import logic
+
+camera = logic.getActiveCamera()
+
+camera.projection = "fisheye"
+camera.fisheyeFov = 210
+camera.fisheyeZoom = 1.15
+camera.near = 0.05
+camera.far = 2000
+
+# The active-camera facade exposes the same properties.
+logic.Camera.projection = 1
+logic.Camera.orthographicSize = 18
+```
+
+Available properties:
+
+- `projection`: projection name or numeric alias
+- `fov`: perspective vertical field of view in degrees (`1` to `179`)
+- `near`, `far`: clipping planes
+- `aspect`: projection aspect ratio; set `fixedAspect = false` to control it directly
+- `zoom`: perspective or orthographic camera zoom
+- `focalLength`: perspective focal length
+- `orthographicSize`: vertical size of the orthographic view
+- `fisheyeFov`: fisheye field of view in degrees (`30` to `360`)
+- `fisheyeZoom`: fisheye zoom (`0.1` to `4`)
+- `fisheyeEdgeFeather`: softness at the fisheye edge (`0` to `0.25`)
+- `fisheyeResolution`: cubemap resolution, rounded to a power of two from `128` to `2048`
+- `fixedAspect`, `resolutionWidth`, `resolutionHeight`: fixed output aspect controls
+
+`projectionType` remains available as the lower-level alias of `projection`.
 
 ## 2. Player Camera Helper (Gameplay)
 

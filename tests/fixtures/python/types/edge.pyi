@@ -20,6 +20,7 @@ EdgeVariableType = Literal[
 
 EdgeSaveLocation = Literal["auto", "user", "executable", "project", "browser", "custom"]
 EdgeResolvedSaveLocation = Literal["user", "executable", "project", "browser", "custom"]
+EdgeCameraProjection = Literal["perspective", "orthographic", "fisheye", 0, 1, 2]
 
 
 class EdgeSaveGameResult(TypedDict):
@@ -626,6 +627,27 @@ class EdgeGameObject(Protocol):
     def getBoneCount(self) -> int: ...
     def hasBone(self, name: str) -> bool: ...
     def resetBonePose(self) -> bool: ...
+
+
+class EdgeCamera(EdgeGameObject, Protocol):
+    """Scene camera. Projection accepts names or 0=perspective, 1=orthographic, 2=fisheye."""
+    projection: EdgeCameraProjection
+    projectionType: EdgeCameraProjection
+    fov: float
+    near: float
+    far: float
+    aspect: float
+    zoom: float
+    focalLength: float
+    orthographicSize: float
+    fisheyeFov: float
+    fisheyeZoom: float
+    fisheyeEdgeFeather: float
+    fisheyeResolution: int
+    fixedAspect: bool
+    resolutionWidth: int
+    resolutionHeight: int
+    showFOV: bool
 
 
 class EdgeGUIInterface(Protocol):
@@ -1325,7 +1347,24 @@ class EdgeAudioAPI(Protocol):
 
 
 class EdgeCameraAPI(Protocol):
-    def setActive(self, target: EdgeTargetRef, options: Optional[EdgeOptions] = ...) -> Any: ...
+    def setActive(self, target: EdgeTargetRef, source: str = ..., controlId: str = ..., explicit: bool = ...) -> bool: ...
+    projection: EdgeCameraProjection
+    projectionType: EdgeCameraProjection
+    fov: float
+    near: float
+    far: float
+    aspect: float
+    zoom: float
+    focalLength: float
+    orthographicSize: float
+    fisheyeFov: float
+    fisheyeZoom: float
+    fisheyeEdgeFeather: float
+    fisheyeResolution: int
+    fixedAspect: bool
+    resolutionWidth: int
+    resolutionHeight: int
+    showFOV: bool
 
 
 class EdgeCharacterAPI(Protocol):
@@ -1354,7 +1393,7 @@ class _LogicAPIInternal(Protocol):
     def motionSensor(self, targetOrOptions: Union[EdgeTargetRef, EdgeMotionSensorOptions], options: Optional[EdgeMotionSensorOptions] = ...) -> bool: ...
     def getScreenPosition(self, target: EdgeTargetRef) -> Optional[EdgeVector2]: ...
     def isOnScreen(self, targetOrOptions: Union[EdgeTargetRef, EdgeOnScreenOptions], options: Optional[EdgeOnScreenOptions] = ...) -> bool: ...
-    def getActiveCamera(self) -> Optional[EdgeGameObject]: ...
+    def getActiveCamera(self) -> Optional[EdgeCamera]: ...
     def getObject(self, reference: EdgeTargetRef) -> EdgeGameObject: ...
     def getObjects(self) -> List[EdgeGameObject]: ...
     def getObjectByTag(self, tag: str) -> Optional[EdgeGameObject]:
@@ -1623,7 +1662,7 @@ class LogicAPI(Protocol):
     Camera: EdgeCameraAPI
     System: EdgeSystemAPI
 
-    def getActiveCamera(self) -> Optional[EdgeGameObject]: ...
+    def getActiveCamera(self) -> Optional[EdgeCamera]: ...
     def getObject(self, reference: EdgeTargetRef) -> Optional[EdgeGameObject]: ...
     def getObjects(self) -> List[EdgeGameObject]: ...
     def getObjectByTag(self, tag: str) -> Optional[EdgeGameObject]: ...

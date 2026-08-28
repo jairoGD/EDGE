@@ -17,7 +17,7 @@ test('GUI canvas Ctrl+click toggles widgets without replacing the current select
     assert.ok(widgetClickStart >= 0 && widgetPointerStart > widgetClickStart, 'canvas widget click handler was not found');
     assert.match(widgetClickSource, /event\.ctrlKey \|\| event\.metaKey/);
     assert.match(widgetClickSource, /if \(additiveSelection\) \{\s*this\.toggleWidgetSelection\(interfaceId, interactionOwnerId\)/);
-    assert.match(widgetClickSource, /else \{\s*this\.selectWidgetAndSyncTabs\(interfaceId, interactionOwnerId\)/);
+    assert.match(widgetClickSource, /else \{[\s\S]*selectionUnchanged[\s\S]*this\.selectWidgetAndSyncTabs\(interfaceId, interactionOwnerId\)/);
 });
 
 test('GUI canvas selection visuals preserve widget hit-test stacking order', async () => {

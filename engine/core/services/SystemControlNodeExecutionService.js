@@ -21,11 +21,12 @@ export class SystemControlNodeExecutionService {
         const target = runtime.resolveTargetFromInput(node, 'target', targetInput, false);
         const cameraApi = this.engine && this.engine.logic ? this.engine.logic.Camera : null;
         if (cameraApi && typeof cameraApi.setActive === 'function') {
-            const changed = cameraApi.setActive(target || targetInput, {
-                source: 'logic-set-camera',
-                nodeId: node && node.id ? node.id : '',
-                explicit: true
-            });
+            const changed = cameraApi.setActive(
+                target || targetInput,
+                'logic-set-camera',
+                node && node.id ? `logic-node:${node.id}` : '',
+                true
+            );
             if (!changed) {
                 runtime.emitLogicDiagnostic('warn', 'logic.setCamera.invalidTarget', {}, {
                     nodeLabel: runtime.describeNode(node)

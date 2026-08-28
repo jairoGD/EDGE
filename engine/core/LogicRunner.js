@@ -15,7 +15,7 @@ import { RuntimeInteractionNodeExecutionService } from './services/RuntimeIntera
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=2';
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
-import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=3';
+import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=8';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';

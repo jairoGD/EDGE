@@ -14,6 +14,9 @@ type EdgeActionPlaybackMode = 'Replace' | 'Overlay' | 'Additive';
 /** Sound pulse behavior accepted by `logic.playSound()`. */
 type EdgeSoundPlaybackMode = 'play' | 'loop' | 'loop end';
 
+/** Camera projection accepted by camera.projection. Numeric aliases: 0 perspective, 1 orthographic, 2 fisheye. */
+type EdgeCameraProjection = 'perspective' | 'orthographic' | 'fisheye' | 0 | 1 | 2;
+
 /** Common case-insensitive names accepted by the raw keyboard helpers. Custom `KeyboardEvent.key` values are also accepted. */
 type EdgeKeyboardKey =
   | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M'
@@ -517,7 +520,7 @@ interface LogicAPIInternal {
    * @example
    * const camera = logic.getActiveCamera();
    */
-  getActiveCamera(): EdgeGameObject | null;
+  getActiveCamera(): EdgeCamera | null;
 
   /** Finds one object by name, uuid, or object reference. */
   getObject(reference: EdgeTargetRef): EdgeGameObject | null;
@@ -1128,7 +1131,25 @@ interface EdgeAudioAPI {
 
 interface EdgeCameraAPI {
   /** Sets the active camera. */
-  setActive(target: EdgeTargetRef, options?: Record<string, any>): any;
+  setActive(target: EdgeTargetRef, source?: string, controlId?: string, explicit?: boolean): boolean;
+  /** Projection of the active camera. Accepts names or 0/1/2. */
+  projection: EdgeCameraProjection;
+  projectionType: EdgeCameraProjection;
+  fov: number;
+  near: number;
+  far: number;
+  aspect: number;
+  zoom: number;
+  focalLength: number;
+  orthographicSize: number;
+  fisheyeFov: number;
+  fisheyeZoom: number;
+  fisheyeEdgeFeather: number;
+  fisheyeResolution: number;
+  fixedAspect: boolean;
+  resolutionWidth: number;
+  resolutionHeight: number;
+  showFOV: boolean;
 }
 
 interface EdgeCharacterAPI {
@@ -1400,6 +1421,32 @@ interface EdgeGameObject {
   hasBone(name: string): boolean;
   resetBonePose(): boolean;
   [key: string]: any;
+}
+
+/** Scene camera returned by logic.getActiveCamera() or a camera object lookup. */
+interface EdgeCamera extends EdgeGameObject {
+  /** Canonical value is a string; assignment also accepts 0, 1, or 2. */
+  projection: EdgeCameraProjection;
+  /** Lower-level alias of projection. */
+  projectionType: EdgeCameraProjection;
+  /** Perspective vertical field of view in degrees. */
+  fov: number;
+  near: number;
+  far: number;
+  aspect: number;
+  zoom: number;
+  focalLength: number;
+  /** Vertical size used by orthographic projection. */
+  orthographicSize: number;
+  /** Fisheye field of view in degrees. */
+  fisheyeFov: number;
+  fisheyeZoom: number;
+  fisheyeEdgeFeather: number;
+  fisheyeResolution: number;
+  fixedAspect: boolean;
+  resolutionWidth: number;
+  resolutionHeight: number;
+  showFOV: boolean;
 }
 
 /** Widget identity exposed as `self` inside a widget-attached script. */
