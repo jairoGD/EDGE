@@ -30,7 +30,9 @@
     toggleSelectedObjectUUID,
     getSingleSelectedObjectUUID,
     createProjectTitleController,
-    createTransformGizmoController
+    createTransformGizmoController,
+    SetTransformCommand,
+    CompositeCommand
 }) {
     const reportStartupProgress = (value) => {
         const numeric = Number(value);
@@ -134,7 +136,9 @@
         getSelectedUUIDs: () => getSelectedObjectUUIDs(),
         getSingleSelectedUUID: () => windowRef.getSingleSelectedUUID ? windowRef.getSingleSelectedUUID() : getSingleSelectedObjectUUID(),
         getSelectedObjects: () => windowRef.getSelectedObjects ? windowRef.getSelectedObjects() : [],
-        getPreviewTargetUUID: () => windowRef.lockedInspectorUUID || (windowRef.getSingleSelectedUUID ? windowRef.getSingleSelectedUUID() : getSingleSelectedObjectUUID())
+        getPreviewTargetUUID: () => windowRef.lockedInspectorUUID || (windowRef.getSingleSelectedUUID ? windowRef.getSingleSelectedUUID() : getSingleSelectedObjectUUID()),
+        SetTransformCommand,
+        CompositeCommand
     });
     reportStartupProgress(18);
 

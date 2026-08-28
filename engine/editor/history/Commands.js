@@ -168,13 +168,22 @@ export class TransformCommand {
             target.rotation.set(t.rotation.x, t.rotation.y, t.rotation.z);
             target.scale.set(t.scale.x, t.scale.y, t.scale.z);
 
-            // Update Gizmo if selected
-            if (window.updateGizmoVisibility) window.updateGizmoVisibility();
+            if (typeof target.updateMatrixWorld === 'function') {
+                target.updateMatrixWorld(true);
+            }
 
-            // Handle scale change physics rebuild
+            // Keep the physics body aligned on Undo/Redo. Scaling requires a
+            // collider rebuild; position and rotation only need a regular sync.
             if (scaleChanged && obj.physicsType && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
                 obj.initPhysicsBody(this.engine);
+            } else if (typeof obj.syncPhysicsToMesh === 'function') {
+                obj.syncPhysicsToMesh();
             }
+
+            // Refresh every transform consumer after Undo/Redo, not only the mesh.
+            if (window.updateGizmoVisibility) window.updateGizmoVisibility();
+            if (window.updateInspectorValues) window.updateInspectorValues();
+            if (window.updateCameraPreview) window.updateCameraPreview();
         }
     }
 }

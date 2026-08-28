@@ -15,17 +15,41 @@ class Vector3 {
     set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
 }
 class Plane {}
-class Object3D { constructor() { this.position = new Vector3(); } }
-class BaseGizmo {
-    constructor() { this.scale = { set() {} }; this.visible = true; this.target = null; }
-    attach(target) { this.target = target; }
-    detach() { this.target = null; }
-    updatePosition() {}
-    updateScale() {}
+class Object3D {
+    constructor() {
+        this.position = new Vector3();
+        this.quaternion = { identity() {}, copy() {} };
+        this.scale = { set() {}, setScalar() {} };
+        this.matrixWorld = { clone() { return this; } };
+        this.visible = true;
+    }
+    updateMatrixWorld() {}
 }
-class PositionGizmo extends BaseGizmo {}
-class RotationGizmo extends BaseGizmo {}
-class ScaleGizmo extends BaseGizmo {}
+class TransformControls {
+    constructor(camera, domElement) {
+        this.camera = camera;
+        this.domElement = domElement;
+        this.axis = null;
+        this.enabled = true;
+        this.listeners = {};
+        this.helper = {
+            visible: false,
+            traverse(callback) { callback({ layers: { set() {} } }); }
+        };
+        this.raycaster = { layers: { set() {} } };
+    }
+    addEventListener(type, callback) { this.listeners[type] = callback; }
+    getHelper() { return this.helper; }
+    getRaycaster() { return this.raycaster; }
+    attach(target) { this.object = target; this.helper.visible = true; }
+    detach() { this.object = undefined; this.axis = null; this.helper.visible = false; }
+    setMode(mode) { this.mode = mode; }
+    setSpace(space) { this.space = space; }
+    setTranslationSnap(value) { this.translationSnap = value; }
+    setRotationSnap(value) { this.rotationSnap = value; }
+    setScaleSnap(value) { this.scaleSnap = value; }
+    setSize(value) { this.size = value; }
+}
 class CustomEvent { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } }
 function setEditorContextValue() {}
 `;
@@ -75,6 +99,8 @@ test('bone selection keeps the transform gizmo attached across mode changes', as
     const engine = {
         gameObjects: [],
         camera: {},
+        canvas: {},
+        scene: { add() {} },
         gizmoScene: { add() {} },
         update() {},
         createGameObject() { return null; }
@@ -91,7 +117,16 @@ test('bone selection keeps the transform gizmo attached across mode changes', as
             set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
         },
         Plane: class {},
-        Object3D: class { constructor() { this.position = { set() {} }; } }
+        Object3D: class {
+            constructor() {
+                this.position = { set() {}, copy() {}, distanceTo() { return 1; } };
+                this.quaternion = { identity() {}, copy() {} };
+                this.scale = { set() {}, setScalar() {} };
+                this.matrixWorld = { clone() { return this; } };
+                this.visible = true;
+            }
+            updateMatrixWorld() {}
+        }
     };
 
     const controller = createTransformGizmoController({

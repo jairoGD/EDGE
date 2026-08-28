@@ -1,9 +1,8 @@
-import { PositionGizmo } from './PositionGizmo.js?v=4';
-import { RotationGizmo } from './RotationGizmo.js?v=4';
-import { ScaleGizmo } from './ScaleGizmo.js?v=4';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
 const CONTEXT_ACTION_SHOW_EVENT = 'editor-context-action';
+const GIZMO_LAYER = 1;
 
 const WINDOW_STATE_KEYS = [
     'activeGizmo',
@@ -22,7 +21,8 @@ const WINDOW_STATE_KEYS = [
     'axisVector',
     'multiSelectionProxy',
     'isSnapEnabled',
-    'snapSettings'
+    'snapSettings',
+    'standardTransformControls'
 ];
 
 function ensureWindowStateProxy(windowRef, state, key) {
@@ -63,6 +63,15 @@ function normalizeSnapSettings(current = {}, patch = {}) {
     };
 }
 
+function transformsMatch(a, b, epsilon = 1e-8) {
+    if (!a || !b) return false;
+    return a.position.distanceToSquared(b.position) <= epsilon
+        && Math.abs(a.rotation.x - b.rotation.x) <= epsilon
+        && Math.abs(a.rotation.y - b.rotation.y) <= epsilon
+        && Math.abs(a.rotation.z - b.rotation.z) <= epsilon
+        && a.scale.distanceToSquared(b.scale) <= epsilon;
+}
+
 export function createTransformGizmoController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -76,6 +85,10 @@ export function createTransformGizmoController(options = {}) {
         positionGizmo: null,
         rotationGizmo: null,
         scaleGizmo: null,
+        standardGizmo: null,
+        standardTransformControls: null,
+        transformHelper: null,
+        dragSession: null,
         currentMode: 'translate',
         isDragging: false,
         isLocal: false,
@@ -94,13 +107,31 @@ export function createTransformGizmoController(options = {}) {
     ensureWindowStateProxies(windowRef, state);
 
     const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
-    const getSelectedUUIDs = () => (typeof options.getSelectedUUIDs === 'function' ? options.getSelectedUUIDs() : []);
     const getSingleSelectedUUID = () => (typeof options.getSingleSelectedUUID === 'function' ? options.getSingleSelectedUUID() : null);
     const getSelectedObjects = () => (typeof options.getSelectedObjects === 'function' ? options.getSelectedObjects() : []);
     const getPreviewTargetUUID = () => {
         if (typeof options.getPreviewTargetUUID === 'function') return options.getPreviewTargetUUID();
         return windowRef.lockedInspectorUUID || getSingleSelectedUUID();
     };
+    const getTransformableSelection = () => getSelectedObjects().filter((object) => (
+        object
+        && object.type !== 'Terrain'
+        && object.editorTransformLocked !== true
+        && !(object.isVirtual && object.type !== 'Bone')
+    ));
+
+    function captureTransform(object) {
+        if (typeof windowRef.captureTransform === 'function') {
+            return windowRef.captureTransform(object);
+        }
+        const target = object && (object.mesh || object);
+        if (!target) return null;
+        return {
+            position: target.position.clone(),
+            rotation: target.rotation.clone(),
+            scale: target.scale.clone()
+        };
+    }
 
     function syncLocalSpaceToolbarButton() {
         const checkbox = documentRef.getElementById('chk-local');
@@ -108,19 +139,20 @@ export function createTransformGizmoController(options = {}) {
         const localEnabled = checkbox ? checkbox.checked === true : state.isLocal === true;
         state.isLocal = localEnabled;
 
-        if (!localButton) return;
+        if (localButton) {
+            if (localEnabled) localButton.classList.add('active');
+            else localButton.classList.remove('active');
+            localButton.setAttribute('aria-pressed', localEnabled ? 'true' : 'false');
+            localButton.setAttribute('title', localEnabled ? 'Local Space' : 'Global Space');
+            localButton.style.setProperty(
+                '--toolbar-gizmo-icon',
+                localEnabled
+                    ? "url('engine/editor/ui/icons/local.svg')"
+                    : "url('engine/editor/ui/icons/global.svg')"
+            );
+        }
 
-        if (localEnabled) localButton.classList.add('active');
-        else localButton.classList.remove('active');
-
-        localButton.setAttribute('aria-pressed', localEnabled ? 'true' : 'false');
-        localButton.setAttribute('title', localEnabled ? 'Local Space' : 'Global Space');
-        localButton.style.setProperty(
-            '--toolbar-gizmo-icon',
-            localEnabled
-                ? "url('engine/editor/ui/icons/local.svg')"
-                : "url('engine/editor/ui/icons/global.svg')"
-        );
+        applyStandardControlSettings();
     }
 
     function refreshTransformToolbarButtons() {
@@ -138,11 +170,7 @@ export function createTransformGizmoController(options = {}) {
         }
 
         syncLocalSpaceToolbarButton();
-
-        const transformableSelection = getSelectedObjects().filter((object) => (
-            object && object.type !== 'Terrain' && object.editorTransformLocked !== true
-        ));
-        if (transformableSelection.length === 0) return;
+        if (getTransformableSelection().length === 0) return;
 
         const activeId = state.currentMode === 'rotate'
             ? 'btn-rotate'
@@ -151,12 +179,92 @@ export function createTransformGizmoController(options = {}) {
         if (activeButton) activeButton.classList.add('active');
     }
 
-    function updateGizmoWithTarget(targetMesh) {
-        if (state.positionGizmo) state.positionGizmo.detach();
-        if (state.rotationGizmo) state.rotationGizmo.detach();
-        if (state.scaleGizmo) state.scaleGizmo.detach();
+    function applyStandardControlSettings() {
+        const controls = state.standardTransformControls;
+        if (!controls) return;
+        controls.setMode(state.currentMode);
+        controls.setSpace(state.isLocal ? 'local' : 'world');
+        controls.setTranslationSnap(state.isSnapEnabled ? state.snapSettings.moveStep : null);
+        controls.setRotationSnap(state.isSnapEnabled ? state.snapSettings.rotateStep : null);
+        controls.setScaleSnap(state.isSnapEnabled ? state.snapSettings.scaleStep : null);
+    }
 
-        if (!targetMesh) {
+    function createStandardGizmoAdapter(controls, helper) {
+        const adapter = new THREERef.Object3D();
+        adapter.name = 'StandardTransformGizmoAdapter';
+        adapter.isStandardTransformGizmo = true;
+        adapter.controls = controls;
+        adapter.helper = helper;
+        adapter.target = null;
+        adapter._visible = false;
+
+        Object.defineProperty(adapter, 'visible', {
+            configurable: true,
+            enumerable: true,
+            get() {
+                return adapter._visible;
+            },
+            set(value) {
+                adapter._visible = !!value && !!adapter.target;
+                helper.visible = adapter._visible;
+                controls.enabled = adapter._visible;
+                if (!adapter._visible) controls.axis = null;
+            }
+        });
+
+        adapter.attach = (target) => {
+            adapter.target = target || null;
+            if (!adapter.target) {
+                adapter.detach();
+                return;
+            }
+            controls.attach(adapter.target);
+            adapter.updatePosition(state.isLocal);
+            adapter.visible = true;
+        };
+        adapter.detach = () => {
+            controls.detach();
+            adapter.target = null;
+            adapter._visible = false;
+            helper.visible = false;
+            controls.enabled = false;
+            controls.axis = null;
+        };
+        adapter.updatePosition = (isLocal = state.isLocal) => {
+            if (!adapter.target) return;
+            adapter.target.updateMatrixWorld(true);
+            if (typeof adapter.target.getWorldPosition === 'function') {
+                adapter.target.getWorldPosition(adapter.position);
+            }
+            if (isLocal && typeof adapter.target.getWorldQuaternion === 'function') {
+                adapter.target.getWorldQuaternion(adapter.quaternion);
+            } else {
+                adapter.quaternion.identity();
+            }
+            adapter.updateMatrixWorld(true);
+        };
+        adapter.updateScale = (camera) => {
+            if (!camera) return;
+            controls.camera = camera;
+            const gizmoScale = Math.max(0.25, Number(windowRef.GIZMO_SCALE_FACTOR) || 1);
+            controls.setSize(0.8 * gizmoScale);
+            if (adapter.target && camera.position) {
+                const distance = adapter.position.distanceTo(camera.position);
+                const visualScale = Math.max(1e-6, distance * 0.17 * gizmoScale);
+                adapter.scale.setScalar(visualScale);
+                adapter.updateMatrixWorld(true);
+            }
+        };
+        adapter.setMode = (mode) => controls.setMode(mode);
+        adapter.setSpace = (space) => controls.setSpace(space);
+        return adapter;
+    }
+
+    function updateGizmoWithTarget(targetMesh) {
+        const gizmo = state.standardGizmo;
+        if (gizmo) gizmo.detach();
+
+        if (!targetMesh || !gizmo) {
             state.activeGizmo = null;
             return;
         }
@@ -170,54 +278,18 @@ export function createTransformGizmoController(options = {}) {
             return;
         }
 
-        if (targetMesh.updateMatrixWorld) targetMesh.updateMatrixWorld(true);
-
-        if (state.currentMode === 'translate' && state.positionGizmo) {
-            state.activeGizmo = state.positionGizmo;
-            state.positionGizmo.attach(targetMesh);
-            state.positionGizmo.updatePosition(state.isLocal);
-            return;
-        }
-
-        if (state.currentMode === 'rotate' && state.rotationGizmo) {
-            state.activeGizmo = state.rotationGizmo;
-            state.rotationGizmo.attach(targetMesh);
-            state.rotationGizmo.updatePosition(state.isLocal);
-            return;
-        }
-
-        if (state.currentMode === 'scale' && state.scaleGizmo) {
-            state.activeGizmo = state.scaleGizmo;
-            state.scaleGizmo.attach(targetMesh);
-            state.scaleGizmo.updatePosition(state.isLocal);
-            return;
-        }
-
-        state.activeGizmo = null;
+        targetMesh.updateMatrixWorld(true);
+        state.activeGizmo = gizmo;
+        gizmo.setMode(state.currentMode);
+        gizmo.attach(targetMesh);
+        applyStandardControlSettings();
     }
 
-    function updateGizmoForMultiSelection(selectedObjs) {
-        if (!selectedObjs || selectedObjs.length === 0) {
+    function updateGizmoForMultiSelection(selectedObjects) {
+        if (!selectedObjects || selectedObjects.length === 0) {
             updateGizmoWithTarget(null);
             return;
         }
-
-        let avgX = 0;
-        let avgY = 0;
-        let avgZ = 0;
-
-        selectedObjs.forEach((obj) => {
-            const target = obj.mesh || obj;
-            if (!target || !target.getWorldPosition) return;
-            const position = target.getWorldPosition(new THREERef.Vector3());
-            avgX += position.x;
-            avgY += position.y;
-            avgZ += position.z;
-        });
-
-        avgX /= selectedObjs.length;
-        avgY /= selectedObjs.length;
-        avgZ /= selectedObjs.length;
 
         const engine = getEngine();
         if (!state.multiSelectionProxy) {
@@ -226,7 +298,33 @@ export function createTransformGizmoController(options = {}) {
             if (engine && engine.scene) engine.scene.add(state.multiSelectionProxy);
         }
 
-        state.multiSelectionProxy.position.set(avgX, avgY, avgZ);
+        const worldPosition = new THREERef.Vector3();
+        const average = new THREERef.Vector3();
+        let validCount = 0;
+        selectedObjects.forEach((object) => {
+            const target = object && (object.mesh || object);
+            if (!target || typeof target.getWorldPosition !== 'function') return;
+            target.updateMatrixWorld(true);
+            target.getWorldPosition(worldPosition);
+            average.add(worldPosition);
+            validCount += 1;
+        });
+        if (validCount === 0) {
+            updateGizmoWithTarget(null);
+            return;
+        }
+
+        average.multiplyScalar(1 / validCount);
+        state.multiSelectionProxy.position.copy(average);
+        state.multiSelectionProxy.scale.set(1, 1, 1);
+        state.multiSelectionProxy.quaternion.identity();
+        if (state.isLocal) {
+            const firstTarget = selectedObjects[0] && (selectedObjects[0].mesh || selectedObjects[0]);
+            if (firstTarget && typeof firstTarget.getWorldQuaternion === 'function') {
+                firstTarget.getWorldQuaternion(state.multiSelectionProxy.quaternion);
+            }
+        }
+        state.multiSelectionProxy.updateMatrixWorld(true);
         updateGizmoWithTarget(state.multiSelectionProxy);
     }
 
@@ -234,48 +332,161 @@ export function createTransformGizmoController(options = {}) {
         const engine = getEngine();
         if (!engine) return;
 
-        const selectedObjects = getSelectedObjects();
-        const editableObjects = selectedObjects.filter((object) => (
-            object.type !== 'Terrain'
-            && object.editorTransformLocked !== true
-            && !(object.isVirtual && object.type !== 'Bone')
-        ));
+        const editableObjects = getTransformableSelection();
         if (editableObjects.length === 1) {
             const target = editableObjects[0];
             updateGizmoWithTarget(target.mesh || target);
-            refreshTransformToolbarButtons();
-            return;
-        }
-        if (editableObjects.length > 1) {
+        } else if (editableObjects.length > 1) {
             updateGizmoForMultiSelection(editableObjects);
-            refreshTransformToolbarButtons();
-            return;
+        } else {
+            updateGizmoWithTarget(null);
         }
-
-        updateGizmoWithTarget(null);
         refreshTransformToolbarButtons();
+    }
+
+    function captureStandardDragSession() {
+        const selectedObjects = getTransformableSelection();
+        const entries = selectedObjects.map((object) => {
+            const target = object.mesh || object;
+            target.updateMatrixWorld(true);
+            return {
+                object,
+                target,
+                startTransform: captureTransform(object),
+                startWorldMatrix: target.matrixWorld.clone()
+            };
+        }).filter((entry) => entry.startTransform);
+
+        const proxy = state.standardGizmo && state.standardGizmo.target;
+        const isMulti = !!(proxy && proxy.name === 'MultiSelectionProxy' && entries.length > 1);
+        if (isMulti) proxy.updateMatrixWorld(true);
+
+        state.dragSession = {
+            entries,
+            isMulti,
+            proxyStartWorldMatrix: isMulti ? proxy.matrixWorld.clone() : null
+        };
+        state.startTransform = entries.length === 1
+            ? entries[0].startTransform
+            : entries.map((entry) => ({ uuid: entry.object.uuid, data: entry.startTransform }));
+    }
+
+    function applyMultiSelectionDelta() {
+        const session = state.dragSession;
+        const proxy = state.standardGizmo && state.standardGizmo.target;
+        if (!session || !session.isMulti || !proxy || !session.proxyStartWorldMatrix) return;
+
+        proxy.updateMatrixWorld(true);
+        const inverseStart = session.proxyStartWorldMatrix.clone().invert();
+        const deltaMatrix = proxy.matrixWorld.clone().multiply(inverseStart);
+        const parentInverse = new THREERef.Matrix4();
+        const localMatrix = new THREERef.Matrix4();
+
+        session.entries.forEach((entry) => {
+            const target = entry.target;
+            const newWorldMatrix = deltaMatrix.clone().multiply(entry.startWorldMatrix);
+            if (target.parent) {
+                target.parent.updateMatrixWorld(true);
+                parentInverse.copy(target.parent.matrixWorld).invert();
+                localMatrix.multiplyMatrices(parentInverse, newWorldMatrix);
+            } else {
+                localMatrix.copy(newWorldMatrix);
+            }
+            localMatrix.decompose(target.position, target.quaternion, target.scale);
+            target.updateMatrixWorld(true);
+        });
+    }
+
+    function syncDraggedObjects() {
+        const session = state.dragSession;
+        if (!session) return;
+        session.entries.forEach((entry) => {
+            if (entry.object && typeof entry.object.syncPhysicsToMesh === 'function') {
+                entry.object.syncPhysicsToMesh();
+            }
+        });
+        if (typeof windowRef.updateInspectorValues === 'function') windowRef.updateInspectorValues();
+    }
+
+    function commitStandardDrag() {
+        const session = state.dragSession;
+        const engine = getEngine();
+        const history = windowRef.historyRef;
+        const SetTransformCommand = options.SetTransformCommand || windowRef.SetTransformCommand;
+        const CompositeCommand = options.CompositeCommand || windowRef.CompositeCommand;
+        if (!session || !engine || !history || !SetTransformCommand) return;
+
+        const commands = [];
+        session.entries.forEach((entry) => {
+            const endTransform = captureTransform(entry.object);
+            if (!endTransform || transformsMatch(entry.startTransform, endTransform)) return;
+            commands.push(new SetTransformCommand(engine, entry.object.uuid, entry.startTransform, endTransform));
+        });
+
+        if (commands.length === 1) {
+            history.execute(commands[0]);
+        } else if (commands.length > 1 && CompositeCommand) {
+            history.execute(new CompositeCommand('Multi-Transform', commands));
+        }
+    }
+
+    function finishStandardDrag() {
+        commitStandardDrag();
+        state.dragSession = null;
+        state.startTransform = null;
+        state.selectedAxis = null;
+        state.isDragging = false;
+
+        if (state.isSnapEnabled && typeof windowRef.dispatchEvent === 'function') {
+            windowRef.dispatchEvent(new CustomEvent(CONTEXT_ACTION_SHOW_EVENT, {
+                detail: {
+                    action: 'snap',
+                    mode: state.currentMode,
+                    settings: getSnapSettings()
+                }
+            }));
+        }
+        if (state.standardGizmo) state.standardGizmo.updatePosition(state.isLocal);
+        if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
+        if (typeof windowRef.updateInspectorValues === 'function') windowRef.updateInspectorValues();
+    }
+
+    function bindStandardControlEvents(controls) {
+        controls.addEventListener('mouseDown', () => {
+            state.selectedAxis = controls.axis;
+            state.isDragging = true;
+            captureStandardDragSession();
+        });
+        controls.addEventListener('objectChange', () => {
+            applyMultiSelectionDelta();
+            syncDraggedObjects();
+        });
+        controls.addEventListener('mouseUp', () => {
+            finishStandardDrag();
+        });
+        controls.addEventListener('dragging-changed', (event) => {
+            state.isDragging = event.value === true;
+        });
     }
 
     function setMode(mode) {
         const engine = getEngine();
-        if (!engine) return;
+        if (!engine || !['translate', 'rotate', 'scale'].includes(mode)) return;
 
         if (mode === 'scale') {
             const singleSelected = getSingleSelectedUUID();
             if (singleSelected) {
-                const go = engine.gameObjects.find((gameObject) => gameObject.uuid === singleSelected);
-                if (go && (go.type === 'Camera' || go.type === 'GlobalLight' || go.type === 'DirectionalLight')) {
-                    console.warn(`Scale mode is disabled for ${go.type}`);
+                const object = engine.gameObjects.find((gameObject) => gameObject.uuid === singleSelected);
+                if (object && (object.type === 'Camera' || object.type === 'GlobalLight' || object.type === 'DirectionalLight')) {
+                    console.warn(`Scale mode is disabled for ${object.type}`);
                     return;
                 }
             }
         }
 
         state.currentMode = mode;
-        if (mode === 'translate') state.activeGizmo = state.positionGizmo;
-        if (mode === 'rotate') state.activeGizmo = state.rotationGizmo;
-        if (mode === 'scale') state.activeGizmo = state.scaleGizmo;
-
+        state.activeGizmo = state.standardGizmo;
+        applyStandardControlSettings();
         refreshTransformToolbarButtons();
         updateGizmoVisibility();
         if (typeof windowRef.dispatchEvent === 'function') {
@@ -291,6 +502,7 @@ export function createTransformGizmoController(options = {}) {
     function toggleSnap(forceEnabled = null) {
         if (typeof forceEnabled === 'boolean') state.isSnapEnabled = forceEnabled;
         else state.isSnapEnabled = !state.isSnapEnabled;
+        applyStandardControlSettings();
         refreshTransformToolbarButtons();
         if (state.isSnapEnabled && typeof windowRef.dispatchEvent === 'function') {
             windowRef.dispatchEvent(new CustomEvent(CONTEXT_ACTION_SHOW_EVENT, {
@@ -309,41 +521,34 @@ export function createTransformGizmoController(options = {}) {
 
     function updateSnapSettings(partial = {}) {
         state.snapSettings = normalizeSnapSettings(state.snapSettings, partial);
+        applyStandardControlSettings();
         return getSnapSettings();
     }
 
     function wrapEngineUpdate(engine) {
         if (!engine || engine.__transformGizmoUpdateWrapped) return;
-
         const originalUpdate = engine.update.bind(engine);
         engine.update = function () {
             if (originalUpdate) originalUpdate();
-
-            if (state.activeGizmo && state.activeGizmo.visible && state.activeGizmo.updateScale && engine.camera) {
+            if (state.activeGizmo && state.activeGizmo.visible && engine.camera) {
                 state.activeGizmo.updateScale(engine.camera);
             }
-
             const previewTargetUUID = getPreviewTargetUUID();
-            if (!previewTargetUUID) return;
-
-            if (typeof windowRef.updateCameraPreview === 'function') {
+            if (previewTargetUUID && typeof windowRef.updateCameraPreview === 'function') {
                 windowRef.updateCameraPreview();
             }
         };
-
         engine.__transformGizmoUpdateWrapped = true;
     }
 
     function wrapCreateGameObject(engine) {
         if (!engine || engine.__transformGizmoCreateGameObjectWrapped) return;
-
         const originalCreateGameObject = engine.createGameObject.bind(engine);
         engine.createGameObject = function (name) {
-            const go = originalCreateGameObject(name);
+            const object = originalCreateGameObject(name);
             updateGizmoVisibility();
-            return go;
+            return object;
         };
-
         engine.__transformGizmoCreateGameObjectWrapped = true;
     }
 
@@ -363,28 +568,35 @@ export function createTransformGizmoController(options = {}) {
 
     function initGizmos() {
         installGlobals();
-
         const engine = getEngine();
-        if (!engine) return;
+        if (!engine || state.standardTransformControls) return;
 
-        if (!state.positionGizmo) {
-            state.positionGizmo = new PositionGizmo();
-            state.positionGizmo.scale.set(0.7, 0.7, 0.7);
-            engine.gizmoScene.add(state.positionGizmo);
+        const domElement = engine.canvas || documentRef.getElementById('gl-canvas');
+        if (!domElement) {
+            console.warn('TransformControls could not start because the viewport canvas was not found.');
+            return;
         }
 
-        if (!state.rotationGizmo) {
-            state.rotationGizmo = new RotationGizmo();
-            state.rotationGizmo.scale.set(0.7, 0.7, 0.7);
-            engine.gizmoScene.add(state.rotationGizmo);
-        }
+        const controls = new TransformControls(engine.camera, domElement);
+        const helper = controls.getHelper();
+        helper.name = 'ThreeTransformControlsHelper';
+        helper.visible = false;
+        helper.traverse((node) => node.layers.set(GIZMO_LAYER));
+        controls.getRaycaster().layers.set(GIZMO_LAYER);
+        controls.enabled = false;
 
-        if (!state.scaleGizmo) {
-            state.scaleGizmo = new ScaleGizmo();
-            state.scaleGizmo.scale.set(0.7, 0.7, 0.7);
-            engine.gizmoScene.add(state.scaleGizmo);
-        }
+        const adapter = createStandardGizmoAdapter(controls, helper);
+        state.standardTransformControls = controls;
+        state.transformHelper = helper;
+        state.standardGizmo = adapter;
+        state.positionGizmo = adapter;
+        state.rotationGizmo = adapter;
+        state.scaleGizmo = adapter;
+        state.activeGizmo = adapter;
 
+        engine.gizmoScene.add(helper);
+        bindStandardControlEvents(controls);
+        applyStandardControlSettings();
         wrapEngineUpdate(engine);
         wrapCreateGameObject(engine);
         setMode('translate');

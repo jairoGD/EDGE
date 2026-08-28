@@ -301,6 +301,10 @@ export function createViewportInteractionController(options = {}) {
             else if (window.currentMode === 'scale') window.activeGizmo = window.scaleGizmo;
         }
 
+        function usesStandardTransformControls() {
+            return !!(window.activeGizmo && window.activeGizmo.isStandardTransformGizmo === true);
+        }
+
         function captureActiveDragStartState() {
             if (!window.activeGizmo || !window.activeGizmo.target) return;
             const selected = getTransformableSelectedObjects();
@@ -1208,6 +1212,16 @@ export function createViewportInteractionController(options = {}) {
 
             syncActiveGizmoFromMode();
 
+            // TransformControls handles its pointer event on the canvas before
+            // this window-level scene selection handler receives the mouse event.
+            if (event.button === 0 && usesStandardTransformControls()) {
+                const controls = window.standardTransformControls;
+                if (controls && (controls.dragging || controls.axis)) {
+                    event.preventDefault();
+                    return;
+                }
+            }
+
             getMouseRay(event);
 
             // 1. CHECK GIZMO INTERSECTION
@@ -1259,6 +1273,7 @@ export function createViewportInteractionController(options = {}) {
 
         // Helper for consistent highlighting
         function setGizmoHighlight(gizmo, activeAxis) {
+            if (gizmo && gizmo.isStandardTransformGizmo === true) return;
             const axes = ['X', 'Y', 'Z'];
             const colors = { X: 0xff0000, Y: 0x00ff00, Z: 0x0000ff };
 
@@ -1332,6 +1347,10 @@ export function createViewportInteractionController(options = {}) {
 
             // Update Raycaster for both Dragging and Hover
             getMouseRay(event);
+
+            // Hover, picking and transform math belong to the official
+            // TransformControls implementation when the standard gizmo is active.
+            if (usesStandardTransformControls()) return;
 
             // HOVER LOGIC (When not dragging)
             if (!window.isDragging && window.activeGizmo && window.activeGizmo.visible) {
@@ -1694,6 +1713,8 @@ export function createViewportInteractionController(options = {}) {
                 maybeOpenViewportObjectContextMenu(e);
                 return;
             }
+
+            if (usesStandardTransformControls()) return;
 
             // Don't interfere with input/button/select elements
             if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') {

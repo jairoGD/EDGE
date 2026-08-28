@@ -1,0 +1,201 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { test } = require('./harness.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+async function read(relativePath) {
+    return fs.readFile(path.join(REPO_ROOT, relativePath), 'utf8');
+}
+
+async function loadTransformControllerForHistoryTest() {
+    const source = (await read('engine/editor/gizmos/TransformGizmoController.js'))
+        .replace(/^import[\s\S]*?;\s*/gm, '');
+    const stubs = `
+class TransformControls {
+    constructor(camera, domElement) {
+        this.camera = camera;
+        this.domElement = domElement;
+        this.listeners = {};
+        this.helper = { visible: false, traverse(callback) { callback({ layers: { set() {} } }); } };
+        this.raycaster = { layers: { set() {} } };
+    }
+    addEventListener(type, callback) { this.listeners[type] = callback; }
+    getHelper() { return this.helper; }
+    getRaycaster() { return this.raycaster; }
+    attach(object) { this.object = object; }
+    detach() { this.object = undefined; }
+    setMode(value) { this.mode = value; }
+    setSpace(value) { this.space = value; }
+    setTranslationSnap(value) { this.translationSnap = value; }
+    setRotationSnap(value) { this.rotationSnap = value; }
+    setScaleSnap(value) { this.scaleSnap = value; }
+    setSize(value) { this.size = value; }
+}
+class CustomEvent { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } }
+function setEditorContextValue() {}
+`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${source}`)}`);
+}
+
+test('scene gizmos use the official three.js TransformControls', async () => {
+    const source = await read('engine/editor/gizmos/TransformGizmoController.js');
+
+    assert.match(source, /import \{ TransformControls \} from 'three\/addons\/controls\/TransformControls\.js'/);
+    assert.match(source, /new TransformControls\(engine\.camera, domElement\)/);
+    assert.match(source, /controls\.getHelper\(\)/);
+    assert.match(source, /controls\.setTranslationSnap/);
+    assert.match(source, /controls\.setRotationSnap/);
+    assert.match(source, /controls\.setScaleSnap/);
+});
+
+test('standard gizmo owns pointer transforms without the legacy drag math running too', async () => {
+    const source = await read('engine/editor/gizmos/ViewportInteractionController.js');
+
+    assert.match(source, /function usesStandardTransformControls\(\)/);
+    assert.match(source, /if \(usesStandardTransformControls\(\)\) return;/);
+    assert.match(source, /controls && \(controls\.dragging \|\| controls\.axis\)/);
+});
+
+test('standard gizmo keeps editor history, multi-selection, inspector, and physics integration', async () => {
+    const source = await read('engine/editor/gizmos/TransformGizmoController.js');
+
+    assert.match(source, /controls\.addEventListener\('mouseDown'/);
+    assert.match(source, /controls\.addEventListener\('objectChange'/);
+    assert.match(source, /controls\.addEventListener\('mouseUp'/);
+    assert.match(source, /new CompositeCommand\('Multi-Transform', commands\)/);
+    assert.match(source, /entry\.object\.syncPhysicsToMesh\(\)/);
+    assert.match(source, /windowRef\.updateInspectorValues\(\)/);
+    assert.match(source, /deltaMatrix\.clone\(\)\.multiply\(entry\.startWorldMatrix\)/);
+});
+
+test('transform gizmo receives the history commands from the core bootstrap', async () => {
+    const [dependenciesSource, bootstrapSource] = await Promise.all([
+        read('engine/editor/app/EditorCoreBootstrapDependencies.js'),
+        read('engine/editor/app/EditorCoreBootstrapController.js')
+    ]);
+
+    assert.match(dependenciesSource, /import \{ SetTransformCommand, CompositeCommand \} from '\.\.\/history\/Commands\.js\?v=19'/);
+    assert.match(dependenciesSource, /createTransformGizmoController,\s*SetTransformCommand,\s*CompositeCommand/);
+    assert.match(bootstrapSource, /createTransformGizmoController,\s*SetTransformCommand,\s*CompositeCommand/);
+    assert.match(bootstrapSource, /getPreviewTargetUUID:[\s\S]*?SetTransformCommand,\s*CompositeCommand\s*\}\);/);
+});
+
+test('transform commands refresh gizmos, inspector, camera preview, and physics on undo and redo', async () => {
+    const source = await read('engine/editor/history/Commands.js');
+
+    assert.match(source, /target\.updateMatrixWorld\(true\)/);
+    assert.match(source, /obj\.syncPhysicsToMesh\(\)/);
+    assert.match(source, /window\.updateGizmoVisibility\(\)/);
+    assert.match(source, /window\.updateInspectorValues\(\)/);
+    assert.match(source, /window\.updateCameraPreview\(\)/);
+});
+
+test('a completed standard gizmo drag records one undoable and redoable transform', async () => {
+    const { createTransformGizmoController } = await loadTransformControllerForHistoryTest();
+
+    class Vector3 {
+        constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+        set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+        setScalar(value) { return this.set(value, value, value); }
+        clone() { return new Vector3(this.x, this.y, this.z); }
+        copy(other) { return this.set(other.x, other.y, other.z); }
+        add(other) { this.x += other.x; this.y += other.y; this.z += other.z; return this; }
+        multiplyScalar(value) { this.x *= value; this.y *= value; this.z *= value; return this; }
+        distanceToSquared(other) { return (this.x - other.x) ** 2 + (this.y - other.y) ** 2 + (this.z - other.z) ** 2; }
+        distanceTo(other) { return Math.sqrt(this.distanceToSquared(other)); }
+    }
+    class Euler extends Vector3 {}
+    class Quaternion {
+        identity() { return this; }
+        copy() { return this; }
+    }
+    class Matrix4 {
+        clone() { return new Matrix4(); }
+        invert() { return this; }
+        multiply() { return this; }
+        copy() { return this; }
+        multiplyMatrices() { return this; }
+        decompose() { return this; }
+    }
+    class Object3D {
+        constructor() {
+            this.position = new Vector3();
+            this.rotation = new Euler();
+            this.scale = new Vector3(1, 1, 1);
+            this.quaternion = new Quaternion();
+            this.matrixWorld = new Matrix4();
+            this.userData = {};
+            this.visible = true;
+        }
+        updateMatrixWorld() {}
+        getWorldPosition(target) { return target.copy(this.position); }
+        getWorldQuaternion(target) { return target.copy(this.quaternion); }
+    }
+
+    const mesh = new Object3D();
+    const gameObject = { uuid: 'cube', type: 'GameObject', mesh, syncPhysicsToMesh() {} };
+    const engine = {
+        camera: { position: new Vector3(0, 0, 10) },
+        canvas: {},
+        gameObjects: [gameObject],
+        scene: { add(object) { object.parent = this; }, updateMatrixWorld() {}, matrixWorld: new Matrix4() },
+        gizmoScene: { add() {} },
+        update() {},
+        createGameObject() {}
+    };
+    engine.scene.add(mesh);
+
+    class SetTransformCommand {
+        constructor(commandEngine, uuid, oldTransform, newTransform) {
+            this.object = commandEngine.gameObjects.find((entry) => entry.uuid === uuid).mesh;
+            this.oldTransform = oldTransform;
+            this.newTransform = newTransform;
+        }
+        apply(transform) {
+            this.object.position.copy(transform.position);
+            this.object.rotation.copy(transform.rotation);
+            this.object.scale.copy(transform.scale);
+        }
+        execute() { this.apply(this.newTransform); }
+        undo() { this.apply(this.oldTransform); }
+    }
+    const history = {
+        undoStack: [],
+        redoStack: [],
+        execute(command) { command.execute(); this.undoStack.push(command); this.redoStack = []; },
+        undo() { const command = this.undoStack.pop(); command.undo(); this.redoStack.push(command); },
+        redo() { const command = this.redoStack.pop(); command.execute(); this.undoStack.push(command); }
+    };
+    const windowRef = {
+        engineRef: engine,
+        historyRef: history,
+        dispatchEvent() {},
+        updateInspectorValues() {}
+    };
+    const controller = createTransformGizmoController({
+        windowRef,
+        documentRef: { getElementById() { return null; } },
+        THREE: { Vector3, Plane: class {}, Matrix4, Object3D },
+        getEngine: () => engine,
+        getSingleSelectedUUID: () => gameObject.uuid,
+        getSelectedObjects: () => [gameObject],
+        SetTransformCommand
+    });
+    controller.initGizmos();
+
+    const controls = controller.state.standardTransformControls;
+    controls.axis = 'X';
+    controls.listeners.mouseDown();
+    mesh.position.x = 5;
+    controls.listeners.objectChange();
+    controls.listeners.mouseUp();
+
+    assert.equal(history.undoStack.length, 1);
+    assert.equal(mesh.position.x, 5);
+    history.undo();
+    assert.equal(mesh.position.x, 0);
+    history.redo();
+    assert.equal(mesh.position.x, 5);
+});
