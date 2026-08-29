@@ -125,10 +125,15 @@ const TYPE_APPEARANCE_FIELDS = Object.freeze({
     ],
     tabs: [
         ...TYPOGRAPHY_FIELDS,
+        ...TEXT_EFFECT_FIELDS,
         'tabBarBackgroundColor',
         'tabActiveColor',
         'tabInactiveColor',
-        'tabTextColor'
+        'tabTextColor',
+        'tabBarPosition',
+        'tabBarThickness',
+        'tabTextUpright',
+        'tabTextFacingInward'
     ],
     'text-input': [
         ...TYPOGRAPHY_FIELDS,

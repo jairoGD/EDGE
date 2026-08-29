@@ -322,7 +322,7 @@ Common appearance paths for every widget are `color`, `backgroundColor`,
 | Slider | `fillColor`, `handleColor`, `sliderHandleSize`, `sliderHandleRadius`, handle border/shadow fields |
 | Progress Bar | `fillColor` |
 | Switch | `switchAppearance`, `checkedBackgroundColor`, `onColor`, `offColor`, `thumbColor`, track/thumb/checkmark fields |
-| Tabs | `tabBarBackgroundColor`, `tabActiveColor`, `tabInactiveColor`, `tabTextColor` |
+| Tabs | `tabBarPosition`, `tabBarThickness`, `tabTextUpright`, `tabTextFacingInward`, tab colors, typography and text effect fields |
 | Text Input | `placeholderColor`, `maxLength`, typography and text effect fields |
 | Dropdown | `dropdownArrowColor`, typography and text effect fields |
 

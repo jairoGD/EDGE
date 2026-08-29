@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=65';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=68';
 
 import {
     createWidget,
@@ -25,13 +25,14 @@ import {
     normalizeWidgetPivot,
     normalizeProgressBarFillMode,
     normalizeProgressBarDirection,
+    normalizeTabBarPosition,
     normalizeSwitchAppearance,
     normalizeTextInputMode,
     normalizeWidgetVariables,
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=65';
+} from '../shared/GUIAsset.js?v=68';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -1615,14 +1616,16 @@ export class GUIManager {
         const x = Number(clientX);
         const y = Number(clientY);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return -1;
-        const barHeight = clamp(Math.round(Math.max(1, rect.height) * 0.24), 28, 44);
-        if (y < rect.top || y > rect.top + barHeight) return -1;
+        if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return -1;
+        const position = normalizeTabBarPosition(record.widget.tabBarPosition, 'top');
+        const vertical = position === 'left' || position === 'right';
         const pad = 2;
-        const innerLeft = rect.left + pad;
-        const innerWidth = Math.max(1, rect.width - pad * 2);
-        const localX = clamp(x - innerLeft, 0, innerWidth - 0.0001);
-        const cell = innerWidth / tabs.length;
-        return clampInt(Math.floor(localX / cell), 0, tabs.length - 1, 0);
+        const innerStart = (vertical ? rect.top : rect.left) + pad;
+        const innerExtent = Math.max(1, (vertical ? rect.height : rect.width) - pad * 2);
+        const pointer = vertical ? y : x;
+        const local = clamp(pointer - innerStart, 0, innerExtent - 0.0001);
+        const cell = innerExtent / tabs.length;
+        return clampInt(Math.floor(local / cell), 0, tabs.length - 1, 0);
     }
 
     isVirtualGridLayoutWidget(widget) {
@@ -5566,8 +5569,18 @@ export class GUIManager {
         const inactiveColor = typeof widget.tabInactiveColor === 'string' ? widget.tabInactiveColor : '#28344a';
         const tabTextColor = typeof widget.tabTextColor === 'string' ? widget.tabTextColor : '#eef2f8';
         const radius = Math.max(0, Number(widget.radius) || 0);
+        const width = Math.max(1, Number(layoutRect?.width) || Number(widget.width) || 1);
         const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
-        const barHeight = clamp(Math.round(height * 0.24), 28, 44);
+        const tabBarPosition = normalizeTabBarPosition(widget.tabBarPosition, 'top');
+        const vertical = tabBarPosition === 'left' || tabBarPosition === 'right';
+        const automaticBarThickness = vertical
+            ? clamp(Math.round(width * 0.24), 44, 96)
+            : clamp(Math.round(height * 0.24), 28, 44);
+        const requestedBarThickness = Math.max(0, Number(widget.tabBarThickness) || 0);
+        const barThickness = requestedBarThickness > 0
+            ? clamp(requestedBarThickness, 1, vertical ? width : height)
+            : automaticBarThickness;
+        const innerRadius = Math.max(0, radius - borderWidth);
 
         // Tabs now work as page-switchers for direct children. Keep the frame on wrapper
         // and render only the tab strip in the content layer above active child pages.
@@ -5577,12 +5590,12 @@ export class GUIManager {
         element.style.overflow = 'hidden';
 
         contentElement.style.display = 'block';
-        contentElement.style.left = '0';
-        contentElement.style.top = '0';
-        contentElement.style.right = '0';
-        contentElement.style.bottom = 'auto';
-        contentElement.style.width = '100%';
-        contentElement.style.height = `${barHeight}px`;
+        contentElement.style.left = tabBarPosition === 'right' ? 'auto' : '0';
+        contentElement.style.top = tabBarPosition === 'bottom' ? 'auto' : '0';
+        contentElement.style.right = tabBarPosition === 'right' ? '0' : 'auto';
+        contentElement.style.bottom = tabBarPosition === 'bottom' ? '0' : 'auto';
+        contentElement.style.width = vertical ? `${barThickness}px` : '100%';
+        contentElement.style.height = vertical ? '100%' : `${barThickness}px`;
         contentElement.style.background = 'transparent';
         contentElement.style.border = 'none';
         contentElement.style.borderRadius = '0';
@@ -5595,35 +5608,34 @@ export class GUIManager {
             width: '100%',
             height: '100%',
             display: 'flex',
+            flexDirection: vertical ? 'column' : 'row',
             alignItems: 'stretch',
             gap: '1px',
             padding: '2px',
             background: tabBarBg,
             boxSizing: 'border-box',
             overflow: 'hidden',
-            borderTopLeftRadius: `${Math.max(0, radius - borderWidth)}px`,
-            borderTopRightRadius: `${Math.max(0, radius - borderWidth)}px`
+            borderTopLeftRadius: (tabBarPosition === 'top' || tabBarPosition === 'left') ? `${innerRadius}px` : '0',
+            borderTopRightRadius: (tabBarPosition === 'top' || tabBarPosition === 'right') ? `${innerRadius}px` : '0',
+            borderBottomRightRadius: (tabBarPosition === 'bottom' || tabBarPosition === 'right') ? `${innerRadius}px` : '0',
+            borderBottomLeftRadius: (tabBarPosition === 'bottom' || tabBarPosition === 'left') ? `${innerRadius}px` : '0'
         });
         this.applyColorLayerBackground(tabBar, widget, 'tabBarBackgroundColor', tabBarBg);
         tabs.forEach((tabLabel, index) => {
             const active = index === activeTabIndex;
             const tab = createElement('div', {
                 flex: '1',
-                minWidth: '0',
+                minWidth: vertical ? '100%' : '0',
+                minHeight: vertical ? '0' : '100%',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: '0 8px',
+                padding: vertical ? '8px 0' : '0 8px',
                 borderRadius: '6px',
                 background: active ? activeColor : inactiveColor,
-                color: tabTextColor,
-                fontSize: `${Math.max(10, Number(widget.fontSize) || 14)}px`,
-                fontWeight: String(Math.max(100, Number(widget.fontWeight) || 600)),
-                whiteSpace: 'nowrap',
                 overflow: 'hidden',
-                textOverflow: 'ellipsis',
                 pointerEvents: 'auto'
-            }, tabLabel);
+            });
             this.applyColorLayerBackground(
                 tab,
                 widget,
@@ -5631,7 +5643,39 @@ export class GUIManager {
                 active ? activeColor : inactiveColor
             );
             tab.setAttribute('data-EDGE-tab-index', String(index));
-            tab.style.webkitTextFillColor = tabTextColor;
+            const label = createElement('span', {
+                display: 'block',
+                maxWidth: '100%',
+                maxHeight: '100%',
+                color: tabTextColor,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                pointerEvents: 'none'
+            }, tabLabel);
+            this.applyTypographyToElement(label, widget, Math.max(1, Number(widget.fontSize) || 14), Math.max(100, Number(widget.fontWeight) || 600));
+            this.applyTextEffectsToElement(label, widget);
+            if (vertical) {
+                const facesInward = widget.tabTextFacingInward === true;
+                const keepLettersUpright = widget.tabTextUpright === true;
+                const flipSidewaysText = !keepLettersUpright && (
+                    (tabBarPosition === 'left' && facesInward)
+                    || (tabBarPosition === 'right' && !facesInward)
+                );
+                label.style.writingMode = 'vertical-rl';
+                label.style.webkitWritingMode = 'vertical-rl';
+                label.style.textOrientation = keepLettersUpright ? 'upright' : 'sideways';
+                label.style.transform = flipSidewaysText ? 'rotate(180deg)' : 'none';
+                label.style.transformOrigin = 'center';
+            } else {
+                label.style.writingMode = 'horizontal-tb';
+                label.style.webkitWritingMode = 'horizontal-tb';
+                label.style.textOrientation = 'mixed';
+                label.style.transform = 'none';
+                label.style.transformOrigin = 'center';
+            }
+            label.style.webkitTextFillColor = tabTextColor;
+            tab.appendChild(label);
             tabBar.appendChild(tab);
         });
 

@@ -33,6 +33,7 @@ const TEXT_ALIGN_MODES = new Set([
 ]);
 const PROGRESS_BAR_FILL_MODES = new Set(['linear', 'circular']);
 const PROGRESS_BAR_DIRECTIONS = new Set(['clockwise', 'counter-clockwise']);
+const TAB_BAR_POSITIONS = new Set(['top', 'right', 'bottom', 'left']);
 const COLOR_TEXTURE_BLEND_MODES = new Set([
     'normal',
     'multiply',
@@ -291,6 +292,14 @@ export function normalizeProgressBarDirection(value, fallback = 'clockwise') {
         : 'clockwise';
     const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
     return PROGRESS_BAR_DIRECTIONS.has(raw) ? raw : fallbackValue;
+}
+
+export function normalizeTabBarPosition(value, fallback = 'top') {
+    const fallbackValue = TAB_BAR_POSITIONS.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'top';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return TAB_BAR_POSITIONS.has(raw) ? raw : fallbackValue;
 }
 
 export function normalizeGridLayoutSettings(widget = {}, fallback = {}) {
@@ -1324,6 +1333,8 @@ const WIDGET_BINDING_BOOLEAN_PATHS = new Set([
     'interactive',
     'xray',
     'checked',
+    'tabtextupright',
+    'tabtextfacinginward',
     'animatetexture',
     'loopplayback',
     'movetexture',
@@ -1345,6 +1356,7 @@ const WIDGET_BINDING_NUMBER_PATHS = new Set([
     'maxvalue',
     'step',
     'activetabindex',
+    'tabbarthickness',
     'activeoptionindex',
     'spritecolumns',
     'spriterows',
@@ -2251,10 +2263,20 @@ function getWidgetDefaults(type) {
             opacity: 1,
             tabs: [...DEFAULT_TABS],
             activeTabIndex: 0,
+            tabBarPosition: 'top',
+            tabBarThickness: 0,
+            tabTextUpright: false,
+            tabTextFacingInward: false,
             tabBarBackgroundColor: '#111a2d',
             tabActiveColor: '#4d93ff',
             tabInactiveColor: '#28344a',
-            tabTextColor: '#eef2f8'
+            tabTextColor: '#eef2f8',
+            textShadowColor: 'rgba(0, 0, 0, 0)',
+            textShadowX: 0,
+            textShadowY: 0,
+            textShadowBlur: 0,
+            textStrokeColor: 'rgba(0, 0, 0, 0)',
+            textStrokeWidth: 0
         };
     }
     if (type === 'text-input') {
@@ -3027,7 +3049,29 @@ export function sanitizeWidget(raw = {}) {
     } else if (type === 'tabs') {
         const tabs = normalizeTabsList(raw.tabs ?? raw.tabLabels, defaults.tabs);
         sanitized.tabs = tabs;
-        sanitized.activeTabIndex = clampInteger(raw.activeTabIndex, defaults.activeTabIndex, 0, Math.max(0, tabs.length - 1));
+        // The authoritative tab count comes from direct child widgets. The legacy
+        // `tabs` label array still defaults to three entries, so clamping against it
+        // here incorrectly destroys active indices for a fourth (or later) page.
+        // Editor/runtime renderers clamp against their live direct-child list.
+        sanitized.activeTabIndex = clampInteger(raw.activeTabIndex, defaults.activeTabIndex, 0, Number.MAX_SAFE_INTEGER);
+        sanitized.tabBarPosition = normalizeTabBarPosition(
+            raw.tabBarPosition ?? raw.tabPosition ?? raw.tabsPosition,
+            defaults.tabBarPosition
+        );
+        sanitized.tabBarThickness = clampNumber(
+            raw.tabBarThickness ?? raw.tabThickness ?? raw.tabsThickness,
+            defaults.tabBarThickness,
+            0,
+            4096
+        );
+        sanitized.tabTextUpright = normalizeBoolean(
+            raw.tabTextUpright ?? raw.keepTabTextUpright ?? raw.tabsTextUpright,
+            defaults.tabTextUpright
+        );
+        sanitized.tabTextFacingInward = normalizeBoolean(
+            raw.tabTextFacingInward ?? raw.tabsTextFacingInward ?? raw.tabTextInward,
+            defaults.tabTextFacingInward
+        );
         sanitized.tabBarBackgroundColor = normalizeColor(raw.tabBarBackgroundColor ?? raw.tabStripColor, defaults.tabBarBackgroundColor);
         sanitized.tabActiveColor = normalizeColor(raw.tabActiveColor ?? raw.activeTabColor, defaults.tabActiveColor);
         sanitized.tabInactiveColor = normalizeColor(raw.tabInactiveColor ?? raw.inactiveTabColor, defaults.tabInactiveColor);
@@ -3255,6 +3299,10 @@ export function createWidget(type = 'panel', overrides = {}) {
         switchSpriteStates: overrides.switchSpriteStates ?? overrides.spriteStates ?? defaults.switchSpriteStates,
         tabs: overrides.tabs ?? overrides.tabLabels ?? defaults.tabs,
         activeTabIndex: overrides.activeTabIndex ?? defaults.activeTabIndex,
+        tabBarPosition: overrides.tabBarPosition ?? overrides.tabPosition ?? defaults.tabBarPosition,
+        tabBarThickness: overrides.tabBarThickness ?? overrides.tabThickness ?? defaults.tabBarThickness,
+        tabTextUpright: overrides.tabTextUpright ?? overrides.keepTabTextUpright ?? defaults.tabTextUpright,
+        tabTextFacingInward: overrides.tabTextFacingInward ?? overrides.tabTextInward ?? defaults.tabTextFacingInward,
         tabBarBackgroundColor: overrides.tabBarBackgroundColor ?? overrides.tabStripColor ?? defaults.tabBarBackgroundColor,
         tabActiveColor: overrides.tabActiveColor ?? overrides.activeTabColor ?? defaults.tabActiveColor,
         tabInactiveColor: overrides.tabInactiveColor ?? overrides.inactiveTabColor ?? defaults.tabInactiveColor,

@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=62';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=65';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -22,6 +22,7 @@ import {
     normalizeWidgetVariables,
     normalizeProgressBarDirection,
     normalizeProgressBarFillMode,
+    normalizeTabBarPosition,
     normalizeSwitchAppearance,
     getWidgetPropertyBindingTargetKind,
     getWidgetPropertyBindingTargetValue,
@@ -31,7 +32,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=65';
+} from '../../shared/GUIAsset.js?v=68';
 import { SnapshotCommand } from '../history/Commands.js?v=18';
 import {
     extractScriptFunctionNames,
@@ -44,7 +45,7 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v82';
+const GUI_EDITOR_VERSION = 'v88';
 const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
@@ -195,6 +196,12 @@ const ANCHOR_PRESET_OPTIONS = [
     { value: 'bottom-center', label: 'Center Bottom' },
     { value: 'bottom-right', label: 'Bottom Right' },
     { value: 'custom', label: 'Custom' }
+];
+const TAB_BAR_POSITION_OPTIONS = [
+    { value: 'top', label: 'Top / Header' },
+    { value: 'right', label: 'Right' },
+    { value: 'bottom', label: 'Bottom' },
+    { value: 'left', label: 'Left' }
 ];
 const TEXT_LAYOUT_OPTIONS = [
     { value: 'horizontal', label: 'Horizontal' },
@@ -5594,11 +5601,20 @@ class GUIEditorPanelController {
             const tabInactiveColor = widget.tabInactiveColor || '#28344a';
             const tabTextColor = widget.tabTextColor || '#eef2f8';
             const tabBarBg = widget.tabBarBackgroundColor || '#111a2d';
+            const safeWidth = Math.max(1, Number(widget.width) || 1);
             const safeHeight = Math.max(1, Number(widget.height) || 1);
-            const barHeight = clamp(Math.round(safeHeight * 0.24), 28, 44);
+            const tabBarPosition = normalizeTabBarPosition(widget.tabBarPosition, 'top');
+            const vertical = tabBarPosition === 'left' || tabBarPosition === 'right';
+            const automaticBarThickness = vertical
+                ? clamp(Math.round(safeWidth * 0.24), 44, 96)
+                : clamp(Math.round(safeHeight * 0.24), 28, 44);
+            const requestedBarThickness = Math.max(0, Number(widget.tabBarThickness) || 0);
+            const barThickness = requestedBarThickness > 0
+                ? clamp(requestedBarThickness, 1, vertical ? safeWidth : safeHeight)
+                : automaticBarThickness;
+            const innerRadius = Math.max(0, (Number(widget.radius) || 0) - Math.max(0, Number(widget.borderWidth) || 0));
 
-            wrapper.style.display = 'grid';
-            wrapper.style.gridTemplateRows = `${barHeight}px minmax(0,1fr)`;
+            wrapper.style.display = 'block';
             wrapper.style.padding = '0';
             wrapper.style.overflow = 'hidden';
             wrapper.textContent = '';
@@ -5607,42 +5623,86 @@ class GUIEditorPanelController {
             wrapper.style.borderRadius = `${widget.radius}px`;
 
             const tabBar = createElement('div', {
+                position: 'absolute',
+                left: tabBarPosition === 'right' ? 'auto' : '0',
+                top: tabBarPosition === 'bottom' ? 'auto' : '0',
+                right: tabBarPosition === 'right' ? '0' : 'auto',
+                bottom: tabBarPosition === 'bottom' ? '0' : 'auto',
+                width: vertical ? `${barThickness}px` : '100%',
+                height: vertical ? '100%' : `${barThickness}px`,
                 display: 'flex',
+                flexDirection: vertical ? 'column' : 'row',
                 alignItems: 'stretch',
                 gap: '1px',
                 padding: '2px',
                 background: tabBarBg,
-                overflow: 'hidden'
+                overflow: 'hidden',
+                boxSizing: 'border-box',
+                zIndex: '5',
+                borderTopLeftRadius: (tabBarPosition === 'top' || tabBarPosition === 'left') ? `${innerRadius}px` : '0',
+                borderTopRightRadius: (tabBarPosition === 'top' || tabBarPosition === 'right') ? `${innerRadius}px` : '0',
+                borderBottomRightRadius: (tabBarPosition === 'bottom' || tabBarPosition === 'right') ? `${innerRadius}px` : '0',
+                borderBottomLeftRadius: (tabBarPosition === 'bottom' || tabBarPosition === 'left') ? `${innerRadius}px` : '0'
             });
             this.applyColorLayerBackground(tabBar, widget, 'tabBarBackgroundColor', tabBarBg);
             tabs.forEach((tabLabel, index) => {
                 const active = index === activeTabIndex;
                 const tab = createElement('div', {
                     flex: '1',
-                    minWidth: '0',
+                    minWidth: vertical ? '100%' : '0',
+                    minHeight: vertical ? '0' : '100%',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '0 8px',
+                    padding: vertical ? '8px 0' : '0 8px',
                     borderRadius: '6px',
                     background: active ? tabActiveColor : tabInactiveColor,
+                    overflow: 'hidden',
+                    pointerEvents: 'none'
+                });
+                this.applyColorLayerBackground(tab, widget, active ? 'tabActiveColor' : 'tabInactiveColor', active ? tabActiveColor : tabInactiveColor);
+                const label = createElement('span', {
+                    display: 'block',
+                    maxWidth: '100%',
+                    maxHeight: '100%',
                     color: tabTextColor,
-                    fontSize: `${Math.max(10, Number(widget.fontSize) || 14)}px`,
-                    fontWeight: String(Math.max(100, Number(widget.fontWeight) || 600)),
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     pointerEvents: 'none'
                 }, tabLabel);
-                this.applyColorLayerBackground(tab, widget, active ? 'tabActiveColor' : 'tabInactiveColor', active ? tabActiveColor : tabInactiveColor);
-                tab.style.webkitTextFillColor = tabTextColor;
+                this.applyWidgetTypographyPreview(label, widget, Math.max(1, Number(widget.fontSize) || 14), Math.max(100, Number(widget.fontWeight) || 600));
+                this.applyTextEffectsPreview(label, widget);
+                if (vertical) {
+                    const facesInward = widget.tabTextFacingInward === true;
+                    const keepLettersUpright = widget.tabTextUpright === true;
+                    const flipSidewaysText = !keepLettersUpright && (
+                        (tabBarPosition === 'left' && facesInward)
+                        || (tabBarPosition === 'right' && !facesInward)
+                    );
+                    label.style.writingMode = 'vertical-rl';
+                    label.style.webkitWritingMode = 'vertical-rl';
+                    label.style.textOrientation = keepLettersUpright ? 'upright' : 'sideways';
+                    label.style.transform = flipSidewaysText ? 'rotate(180deg)' : 'none';
+                    label.style.transformOrigin = 'center';
+                } else {
+                    label.style.writingMode = 'horizontal-tb';
+                    label.style.webkitWritingMode = 'horizontal-tb';
+                    label.style.textOrientation = 'mixed';
+                    label.style.transform = 'none';
+                    label.style.transformOrigin = 'center';
+                }
+                label.style.webkitTextFillColor = tabTextColor;
+                tab.appendChild(label);
                 tabBar.appendChild(tab);
             });
             wrapper.appendChild(tabBar);
             const body = createElement('div', {
-                position: 'relative',
+                position: 'absolute',
+                inset: '0',
                 background: widget.backgroundColor || '#1d2433',
-                pointerEvents: 'none'
+                pointerEvents: 'none',
+                zIndex: '0'
             });
             this.applyColorLayerBackground(body, widget, 'backgroundColor', widget.backgroundColor || '#1d2433');
             wrapper.appendChild(body);
@@ -6588,7 +6648,7 @@ class GUIEditorPanelController {
     }
 
     renderWidgetInspector(widget) {
-        const supportsFontControls = widget.type === 'button' || widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'popover' || widget.type === 'dropdown';
+        const supportsFontControls = widget.type === 'button' || widget.type === 'label' || widget.type === 'switch' || widget.type === 'tabs' || widget.type === 'text-input' || widget.type === 'popover' || widget.type === 'dropdown';
         if (supportsFontControls) this.ensureFontItemsLoadedForInspector();
 
         this.inspectorContent.appendChild(this.createInspectorTitle(formatWidgetTypeLabel(widget.type)));
@@ -6964,7 +7024,7 @@ class GUIEditorPanelController {
             }).wrapper);
         }
 
-        if (supportsFontControls) {
+        if (supportsFontControls && widget.type !== 'tabs') {
             const typographySectionTitle = 'Typography';
             const typographySection = this.createInspectorSectionCard(typographySectionTitle, `widget-${widget.type}-typography`);
             const typographyBody = typographySection.body;
@@ -7099,7 +7159,7 @@ class GUIEditorPanelController {
             });
             this.renderStage();
         }), { marginBottom: '6px' }));
-        const supportsDirectFontFields = ['button', 'label', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'].includes(widget.type);
+        const supportsDirectFontFields = ['button', 'label', 'switch', 'text-input', 'popover', 'dropdown'].includes(widget.type);
         if (supportsDirectFontFields) {
             const textMetrics = createElement('div', {
                 display: 'grid',
@@ -7316,7 +7376,26 @@ class GUIEditorPanelController {
                     this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { tabTextColor: value });
                 });
                 this.renderStage();
-            }), { marginBottom: '0px' }));
+            }), { marginBottom: '6px' }));
+            const thicknessField = this.createNumberField('Bar Thickness', widget.tabBarThickness ?? 0, (value) => {
+                this.recordEditorMutation('GUI: Change Tabs Bar Thickness', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                        tabBarThickness: Math.max(0, Number(value) || 0)
+                    });
+                });
+                this.renderStage();
+            });
+            this.attachWidgetPropertyBinding(thicknessField, {
+                widgetId: widget.id,
+                targetPath: 'tabBarThickness',
+                label: 'Tab Bar Thickness'
+            });
+            tabsStyleBlock.body.appendChild(this.compactifyField(thicknessField.wrapper, { marginBottom: '4px' }));
+            tabsStyleBlock.body.appendChild(createElement('div', {
+                color: '#71819a',
+                fontSize: '10px',
+                lineHeight: '1.35'
+            }, 'Thickness is measured in pixels. Use 0 for automatic sizing.'));
             styleBody.appendChild(tabsStyleBlock.container);
         }
 
@@ -7372,7 +7451,7 @@ class GUIEditorPanelController {
             }
         }
 
-        if (widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'popover' || widget.type === 'dropdown') {
+        if (widget.type === 'label' || widget.type === 'switch' || widget.type === 'tabs' || widget.type === 'text-input' || widget.type === 'popover' || widget.type === 'dropdown') {
             const textFxBlock = this.createInspectorSubgroup('Text Effects', { marginBottom: '0' });
             const textFxColorGrid = createElement('div', {
                 display: 'grid',
@@ -8290,13 +8369,106 @@ class GUIEditorPanelController {
     }
 
     renderTabsWidgetInspector(widget, targetContainer = this.inspectorContent) {
-        const section = this.createInspectorSectionCard('Appearance', 'widget-tabs-settings');
+        const section = this.createInspectorSectionCard('Tabs', 'widget-tabs-settings');
         const body = section.body;
         targetContainer.appendChild(section.section);
 
         const pageWidgets = this.editor.getWidgetChildren(this.editor.selectedInterfaceId, widget.id);
         const tabs = this.getTabsPreviewList(widget, pageWidgets);
         const activeIndex = clampInt(Number(widget.activeTabIndex), 0, Math.max(0, tabs.length - 1), 0);
+
+        const layoutBlock = this.createInspectorSubgroup('Tab Bar Layout', { marginBottom: '7px' });
+        const positionField = this.createSelectField(
+            'Position',
+            normalizeTabBarPosition(widget.tabBarPosition, 'top'),
+            TAB_BAR_POSITION_OPTIONS,
+            (value) => {
+                this.recordEditorMutation('GUI: Change Tabs Position', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                        tabBarPosition: normalizeTabBarPosition(value, 'top')
+                    });
+                });
+                this.renderStage();
+                this.renderInspector();
+            }
+        );
+        this.attachWidgetPropertyBinding(positionField, {
+            widgetId: widget.id,
+            targetPath: 'tabBarPosition',
+            label: 'Tab Bar Position'
+        });
+        layoutBlock.body.appendChild(this.compactifyField(positionField, { marginBottom: '6px' }));
+
+        const uprightField = this.createCheckboxField('Keep Letters Upright', widget.tabTextUpright === true, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Upright Tab Text', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { tabTextUpright: checked });
+            });
+            this.renderStage();
+        }, {
+            title: 'On left or right tab bars, keep every character upright like vertical Japanese writing. Disable to rotate the text with the tab flow.'
+        });
+        this.attachWidgetPropertyBinding(uprightField, {
+            widgetId: widget.id,
+            targetPath: 'tabTextUpright',
+            label: 'Keep Tab Letters Upright'
+        });
+        layoutBlock.body.appendChild(this.compactifyCheckboxField(uprightField, { marginBottom: '6px' }));
+
+        const inwardField = this.createCheckboxField('Face Text Inward', widget.tabTextFacingInward === true, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Inward Tab Text', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { tabTextFacingInward: checked });
+            });
+            this.renderStage();
+        }, {
+            title: 'On a left or right tab bar, choose whether the bottom of rotated text faces the widget content or the outside edge.'
+        });
+        this.attachWidgetPropertyBinding(inwardField, {
+            widgetId: widget.id,
+            targetPath: 'tabTextFacingInward',
+            label: 'Face Tab Text Inward'
+        });
+        layoutBlock.body.appendChild(this.compactifyCheckboxField(inwardField, { marginBottom: '0px' }));
+        body.appendChild(layoutBlock.container);
+
+        const typographyBlock = this.createInspectorSubgroup('Tab Text Typography', { marginBottom: '7px' });
+        const currentFontPath = typeof widget.fontPath === 'string' ? widget.fontPath : '';
+        const fontOptions = this.getFontPickerOptions();
+        if (currentFontPath && !fontOptions.some((option) => option.value === currentFontPath)) {
+            fontOptions.push({ value: currentFontPath, label: `${currentFontPath} (Missing)` });
+        }
+        typographyBlock.body.appendChild(this.compactifyField(this.createSelectField('Font File', currentFontPath, fontOptions, (value) => {
+            this.recordEditorMutation('GUI: Change Tabs Font File', () => {
+                this.applyWidgetTypographyPatch(widget.id, widget.type, { fontPath: value || '' });
+            });
+            this.renderStage();
+        }), { marginBottom: '6px' }));
+
+        const typeMetrics = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            marginBottom: '6px'
+        });
+        typeMetrics.appendChild(this.compactifyField(this.createNumberField('Font Size', widget.fontSize, (value) => {
+            this.recordEditorMutation('GUI: Change Tabs Font Size', () => {
+                this.applyWidgetTypographyPatch(widget.id, widget.type, { fontSize: Math.max(1, value) });
+            });
+            this.renderStage();
+        }).wrapper, { marginBottom: '0px' }));
+        typeMetrics.appendChild(this.compactifyField(this.createNumberField('Font Weight', widget.fontWeight, (value) => {
+            this.recordEditorMutation('GUI: Change Tabs Font Weight', () => {
+                this.applyWidgetTypographyPatch(widget.id, widget.type, { fontWeight: Math.max(100, value) });
+            });
+            this.renderStage();
+        }).wrapper, { marginBottom: '0px' }));
+        typographyBlock.body.appendChild(typeMetrics);
+        typographyBlock.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Italic', !!widget.fontItalic, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Tabs Italic', () => {
+                this.applyWidgetTypographyPatch(widget.id, widget.type, { fontItalic: checked });
+            });
+            this.renderStage();
+        }), { marginBottom: '0px' }));
+        body.appendChild(typographyBlock.container);
 
         const pagesBlock = this.createInspectorSubgroup('Pages', { marginBottom: '7px' });
         pagesBlock.body.appendChild(createElement('div', {
@@ -13675,8 +13847,51 @@ def update():
         };
     }
 
+    getClipboardRootWidgetRefs(widgetRefs = []) {
+        const uniqueRefs = [];
+        const seen = new Set();
+        (Array.isArray(widgetRefs) ? widgetRefs : []).forEach((ref) => {
+            const interfaceId = String(ref?.interfaceId || '').trim();
+            const widgetId = String(ref?.widgetId || '').trim();
+            const key = `${interfaceId}\u0000${widgetId}`;
+            if (!interfaceId || !widgetId || seen.has(key)) return;
+            if (!this.editor.getWidgetById(interfaceId, widgetId)) return;
+            seen.add(key);
+            uniqueRefs.push({ interfaceId, widgetId });
+        });
+        return uniqueRefs.filter((ref) => !uniqueRefs.some((candidate) => (
+            candidate.interfaceId === ref.interfaceId
+            && candidate.widgetId !== ref.widgetId
+            && this.editor.isDescendantWidget(ref.interfaceId, candidate.widgetId, ref.widgetId)
+        )));
+    }
+
+    cloneWidgetClipboardEntries(widgetRefs = []) {
+        return this.getClipboardRootWidgetRefs(widgetRefs)
+            .map((ref) => {
+                const template = this.cloneWidgetHierarchySnapshot(ref.interfaceId, ref.widgetId);
+                if (!template) return null;
+                const sourceAbsoluteRect = this.editor.getWidgetAbsoluteRect(ref.interfaceId, ref.widgetId);
+                return {
+                    sourceInterfaceId: ref.interfaceId,
+                    sourceRootId: ref.widgetId,
+                    sourceAbsoluteRect: sourceAbsoluteRect ? { ...sourceAbsoluteRect } : null,
+                    template
+                };
+            })
+            .filter(Boolean);
+    }
+
     canPasteWidgetSnapshot() {
-        return !!(this.widgetClipboard && this.widgetClipboard.template && Array.isArray(this.widgetClipboard.template.widgets) && this.widgetClipboard.template.widgets.length > 0);
+        return !!(
+            this.widgetClipboard
+            && Array.isArray(this.widgetClipboard.entries)
+            && this.widgetClipboard.entries.some((entry) => (
+                entry?.template
+                && Array.isArray(entry.template.widgets)
+                && entry.template.widgets.length > 0
+            ))
+        );
     }
 
     instantiateWidgetSnapshot(targetInterfaceId, targetParentId, template, options = {}) {
@@ -13737,17 +13952,41 @@ def update():
         return createdRootId;
     }
 
-    copyWidgetToClipboard(interfaceId, widgetId) {
-        const template = this.cloneWidgetHierarchySnapshot(interfaceId, widgetId);
-        if (!template) return false;
+    copyWidgetsToClipboard(widgetRefs = []) {
+        const entries = this.cloneWidgetClipboardEntries(widgetRefs);
+        if (entries.length === 0) return false;
         this.widgetClipboard = {
-            sourceInterfaceId: interfaceId,
-            template,
+            operation: 'copy',
+            entries,
             pasteCount: 0,
             copiedAt: Date.now()
         };
-        if (window.showToast) window.showToast('Widget copied', 'success');
+        if (window.showToast) window.showToast(entries.length > 1 ? `${entries.length} widgets copied` : 'Widget copied', 'success');
         return true;
+    }
+
+    copyWidgetToClipboard(interfaceId, widgetId) {
+        return this.copyWidgetsToClipboard([{ interfaceId, widgetId }]);
+    }
+
+    cutWidgetsToClipboard(widgetRefs = []) {
+        const rootRefs = this.getClipboardRootWidgetRefs(widgetRefs);
+        const entries = this.cloneWidgetClipboardEntries(rootRefs);
+        if (entries.length === 0) return false;
+        const deleted = this.deleteSelectedWidgets(rootRefs);
+        if (!deleted) return false;
+        this.widgetClipboard = {
+            operation: 'cut',
+            entries,
+            pasteCount: 0,
+            copiedAt: Date.now()
+        };
+        if (window.showToast) window.showToast(entries.length > 1 ? `${entries.length} widgets cut` : 'Widget cut', 'success');
+        return true;
+    }
+
+    cutWidgetToClipboard(interfaceId, widgetId) {
+        return this.cutWidgetsToClipboard([{ interfaceId, widgetId }]);
     }
 
     pasteWidgetFromClipboard(targetInterfaceId = this.editor.selectedInterfaceId, targetParentId = null, options = {}) {
@@ -13758,22 +13997,40 @@ def update():
             targetInterfaceId = firstInterface.id;
         }
         const clipboard = this.widgetClipboard;
+        const renameRoot = Object.prototype.hasOwnProperty.call(options, 'renameRoot')
+            ? options.renameRoot !== false
+            : !(clipboard.operation === 'cut' && Number(clipboard.pasteCount || 0) === 0);
+        const createdRoots = clipboard.entries
+            .map((entry) => {
+                const widgetId = this.instantiateWidgetSnapshot(
+                    targetInterfaceId,
+                    targetParentId || null,
+                    entry.template,
+                    {
+                        offsetX: 0,
+                        offsetY: 0,
+                        renameRoot
+                    }
+                );
+                return widgetId ? {
+                    widgetId,
+                    sourceAbsoluteRect: entry.sourceAbsoluteRect || null
+                } : null;
+            })
+            .filter(Boolean);
+        if (createdRoots.length === 0) return false;
 
-        const createdRootId = this.instantiateWidgetSnapshot(
-            targetInterfaceId,
-            targetParentId || null,
-            clipboard.template,
-            {
-                offsetX: 0,
-                offsetY: 0,
-                renameRoot: options.renameRoot !== false
-            }
-        );
-        if (!createdRootId) return false;
-
-        this.positionWidgetAtVisibleCenter(targetInterfaceId, createdRootId);
+        this.positionWidgetGroupAtVisibleCenter(targetInterfaceId, createdRoots);
         clipboard.pasteCount = Math.max(1, Number(clipboard.pasteCount || 0) + 1);
-        this.selectWidgetAndSyncTabs(targetInterfaceId, createdRootId);
+        const createdRefs = createdRoots.map((entry) => ({
+            interfaceId: targetInterfaceId,
+            widgetId: entry.widgetId
+        }));
+        const preferredRef = createdRefs[createdRefs.length - 1] || null;
+        this.editor.selectInterface(targetInterfaceId);
+        this.setWidgetSelectionRefs(createdRefs, preferredRef);
+        this.outlinerSelectionAnchorRef = preferredRef;
+        if (preferredRef) this.syncTabsForSelectedWidget(preferredRef.interfaceId, preferredRef.widgetId);
         this.renderAll();
         return true;
     }
@@ -13796,8 +14053,27 @@ def update():
     }
 
     positionWidgetAtVisibleCenter(interfaceId, widgetId) {
-        const widget = this.editor.getWidgetById(interfaceId, widgetId);
-        if (!widget || !this.stageViewport) return false;
+        return this.positionWidgetGroupAtVisibleCenter(interfaceId, [{ widgetId, sourceAbsoluteRect: null }]);
+    }
+
+    positionWidgetGroupAtVisibleCenter(interfaceId, entries = []) {
+        const positionedEntries = (Array.isArray(entries) ? entries : [])
+            .map((entry) => {
+                const widgetId = String(entry?.widgetId || '').trim();
+                const widget = this.editor.getWidgetById(interfaceId, widgetId);
+                const localRect = widget ? this.getWidgetLocalRect(interfaceId, widget) : null;
+                if (!widget || !localRect) return null;
+                return {
+                    widgetId,
+                    widget,
+                    localRect,
+                    sourceAbsoluteRect: entry?.sourceAbsoluteRect || null
+                };
+            })
+            .filter(Boolean);
+        if (positionedEntries.length === 0 || !this.stageViewport) return false;
+
+        const widget = positionedEntries[0].widget;
         const viewportRect = this.stageViewport.getBoundingClientRect();
         if (!viewportRect || viewportRect.width <= 0 || viewportRect.height <= 0) return false;
 
@@ -13813,11 +14089,26 @@ def update():
             width: stageViewport.width,
             height: stageViewport.height
         };
-        const localRect = this.getWidgetLocalRect(interfaceId, widget);
-        if (!localRect) return false;
-
-        const width = Math.max(1, Number(localRect.width) || 1);
-        const height = Math.max(1, Number(localRect.height) || 1);
+        const sourceRects = positionedEntries.map((entry) => entry.sourceAbsoluteRect);
+        const hasSourceLayout = sourceRects.every((rect) => (
+            rect
+            && Number.isFinite(Number(rect.x))
+            && Number.isFinite(Number(rect.y))
+        ));
+        const layoutRects = hasSourceLayout ? sourceRects : positionedEntries.map((entry) => entry.localRect);
+        const layoutMinX = Math.min(...layoutRects.map((rect) => Number(rect.x) || 0));
+        const layoutMinY = Math.min(...layoutRects.map((rect) => Number(rect.y) || 0));
+        const relativeEntries = positionedEntries.map((entry, index) => ({
+            ...entry,
+            relativeX: (Number(layoutRects[index].x) || 0) - layoutMinX,
+            relativeY: (Number(layoutRects[index].y) || 0) - layoutMinY
+        }));
+        const width = Math.max(1, ...relativeEntries.map((entry) => (
+            entry.relativeX + Math.max(1, Number(entry.localRect.width) || 1)
+        )));
+        const height = Math.max(1, ...relativeEntries.map((entry) => (
+            entry.relativeY + Math.max(1, Number(entry.localRect.height) || 1)
+        )));
         const centerLocalX = clampedArtboardX - (Number(containerRect.x) || 0);
         const centerLocalY = clampedArtboardY - (Number(containerRect.y) || 0);
         const desiredX = centerLocalX - width / 2;
@@ -13827,12 +14118,20 @@ def update():
         const snapped = this.snapLocalPointToGrid(desiredX, desiredY);
         const nextX = clamp(Number(snapped.x) || 0, 0, maxX);
         const nextY = clamp(Number(snapped.y) || 0, 0, maxY);
-        const deltaX = nextX - (Number(localRect.x) || 0);
-        const deltaY = nextY - (Number(localRect.y) || 0);
-        if (Math.abs(deltaX) < 0.001 && Math.abs(deltaY) < 0.001) return true;
-
-        const offset = this.editor.getWidgetOffset(interfaceId, widgetId) || { x: 0, y: 0 };
-        this.editor.setWidgetOffset(interfaceId, widgetId, (Number(offset.x) || 0) + deltaX, (Number(offset.y) || 0) + deltaY);
+        relativeEntries.forEach((entry) => {
+            const desiredXForWidget = nextX + entry.relativeX;
+            const desiredYForWidget = nextY + entry.relativeY;
+            const deltaX = desiredXForWidget - (Number(entry.localRect.x) || 0);
+            const deltaY = desiredYForWidget - (Number(entry.localRect.y) || 0);
+            if (Math.abs(deltaX) < 0.001 && Math.abs(deltaY) < 0.001) return;
+            const offset = this.editor.getWidgetOffset(interfaceId, entry.widgetId) || { x: 0, y: 0 };
+            this.editor.setWidgetOffset(
+                interfaceId,
+                entry.widgetId,
+                (Number(offset.x) || 0) + deltaX,
+                (Number(offset.y) || 0) + deltaY
+            );
+        });
         return true;
     }
 
@@ -14084,6 +14383,10 @@ def update():
         const siblingIndex = siblings.findIndex((entry) => entry.id === widgetId);
         const isBackMost = siblingIndex <= 0;
         const isFrontMost = siblingIndex < 0 || siblingIndex >= siblings.length - 1;
+        const clipboardSelectionRefs = isSourceSelected
+            ? selectedWidgetRefs
+            : [{ interfaceId, widgetId }];
+        const clipboardRootCount = this.getClipboardRootWidgetRefs(clipboardSelectionRefs).length;
         const items = [
             {
                 label: 'Add Widget',
@@ -14091,9 +14394,19 @@ def update():
             },
             { type: 'separator' },
             {
-                label: 'Copy Widget (Ctrl+C)',
+                label: clipboardRootCount > 1 ? 'Copy Selected (Ctrl+C)' : 'Copy Widget (Ctrl+C)',
                 action: () => {
-                    this.copyWidgetToClipboard(interfaceId, widgetId);
+                    this.copyWidgetsToClipboard(clipboardSelectionRefs);
+                }
+            },
+            {
+                label: clipboardRootCount > 1 ? 'Cut Selected (Ctrl+X)' : 'Cut Widget (Ctrl+X)',
+                action: () => {
+                    const cut = this.recordEditorMutation(
+                        clipboardRootCount > 1 ? 'GUI: Cut Widgets' : 'GUI: Cut Widget',
+                        () => this.cutWidgetsToClipboard(clipboardSelectionRefs)
+                    );
+                    if (cut) this.renderAll();
                 }
             },
             ...(isSourceSelected && selectedWidgetRefs.length > 1 ? [
@@ -14169,7 +14482,7 @@ def update():
                 disabled: !this.canPasteWidgetSnapshot(),
                 action: () => {
                     this.recordEditorMutation('GUI: Paste Widget', () => {
-                        this.pasteWidgetFromClipboard(interfaceId, widget.parentId || null);
+                        this.pasteWidgetFromClipboard(interfaceId, widget.id);
                     });
                 }
             },
@@ -14787,18 +15100,30 @@ def update():
         const selectedRefs = this.getSelectedWidgetRefs();
         const modKey = event.ctrlKey || event.metaKey;
         const key = String(event.key || '').toLowerCase();
-        if (modKey) {
-            if (key === 'c' && this.editor.selectedWidgetId) {
-                event.preventDefault();
-                event.stopPropagation();
-                this.copyWidgetToClipboard(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
+        if (modKey && (key === 'c' || key === 'x' || key === 'v')) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+            if (key === 'c') {
+                if (selectedRefs.length > 0) {
+                    this.copyWidgetsToClipboard(selectedRefs);
+                }
+                return;
+            }
+            if (key === 'x') {
+                if (selectedRefs.length > 0) {
+                    const rootCount = this.getClipboardRootWidgetRefs(selectedRefs).length;
+                    const cut = this.recordEditorMutation(
+                        rootCount > 1 ? 'GUI: Cut Widgets' : 'GUI: Cut Widget',
+                        () => this.cutWidgetsToClipboard(selectedRefs)
+                    );
+                    if (cut) this.renderAll();
+                }
                 return;
             }
             if (key === 'v') {
-                event.preventDefault();
-                event.stopPropagation();
                 const selectedWidget = this.editor.getSelectedWidget();
-                const targetParentId = selectedWidget ? (selectedWidget.parentId || null) : null;
+                const targetParentId = selectedWidget ? selectedWidget.id : null;
                 this.recordEditorMutation('GUI: Paste Widget', () => {
                     this.pasteWidgetFromClipboard(this.editor.selectedInterfaceId, targetParentId);
                 });
