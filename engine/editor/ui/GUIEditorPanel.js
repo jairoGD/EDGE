@@ -1,11 +1,12 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=65';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=66';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
 } from '../gui/ColorTextureLayerAppearance.js?v=2';
 import {
     getGridLayoutChildLocalRects,
+    getTabsLayoutRects,
     PROJECT_GUI_LABEL,
     getWidgetAnchorPreset,
     getWidgetColorTextureLayers,
@@ -32,7 +33,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=68';
+} from '../../shared/GUIAsset.js?v=69';
 import { SnapshotCommand } from '../history/Commands.js?v=18';
 import {
     extractScriptFunctionNames,
@@ -45,7 +46,7 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v88';
+const GUI_EDITOR_VERSION = 'v89';
 const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
@@ -5209,7 +5210,7 @@ class GUIEditorPanelController {
         return rects;
     }
 
-    applyEditorWidgetVisual(wrapper, widget, tabPageChildren = null) {
+    applyEditorWidgetVisual(wrapper, widget, tabPageChildren = null, layoutRect = null) {
         if (widget.type === 'empty') {
             wrapper.textContent = '';
             wrapper.style.display = 'block';
@@ -5601,17 +5602,14 @@ class GUIEditorPanelController {
             const tabInactiveColor = widget.tabInactiveColor || '#28344a';
             const tabTextColor = widget.tabTextColor || '#eef2f8';
             const tabBarBg = widget.tabBarBackgroundColor || '#111a2d';
-            const safeWidth = Math.max(1, Number(widget.width) || 1);
-            const safeHeight = Math.max(1, Number(widget.height) || 1);
-            const tabBarPosition = normalizeTabBarPosition(widget.tabBarPosition, 'top');
-            const vertical = tabBarPosition === 'left' || tabBarPosition === 'right';
-            const automaticBarThickness = vertical
-                ? clamp(Math.round(safeWidth * 0.24), 44, 96)
-                : clamp(Math.round(safeHeight * 0.24), 28, 44);
-            const requestedBarThickness = Math.max(0, Number(widget.tabBarThickness) || 0);
-            const barThickness = requestedBarThickness > 0
-                ? clamp(requestedBarThickness, 1, vertical ? safeWidth : safeHeight)
-                : automaticBarThickness;
+            const safeWidth = Math.max(1, Number(layoutRect?.width) || Number(widget.width) || 1);
+            const safeHeight = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
+            const {
+                position: tabBarPosition,
+                vertical,
+                borderInset,
+                barRect
+            } = getTabsLayoutRects(widget, safeWidth, safeHeight);
             const innerRadius = Math.max(0, (Number(widget.radius) || 0) - Math.max(0, Number(widget.borderWidth) || 0));
 
             wrapper.style.display = 'block';
@@ -5624,12 +5622,12 @@ class GUIEditorPanelController {
 
             const tabBar = createElement('div', {
                 position: 'absolute',
-                left: tabBarPosition === 'right' ? 'auto' : '0',
-                top: tabBarPosition === 'bottom' ? 'auto' : '0',
-                right: tabBarPosition === 'right' ? '0' : 'auto',
-                bottom: tabBarPosition === 'bottom' ? '0' : 'auto',
-                width: vertical ? `${barThickness}px` : '100%',
-                height: vertical ? '100%' : `${barThickness}px`,
+                left: `${barRect.x - borderInset}px`,
+                top: `${barRect.y - borderInset}px`,
+                right: 'auto',
+                bottom: 'auto',
+                width: `${barRect.width}px`,
+                height: `${barRect.height}px`,
                 display: 'flex',
                 flexDirection: vertical ? 'column' : 'row',
                 alignItems: 'stretch',
@@ -5795,7 +5793,7 @@ class GUIEditorPanelController {
             const viewport = this.editor.getViewportSize();
             return { x: 0, y: 0, width: viewport.width, height: viewport.height };
         }
-        return this.editor.getWidgetAbsoluteRect(interfaceId, widget.parentId);
+        return this.editor.getContainerRect(interfaceId, widget.parentId);
     }
 
     getWidgetLocalRect(interfaceId, widget) {
@@ -6306,10 +6304,26 @@ class GUIEditorPanelController {
         });
         wrapper.dataset.interfaceId = interfaceId;
         wrapper.dataset.widgetId = widget.id;
-        this.applyEditorWidgetVisual(wrapper, widget, allChildren);
+        this.applyEditorWidgetVisual(wrapper, widget, allChildren, safeRect);
         this.applyWidgetTransformPreview(wrapper, widget, interfaceId);
 
         let childRenderContainer = wrapper;
+        if (widget.type === 'tabs') {
+            const { borderInset, contentRect } = getTabsLayoutRects(widget, safeRect.width, safeRect.height);
+            const tabPageContainer = createElement('div', {
+                position: 'absolute',
+                left: `${contentRect.x - borderInset}px`,
+                top: `${contentRect.y - borderInset}px`,
+                width: `${contentRect.width}px`,
+                height: `${contentRect.height}px`,
+                boxSizing: 'border-box',
+                overflow: 'hidden',
+                pointerEvents: 'auto',
+                zIndex: '1'
+            });
+            wrapper.appendChild(tabPageContainer);
+            childRenderContainer = tabPageContainer;
+        }
         if (widget.type === 'mask') {
             const maskChildContainer = createElement('div', {
                 position: 'absolute',

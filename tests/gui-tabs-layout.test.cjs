@@ -75,6 +75,74 @@ test('Tabs keep active indices beyond the three legacy fallback labels', async (
     assert.equal(sanitizedTabs.activeTabIndex, 3);
 });
 
+test('Tabs reserve a page content rect beside the tab bar in every placement', async () => {
+    const { getTabsLayoutRects } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+
+    assert.deepEqual(getTabsLayoutRects({ tabBarPosition: 'top', tabBarThickness: 40 }, 300, 200), {
+        position: 'top',
+        vertical: false,
+        borderInset: 0,
+        innerRect: { x: 0, y: 0, width: 300, height: 200 },
+        barThickness: 40,
+        barRect: { x: 0, y: 0, width: 300, height: 40 },
+        contentRect: { x: 0, y: 40, width: 300, height: 160 }
+    });
+    assert.deepEqual(getTabsLayoutRects({ tabBarPosition: 'bottom', tabBarThickness: 40 }, 300, 200).contentRect, {
+        x: 0, y: 0, width: 300, height: 160
+    });
+    assert.deepEqual(getTabsLayoutRects({ tabBarPosition: 'left', tabBarThickness: 64 }, 300, 200).contentRect, {
+        x: 64, y: 0, width: 236, height: 200
+    });
+    assert.deepEqual(getTabsLayoutRects({ tabBarPosition: 'right', tabBarThickness: 64 }, 300, 200), {
+        position: 'right',
+        vertical: true,
+        borderInset: 0,
+        innerRect: { x: 0, y: 0, width: 300, height: 200 },
+        barThickness: 64,
+        barRect: { x: 236, y: 0, width: 64, height: 200 },
+        contentRect: { x: 0, y: 0, width: 236, height: 200 }
+    });
+});
+
+test('Tabs children use only the page area for Expand anchors in the editor layout model', async () => {
+    const { ProjectGUIEditor } = await loadEsmModuleFromRepo('engine/editor/gui/GUIEditor.js');
+    const { createDefaultGUIAsset, createWidget } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const editor = new ProjectGUIEditor();
+    const asset = createDefaultGUIAsset(800, 600);
+    const guiInterface = asset.interfaces[0];
+    const tabs = createWidget('tabs', {
+        id: 'tabs-layout-parent',
+        x: 100,
+        y: 50,
+        width: 300,
+        height: 200,
+        tabBarPosition: 'left',
+        tabBarThickness: 64
+    });
+    const page = createWidget('panel', {
+        id: 'tabs-layout-page',
+        parentId: tabs.id,
+        anchor: [0, 0, 1, 1],
+        pivot: [0.5, 0.5],
+        margin: [0, 0, 0, 0]
+    });
+    guiInterface.widgets.push(tabs, page);
+    editor.asset = asset;
+    editor.invalidateWidgetPrefabIndex();
+
+    assert.deepEqual(editor.getContainerRect(guiInterface.id, tabs.id), {
+        x: 165,
+        y: 51,
+        width: 234,
+        height: 198
+    });
+    const pageRect = editor.getWidgetAbsoluteRect(guiInterface.id, page.id);
+    assert.deepEqual(
+        { x: pageRect.x, y: pageRect.y, width: pageRect.width, height: pageRect.height },
+        { x: 165, y: 51, width: 234, height: 198 }
+    );
+});
+
 test('Tabs appearance copying includes layout-independent tab text styling', async () => {
     const { createWidgetAppearancePatch } = await loadEsmModuleFromRepo('engine/editor/gui/WidgetAppearance.js');
     const patch = createWidgetAppearancePatch({
@@ -158,4 +226,7 @@ test('Tabs inspector exposes placement, thickness, text direction, typography, s
     assert.match(panelSource, /label\.style\.transform = flipSidewaysText \? 'rotate\(180deg\)' : 'none'/);
     assert.match(runtimeSource, /flipSidewaysText = !keepLettersUpright/);
     assert.match(runtimeSource, /label\.style\.transform = flipSidewaysText \? 'rotate\(180deg\)' : 'none'/);
+    assert.match(panelSource, /const \{ borderInset, contentRect \} = getTabsLayoutRects\(widget, safeRect\.width, safeRect\.height\)/);
+    assert.match(runtimeSource, /childContainerWidth = contentRect\.width/);
+    assert.match(runtimeSource, /childContainerHeight = contentRect\.height/);
 });

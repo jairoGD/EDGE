@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=68';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=69';
 
 import {
     createWidget,
@@ -12,6 +12,7 @@ import {
     getRotatingColorLayerCoverMetrics,
     getSpriteSilhouetteFilter,
     getGridLayoutChildLocalRects,
+    getTabsLayoutRects,
     normalizeGridLayoutSettings,
     normalizeVirtualGridLayoutSettings,
     resolvePanelScrollbarBehavior,
@@ -32,7 +33,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=68';
+} from '../shared/GUIAsset.js?v=69';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -5571,15 +5572,12 @@ export class GUIManager {
         const radius = Math.max(0, Number(widget.radius) || 0);
         const width = Math.max(1, Number(layoutRect?.width) || Number(widget.width) || 1);
         const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
-        const tabBarPosition = normalizeTabBarPosition(widget.tabBarPosition, 'top');
-        const vertical = tabBarPosition === 'left' || tabBarPosition === 'right';
-        const automaticBarThickness = vertical
-            ? clamp(Math.round(width * 0.24), 44, 96)
-            : clamp(Math.round(height * 0.24), 28, 44);
-        const requestedBarThickness = Math.max(0, Number(widget.tabBarThickness) || 0);
-        const barThickness = requestedBarThickness > 0
-            ? clamp(requestedBarThickness, 1, vertical ? width : height)
-            : automaticBarThickness;
+        const {
+            position: tabBarPosition,
+            vertical,
+            borderInset,
+            barRect
+        } = getTabsLayoutRects(widget, width, height);
         const innerRadius = Math.max(0, radius - borderWidth);
 
         // Tabs now work as page-switchers for direct children. Keep the frame on wrapper
@@ -5590,12 +5588,12 @@ export class GUIManager {
         element.style.overflow = 'hidden';
 
         contentElement.style.display = 'block';
-        contentElement.style.left = tabBarPosition === 'right' ? 'auto' : '0';
-        contentElement.style.top = tabBarPosition === 'bottom' ? 'auto' : '0';
-        contentElement.style.right = tabBarPosition === 'right' ? '0' : 'auto';
-        contentElement.style.bottom = tabBarPosition === 'bottom' ? '0' : 'auto';
-        contentElement.style.width = vertical ? `${barThickness}px` : '100%';
-        contentElement.style.height = vertical ? '100%' : `${barThickness}px`;
+        contentElement.style.left = `${barRect.x - borderInset}px`;
+        contentElement.style.top = `${barRect.y - borderInset}px`;
+        contentElement.style.right = 'auto';
+        contentElement.style.bottom = 'auto';
+        contentElement.style.width = `${barRect.width}px`;
+        contentElement.style.height = `${barRect.height}px`;
         contentElement.style.background = 'transparent';
         contentElement.style.border = 'none';
         contentElement.style.borderRadius = '0';
@@ -6744,6 +6742,27 @@ export class GUIManager {
         let panelScrollButtonEndGlyphBorder = null;
         let panelScrollButtonEndGlyph = null;
         let maskChildContainer = null;
+        let tabPageContainer = null;
+        let childContainerWidth = layoutRect.width;
+        let childContainerHeight = layoutRect.height;
+        if (widget.type === 'tabs') {
+            const { borderInset, contentRect } = getTabsLayoutRects(widget, layoutRect.width, layoutRect.height);
+            tabPageContainer = createElement('div', {
+                position: 'absolute',
+                left: `${contentRect.x - borderInset}px`,
+                top: `${contentRect.y - borderInset}px`,
+                width: `${contentRect.width}px`,
+                height: `${contentRect.height}px`,
+                boxSizing: 'border-box',
+                overflow: 'hidden',
+                pointerEvents: acceptsPointer ? 'auto' : 'none',
+                zIndex: '1'
+            });
+            wrapper.appendChild(tabPageContainer);
+            childRenderContainer = tabPageContainer;
+            childContainerWidth = contentRect.width;
+            childContainerHeight = contentRect.height;
+        }
         if (isScrollableGUIWidgetType(widget.type)) {
             panelScrollViewport = createElement('div', {
                 position: 'absolute',
@@ -6922,6 +6941,7 @@ export class GUIManager {
             panelScrollViewport,
             panelScrollContent,
             maskChildContainer,
+            tabPageContainer,
             inheritedPointerInteractive: acceptsPointer,
             panelScrollbarInitialized: false,
             panelScrollbarDragPointerId: null,
@@ -7235,7 +7255,7 @@ export class GUIManager {
             const virtualIndex = isVirtualGridLayout ? ((virtualState?.startIndex || 0) + slotIndex) : -1;
             if (isVirtualGridLayout && (!virtualState || virtualIndex >= virtualState.itemCount)) return;
             const forcedChildRect = childLayoutById ? childLayoutById.get(child.id) || null : null;
-            const childElement = this.renderWidget(guiInterface, child, layoutRect.width, layoutRect.height, forcedChildRect, childPointerInteractive);
+            const childElement = this.renderWidget(guiInterface, child, childContainerWidth, childContainerHeight, forcedChildRect, childPointerInteractive);
             if (isVirtualGridLayout) {
                 childElement.dataset.virtualGridId = widget.id;
                 childElement.dataset.virtualSlotIndex = String(slotIndex);
@@ -7272,6 +7292,7 @@ export class GUIManager {
                 : 'none';
         }
         if (record.maskChildContainer?.style) record.maskChildContainer.style.pointerEvents = pointerValue;
+        if (record.tabPageContainer?.style) record.tabPageContainer.style.pointerEvents = pointerValue;
     }
 
     shouldPreserveSpriteAnimatedGifElement(record) {
@@ -7583,6 +7604,14 @@ export class GUIManager {
             cursor = cursor[part];
         }
         cursor[parts[parts.length - 1]] = this.cloneWidgetRuntimeValue(value);
+        if (
+            target.widget.type === 'tabs'
+            && (safePath === 'tabBarPosition' || safePath === 'tabBarThickness')
+            && typeof this.render === 'function'
+        ) {
+            this.render();
+            return true;
+        }
         if (target.record) this.applyWidgetStyles(target.record);
         else if (typeof this.render === 'function') this.render();
         return true;

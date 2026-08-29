@@ -4,6 +4,7 @@ import {
     createInterface,
     createWidget,
     getGridLayoutChildLocalRects,
+    getTabsLayoutRects,
     getWidgetAnchorOffsets,
     getWidgetLocalRect,
     getWidgetLocalRectFromOffsetXY,
@@ -17,7 +18,7 @@ import {
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=68';
+} from '../../shared/GUIAsset.js?v=69';
 import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=3';
 
 function normalizeProjectRoot(projectRoot) {
@@ -961,7 +962,16 @@ export class ProjectGUIEditor {
                 height: Math.max(1, Number(viewport.height) || 1)
             };
         }
-        return this.getWidgetAbsoluteRect(interfaceId, parentId);
+        const parent = this.getWidgetById(interfaceId, parentId);
+        const parentRect = this.getWidgetAbsoluteRect(interfaceId, parentId);
+        if (!parent || !parentRect || parent.type !== 'tabs') return parentRect;
+        const { contentRect } = getTabsLayoutRects(parent, parentRect.width, parentRect.height);
+        return {
+            x: parentRect.x + contentRect.x,
+            y: parentRect.y + contentRect.y,
+            width: contentRect.width,
+            height: contentRect.height
+        };
     }
 
     getWidgetLocalLayout(interfaceId, widgetId) {
@@ -1758,7 +1768,17 @@ export class ProjectGUIEditor {
                 width: localRect.width,
                 height: localRect.height
             };
-            container = absoluteRect;
+            if (entry.type === 'tabs') {
+                const { contentRect } = getTabsLayoutRects(entry, absoluteRect.width, absoluteRect.height);
+                container = {
+                    x: absoluteRect.x + contentRect.x,
+                    y: absoluteRect.y + contentRect.y,
+                    width: contentRect.width,
+                    height: contentRect.height
+                };
+            } else {
+                container = absoluteRect;
+            }
             parentEntry = entry;
         });
         return absoluteRect;

@@ -302,6 +302,59 @@ export function normalizeTabBarPosition(value, fallback = 'top') {
     return TAB_BAR_POSITIONS.has(raw) ? raw : fallbackValue;
 }
 
+export function getTabsLayoutRects(widget = {}, width = 1, height = 1) {
+    const safeWidth = Math.max(1, Number(width) || 1);
+    const safeHeight = Math.max(1, Number(height) || 1);
+    const borderInset = Math.min(
+        Math.max(0, Number(widget?.borderWidth) || 0),
+        safeWidth / 2,
+        safeHeight / 2
+    );
+    const innerRect = {
+        x: borderInset,
+        y: borderInset,
+        width: Math.max(0, safeWidth - borderInset * 2),
+        height: Math.max(0, safeHeight - borderInset * 2)
+    };
+    const position = normalizeTabBarPosition(widget?.tabBarPosition, 'top');
+    const vertical = position === 'left' || position === 'right';
+    const axisSize = vertical ? innerRect.width : innerRect.height;
+    const automaticThickness = vertical
+        ? clampNumber(Math.round(safeWidth * 0.24), 44, 44, 96)
+        : clampNumber(Math.round(safeHeight * 0.24), 28, 28, 44);
+    const requestedThickness = Math.max(0, Number(widget?.tabBarThickness) || 0);
+    const barThickness = axisSize > 0
+        ? clampNumber(
+            requestedThickness > 0 ? requestedThickness : automaticThickness,
+            1,
+            Math.min(1, axisSize),
+            axisSize
+        )
+        : 0;
+    const contentWidth = Math.max(0, innerRect.width - (vertical ? barThickness : 0));
+    const contentHeight = Math.max(0, innerRect.height - (vertical ? 0 : barThickness));
+    const barRect = vertical
+        ? {
+            x: innerRect.x + (position === 'right' ? innerRect.width - barThickness : 0),
+            y: innerRect.y,
+            width: barThickness,
+            height: innerRect.height
+        }
+        : {
+            x: innerRect.x,
+            y: innerRect.y + (position === 'bottom' ? innerRect.height - barThickness : 0),
+            width: innerRect.width,
+            height: barThickness
+        };
+    const contentRect = {
+        x: innerRect.x + (position === 'left' ? barThickness : 0),
+        y: innerRect.y + (position === 'top' ? barThickness : 0),
+        width: contentWidth,
+        height: contentHeight
+    };
+    return { position, vertical, borderInset, innerRect, barThickness, barRect, contentRect };
+}
+
 export function normalizeGridLayoutSettings(widget = {}, fallback = {}) {
     const source = widget && typeof widget === 'object' ? widget : {};
     const fallbackSource = fallback && typeof fallback === 'object' ? fallback : {};

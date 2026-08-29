@@ -257,6 +257,12 @@ if dropdown is not None:
 Use `gui.getTabsPageRect(...)` and `gui.getDropdownOptionRect(...)` when the
 screen or GUI rectangle of a child page/option is needed.
 
+Direct children of a Tabs widget are laid out inside its page area: the widget
+border and tab bar are excluded on the configured side. An `Expand` page fills
+that remaining area without extending behind the tab buttons. Tabs does not add
+scrolling to oversized page content; place a Panel inside the page when scrolling
+or scrollbar behavior is required.
+
 ## Panel, Grid Layout, and Virtual Grid Layout
 
 These widgets primarily expose hierarchy, layout, and scrolling rather than a
