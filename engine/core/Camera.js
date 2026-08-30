@@ -1,6 +1,7 @@
 
 import * as THREE from 'three';
 import { SceneObject } from './SceneObject.js?v=15';
+import { normalizeFisheyeResolution } from './camera/fisheyeResolution.js?v=1';
 
 export class Camera extends SceneObject {
     constructor(name = 'Camera', uuid = null) {
@@ -457,10 +458,7 @@ export class Camera extends SceneObject {
 
     get fisheyeResolution() { return this._fisheyeResolution; }
     set fisheyeResolution(value) {
-        const parsed = Number(value);
-        if (!Number.isFinite(parsed)) return;
-        const power = Math.round(Math.log2(THREE.MathUtils.clamp(parsed, 128, 2048)));
-        this._fisheyeResolution = 2 ** power;
+        this._fisheyeResolution = normalizeFisheyeResolution(value);
     }
 
     // Properties

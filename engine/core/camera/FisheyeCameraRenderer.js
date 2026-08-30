@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-
-const DEFAULT_CAPTURE_RESOLUTION = 512;
+import { normalizeFisheyeResolution } from './fisheyeResolution.js?v=1';
 
 function clampNumber(value, fallback, minimum, maximum) {
     const parsed = Number(value);
@@ -9,10 +8,7 @@ function clampNumber(value, fallback, minimum, maximum) {
 }
 
 function normalizeCaptureResolution(value) {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed)) return DEFAULT_CAPTURE_RESOLUTION;
-    const power = Math.round(Math.log2(THREE.MathUtils.clamp(parsed, 128, 2048)));
-    return 2 ** power;
+    return normalizeFisheyeResolution(value);
 }
 
 /**

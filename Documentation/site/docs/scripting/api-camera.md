@@ -126,7 +126,7 @@ Available properties:
 - `fisheyeFov`: fisheye field of view in degrees (`30` to `360`)
 - `fisheyeZoom`: fisheye zoom (`0.1` to `4`)
 - `fisheyeEdgeFeather`: softness at the fisheye edge (`0` to `0.25`)
-- `fisheyeResolution`: cubemap resolution, rounded to a power of two from `128` to `2048`
+- `fisheyeResolution`: cubemap resolution in pixels, rounded to an integer from `128` to `2048`
 - `fixedAspect`, `resolutionWidth`, `resolutionHeight`: fixed output aspect controls
 
 `projectionType` remains available as the lower-level alias of `projection`.

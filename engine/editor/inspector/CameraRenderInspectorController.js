@@ -46,6 +46,8 @@ export function createCameraRenderInspectorController(options = {}) {
                         { value: '128', label: '128 (Fastest)' },
                         { value: '256', label: '256 (Fast)' },
                         { value: '512', label: '512 (Balanced)' },
+                        { value: '640', label: '640 (Balanced+)' },
+                        { value: '768', label: '768 (Quality)' },
                         { value: '1024', label: '1024 (High)' },
                         { value: '2048', label: '2048 (Ultra)' }
                     ], String(obj.fisheyeResolution || 512)))}
