@@ -205,13 +205,13 @@ EdgeMeshReference = Union[str, int, "EdgeMeshView"]
 EdgeMeshSpace = Literal["local", "world"]
 EdgeFocusDirection = str
 EdgeGUIEventState = Literal[
-    'click', 'hold', 'released', 'over', 'focus', 'blur', 'input', 'change',
+    'click', 'pressed', 'hold', 'released', 'over', 'focus', 'blur', 'input', 'change',
     'submit', 'cancel', 'focus-changed', 'navigate', 'widget-created', 'widget-destroyed'
 ]
 EdgeWidgetStyleState = Literal['normal', 'over', 'click', 'idle', 'on', 'off']
 EdgeWidgetType = Literal[
     'button', 'label', 'panel', 'sprite', 'mask',
-    'grid-layout', 'virtual-grid-layout',
+    'grid-layout', 'directional-pad',
     'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'
 ]
 EdgeTextInputMode = Literal['disabled', 'focused', 'always']
@@ -826,17 +826,15 @@ class EdgeWidget(Protocol):
     pivotY: float
     value: float  # Slider/Progress Bar actual Inspector Value, not normalized percent.
     checked: bool  # Live Switch state: True when activated/on, False when deactivated/off.
+    direction: Optional[EdgeVector2]  # Directional Pad only; up is negative Y.
+    directionX: Optional[float]  # Directional Pad only: -1 left, 1 right.
+    directionY: Optional[float]  # Directional Pad only: -1 up, 1 down.
+    pressed: Optional[bool]  # Directional Pad only; true while a pointer owns it.
     activeTabIndex: int  # Tabs selected index, zero-based.
     activeOptionIndex: int  # Dropdown/Popover selected index; -1 means none.
     children: Optional[List[EdgeWidget]]
     parent: Optional[EdgeWidget]
     data: Optional[Dict[str, Any]]
-    virtualGridId: Optional[str]
-    virtualSlotIndex: Optional[int]
-    virtualIndex: Optional[int]
-    virtualItemCount: Optional[int]
-    virtualStartIndex: Optional[int]
-    virtualSlotCount: Optional[int]
     appearance: EdgeWidgetAppearance
     background: EdgeWidgetAppearanceField
     hoverColor: EdgeWidgetAppearanceField
@@ -1105,7 +1103,7 @@ class EdgeMouseLookResult(TypedDict):
 class EdgeCreateWidgetOptions(TypedDict, total=False):
     id: str
     name: str
-    type: str
+    type: EdgeWidgetType
     parent: Optional[EdgeWidgetRef]
     text: str
     prefab: EdgeWidgetRef
@@ -1123,25 +1121,13 @@ class EdgeGridLayoutOptions(TypedDict, total=False):
     gapX: float
     gapY: float
     padding: float
-    itemCount: int
-    virtualItemCount: int
-    startIndex: int
-    virtualStartIndex: int
-    slotCount: int
-    virtualSlotCount: int
-    visibleSlotCount: int
-    scrollStep: float
-    virtualScrollStep: float
-    wheelStep: float
-    virtualWheelStep: float
 
 
-class EdgeVirtualGridRange(TypedDict):
-    startIndex: int
-    endIndex: int
-    slotCount: int
-    itemCount: int
-    maxStartIndex: int
+class EdgeDirectionalPadState(TypedDict):
+    x: float  # -1 left, 1 right.
+    y: float  # -1 up, 1 down.
+    magnitude: float  # Clamped vector length from 0 to 1.
+    pressed: bool  # True while a pointer owns the pad.
 
 
 class EdgeWidgetChildRect(TypedDict):
@@ -1580,13 +1566,6 @@ class _LogicAPIInternal(Protocol):
     def getWidgetSiblingIndex(self, ref: EdgeWidgetRef) -> int: ...
     def setWidgetSiblingIndex(self, ref: EdgeWidgetRef, index: int) -> Any: ...
     def setGridLayoutSettings(self, ref: EdgeWidgetRef, options: EdgeGridLayoutOptions) -> Any: ...
-    def setVirtualGridItemCount(self, ref: EdgeWidgetRef, itemCount: int) -> Any: ...
-    def setVirtualGridStartIndex(self, ref: EdgeWidgetRef, startIndex: int) -> Any: ...
-    def setVirtualGridInteractive(self, ref: EdgeWidgetRef, interactive: bool) -> Any: ...
-    def scrollVirtualGrid(self, ref: EdgeWidgetRef, delta: float = ...) -> Any: ...
-    def getVirtualGridVisibleRange(self, ref: EdgeWidgetRef) -> EdgeVirtualGridRange: ...
-    def getVirtualGridSlotRect(self, ref: EdgeWidgetRef, slotIndex: int = ..., relativeToRef: Optional[EdgeWidgetRef] = ...) -> Optional[EdgeRect]: ...
-    def getVirtualGridItemRect(self, ref: EdgeWidgetRef, virtualIndex: int = ..., relativeToRef: Optional[EdgeWidgetRef] = ...) -> Optional[EdgeRect]: ...
     def refreshWidgetLayout(self, ref: Optional[EdgeWidgetRef] = ...) -> Any: ...
     def setWidgetData(self, ref: EdgeWidgetRef, key: str, value: Any) -> bool:
         """Store cloned runtime metadata. This does not change layout, text, colors, or appearance."""
@@ -1654,6 +1633,15 @@ class _LogicAPIInternal(Protocol):
         """Return normalized Slider position (0..1). Use ``gui.getWidget(ref).value`` for the actual Inspector Value."""
         ...
     def setSliderWidgetPercent(self, ref: EdgeWidgetRef, percent: float) -> bool: ...
+    def getDirectionalPadState(self, ref: EdgeWidgetRef) -> EdgeDirectionalPadState:
+        """Return x/y/magnitude/pressed. X/Y are normalized; up is negative Y."""
+        ...
+    def getDirectionalPadX(self, ref: EdgeWidgetRef) -> float:
+        """Return the live horizontal axis from -1 (left) to 1 (right)."""
+        ...
+    def getDirectionalPadY(self, ref: EdgeWidgetRef) -> float:
+        """Return the live vertical axis from -1 (up) to 1 (down)."""
+        ...
     def getGridLayoutWidgetChildCount(self, ref: EdgeWidgetRef) -> int: ...
     def getGridLayoutWidgetChildByIndex(self, ref: EdgeWidgetRef, index: int) -> Optional[EdgeWidget]: ...
     def getGridLayoutWidgetChildByName(self, ref: EdgeWidgetRef, name: str) -> Optional[EdgeWidget]: ...
@@ -1843,16 +1831,12 @@ class GuiAPI(Protocol):
     def getWidgetScroll(self, ref: EdgeWidgetRef) -> EdgeVector2: ...
     def setWidgetScroll(self, ref: EdgeWidgetRef, options: Union[EdgeVector2, EdgeOptions]) -> Any: ...
     def getVisibleChildRange(self, ref: EdgeWidgetRef) -> Optional[EdgeVisibleChildRange]: ...
-    def setVirtualGridItemCount(self, ref: EdgeWidgetRef, itemCount: int) -> Any: ...
-    def setVirtualGridStartIndex(self, ref: EdgeWidgetRef, startIndex: int) -> Any: ...
-    def setVirtualGridInteractive(self, ref: EdgeWidgetRef, interactive: bool) -> Any: ...
-    def scrollVirtualGrid(self, ref: EdgeWidgetRef, delta: float = ...) -> Any: ...
-    def getVirtualGridVisibleRange(self, ref: EdgeWidgetRef) -> EdgeVirtualGridRange: ...
-    def getVirtualGridSlotRect(self, ref: EdgeWidgetRef, slotIndex: int = ..., relativeToRef: Optional[EdgeWidgetRef] = ...) -> Optional[EdgeRect]: ...
-    def getVirtualGridItemRect(self, ref: EdgeWidgetRef, virtualIndex: int = ..., relativeToRef: Optional[EdgeWidgetRef] = ...) -> Optional[EdgeRect]: ...
     def refreshWidgetLayout(self, ref: Optional[EdgeWidgetRef] = ...) -> Any: ...
     def getSliderWidgetPercent(self, ref: EdgeWidgetRef) -> float: ...
     def setSliderWidgetPercent(self, ref: EdgeWidgetRef, percent: float) -> bool: ...
+    def getDirectionalPadState(self, ref: EdgeWidgetRef) -> EdgeDirectionalPadState: ...
+    def getDirectionalPadX(self, ref: EdgeWidgetRef) -> float: ...
+    def getDirectionalPadY(self, ref: EdgeWidgetRef) -> float: ...
     def getGridLayoutWidgetChildCount(self, ref: EdgeWidgetRef) -> int: ...
     def getGridLayoutWidgetChildByIndex(self, ref: EdgeWidgetRef, index: int) -> Optional[EdgeWidget]: ...
     def getGridLayoutWidgetChildByName(self, ref: EdgeWidgetRef, name: str) -> Optional[EdgeWidget]: ...

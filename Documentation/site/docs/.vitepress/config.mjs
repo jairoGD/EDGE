@@ -24,6 +24,7 @@ export default {
           { text: 'Action Editor', link: '/editor/action-editor' },
           { text: 'GUI Editor Overview', link: '/editor/gui-editor-overview' },
           { text: 'GUI Editor Workflow', link: '/editor/gui-editor-workflow' },
+          { text: 'Directional Pad', link: '/editor/directional-pad' },
           { text: 'GUI Components and States', link: '/editor/gui-components-and-states' },
           { text: 'GUI Runtime Integration', link: '/editor/gui-runtime-integration' }
         ]

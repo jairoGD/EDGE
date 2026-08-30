@@ -43,7 +43,7 @@ Return the current state of the widget. `isWidgetPressed()` is available for but
 
 Generic version for the same event states accepted by `widgetClicked`:
 
-- `click`, `hold`, `released`, `over`
+- `click`, `pressed`, `hold`, `released`, `over`
 - `focus`, `blur`, `input`, `change`
 - `submit`, `cancel`
 - `focus-changed`, `navigate`
@@ -308,7 +308,8 @@ gui.animateWidget('pause_panel', {
 - Tabs: selection is the zero-based `gui.getWidget(ref).activeTabIndex`.
 - Dropdown: selection is the zero-based `activeOptionIndex`; `-1` means none.
 - Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.
-- Grid and virtual grid: child helpers, `gui.setGridLayoutSettings(...)`, `gui.setVirtualGridItemCount(...)`, `gui.scrollVirtualGrid(...)`, and visible-range/rect queries.
+- Grid Layout: child helpers and `gui.setGridLayoutSettings(...)`.
+- Directional Pad: read `widget.directionX`, `widget.directionY`, `widget.direction`, or `gui.getDirectionalPadState(widget)`. Values are normalized from `-1` to `1`; upward movement is negative Y. See the [complete Directional Pad guide](/editor/directional-pad) for activation-area setup, events, multitouch, and Android usage.
 
 ```js
 const slider = gui.getWidget('volume_slider');

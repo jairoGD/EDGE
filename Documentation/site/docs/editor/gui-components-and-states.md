@@ -40,6 +40,10 @@ Use for text entry (player name, search, custom seed).
 - `grid-layout`
 Use to auto-place repeated children (inventory slots, item grids).
 
+- `directional-pad`
+Use for floating analog movement or aiming on touch screens. Its resizable
+rectangle is the activation area; see [Directional Pad](/editor/directional-pad).
+
 - `mask`
 Use to clip child visuals to a shape/area.
 
@@ -80,7 +84,7 @@ If a widget will be controlled by gameplay logic:
 
 For interactive forms (especially `text-input`, `dropdown`, and settings widgets), plan events explicitly:
 
-- `click`, `hold`, `released` for pointer interaction.
+- `click`, `pressed`, `hold`, `released`, `cancel` for pointer interaction.
 - `focus`, `blur` for input focus transitions.
 - `input` for live typing/value preview.
 - `change` for committed value changes.
@@ -125,4 +129,5 @@ For `sprite` widgets, runtime control supports:
 ## See Also
 
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
+- [Directional Pad](/editor/directional-pad)
 - [GUI Runtime Integration](/editor/gui-runtime-integration)

@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=69';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=70';
 
 import {
     createWidget,
@@ -33,7 +33,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=69';
+} from '../shared/GUIAsset.js?v=70';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -521,7 +521,7 @@ const GUI_TEXTURE_LAYER_PROPERTY_ALIASES = Object.freeze({
 });
 
 const POPUP_WIDGET_TYPES = new Set(['popover', 'dropdown']);
-const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
+const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'directional-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
 
 function isScrollableGUIWidgetType(type) {
     return type === 'panel' || type === 'grid-layout' || type === 'virtual-grid-layout';
@@ -1834,6 +1834,88 @@ export class GUIManager {
         return true;
     }
 
+    getDirectionalPadRadiusInClientPixels(record) {
+        if (!record?.contentElement || record.widget?.type !== 'directional-pad') return 1;
+        const rect = record.contentElement.getBoundingClientRect();
+        const layoutWidth = Math.max(1, Number(record.layoutRect?.width) || Number(record.widget.width) || 1);
+        const layoutHeight = Math.max(1, Number(record.layoutRect?.height) || Number(record.widget.height) || 1);
+        const scale = Math.max(0.0001, Math.min(
+            Math.abs((Number(rect.width) || layoutWidth) / layoutWidth),
+            Math.abs((Number(rect.height) || layoutHeight) / layoutHeight)
+        ));
+        return Math.max(1, (Number(record.widget.directionalPadRadius) || 64) * scale);
+    }
+
+    applyDirectionalPadFromClientPoint(record, clientX, clientY, options = {}) {
+        if (!record || record.widget?.type !== 'directional-pad') return false;
+        const runtime = record.directionalPadRuntime;
+        if (!runtime) return false;
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        if (options.start === true || !Number.isFinite(runtime.originClientX) || !Number.isFinite(runtime.originClientY)) {
+            runtime.originClientX = x;
+            runtime.originClientY = y;
+            runtime.pressed = true;
+        }
+
+        const radius = this.getDirectionalPadRadiusInClientPixels(record);
+        const rawX = (x - runtime.originClientX) / radius;
+        const rawY = (y - runtime.originClientY) / radius;
+        const rawMagnitude = Math.hypot(rawX, rawY);
+        const deadZone = clamp(Number(record.widget.directionalPadDeadZone) || 0, 0, 0.95);
+        let nextX = 0;
+        let nextY = 0;
+        if (rawMagnitude > deadZone) {
+            const magnitude = clamp((rawMagnitude - deadZone) / Math.max(0.000001, 1 - deadZone), 0, 1);
+            const inverseLength = rawMagnitude > 0.000001 ? 1 / rawMagnitude : 0;
+            nextX = rawX * inverseLength * magnitude;
+            nextY = rawY * inverseLength * magnitude;
+        }
+        const changed = Math.abs(runtime.directionX - nextX) > 0.000001
+            || Math.abs(runtime.directionY - nextY) > 0.000001
+            || options.start === true;
+        runtime.directionX = nextX;
+        runtime.directionY = nextY;
+        this.applyDirectionalPadVisualState(record);
+        return changed;
+    }
+
+    resetDirectionalPad(record) {
+        if (!record?.directionalPadRuntime) return false;
+        const runtime = record.directionalPadRuntime;
+        const changed = runtime.pressed || Math.abs(runtime.directionX) > 0.000001 || Math.abs(runtime.directionY) > 0.000001;
+        runtime.pointerId = null;
+        runtime.originClientX = NaN;
+        runtime.originClientY = NaN;
+        runtime.directionX = 0;
+        runtime.directionY = 0;
+        runtime.pressed = false;
+        this.applyDirectionalPadVisualState(record);
+        return changed;
+    }
+
+    getDirectionalPadState(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const runtime = record?.widget?.type === 'directional-pad' ? record.directionalPadRuntime : null;
+        const x = runtime ? Number(runtime.directionX) || 0 : 0;
+        const y = runtime ? Number(runtime.directionY) || 0 : 0;
+        return {
+            x,
+            y,
+            magnitude: Math.min(1, Math.hypot(x, y)),
+            pressed: !!runtime?.pressed
+        };
+    }
+
+    getDirectionalPadX(ref) {
+        return this.getDirectionalPadState(ref).x;
+    }
+
+    getDirectionalPadY(ref) {
+        return this.getDirectionalPadState(ref).y;
+    }
+
     getPanelScrollbarHit(record, clientX, clientY) {
         if (!record?.widget || !isScrollableGUIWidgetType(record.widget.type) || !record.panelScrollViewport) return null;
         const rect = record.panelScrollViewport.getBoundingClientRect();
@@ -2120,6 +2202,22 @@ export class GUIManager {
             return;
         }
 
+        if (record.widget.type === 'directional-pad') {
+            const point = this.getLockedCursorClientPoint();
+            record.directionalPadRuntime.pointerId = this.lockedPointerHoldKey;
+            this.applyDirectionalPadFromClientPoint(record, point.x, point.y, { start: true });
+            this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
+                kind: 'directional-pad',
+                interfaceId: record.interfaceId,
+                widget: record.widget,
+                record
+            });
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'pressed');
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
+            this.startHoldEventLoop();
+            return;
+        }
+
         if (record.widget.type === 'slider') {
             const point = this.getLockedCursorClientPoint();
             this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
@@ -2194,6 +2292,13 @@ export class GUIManager {
             return;
         }
 
+        if (payload.kind === 'directional-pad') {
+            const changed = this.resetDirectionalPad(payload.record);
+            if (changed) this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'change');
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+            return;
+        }
+
         if (payload.kind === 'panel-scroll') {
             this.applyPanelScrollFromDragPayload(payload);
         }
@@ -2220,6 +2325,13 @@ export class GUIManager {
 
         if (payload.kind === 'slider') {
             this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+            return;
+        }
+
+        if (payload.kind === 'directional-pad') {
+            const changed = this.resetDirectionalPad(payload.record);
+            if (changed) this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'change');
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'cancel');
             return;
         }
 
@@ -5031,6 +5143,79 @@ export class GUIManager {
         record.rangeHandleElement = handle;
     }
 
+    applyDirectionalPadVisualState(record) {
+        if (!record?.widget || record.widget.type !== 'directional-pad') return;
+        const runtime = record.directionalPadRuntime;
+        const base = record.directionalPadBaseElement;
+        const knob = record.directionalPadKnobElement;
+        if (!runtime || !base || !knob) return;
+        const rect = record.contentElement?.getBoundingClientRect?.();
+        const layoutWidth = Math.max(1, Number(record.layoutRect?.width) || Number(record.widget.width) || 1);
+        const layoutHeight = Math.max(1, Number(record.layoutRect?.height) || Number(record.widget.height) || 1);
+        const scaleX = Math.max(0.0001, Math.abs((Number(rect?.width) || layoutWidth) / layoutWidth));
+        const scaleY = Math.max(0.0001, Math.abs((Number(rect?.height) || layoutHeight) / layoutHeight));
+        const isPressed = runtime.pressed === true;
+        const showIdle = record.widget.directionalPadShowWhenIdle === true;
+        const centerX = isPressed && Number.isFinite(runtime.originClientX)
+            ? (runtime.originClientX - (Number(rect?.left) || 0)) / scaleX
+            : layoutWidth / 2;
+        const centerY = isPressed && Number.isFinite(runtime.originClientY)
+            ? (runtime.originClientY - (Number(rect?.top) || 0)) / scaleY
+            : layoutHeight / 2;
+        const radius = Math.max(8, Number(record.widget.directionalPadRadius) || 64);
+        base.style.display = (isPressed || showIdle) ? 'block' : 'none';
+        base.style.left = `${centerX}px`;
+        base.style.top = `${centerY}px`;
+        knob.style.left = `${radius + (Number(runtime.directionX) || 0) * radius}px`;
+        knob.style.top = `${radius + (Number(runtime.directionY) || 0) * radius}px`;
+    }
+
+    applyDirectionalPadWidgetStyles(record) {
+        const { widget, contentElement } = record;
+        const radius = Math.max(8, Number(widget.directionalPadRadius) || 64);
+        const knobSize = Math.max(4, Number(widget.directionalPadKnobSize) || 52);
+        contentElement.style.position = 'relative';
+        contentElement.style.display = 'block';
+        contentElement.style.overflow = 'hidden';
+        contentElement.style.cursor = 'none';
+        contentElement.style.userSelect = 'none';
+        contentElement.style.touchAction = 'none';
+        this.applyColorLayerBackground(contentElement, widget, 'backgroundColor', widget.backgroundColor || 'transparent');
+        contentElement.style.border = Math.max(0, Number(widget.borderWidth) || 0) > 0
+            ? `${Math.max(0, Number(widget.borderWidth) || 0)}px solid ${widget.borderColor}`
+            : 'none';
+        contentElement.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+
+        const base = createElement('div', {
+            position: 'absolute',
+            width: `${radius * 2}px`,
+            height: `${radius * 2}px`,
+            boxSizing: 'border-box',
+            borderRadius: '50%',
+            background: widget.directionalPadBaseColor || 'rgba(20, 31, 49, 0.72)',
+            border: `${Math.max(0, Number(widget.directionalPadBaseBorderWidth) || 0)}px solid ${widget.directionalPadBaseBorderColor || 'rgba(141, 184, 255, 0.82)'}`,
+            transform: 'translate(-50%, -50%)',
+            pointerEvents: 'none'
+        });
+        const knob = createElement('div', {
+            position: 'absolute',
+            width: `${knobSize}px`,
+            height: `${knobSize}px`,
+            boxSizing: 'border-box',
+            borderRadius: '50%',
+            background: widget.directionalPadKnobColor || 'rgba(244, 246, 251, 0.94)',
+            border: `${Math.max(0, Number(widget.directionalPadKnobBorderWidth) || 0)}px solid ${widget.directionalPadKnobBorderColor || 'rgba(77, 147, 255, 0.96)'}`,
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.32)',
+            transform: 'translate(-50%, -50%)',
+            pointerEvents: 'none'
+        });
+        base.appendChild(knob);
+        contentElement.appendChild(base);
+        record.directionalPadBaseElement = base;
+        record.directionalPadKnobElement = knob;
+        this.applyDirectionalPadVisualState(record);
+    }
+
     applyProgressBarWidgetStyles(record) {
         const { widget, contentElement, layoutRect } = record;
         record.rangeFillElement = null;
@@ -6265,6 +6450,7 @@ export class GUIManager {
 
     isWidgetPressed(ref) {
         const record = this.resolveWidgetRecord(ref);
+        if (record?.widget?.type === 'directional-pad') return record.directionalPadRuntime?.pressed === true;
         return !!(record?.buttonPointersPressed && record.buttonPointersPressed.size > 0);
     }
 
@@ -6293,6 +6479,11 @@ export class GUIManager {
                 if (payload?.kind === 'slider' && payload.record) {
                     const point = this.getLockedCursorClientPoint();
                     this.applySliderValueFromClientX(payload.record, point.x);
+                } else if (payload?.kind === 'directional-pad' && payload.record) {
+                    const point = this.getLockedCursorClientPoint();
+                    if (this.applyDirectionalPadFromClientPoint(payload.record, point.x, point.y)) {
+                        this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'change');
+                    }
                 } else if (payload?.kind === 'panel-scroll' && payload.record) {
                     this.applyPanelScrollFromDragPayload(payload);
                 }
@@ -6926,6 +7117,16 @@ export class GUIManager {
                 elapsed: 0,
                 activeAnimationIndex: -1
             },
+            directionalPadRuntime: widget.type === 'directional-pad' ? {
+                pointerId: null,
+                originClientX: NaN,
+                originClientY: NaN,
+                directionX: 0,
+                directionY: 0,
+                pressed: false
+            } : null,
+            directionalPadBaseElement: null,
+            directionalPadKnobElement: null,
             panelScrollRoot,
             panelScrollTrackSlot,
             panelScrollTrack,
@@ -7153,6 +7354,62 @@ export class GUIManager {
             });
         }
 
+        if (widget.type === 'directional-pad') {
+            const releasePointer = (event, cancelled = false) => {
+                if (record.directionalPadRuntime?.pointerId !== event.pointerId) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const holdKey = `${widget.id}:${event.pointerId}`;
+                this.activeHoldWidgets.delete(holdKey);
+                const changed = this.resetDirectionalPad(record);
+                if (changed) this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
+                this.emitWidgetEvent(guiInterface.id, widget, record, cancelled ? 'cancel' : 'released');
+            };
+
+            content.addEventListener('pointerdown', (event) => {
+                if (record.directionalPadRuntime?.pointerId !== null) return;
+                if (event.pointerType === 'mouse' && event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (content.setPointerCapture && event.pointerId !== undefined) {
+                    try {
+                        content.setPointerCapture(event.pointerId);
+                    } catch (_error) {
+                        // Ignore pointer capture issues on unsupported WebViews.
+                    }
+                }
+                record.directionalPadRuntime.pointerId = event.pointerId;
+                this.syncCursorFromPointerEvent(event);
+                this.applyDirectionalPadFromClientPoint(record, event.clientX, event.clientY, { start: true });
+                const holdKey = `${widget.id}:${event.pointerId}`;
+                this.activeHoldWidgets.set(holdKey, { kind: 'dom-directional-pad', interfaceId: guiInterface.id, widget, record });
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'pressed');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
+                this.startHoldEventLoop();
+            });
+
+            content.addEventListener('pointermove', (event) => {
+                if (record.directionalPadRuntime?.pointerId !== event.pointerId) return;
+                event.preventDefault();
+                event.stopPropagation();
+                this.syncCursorFromPointerEvent(event);
+                if (this.applyDirectionalPadFromClientPoint(record, event.clientX, event.clientY)) {
+                    this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
+                }
+            });
+
+            content.addEventListener('pointerup', (event) => releasePointer(event, false));
+            content.addEventListener('pointercancel', (event) => releasePointer(event, true));
+            content.addEventListener('lostpointercapture', (event) => {
+                if (record.directionalPadRuntime?.pointerId !== event.pointerId) return;
+                const holdKey = `${widget.id}:${event.pointerId}`;
+                this.activeHoldWidgets.delete(holdKey);
+                const changed = this.resetDirectionalPad(record);
+                if (changed) this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+        }
+
         if (widget.type === 'slider') {
             const applyPointerValue = (event, emitState = null) => {
                 // Pointer capture keeps slider drags reliable outside the thumb, but it can
@@ -7331,6 +7588,7 @@ export class GUIManager {
                 if (record.switchSpriteRuntime) {
                     record.switchSpriteRuntime.elapsed = 0;
                 }
+                if (record.directionalPadRuntime?.pressed) this.resetDirectionalPad(record);
             }
 
             const hasActionBaseX = typeof record.widgetActionBaseX === 'number' && Number.isFinite(record.widgetActionBaseX);
@@ -7452,6 +7710,15 @@ export class GUIManager {
             this.animatedSpriteWidgetRecords.delete(record);
             this.animatedDefaultButtonScaleRecords.delete(record);
             this.applyTextInputWidgetStyles(record);
+            return;
+        }
+
+        if (widget.type === 'directional-pad') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.applyDirectionalPadWidgetStyles(record);
             return;
         }
 
@@ -7927,6 +8194,15 @@ export class GUIManager {
         defineLiveProperty('focused', () => this.isTextInputFocused(widget));
         defineLiveProperty('value', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.VALUE), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.VALUE, value));
         defineLiveProperty('checked', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.CHECKED) > 0.5, (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.CHECKED, value));
+        // Directional Pad output names must only be reserved by that widget type.
+        // Other widgets may legitimately have Inspector variables named
+        // direction, directionX, directionY, or pressed; LogicAPI installs those
+        // variable accessors after this reference is created.
+        if (widget.type === 'directional-pad') {
+            defineLiveProperty('directionX', () => this.getDirectionalPadX(widget));
+            defineLiveProperty('directionY', () => this.getDirectionalPadY(widget));
+            defineLiveProperty('pressed', () => this.isWidgetPressed(widget));
+        }
         defineLiveProperty('x', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_X, value));
         defineLiveProperty('y', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_Y), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_Y, value));
         defineLiveProperty('width', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.WIDTH), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.WIDTH, value));
@@ -7955,6 +8231,13 @@ export class GUIManager {
         const scaleRef = createVector2Property('scaleX', 'scaleY');
         const sizeRef = createVector2Property('width', 'height');
         const pivotRef = createVector2Property('pivotX', 'pivotY');
+        const directionRef = widget.type === 'directional-pad' ? {} : null;
+        if (directionRef) {
+            Object.defineProperties(directionRef, {
+                x: { enumerable: true, get: () => widgetRef.directionX },
+                y: { enumerable: true, get: () => widgetRef.directionY }
+            });
+        }
         defineLiveProperty('position', () => positionRef, (value) => {
             if (!value || typeof value !== 'object') return;
             if (value.x !== undefined) widgetRef.x = value.x;
@@ -7975,6 +8258,7 @@ export class GUIManager {
             if (value.x !== undefined) widgetRef.pivotX = value.x;
             if (value.y !== undefined) widgetRef.pivotY = value.y;
         });
+        if (directionRef) defineLiveProperty('direction', () => directionRef);
         Object.defineProperties(widgetRef, {
             _widget: {
                 enumerable: false,

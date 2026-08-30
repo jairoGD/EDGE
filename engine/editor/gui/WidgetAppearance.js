@@ -70,7 +70,14 @@ const TYPE_APPEARANCE_FIELDS = Object.freeze({
     sprite: [...SPRITE_APPEARANCE_FIELDS],
     mask: [...SPRITE_APPEARANCE_FIELDS],
     'grid-layout': [...SCROLLBAR_APPEARANCE_FIELDS],
-    'virtual-grid-layout': [...SCROLLBAR_APPEARANCE_FIELDS],
+    'directional-pad': [
+        'directionalPadBaseColor',
+        'directionalPadBaseBorderColor',
+        'directionalPadBaseBorderWidth',
+        'directionalPadKnobColor',
+        'directionalPadKnobBorderColor',
+        'directionalPadKnobBorderWidth'
+    ],
     slider: [
         'fillColor',
         'handleColor',

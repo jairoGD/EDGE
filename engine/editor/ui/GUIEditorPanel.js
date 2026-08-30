@@ -33,7 +33,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=69';
+} from '../../shared/GUIAsset.js?v=70';
 import { SnapshotCommand } from '../history/Commands.js?v=18';
 import {
     extractScriptFunctionNames,
@@ -46,8 +46,8 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v89';
-const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
+const GUI_EDITOR_VERSION = 'v90';
+const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'directional-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
     button: 'engine/editor/ui/icons/button.svg',
@@ -56,7 +56,7 @@ const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     sprite: 'engine/editor/ui/icons/sprite.svg',
     mask: 'engine/editor/ui/icons/mask.svg',
     'grid-layout': 'engine/editor/ui/icons/grid.svg',
-    'virtual-grid-layout': 'engine/editor/ui/icons/grid.svg',
+    'directional-pad': 'engine/editor/ui/icons/DirectionalPad.svg',
     slider: 'engine/editor/ui/icons/slider.svg',
     'progress-bar': 'engine/editor/ui/icons/progressbar.svg',
     switch: 'engine/editor/ui/icons/toggle.svg',
@@ -5233,6 +5233,51 @@ class GUIEditorPanelController {
             return;
         }
 
+        if (widget.type === 'directional-pad') {
+            const width = Math.max(1, Number(layoutRect?.width) || Number(widget.width) || 1);
+            const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
+            const radius = Math.max(8, Number(widget.directionalPadRadius) || 64);
+            const knobSize = Math.max(4, Number(widget.directionalPadKnobSize) || 52);
+            wrapper.textContent = '';
+            wrapper.style.display = 'block';
+            wrapper.style.padding = '0';
+            wrapper.style.overflow = 'hidden';
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor || 'rgba(28, 40, 62, 0.12)');
+            wrapper.style.border = `${Math.max(0, Number(widget.borderWidth) || 0)}px dashed ${widget.borderColor || 'rgba(141, 184, 255, 0.32)'}`;
+            wrapper.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+
+            const base = createElement('div', {
+                position: 'absolute',
+                left: `${width / 2}px`,
+                top: `${height / 2}px`,
+                width: `${radius * 2}px`,
+                height: `${radius * 2}px`,
+                boxSizing: 'border-box',
+                borderRadius: '50%',
+                background: widget.directionalPadBaseColor || 'rgba(20, 31, 49, 0.72)',
+                border: `${Math.max(0, Number(widget.directionalPadBaseBorderWidth) || 0)}px solid ${widget.directionalPadBaseBorderColor || 'rgba(141, 184, 255, 0.82)'}`,
+                transform: 'translate(-50%, -50%)',
+                pointerEvents: 'none'
+            });
+            const knob = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: `${knobSize}px`,
+                height: `${knobSize}px`,
+                boxSizing: 'border-box',
+                borderRadius: '50%',
+                background: widget.directionalPadKnobColor || 'rgba(244, 246, 251, 0.94)',
+                border: `${Math.max(0, Number(widget.directionalPadKnobBorderWidth) || 0)}px solid ${widget.directionalPadKnobBorderColor || 'rgba(77, 147, 255, 0.96)'}`,
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.32)',
+                transform: 'translate(-50%, -50%)',
+                pointerEvents: 'none'
+            });
+            base.appendChild(knob);
+            wrapper.appendChild(base);
+            return;
+        }
+
         if (widget.type === 'button') {
             const appearanceMode = normalizeButtonAppearanceMode(widget.appearanceMode);
             if (appearanceMode === 'sprite') {
@@ -7161,6 +7206,14 @@ class GUIEditorPanelController {
             this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
             return;
         }
+        if (widget.type === 'directional-pad') {
+            this.renderDirectionalPadWidgetInspector(widget, typeTab, appearanceTab);
+            this.renderWidgetLogicInspector(widget, logicTab);
+            this.ensureWidgetInspectorTabHasContent(appearanceTab, 'No appearance settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
+            return;
+        }
 
         const styleSection = this.createInspectorSectionCard('Appearance', `widget-${widget.type}-style`);
         const styleBody = styleSection.body;
@@ -8541,6 +8594,69 @@ class GUIEditorPanelController {
         });
         section.body.appendChild(this.compactifyField(nameField, { marginBottom: '0px' }));
         targetContainer.appendChild(section.section);
+    }
+
+    renderDirectionalPadWidgetInspector(widget, typeContainer = this.inspectorContent, appearanceContainer = this.inspectorContent) {
+        const update = (label, patch, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, patch);
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const behaviorSection = this.createInspectorSectionCard('Directional Pad', 'widget-directional-pad-settings');
+        typeContainer.appendChild(behaviorSection.section);
+        const metrics = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            marginBottom: '7px'
+        });
+        metrics.appendChild(this.compactifyField(this.createNumberField('Max Radius', Number(widget.directionalPadRadius) || 64, (value) => {
+            update('GUI: Directional Pad Radius', { directionalPadRadius: Math.max(8, Number(value) || 8) });
+        }).wrapper, { marginBottom: '0px' }));
+        metrics.appendChild(this.compactifyField(this.createNumberField('Knob Size', Number(widget.directionalPadKnobSize) || 52, (value) => {
+            update('GUI: Directional Pad Knob Size', { directionalPadKnobSize: Math.max(4, Number(value) || 4) });
+        }).wrapper, { marginBottom: '0px' }));
+        behaviorSection.body.appendChild(metrics);
+        behaviorSection.body.appendChild(this.compactifyField(this.createNumberField('Dead Zone (0–0.95)', Number(widget.directionalPadDeadZone) || 0, (value) => {
+            update('GUI: Directional Pad Dead Zone', { directionalPadDeadZone: clamp(Number(value) || 0, 0, 0.95) });
+        }).wrapper, { marginBottom: '7px' }));
+        behaviorSection.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField(
+            'Show Pad When Idle',
+            widget.directionalPadShowWhenIdle === true,
+            (checked) => update('GUI: Directional Pad Idle Visibility', { directionalPadShowWhenIdle: checked }, true)
+        ), { marginBottom: '7px' }));
+        behaviorSection.body.appendChild(createElement('div', {
+            color: '#8fa2c2',
+            fontSize: '11px',
+            lineHeight: '1.4'
+        }, 'Touch anywhere inside the widget to create a floating origin. Output is normalized from -1 to 1; up is Y = -1.'));
+
+        const appearanceSection = this.createInspectorSectionCard('Directional Pad Style', 'widget-directional-pad-style');
+        appearanceContainer.appendChild(appearanceSection.section);
+        const addColor = (property, label, fallback) => this.compactifyField(this.createWidgetColorField(
+            widget.id,
+            property,
+            label,
+            widget[property] || fallback,
+            (value) => update(`GUI: Directional Pad ${label}`, { [property]: value })
+        ), { marginBottom: '0px' });
+        const colors = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '7px' });
+        colors.appendChild(addColor('directionalPadBaseColor', 'Base', 'rgba(20, 31, 49, 0.72)'));
+        colors.appendChild(addColor('directionalPadKnobColor', 'Knob', 'rgba(244, 246, 251, 0.94)'));
+        colors.appendChild(addColor('directionalPadBaseBorderColor', 'Base Border', 'rgba(141, 184, 255, 0.82)'));
+        colors.appendChild(addColor('directionalPadKnobBorderColor', 'Knob Border', 'rgba(77, 147, 255, 0.96)'));
+        appearanceSection.body.appendChild(colors);
+        const borders = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' });
+        borders.appendChild(this.compactifyField(this.createNumberField('Base Border', Number(widget.directionalPadBaseBorderWidth) || 0, (value) => {
+            update('GUI: Directional Pad Base Border', { directionalPadBaseBorderWidth: Math.max(0, Number(value) || 0) });
+        }).wrapper, { marginBottom: '0px' }));
+        borders.appendChild(this.compactifyField(this.createNumberField('Knob Border', Number(widget.directionalPadKnobBorderWidth) || 0, (value) => {
+            update('GUI: Directional Pad Knob Border', { directionalPadKnobBorderWidth: Math.max(0, Number(value) || 0) });
+        }).wrapper, { marginBottom: '0px' }));
+        appearanceSection.body.appendChild(borders);
     }
 
     renderDropdownWidgetInspector(widget, targetContainer = this.inspectorContent) {
@@ -14916,7 +15032,7 @@ def update():
             sprite: { width: 128, height: 128 },
             mask: { width: 128, height: 128 },
             'grid-layout': { width: 420, height: 260 },
-            'virtual-grid-layout': { width: 420, height: 260 },
+            'directional-pad': { width: 320, height: 240 },
             slider: { width: 260, height: 34 },
             'progress-bar': { width: 260, height: 28 },
             switch: { width: 200, height: 38 },

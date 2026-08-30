@@ -4,7 +4,7 @@ import { AudioAPI } from './AudioAPI.js?v=3';
 import { CameraAPI } from './CameraAPI.js?v=7';
 import { SystemAPI } from './SystemAPI.js?v=4';
 import { CharacterAPI } from './CharacterAPI.js?v=11';
-import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=11';
+import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=12';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=11';
 
 const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);
@@ -1084,36 +1084,6 @@ export class LogicAPI {
         return this.engine.guiManager ? this.engine.guiManager.setGridLayoutSettingsRuntime(ref, options || {}) : false;
     }
 
-    setVirtualGridItemCount(ref, itemCount) {
-        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridItemCount(ref, itemCount) : false;
-    }
-
-    setVirtualGridStartIndex(ref, startIndex) {
-        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridStartIndex(ref, startIndex) : false;
-    }
-
-    setVirtualGridInteractive(ref, interactive) {
-        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridInteractive(ref, interactive) : false;
-    }
-
-    scrollVirtualGrid(ref, delta = 1) {
-        return this.engine.guiManager ? this.engine.guiManager.scrollVirtualGrid(ref, delta) : false;
-    }
-
-    getVirtualGridVisibleRange(ref) {
-        return this.engine.guiManager
-            ? this.engine.guiManager.getVirtualGridVisibleRange(ref)
-            : { startIndex: 0, endIndex: 0, slotCount: 0, itemCount: 0, maxStartIndex: 0 };
-    }
-
-    getVirtualGridSlotRect(ref, slotIndex = 0, relativeToRef = null) {
-        return this.engine.guiManager ? this.engine.guiManager.getVirtualGridSlotRect(ref, slotIndex, relativeToRef) : null;
-    }
-
-    getVirtualGridItemRect(ref, virtualIndex = 0, relativeToRef = null) {
-        return this.engine.guiManager ? this.engine.guiManager.getVirtualGridItemRect(ref, virtualIndex, relativeToRef) : null;
-    }
-
     refreshWidgetLayout(ref = null) {
         return this.engine.guiManager ? this.engine.guiManager.refreshWidgetLayoutRuntime(ref) : false;
     }
@@ -1364,6 +1334,20 @@ export class LogicAPI {
 
     setSliderWidgetPercent(ref, percent) {
         return this.engine.guiManager ? this.engine.guiManager.setSliderWidgetPercent(ref, percent) : false;
+    }
+
+    getDirectionalPadState(ref) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getDirectionalPadState(ref)
+            : { x: 0, y: 0, magnitude: 0, pressed: false };
+    }
+
+    getDirectionalPadX(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getDirectionalPadX(ref) : 0;
+    }
+
+    getDirectionalPadY(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getDirectionalPadY(ref) : 0;
     }
 
     getGridLayoutWidgetChildCount(ref) {

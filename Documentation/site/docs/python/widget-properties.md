@@ -263,7 +263,7 @@ that remaining area without extending behind the tab buttons. Tabs does not add
 scrolling to oversized page content; place a Panel inside the page when scrolling
 or scrollbar behavior is required.
 
-## Panel, Grid Layout, and Virtual Grid Layout
+## Panel and Grid Layout
 
 These widgets primarily expose hierarchy, layout, and scrolling rather than a
 single content value.
@@ -272,10 +272,33 @@ single content value.
 | --- | --- | --- |
 | Panel | `getWidgetChildList`, `getWidgetScroll`, `getVisibleChildRange` | `setWidgetScroll`, `scrollWidgetBy`, `scrollWidgetToChild` |
 | Grid Layout | `getGridLayoutWidgetChildCount`, `getGridLayoutWidgetChildByIndex`, `getGridLayoutWidgetChildByName` | `setGridLayoutSettings` |
-| Virtual Grid Layout | `getVirtualGridVisibleRange`, `getVirtualGridSlotRect`, `getVirtualGridItemRect` | `setVirtualGridItemCount`, `setVirtualGridStartIndex`, `scrollVirtualGrid` |
 
 All of them still support the shared properties such as `position`, `size`,
 `visible`, and `opacity`.
+
+## Directional Pad
+
+The Directional Pad exposes read-only normalized output properties. X is
+negative to the left and positive to the right; Y is negative upward and
+positive downward.
+
+| What you need | Python |
+| --- | --- |
+| Read both axes | `pad.direction.x`, `pad.direction.y` |
+| Read one axis | `pad.directionX`, `pad.directionY` |
+| Check active touch | `pad.pressed` |
+| Read a snapshot | `gui.getDirectionalPadState(ref)` |
+
+```python
+pad = gui.getWidget("move_pad")
+if pad is not None and pad.pressed:
+    self.applyMovement(pad.directionX * 5, 0, pad.directionY * 5, True)
+```
+
+The snapshot contains `x`, `y`, `magnitude`, and `pressed`. All direction
+values reset to zero when the touch ends. For activation-area setup, dead zone,
+events, multitouch, and Android layout guidance, see the
+[complete Directional Pad guide](/editor/directional-pad).
 
 ## Sprite and Mask
 

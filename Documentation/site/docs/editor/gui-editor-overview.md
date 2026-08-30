@@ -65,6 +65,7 @@ Important behavior:
 - `sprite`
 - `mask`
 - `grid-layout`
+- `directional-pad`
 - `slider`
 - `progress-bar`
 - `switch`
@@ -85,5 +86,6 @@ Important behavior:
 ## See Also
 
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
+- [Directional Pad](/editor/directional-pad)
 - [GUI Components and States](/editor/gui-components-and-states)
 - [GUI Runtime Integration](/editor/gui-runtime-integration)

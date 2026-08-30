@@ -32,7 +32,7 @@ type EdgeKeyboardKey =
 
 /** States emitted by GUI widgets and accepted by GUI event polling methods. */
 type EdgeGUIEventState =
-  | 'click' | 'hold' | 'released' | 'over' | 'focus' | 'blur' | 'input' | 'change'
+  | 'click' | 'pressed' | 'hold' | 'released' | 'over' | 'focus' | 'blur' | 'input' | 'change'
   | 'submit' | 'cancel' | 'focus-changed' | 'navigate' | 'widget-created' | 'widget-destroyed';
 
 /** Standard visual state names accepted by `gui.setWidgetStyleState()`. */
@@ -41,7 +41,7 @@ type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 /** Widget kinds created by the GUI Editor and returned by GUI enumeration methods. */
 type EdgeWidgetType =
   | 'button' | 'label' | 'panel' | 'sprite' | 'mask'
-  | 'grid-layout' | 'virtual-grid-layout'
+  | 'grid-layout' | 'directional-pad'
   | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'popover' | 'dropdown';
 
 type EdgeTextInputMode = 'disabled' | 'focused' | 'always';
@@ -821,13 +821,6 @@ interface LogicAPIInternal {
   getWidgetSiblingIndex(ref: EdgeWidgetRef): number;
   setWidgetSiblingIndex(ref: EdgeWidgetRef, index: number): any;
   setGridLayoutSettings(ref: EdgeWidgetRef, options: EdgeGridLayoutOptions): any;
-  setVirtualGridItemCount(ref: EdgeWidgetRef, itemCount: number): any;
-  setVirtualGridStartIndex(ref: EdgeWidgetRef, startIndex: number): any;
-  setVirtualGridInteractive(ref: EdgeWidgetRef, interactive: boolean): any;
-  scrollVirtualGrid(ref: EdgeWidgetRef, delta?: number): any;
-  getVirtualGridVisibleRange(ref: EdgeWidgetRef): EdgeVirtualGridRange;
-  getVirtualGridSlotRect(ref: EdgeWidgetRef, slotIndex?: number, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
-  getVirtualGridItemRect(ref: EdgeWidgetRef, virtualIndex?: number, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   refreshWidgetLayout(ref?: EdgeWidgetRef | null): any;
   /**
    * Stores cloned runtime metadata on a widget.
@@ -918,6 +911,12 @@ interface LogicAPIInternal {
   getSliderWidgetPercent(ref: EdgeWidgetRef): number;
   /** Sets slider position from normalized `0..1`. */
   setSliderWidgetPercent(ref: EdgeWidgetRef, percent: number): boolean;
+  /** Returns a Directional Pad snapshot. X/Y and magnitude are normalized; up is negative Y. */
+  getDirectionalPadState(ref: EdgeWidgetRef): EdgeDirectionalPadState;
+  /** Returns the live horizontal Directional Pad axis from -1 (left) to 1 (right). */
+  getDirectionalPadX(ref: EdgeWidgetRef): number;
+  /** Returns the live vertical Directional Pad axis from -1 (up) to 1 (down). */
+  getDirectionalPadY(ref: EdgeWidgetRef): number;
   getGridLayoutWidgetChildCount(ref: EdgeWidgetRef): number;
   getGridLayoutWidgetChildByIndex(ref: EdgeWidgetRef, index: number): EdgeWidget | null;
   getGridLayoutWidgetChildByName(ref: EdgeWidgetRef, name: string): EdgeWidget | null;
@@ -978,7 +977,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
   | 'createWidget' | 'createWidgetFromPrefab' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
-  | 'setVirtualGridItemCount' | 'setVirtualGridStartIndex' | 'setVirtualGridInteractive' | 'scrollVirtualGrid' | 'getVirtualGridVisibleRange' | 'getVirtualGridSlotRect' | 'getVirtualGridItemRect' | 'refreshWidgetLayout'
+  | 'refreshWidgetLayout'
   | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget'
   | 'getWidgetAppearance' | 'setWidgetAppearance' | 'getWidgetTextureLayers' | 'setWidgetTextureLayers' | 'getWidgetTextureLayerProperty' | 'setWidgetTextureLayerProperty' | 'addWidgetTextureLayer' | 'removeWidgetTextureLayer'
   | 'setWidgetStyleState' | 'setWidgetColor' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
@@ -986,7 +985,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'focusTextInput' | 'blurTextInput' | 'clearTextInput' | 'isTextInputFocused'
   | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
-  | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
+  | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getDirectionalPadState' | 'getDirectionalPadX' | 'getDirectionalPadY' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
   | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
   | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
   | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
@@ -1710,6 +1709,12 @@ interface EdgeWidget {
   value: number;
   /** Live Switch state: `true` when activated/on and `false` when deactivated/off. */
   checked: boolean;
+  /** Directional Pad output. X/Y are normalized to -1..1; up is negative Y. */
+  readonly direction?: EdgeVector2;
+  readonly directionX?: number;
+  readonly directionY?: number;
+  /** True while a pointer is controlling this Directional Pad. */
+  readonly pressed?: boolean;
   /** Live Tabs selected index, zero-based. */
   activeTabIndex: number;
   /** Live Dropdown/Popover selected index; `-1` means no selection. */
@@ -1717,12 +1722,6 @@ interface EdgeWidget {
   children?: EdgeWidget[];
   parent?: EdgeWidget | null;
   data?: Record<string, any>;
-  virtualGridId?: string;
-  virtualSlotIndex?: number;
-  virtualIndex?: number;
-  virtualItemCount?: number;
-  virtualStartIndex?: number;
-  virtualSlotCount?: number;
   /** Generic access to any Inspector appearance property, including dotted button-state paths. */
   readonly appearance: EdgeWidgetAppearance;
   /** Normal/background field. Buttons resolve this to `buttonStates.normal.backgroundColor`. */
@@ -2082,7 +2081,7 @@ interface EdgeMouseLookResult {
 interface EdgeCreateWidgetOptions {
   id?: string;
   name?: string;
-  type?: string;
+  type?: EdgeWidgetType;
   parent?: EdgeWidgetRef | null;
   text?: string;
   prefab?: EdgeWidgetRef;
@@ -2101,26 +2100,14 @@ interface EdgeGridLayoutOptions {
   gapX?: number;
   gapY?: number;
   padding?: number;
-  itemCount?: number;
-  virtualItemCount?: number;
-  startIndex?: number;
-  virtualStartIndex?: number;
-  slotCount?: number;
-  virtualSlotCount?: number;
-  visibleSlotCount?: number;
-  scrollStep?: number;
-  virtualScrollStep?: number;
-  wheelStep?: number;
-  virtualWheelStep?: number;
   [key: string]: any;
 }
 
-interface EdgeVirtualGridRange {
-  startIndex: number;
-  endIndex: number;
-  slotCount: number;
-  itemCount: number;
-  maxStartIndex: number;
+interface EdgeDirectionalPadState {
+  readonly x: number;
+  readonly y: number;
+  readonly magnitude: number;
+  readonly pressed: boolean;
 }
 
 interface EdgeWidgetChildRect {

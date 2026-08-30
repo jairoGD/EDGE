@@ -11,7 +11,7 @@ export const GUI_ASSET_VERSION = 3;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
-const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
+const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'directional-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
 const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
@@ -2181,6 +2181,34 @@ function getWidgetDefaults(type) {
         }
         return defaults;
     }
+    if (type === 'directional-pad') {
+        return {
+            width: 320,
+            height: 240,
+            text: '',
+            color: '#f4f6fb',
+            backgroundColor: 'rgba(28, 40, 62, 0.12)',
+            borderColor: 'rgba(141, 184, 255, 0.32)',
+            borderWidth: 1,
+            radius: 18,
+            fontSize: 14,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            directionalPadRadius: 64,
+            directionalPadDeadZone: 0.08,
+            directionalPadKnobSize: 52,
+            directionalPadBaseColor: 'rgba(20, 31, 49, 0.72)',
+            directionalPadBaseBorderColor: 'rgba(141, 184, 255, 0.82)',
+            directionalPadBaseBorderWidth: 2,
+            directionalPadKnobColor: 'rgba(244, 246, 251, 0.94)',
+            directionalPadKnobBorderColor: 'rgba(77, 147, 255, 0.96)',
+            directionalPadKnobBorderWidth: 2,
+            directionalPadShowWhenIdle: false
+        };
+    }
     if (type === 'slider') {
         return {
             width: 260,
@@ -2769,6 +2797,45 @@ export function sanitizeWidget(raw = {}) {
             sanitized.virtualScrollStep = virtualSettings.virtualScrollStep;
             sanitized.virtualWheelStep = virtualSettings.virtualWheelStep;
         }
+    } else if (type === 'directional-pad') {
+        sanitized.directionalPadRadius = clampNumber(
+            raw.directionalPadRadius ?? raw.maxRadius ?? raw.joystickRadius,
+            defaults.directionalPadRadius,
+            8,
+            4096
+        );
+        sanitized.directionalPadDeadZone = clampNumber(
+            raw.directionalPadDeadZone ?? raw.deadZone ?? raw.deadzone,
+            defaults.directionalPadDeadZone,
+            0,
+            0.95
+        );
+        sanitized.directionalPadKnobSize = clampNumber(
+            raw.directionalPadKnobSize ?? raw.knobSize,
+            defaults.directionalPadKnobSize,
+            4,
+            4096
+        );
+        sanitized.directionalPadBaseColor = normalizeColor(raw.directionalPadBaseColor ?? raw.baseColor, defaults.directionalPadBaseColor);
+        sanitized.directionalPadBaseBorderColor = normalizeColor(raw.directionalPadBaseBorderColor ?? raw.baseBorderColor, defaults.directionalPadBaseBorderColor);
+        sanitized.directionalPadBaseBorderWidth = clampNumber(
+            raw.directionalPadBaseBorderWidth ?? raw.baseBorderWidth,
+            defaults.directionalPadBaseBorderWidth,
+            0,
+            256
+        );
+        sanitized.directionalPadKnobColor = normalizeColor(raw.directionalPadKnobColor ?? raw.knobColor, defaults.directionalPadKnobColor);
+        sanitized.directionalPadKnobBorderColor = normalizeColor(raw.directionalPadKnobBorderColor ?? raw.knobBorderColor, defaults.directionalPadKnobBorderColor);
+        sanitized.directionalPadKnobBorderWidth = clampNumber(
+            raw.directionalPadKnobBorderWidth ?? raw.knobBorderWidth,
+            defaults.directionalPadKnobBorderWidth,
+            0,
+            256
+        );
+        sanitized.directionalPadShowWhenIdle = normalizeBoolean(
+            raw.directionalPadShowWhenIdle ?? raw.showWhenIdle,
+            defaults.directionalPadShowWhenIdle
+        );
     } else if (type === 'panel') {
         const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
         sanitized.panelScrollbarSide = normalizePanelScrollbarSide(
@@ -3315,6 +3382,16 @@ export function createWidget(type = 'panel', overrides = {}) {
         sliderHandleShadowY: overrides.sliderHandleShadowY ?? overrides.handleShadowY ?? overrides.knobShadowY ?? defaults.sliderHandleShadowY,
         sliderHandleShadowBlur: overrides.sliderHandleShadowBlur ?? overrides.handleShadowBlur ?? overrides.knobShadowBlur ?? defaults.sliderHandleShadowBlur,
         sliderHandleShadowSpread: overrides.sliderHandleShadowSpread ?? overrides.handleShadowSpread ?? overrides.knobShadowSpread ?? defaults.sliderHandleShadowSpread,
+        directionalPadRadius: overrides.directionalPadRadius ?? overrides.maxRadius ?? overrides.joystickRadius ?? defaults.directionalPadRadius,
+        directionalPadDeadZone: overrides.directionalPadDeadZone ?? overrides.deadZone ?? overrides.deadzone ?? defaults.directionalPadDeadZone,
+        directionalPadKnobSize: overrides.directionalPadKnobSize ?? overrides.knobSize ?? defaults.directionalPadKnobSize,
+        directionalPadBaseColor: overrides.directionalPadBaseColor ?? overrides.baseColor ?? defaults.directionalPadBaseColor,
+        directionalPadBaseBorderColor: overrides.directionalPadBaseBorderColor ?? overrides.baseBorderColor ?? defaults.directionalPadBaseBorderColor,
+        directionalPadBaseBorderWidth: overrides.directionalPadBaseBorderWidth ?? overrides.baseBorderWidth ?? defaults.directionalPadBaseBorderWidth,
+        directionalPadKnobColor: overrides.directionalPadKnobColor ?? overrides.knobColor ?? defaults.directionalPadKnobColor,
+        directionalPadKnobBorderColor: overrides.directionalPadKnobBorderColor ?? overrides.knobBorderColor ?? defaults.directionalPadKnobBorderColor,
+        directionalPadKnobBorderWidth: overrides.directionalPadKnobBorderWidth ?? overrides.knobBorderWidth ?? defaults.directionalPadKnobBorderWidth,
+        directionalPadShowWhenIdle: overrides.directionalPadShowWhenIdle ?? overrides.showWhenIdle ?? defaults.directionalPadShowWhenIdle,
         checked: overrides.checked ?? defaults.checked,
         switchAppearance: overrides.switchAppearance ?? overrides.switchMode ?? overrides.appearance ?? legacySwitchAppearance ?? defaults.switchAppearance,
         checkedBackgroundColor: overrides.checkedBackgroundColor ?? overrides.onColor ?? defaults.checkedBackgroundColor,

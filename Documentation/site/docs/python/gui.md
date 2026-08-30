@@ -106,6 +106,7 @@ gui.getWidget("overlay").opacity = 0.75
 gui.setProgressBarWidgetPercent("health_bar", 0.8)
 gui.getWidget("music_toggle").checked = True
 gui.setSliderWidgetPercent("volume_slider", 0.5)
+move = gui.getDirectionalPadState("move_pad")
 ```
 
 ## Reading Inspector Fields
@@ -158,7 +159,7 @@ Inspector range is not `0..1`.
 
 See the dedicated [Python Widget Property Reference](/python/widget-properties)
 for common properties and a per-widget table covering Slider, Progress Bar,
-Switch, Button, Label, Text Input, Tabs, Dropdown, layouts, Sprite, Mask, and
+Switch, Directional Pad, Button, Label, Text Input, Tabs, Dropdown, layouts, Sprite, Mask, and
 their type-specific appearance fields.
 
 Text Input exposes its entered text and focus controls directly:
@@ -458,6 +459,7 @@ gui.sendWidgetMessage("inventory_slot_1", "refresh", {"itemId": "potion"})
 ## See Also
 
 - [GUI API Reference](/scripting/api-gui)
+- [Directional Pad](/editor/directional-pad)
 - [Dynamic GUI Widgets](/scripting/api-gui-dynamic-widgets)
 - [Python Context, Lifecycle and Functions](/python/context-lifecycle)
 - [Script Attachments and Isolated Functions](/scripting/script-attachments)

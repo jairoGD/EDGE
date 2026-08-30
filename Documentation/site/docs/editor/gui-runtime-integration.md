@@ -41,6 +41,7 @@ For `.js` widget scripts, common runtime entry points are:
 `ON GUI CLICK` and GUI event dispatch support:
 
 - `click`
+- `pressed`
 - `hold`
 - `released`
 - `focus`
@@ -55,6 +56,12 @@ Use cases:
 - `input`: live typing updates.
 - `change`: value committed/changed.
 - `submit`: final text input submit flow.
+- `pressed`: a Directional Pad acquired a pointer.
+
+Directional Pad also emits `change` when its normalized vector changes,
+`hold` while a pointer controls it, and `released`/`cancel` when control ends.
+See [Directional Pad](/editor/directional-pad) for setup, axes, multitouch, and
+JavaScript/Python examples.
 
 Important:
 
@@ -100,6 +107,7 @@ Check duplicate names and verify which widget is linked in node inputs.
 
 - [GUI Editor Overview](/editor/gui-editor-overview)
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
+- [Directional Pad](/editor/directional-pad)
 - [GUI Components and States](/editor/gui-components-and-states)
 - [GUI API Reference](/scripting/api-gui)
 - [GUI Nodes (Audio, VFX, and Spawn)](/nodes/audio-vfx)
