@@ -234,6 +234,14 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         if (!error) return 'Unknown error';
         if (typeof error === 'string') return error;
         if (typeof error.message === 'string') return error.message;
+        if (typeof error.error === 'string') return error.error;
+        if (typeof error.reason === 'string') return error.reason;
+        try {
+            const serialized = JSON.stringify(error);
+            if (serialized && serialized !== '{}') return serialized;
+        } catch (_error) {
+            // Fall through to the safest available string representation.
+        }
         return String(error);
     }
 
@@ -358,9 +366,12 @@ export function createProjectWorkflowBootstrapController(options = {}) {
 
                 const sourcePath = normalizeFsPath(item.path);
                 const relativePath = relativeDirPath ? `${relativeDirPath}/${item.name}` : item.name;
+                const lowerItemName = String(item.name || '').toLowerCase();
 
                 if (item.isDir) {
-                    if (String(item.name || '').toLowerCase() === '.vscode') {
+                    // Only `.edge` is runtime data. Excluding other hidden folders
+                    // keeps editor backups and VCS metadata out of exported games.
+                    if (lowerItemName.startsWith('.') && lowerItemName !== '.edge') {
                         continue;
                     }
                     if (await isGeneratedWebBuildDirectory(sourcePath)) {
@@ -374,6 +385,11 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 }
 
                 const lowerFileName = String(item.name || '').toLowerCase();
+                // `.project.gui` is the only hidden project file required at
+                // runtime. AAPT is configured to retain it in Android assets.
+                if (lowerFileName.startsWith('.') && lowerFileName !== '.project.gui') {
+                    continue;
+                }
                 if (lowerFileName.endsWith('.py')
                     || lowerFileName.endsWith('.pyi')
                     || lowerFileName === 'pyrightconfig.json') {
@@ -621,7 +637,10 @@ export function createProjectWorkflowBootstrapController(options = {}) {
 
         // Primitive meshes are referenced directly by scene/prefab meshPath values.
         const extraDirectoryPaths = [
-            'engine/editor/basicGeometry'
+            'engine/editor/basicGeometry',
+            // Minimal vendored Three.js addon subset. Copy it as one audited
+            // unit so generated builds never depend on a runtime CDN.
+            'engine/addons'
         ];
 
         const createdDirs = new Set();
@@ -743,6 +762,62 @@ export function createProjectWorkflowBootstrapController(options = {}) {
             templatePath: WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH,
             localElectronRuntimePath: ELECTRON_DIST_RUNTIME_PATH
         };
+    }
+
+    async function getAndroidBuildToolchainStatus() {
+        try {
+            const response = await windowRef.fetch('/api/android_build_toolchain_status', { cache: 'no-store' });
+            if (!response.ok) throw new Error(`Android toolchain status failed (${response.status}).`);
+            return await response.json();
+        } catch (error) {
+            return {
+                ready: false,
+                templateReady: false,
+                javaHome: '',
+                sdkRoot: '',
+                compileSdk: 0,
+                minSdk: 24,
+                gradleVersion: '9.5.0',
+                missing: [resolveErrorMessage(error)]
+            };
+        }
+    }
+
+    function sanitizeAndroidPackageSegment(value, fallback = 'game') {
+        let cleaned = String(value || '')
+            .toLowerCase()
+            .normalize('NFKD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9_]+/g, '')
+            .replace(/^_+|_+$/g, '');
+        if (!cleaned) cleaned = fallback;
+        if (!/^[a-z]/.test(cleaned)) cleaned = `game_${cleaned}`;
+        return cleaned;
+    }
+
+    function defaultAndroidApplicationId(gameName) {
+        return `com.edge.game.${sanitizeAndroidPackageSegment(gameName, 'exportedgame')}`;
+    }
+
+    async function requestAndroidApkBuild(payload) {
+        const response = await windowRef.fetch('/api/build_android_apk', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload || {})
+        });
+        const text = await response.text();
+        let data = null;
+        try {
+            data = text ? JSON.parse(text) : null;
+        } catch (_error) {
+            data = null;
+        }
+        if (!response.ok || !data || data.success === false) {
+            throw new Error(resolveErrorMessage(
+                (data && (data.error || data.reason)) || text || `Android build failed (${response.status}).`
+            ));
+        }
+        return data;
     }
 
     async function ensureWindowsRuntimeTemplate(repairTemplate = true) {
@@ -1247,7 +1322,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         style.id = styleId;
         style.textContent = `
             #web-build-overlay,
-            #windows-build-overlay {
+            #windows-build-overlay,
+            #android-build-overlay {
                 position: fixed;
                 inset: 0;
                 background: rgba(0, 0, 0, 0.68);
@@ -1283,7 +1359,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 font-weight: 700;
             }
             #web-build-close,
-            #windows-build-close {
+            #windows-build-close,
+            #android-build-close {
                 background: transparent;
                 color: var(--editor-text-soft, #999);
                 border: 1px solid var(--editor-border, #444);
@@ -1295,7 +1372,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 line-height: 1;
             }
             #web-build-close:hover,
-            #windows-build-close:hover {
+            #windows-build-close:hover,
+            #android-build-close:hover {
                 color: var(--editor-text, #ddd);
                 border-color: var(--editor-border-strong, #666);
             }
@@ -1343,6 +1421,18 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             .web-build-textarea:focus {
                 border-color: var(--editor-accent, #2f7fff);
                 box-shadow: 0 0 0 1px var(--editor-accent, #2f7fff);
+            }
+            .web-build-input[type="color"] {
+                min-height: 36px;
+                padding: 4px;
+                cursor: pointer;
+            }
+            .web-build-input[type="color"]::-webkit-color-swatch-wrapper {
+                padding: 0;
+            }
+            .web-build-input[type="color"]::-webkit-color-swatch {
+                border: 0;
+                border-radius: 4px;
             }
             .web-build-textarea {
                 min-height: 70px;
@@ -1430,18 +1520,21 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 gap: 10px;
             }
             #web-build-cancel,
-            #windows-build-cancel {
+            #windows-build-cancel,
+            #android-build-cancel {
                 background: var(--editor-surface-1, #2b2b2b);
             }
             #web-build-submit,
-            #windows-build-submit {
+            #windows-build-submit,
+            #android-build-submit {
                 background: var(--editor-accent, #2f7fff);
                 border-color: var(--editor-accent, #2f7fff);
                 color: #fff;
                 font-weight: 600;
             }
             #web-build-submit:hover,
-            #windows-build-submit:hover {
+            #windows-build-submit:hover,
+            #android-build-submit:hover {
                 filter: brightness(1.08);
             }
             @media (max-width: 680px) {
@@ -2016,6 +2109,350 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         });
     }
 
+    async function openAndroidBuildDialog(initialData = {}) {
+        ensureWebBuildDialogStyles();
+
+        const previous = documentRef.getElementById('android-build-overlay');
+        if (previous) previous.remove();
+        let toolchainStatus = await getAndroidBuildToolchainStatus();
+
+        return new Promise((resolve) => {
+            const defaultGameName = sanitizeText(initialData.gameName, 'EDGEGame');
+            const defaultBuildFolder = sanitizeFolderName(
+                initialData.buildFolderName || `${defaultGameName}-Android`,
+                'android-build'
+            );
+            const defaultOutputFolder = normalizeFsPath(initialData.outputFolder || '');
+            const canUsePicker = typeof showPicker === 'function';
+
+            const overlay = documentRef.createElement('div');
+            overlay.id = 'android-build-overlay';
+            overlay.innerHTML = `
+                <div id="web-build-box" role="dialog" aria-modal="true" aria-label="Build For Android">
+                    <div id="web-build-header">
+                        <div id="web-build-title">Build &gt; For Android</div>
+                        <button id="android-build-close" type="button" title="Close">x</button>
+                    </div>
+                    <div id="web-build-body">
+                        <div class="web-build-grid">
+                            <label class="web-build-field">
+                                <span>Game Name</span>
+                                <input id="android-build-game-name" class="web-build-input" type="text" maxlength="120">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Build Folder Name</span>
+                                <input id="android-build-folder" class="web-build-input" type="text" maxlength="120">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Version Name</span>
+                                <input id="android-build-version-name" class="web-build-input" type="text" maxlength="40">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Version Code</span>
+                                <input id="android-build-version-code" class="web-build-input" type="number" min="1" max="2100000000" step="1">
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Android Package ID</span>
+                                <input id="android-build-package-id" class="web-build-input" type="text" maxlength="180" placeholder="com.studio.game">
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Description</span>
+                                <textarea id="android-build-description" class="web-build-textarea" maxlength="300"></textarea>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Output Folder</span>
+                                <div class="web-build-folder-row">
+                                    <input id="android-build-output-folder" class="web-build-input" type="text" placeholder="C:/...">
+                                    <button id="android-build-browse-output" class="web-build-btn" type="button">Choose...</button>
+                                </div>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>App Icon <small style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--editor-text-soft,#9a9a9a);">PNG, JPG or WebP; square image recommended</small></span>
+                                <div class="web-build-folder-row">
+                                    <input id="android-build-icon-path" class="web-build-input" type="text" placeholder="Optional; EDGE icon used by default">
+                                    <button id="android-build-browse-icon" class="web-build-btn" type="button">Choose...</button>
+                                    <button id="android-build-clear-icon" class="web-build-btn" type="button">Clear</button>
+                                </div>
+                            </label>
+                            <label class="web-build-field">
+                                <span>Icon Background</span>
+                                <input id="android-build-icon-background" class="web-build-input" type="color" value="#0b1020">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Splash Background</span>
+                                <input id="android-build-splash-background" class="web-build-input" type="color" value="#070a12">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Orientation</span>
+                                <select id="android-build-orientation" class="web-build-input">
+                                    <option value="unspecified">Automatic</option>
+                                    <option value="sensorLandscape">Landscape</option>
+                                    <option value="sensorPortrait">Portrait</option>
+                                </select>
+                            </label>
+                            <label class="web-build-field">
+                                <span>APK Type</span>
+                                <select id="android-build-type" class="web-build-input">
+                                    <option value="debug">Testing APK (automatic debug signature)</option>
+                                    <option value="release">Release APK (your keystore)</option>
+                                </select>
+                            </label>
+                            <div id="android-build-release-signing" class="web-build-field web-build-span-2" style="display:none;gap:10px;">
+                                <span>Release Signing</span>
+                                <div class="web-build-folder-row">
+                                    <input id="android-build-keystore-path" class="web-build-input" type="text" placeholder="Keystore file (.jks or .keystore)">
+                                    <button id="android-build-browse-keystore" class="web-build-btn" type="button">Choose...</button>
+                                </div>
+                                <div class="web-build-grid">
+                                    <input id="android-build-key-alias" class="web-build-input" type="text" placeholder="Key alias" autocomplete="off">
+                                    <input id="android-build-store-password" class="web-build-input" type="password" placeholder="Keystore password" autocomplete="new-password">
+                                    <input id="android-build-key-password" class="web-build-input web-build-span-2" type="password" placeholder="Key password" autocomplete="new-password">
+                                </div>
+                                <small style="color:var(--editor-text-soft,#9a9a9a);">Passwords are sent only to the local build process and are not saved in the project or build metadata.</small>
+                            </div>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Project Files</span>
+                                <label class="web-build-check">
+                                    <input id="android-build-package-project" type="checkbox">
+                                    Pack project into one EDGE pack (loose files use less peak memory on Android)
+                                </label>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Finish</span>
+                                <label class="web-build-check">
+                                    <input id="android-build-open-folder" type="checkbox" checked>
+                                    Show generated APK in Explorer
+                                </label>
+                            </label>
+                        </div>
+                        <div id="web-build-runtime-box">
+                            <div id="web-build-runtime-title">Android Toolchain</div>
+                            <div class="web-build-runtime-line"><span>Status</span><b id="android-build-info-status"></b></div>
+                            <div class="web-build-runtime-line"><span>JDK</span><b id="android-build-info-java"></b></div>
+                            <div class="web-build-runtime-line"><span>Android SDK</span><b id="android-build-info-sdk"></b></div>
+                            <div class="web-build-runtime-line"><span>Target</span><b id="android-build-info-target"></b></div>
+                            <div class="web-build-runtime-line"><span>Player</span><b>Kotlin + Android System WebView</b></div>
+                        </div>
+                        <div id="web-build-error"></div>
+                    </div>
+                    <div id="web-build-footer">
+                        <button id="android-build-refresh-tools" class="web-build-btn" type="button">Refresh Tools</button>
+                        <button id="android-build-cancel" class="web-build-btn" type="button">Cancel</button>
+                        <button id="android-build-submit" class="web-build-btn" type="button">Generate APK</button>
+                    </div>
+                </div>
+            `;
+            documentRef.body.appendChild(overlay);
+
+            const byId = (id) => overlay.querySelector(`#${id}`);
+            const gameNameInput = byId('android-build-game-name');
+            const folderInput = byId('android-build-folder');
+            const versionNameInput = byId('android-build-version-name');
+            const versionCodeInput = byId('android-build-version-code');
+            const packageIdInput = byId('android-build-package-id');
+            const descriptionInput = byId('android-build-description');
+            const outputFolderInput = byId('android-build-output-folder');
+            const iconPathInput = byId('android-build-icon-path');
+            const iconBackgroundInput = byId('android-build-icon-background');
+            const splashBackgroundInput = byId('android-build-splash-background');
+            const orientationInput = byId('android-build-orientation');
+            const buildTypeInput = byId('android-build-type');
+            const signingPanel = byId('android-build-release-signing');
+            const keystorePathInput = byId('android-build-keystore-path');
+            const keyAliasInput = byId('android-build-key-alias');
+            const storePasswordInput = byId('android-build-store-password');
+            const keyPasswordInput = byId('android-build-key-password');
+            const packageProjectCheckbox = byId('android-build-package-project');
+            const openFolderCheckbox = byId('android-build-open-folder');
+            const errorBox = byId('web-build-error');
+
+            gameNameInput.value = defaultGameName;
+            folderInput.value = defaultBuildFolder;
+            versionNameInput.value = sanitizeText(initialData.version, '1.0.0');
+            versionCodeInput.value = String(Math.max(1, Number(initialData.versionCode) || 1));
+            packageIdInput.value = sanitizeText(initialData.applicationId, defaultAndroidApplicationId(defaultGameName));
+            descriptionInput.value = sanitizeText(initialData.description, '');
+            outputFolderInput.value = defaultOutputFolder;
+            iconPathInput.value = normalizeFsPath(initialData.iconPath || '');
+            packageProjectCheckbox.checked = initialData.packageProject === true;
+
+            if (!canUsePicker) {
+                ['android-build-browse-output', 'android-build-browse-icon', 'android-build-browse-keystore'].forEach((id) => {
+                    const button = byId(id);
+                    button.disabled = true;
+                    button.title = 'Picker unavailable';
+                });
+            }
+
+            function showDialogError(message) {
+                errorBox.textContent = message || '';
+                errorBox.style.display = message ? 'block' : 'none';
+            }
+
+            function renderToolchainStatus(status) {
+                const missing = Array.isArray(status && status.missing) ? status.missing : [];
+                const submitButton = byId('android-build-submit');
+                byId('android-build-info-status').textContent = status && status.ready
+                    ? 'Ready'
+                    : `Missing: ${missing.join(', ') || 'unknown tools'}`;
+                byId('android-build-info-java').textContent = status && status.javaHome
+                    ? `JDK ${status.javaVersion || '17+'} | ${status.javaHome}`
+                    : 'Not found';
+                byId('android-build-info-sdk').textContent = sanitizeText(status && status.sdkRoot, 'Not found');
+                byId('android-build-info-target').textContent = status && status.compileSdk
+                    ? `API ${status.compileSdk} | Min API ${status.minSdk || 24} | Gradle ${status.gradleVersion || '9.5.0'}`
+                    : 'Install an Android SDK Platform and Build-Tools';
+                submitButton.disabled = !(status && status.ready);
+                submitButton.title = submitButton.disabled
+                    ? 'Install the missing Android tools, then choose Refresh Tools.'
+                    : 'Compile an installable Android APK';
+            }
+            renderToolchainStatus(toolchainStatus);
+
+            function cleanup(result) {
+                windowRef.removeEventListener('keydown', onKeyDown, true);
+                overlay.remove();
+                resolve(result);
+            }
+
+            function submit() {
+                const gameName = sanitizeText(gameNameInput.value, defaultGameName);
+                const buildFolderName = sanitizeFolderName(
+                    folderInput.value,
+                    sanitizeFolderName(`${gameName}-Android`, 'android-build')
+                );
+                const versionName = sanitizeText(versionNameInput.value, '1.0.0');
+                const versionCode = Math.trunc(Number(versionCodeInput.value));
+                const applicationId = String(packageIdInput.value || '').trim().toLowerCase();
+                const outputFolder = normalizeFsPath(outputFolderInput.value);
+                const iconPath = normalizeFsPath(iconPathInput.value);
+                const buildType = buildTypeInput.value === 'release' ? 'release' : 'debug';
+
+                if (!gameName) return showDialogError('Game name is required.');
+                if (!/^[0-9A-Za-z][0-9A-Za-z._+\-]{0,39}$/.test(versionName)) {
+                    versionNameInput.focus();
+                    return showDialogError('Version name must use 1-40 letters, numbers, dots, underscores, +, or -.');
+                }
+                if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 2100000000) {
+                    versionCodeInput.focus();
+                    return showDialogError('Version code must be an integer between 1 and 2100000000.');
+                }
+                if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(applicationId)) {
+                    packageIdInput.focus();
+                    return showDialogError('Package ID must look like com.studio.game and use only letters, numbers, or underscores.');
+                }
+                if (!outputFolder) {
+                    outputFolderInput.focus();
+                    return showDialogError('Please select an output folder.');
+                }
+                if (iconPath && !/\.(png|jpe?g|webp)$/i.test(iconPath)) {
+                    iconPathInput.focus();
+                    return showDialogError('Android icon must be PNG, JPG, JPEG, or WebP.');
+                }
+
+                const requestedBuildRoot = joinPath(outputFolder, buildFolderName);
+                const projectRoot = normalizeFsPath(initialData.projectRoot || '');
+                if (projectRoot && isSameOrDescendantPath(requestedBuildRoot, projectRoot)) {
+                    outputFolderInput.focus();
+                    return showDialogError('Choose an output folder outside the project folder.');
+                }
+
+                const signing = {
+                    keystorePath: normalizeFsPath(keystorePathInput.value),
+                    keyAlias: String(keyAliasInput.value || '').trim(),
+                    storePassword: String(storePasswordInput.value || ''),
+                    keyPassword: String(keyPasswordInput.value || '')
+                };
+                if (buildType === 'release' && Object.values(signing).some((value) => !value)) {
+                    return showDialogError('Release builds require a keystore, alias, keystore password, and key password.');
+                }
+
+                try {
+                    windowRef.localStorage.setItem('edge.androidBuild.packageProject', packageProjectCheckbox.checked ? '1' : '0');
+                } catch (_error) {}
+                showDialogError('');
+                cleanup({
+                    gameName,
+                    versionName,
+                    versionCode,
+                    applicationId,
+                    description: sanitizeText(descriptionInput.value, ''),
+                    outputFolder,
+                    requestedFolderName: buildFolderName,
+                    iconPath,
+                    iconBackground: String(iconBackgroundInput.value || '#0b1020'),
+                    splashBackground: String(splashBackgroundInput.value || '#070a12'),
+                    orientation: orientationInput.value || 'unspecified',
+                    buildType,
+                    signing,
+                    packageProject: !!packageProjectCheckbox.checked,
+                    openFolderOnFinish: !!openFolderCheckbox.checked
+                });
+            }
+
+            function onKeyDown(event) {
+                if (documentRef.getElementById('modal-overlay')?.style.display === 'flex') return;
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    cleanup(null);
+                }
+            }
+
+            let folderManuallyEdited = false;
+            let packageManuallyEdited = false;
+            gameNameInput.addEventListener('input', () => {
+                if (!folderManuallyEdited) {
+                    folderInput.value = sanitizeFolderName(`${gameNameInput.value}-Android`, 'android-build');
+                }
+                if (!packageManuallyEdited) packageIdInput.value = defaultAndroidApplicationId(gameNameInput.value);
+            });
+            folderInput.addEventListener('input', () => { folderManuallyEdited = true; });
+            packageIdInput.addEventListener('input', () => { packageManuallyEdited = true; });
+            buildTypeInput.addEventListener('change', () => {
+                signingPanel.style.display = buildTypeInput.value === 'release' ? 'flex' : 'none';
+            });
+
+            byId('android-build-browse-output').onclick = () => {
+                if (!canUsePicker) return;
+                const startPath = normalizeFsPath(outputFolderInput.value || defaultOutputFolder || initialData.projectRoot || 'C:/');
+                showPicker('Select Android Build Output Folder', startPath, (pickedPath) => {
+                    if (pickedPath) outputFolderInput.value = normalizeFsPath(pickedPath);
+                });
+            };
+            byId('android-build-browse-icon').onclick = () => {
+                if (!canUsePicker) return;
+                const current = normalizeFsPath(iconPathInput.value);
+                const startPath = normalizeFsPath((current && getParentPath(current)) || initialData.projectRoot || 'C:/');
+                showPicker('Select Android App Icon', startPath, (pickedPath) => {
+                    if (pickedPath) iconPathInput.value = normalizeFsPath(pickedPath);
+                }, ['.png', '.jpg', '.jpeg', '.webp'], { confirmLabel: 'Use Icon' });
+            };
+            byId('android-build-clear-icon').onclick = () => { iconPathInput.value = ''; };
+            byId('android-build-browse-keystore').onclick = () => {
+                if (!canUsePicker) return;
+                const current = normalizeFsPath(keystorePathInput.value);
+                const startPath = normalizeFsPath((current && getParentPath(current)) || initialData.projectRoot || 'C:/');
+                showPicker('Select Android Release Keystore', startPath, (pickedPath) => {
+                    if (pickedPath) keystorePathInput.value = normalizeFsPath(pickedPath);
+                }, ['.jks', '.keystore', '.p12', '.pfx'], { confirmLabel: 'Use Keystore' });
+            };
+            byId('android-build-refresh-tools').onclick = async () => {
+                byId('android-build-refresh-tools').disabled = true;
+                toolchainStatus = await getAndroidBuildToolchainStatus();
+                renderToolchainStatus(toolchainStatus);
+                byId('android-build-refresh-tools').disabled = false;
+            };
+            byId('android-build-cancel').onclick = () => cleanup(null);
+            byId('android-build-close').onclick = () => cleanup(null);
+            byId('android-build-submit').onclick = () => submit();
+            overlay.addEventListener('mousedown', (event) => {
+                if (event.target === overlay) cleanup(null);
+            });
+            windowRef.addEventListener('keydown', onKeyDown, true);
+            windowRef.setTimeout(() => gameNameInput.focus(), 20);
+        });
+    }
+
     function buildWebReadme(buildConfig) {
         const projectContentLine = buildConfig.package && buildConfig.package.enabled
             ? '- project.edgepack: packaged game project assets with lightweight XOR protection'
@@ -2116,7 +2553,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
     <meta name="description" content="${gameDescription}">
     <title>${gameName}</title>
     <style>
@@ -2133,6 +2570,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             width: 100vw;
             height: 100vh;
             display: block;
+            touch-action: none;
         }
         #loading {
             position: fixed;
@@ -2185,8 +2623,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         {
             "imports": {
                 "three": "./engine/Runtime.js?v=${importCacheKey}",
-                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/",
-                "three/nodes": "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/nodes/Nodes.js"
+                "three/addons/": "./engine/addons/"
             }
         }
     </script>
@@ -2198,6 +2635,25 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 
         const buildConfig = JSON.parse(document.getElementById('EDGE-build-config').textContent || '{}');
         document.title = buildConfig.gameName || 'EDGE Web Game';
+
+        if (window.EdgeAndroid && !window.edgeHost) {
+            const parseNativeResult = (rawValue) => {
+                if (rawValue && typeof rawValue === 'object') return rawValue;
+                try {
+                    return JSON.parse(String(rawValue || '{}'));
+                } catch (_error) {
+                    return { ok: false, success: false, error: String(rawValue || 'Invalid Android bridge response.') };
+                }
+            };
+            window.edgeHost = Object.freeze({
+                platform: 'android',
+                exitGame: () => parseNativeResult(window.EdgeAndroid.exitGame()),
+                setDisplayMode: (mode) => Promise.resolve(parseNativeResult(window.EdgeAndroid.setDisplayMode(String(mode || 'fullscreen')))),
+                writeSaveFile: (request) => Promise.resolve(parseNativeResult(window.EdgeAndroid.writeSaveFile(JSON.stringify(request || {})))),
+                readSaveFile: (request) => Promise.resolve(parseNativeResult(window.EdgeAndroid.readSaveFile(JSON.stringify(request || {}))))
+            });
+            window.edgeAndroid = window.edgeHost;
+        }
 
         window.THREE = THREE;
         window.FBXLoader = FBXLoader;
@@ -2826,8 +3282,223 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         }
     }
 
+    async function uiBuildForAndroid() {
+        const projectRoot = normalizeFsPath(windowRef.projectRoot || '');
+        if (!projectRoot) {
+            notifyUser('No project open!', 'error');
+            return;
+        }
+
+        try {
+            await projectSaveController.saveProject();
+        } catch (error) {
+            console.warn('Auto-save failed before Android build:', error);
+        }
+
+        const projectData = await readJsonFile(joinPath(projectRoot, 'projectData.vv'), {});
+        const fallbackName = sanitizeText(
+            projectData.name || projectRoot.split('/').filter(Boolean).pop(),
+            'EDGEGame'
+        );
+        const fallbackVersion = sanitizeText(projectData.version, '1.0.0');
+        const fallbackDescription = sanitizeText(projectData.description, '');
+        const gcData = windowRef.gcData || {};
+        const initialScene = sanitizeText(gcData.initialScene, 'scenes/mainScene.scene').replace(/^\/+/, '');
+        const globalLogicPath = sanitizeText(gcData.globalLogicPath, '').replace(/^\/+/, '');
+        const globalScripts = Array.isArray(gcData.globalScripts)
+            ? gcData.globalScripts
+                .map((entry) => ({
+                    path: sanitizeText(typeof entry === 'string' ? entry : entry && entry.path, '').replace(/^\/+/, ''),
+                    enabled: !(entry && typeof entry === 'object' && entry.enabled === false)
+                }))
+                .filter((entry) => entry.path)
+            : [];
+        const renderInfo = {
+            windowWidth: Number.isFinite(Number(gcData.windowWidth)) ? Number(gcData.windowWidth) : 1280,
+            windowHeight: Number.isFinite(Number(gcData.windowHeight)) ? Number(gcData.windowHeight) : 720,
+            internalRes: Number.isFinite(Number(gcData.internalRes)) ? Number(gcData.internalRes) : 1,
+            fpsLimit: Number.isFinite(Number(gcData.fpsLimit)) ? Number(gcData.fpsLimit) : 0,
+            antialias: gcData.antialias !== undefined ? !!gcData.antialias : true,
+            useMipmaps: gcData.useMipmaps !== undefined ? !!gcData.useMipmaps : true,
+            useInterfaceMipmaps: gcData.useInterfaceMipmaps !== undefined ? !!gcData.useInterfaceMipmaps : true,
+            vsync: gcData.vsync !== undefined ? !!gcData.vsync : true,
+            showFPS: !!(windowRef.engineRef && windowRef.engineRef.showFPS)
+        };
+
+        const dialogData = await openAndroidBuildDialog({
+            projectRoot,
+            gameName: fallbackName,
+            version: fallbackVersion,
+            versionCode: Number(projectData.androidVersionCode) || 1,
+            applicationId: sanitizeText(projectData.androidApplicationId, defaultAndroidApplicationId(fallbackName)),
+            description: fallbackDescription,
+            outputFolder: getParentPath(projectRoot) || projectRoot,
+            buildFolderName: sanitizeFolderName(`${fallbackName}-Android`, 'android-build'),
+            packageProject: (() => {
+                try {
+                    return windowRef.localStorage.getItem('edge.androidBuild.packageProject') === '1';
+                } catch (_error) {
+                    return false;
+                }
+            })(),
+            initialScene,
+            ...renderInfo
+        });
+        if (!dialogData) return;
+
+        const buildProgress = createWebBuildProgressOverlay(
+            'Starting Android build...',
+            'Building Project For Android',
+            'Android build progress'
+        );
+        const updateBuildProgress = (percent, status, details = '') => {
+            if (buildProgress) buildProgress.setProgress(percent, status, details);
+        };
+        const mapRangeProgress = (rangeStart, rangeEnd, completed, total) => {
+            const safeTotal = Number(total);
+            const safeCompleted = Number(completed);
+            if (!Number.isFinite(safeTotal) || safeTotal <= 0 || !Number.isFinite(safeCompleted)) {
+                return Number(rangeStart) || 0;
+            }
+            const ratio = Math.max(0, Math.min(1, safeCompleted / safeTotal));
+            return Number(rangeStart) + (Number(rangeEnd) - Number(rangeStart)) * ratio;
+        };
+
+        try {
+            updateBuildProgress(3, 'Checking Android tools...', 'JDK, Android SDK and build template');
+            const toolchain = await getAndroidBuildToolchainStatus();
+            if (!toolchain.ready) {
+                const missing = Array.isArray(toolchain.missing) ? toolchain.missing.join(', ') : 'required tools';
+                throw new Error(
+                    `Android toolchain is not ready: ${missing}. Install Android Studio with JDK 17-26, an SDK Platform, and SDK Build-Tools, then use Refresh Tools.`
+                );
+            }
+
+            const requestedBuildRoot = joinPath(dialogData.outputFolder, dialogData.requestedFolderName);
+            const finalBuildRoot = await findAvailableBuildRoot(requestedBuildRoot);
+            if (isSameOrDescendantPath(finalBuildRoot, projectRoot)) {
+                throw new Error('Android build output must stay outside the project folder.');
+            }
+            await apiPostJson('/api/create_folder', { path: finalBuildRoot }, { allowConflict: true });
+            const payloadRoot = joinPath(finalBuildRoot, '.edge-android-payload');
+            await apiPostJson('/api/create_folder', { path: payloadRoot }, { allowConflict: true });
+
+            updateBuildProgress(10, 'Compiling Python scripts...', 'Transcrypt → JavaScript');
+            await compilePythonAssetsForBuild(projectRoot);
+
+            let packageConfig = { enabled: false };
+            let projectCopyStats;
+            if (dialogData.packageProject) {
+                updateBuildProgress(18, 'Packing project files...', 'Creating project.edgepack');
+                const xorKey = createLightweightXorKey();
+                const packageResult = await buildProjectEdgePack(
+                    projectRoot,
+                    joinPath(payloadRoot, 'project.edgepack'),
+                    xorKey
+                );
+                packageConfig = {
+                    enabled: true,
+                    file: 'project.edgepack',
+                    formatVersion: Number(packageResult.formatVersion) || 1,
+                    protection: 'xor',
+                    xorKey
+                };
+                projectCopyStats = {
+                    fileCount: Number(packageResult.fileCount) || 0,
+                    directoryCount: 0,
+                    skippedBuildDirs: Number(packageResult.skippedBuildDirs) || 0,
+                    packageBytes: Number(packageResult.packageBytes) || 0
+                };
+                updateBuildProgress(58, 'Project package complete', `${projectCopyStats.fileCount} files`);
+            } else {
+                projectCopyStats = await copyProjectContentsForWebBuild(
+                    projectRoot,
+                    joinPath(payloadRoot, 'project'),
+                    {
+                        onProgress: (progress) => {
+                            const percent = mapRangeProgress(20, 57, progress && progress.completed, progress && progress.total);
+                            const completed = Math.max(0, Math.trunc(Number(progress && progress.completed) || 0));
+                            const total = Math.max(0, Math.trunc(Number(progress && progress.total) || 0));
+                            updateBuildProgress(percent, 'Copying project files...', total ? `${completed}/${total} items` : 'Scanning project');
+                        }
+                    }
+                );
+                updateBuildProgress(58, 'Project copy complete', `${projectCopyStats.fileCount} files`);
+            }
+
+            const runtimeCopyStats = await copyRuntimeEngineSubset(payloadRoot, {
+                onProgress: (progress) => {
+                    const percent = mapRangeProgress(61, 77, progress && progress.completed, progress && progress.total);
+                    updateBuildProgress(percent, 'Packaging runtime files...', `${Number(progress && progress.fileCount) || 0} files`);
+                }
+            });
+
+            const buildConfig = {
+                gameName: dialogData.gameName,
+                version: dialogData.versionName,
+                versionName: dialogData.versionName,
+                versionCode: dialogData.versionCode,
+                description: dialogData.description,
+                generatedAt: new Date().toISOString(),
+                assetCacheKey: Date.now().toString(36),
+                projectRoot: 'project',
+                projectAbsoluteRoot: projectRoot,
+                package: packageConfig,
+                initialScene,
+                globalLogicPath,
+                globalScripts,
+                fullscreen: true,
+                appId: dialogData.applicationId,
+                applicationId: dialogData.applicationId,
+                platform: 'android',
+                orientation: dialogData.orientation,
+                render: renderInfo
+            };
+            await writeTextFile(joinPath(payloadRoot, 'build-config.json'), JSON.stringify(buildConfig, null, 2));
+            await writeTextFile(joinPath(payloadRoot, 'index.html'), buildWebIndexHtml(buildConfig));
+
+            updateBuildProgress(80, 'Compiling native Android player...', `API ${toolchain.compileSdk} | Gradle ${toolchain.gradleVersion}`);
+            const result = await requestAndroidApkBuild({
+                payloadRoot,
+                outputRoot: finalBuildRoot,
+                iconPath: dialogData.iconPath,
+                metadata: {
+                    ...buildConfig,
+                    buildType: dialogData.buildType,
+                    iconBackground: dialogData.iconBackground,
+                    splashBackground: dialogData.splashBackground
+                },
+                signing: dialogData.buildType === 'release' ? dialogData.signing : {}
+            });
+
+            updateBuildProgress(100, 'Android APK complete', result.apkPath);
+            notifyUser(`Android build complete: ${result.apkPath}`);
+            notifyUser(`Runtime packaged: ${runtimeCopyStats.fileCount} files + ${runtimeCopyStats.extraDirectoryCount} asset folders.`);
+            if (projectCopyStats.skippedBuildDirs > 0) {
+                notifyUser(`Ignored ${projectCopyStats.skippedBuildDirs} old build folder(s) inside the project.`);
+            }
+            if (dialogData.openFolderOnFinish) {
+                windowRef.fetch('/api/show_in_explorer', {
+                    method: 'POST',
+                    body: JSON.stringify({ path: result.apkPath })
+                }).catch(() => undefined);
+            }
+            windowRef.setTimeout(() => {
+                if (buildProgress && !buildProgress.isClosed()) buildProgress.close();
+            }, 1000);
+        } catch (error) {
+            console.error('Android build failed:', error);
+            notifyUser('Android build failed: ' + resolveErrorMessage(error), 'error');
+            updateBuildProgress(100, 'Android build failed', resolveErrorMessage(error));
+            windowRef.setTimeout(() => {
+                if (buildProgress && !buildProgress.isClosed()) buildProgress.close();
+            }, 3500);
+        }
+    }
+
     windowRef.uiBuildForWeb = uiBuildForWeb;
     windowRef.uiBuildForWindows = uiBuildForWindows;
+    windowRef.uiBuildForAndroid = uiBuildForAndroid;
 
     const controller = {
         projectSceneController,
@@ -2840,7 +3511,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         projectSaveController,
         projectPlayController,
         uiBuildForWeb,
-        uiBuildForWindows
+        uiBuildForWindows,
+        uiBuildForAndroid
     };
 
     windowRef.__projectWorkflowBootstrapController = controller;

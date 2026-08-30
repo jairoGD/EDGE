@@ -16,6 +16,7 @@ import struct
 import uuid
 import importlib
 import threading
+from xml.sax.saxutils import escape as xml_escape
 from pathlib import Path
 
 from engine.editor import python_compiler as _python_compiler_module
@@ -67,6 +68,9 @@ ENGINE_ROOT = Path(__file__).resolve().parent
 WINDOWS_BUILD_TEMPLATE_DIR = ENGINE_ROOT / 'engine' / 'windows-build-template'
 WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR = WINDOWS_BUILD_TEMPLATE_DIR / 'win-unpacked'
 WINDOWS_BUILD_TEMPLATE_MANIFEST = WINDOWS_BUILD_TEMPLATE_DIR / 'template-manifest.json'
+ANDROID_BUILD_TEMPLATE_DIR = ENGINE_ROOT / 'engine' / 'android-build-template'
+ANDROID_BUILD_GRADLE_VERSION = '9.5.0'
+ANDROID_BUILD_MAX_COMPILE_SDK = 36
 
 REQUIRED_PROJECT_ROOT_FOLDERS = {
     'actions',
@@ -947,6 +951,456 @@ def copy_windows_template_to_output(output_root, game_name, metadata, icon_sourc
     }
 
 
+def sanitize_android_application_id(value, fallback='com.edge.exportedgame'):
+    raw = str(value or '').strip().lower()
+    segments = []
+    for segment in raw.split('.'):
+        cleaned = re.sub(r'[^a-z0-9_]+', '_', segment).strip('_')
+        if cleaned and not cleaned[0].isalpha():
+            cleaned = 'game_' + cleaned
+        if cleaned:
+            segments.append(cleaned)
+    return '.'.join(segments) if len(segments) >= 2 else fallback
+
+
+def _is_android_application_id(value):
+    return bool(re.fullmatch(
+        r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+',
+        str(value or '').strip()
+    ))
+
+
+def _find_android_java_home():
+    candidates = []
+    configured = os.environ.get('JAVA_HOME')
+    if configured:
+        candidates.append(Path(configured))
+    program_files = os.environ.get('ProgramFiles') or 'C:/Program Files'
+    candidates.extend([
+        Path(program_files) / 'Android' / 'Android Studio' / 'jbr',
+        Path(program_files) / 'Android' / 'Android Studio' / 'jre',
+    ])
+    java_command = shutil.which('java')
+    if java_command:
+        candidates.append(Path(java_command).resolve().parent.parent)
+
+    seen = set()
+    for candidate in candidates:
+        try:
+            resolved = candidate.expanduser().resolve()
+        except Exception:
+            continue
+        key = str(resolved).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        executable = resolved / 'bin' / ('java.exe' if os.name == 'nt' else 'java')
+        java_version = _android_java_major_version(resolved)
+        if executable.is_file() and 17 <= java_version <= 26:
+            return resolved
+    return None
+
+
+def _android_java_major_version(java_home):
+    if not java_home:
+        return 0
+    executable = Path(java_home) / 'bin' / ('java.exe' if os.name == 'nt' else 'java')
+    if not executable.is_file():
+        return 0
+    try:
+        result = subprocess.run(
+            [str(executable), '-version'],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            timeout=5,
+            check=False,
+        )
+        match = re.search(r'version\s+"(?:1\.)?(\d+)', result.stdout or '')
+        return int(match.group(1)) if match else 0
+    except Exception:
+        return 0
+
+
+def _find_android_sdk_root():
+    candidates = []
+    for variable_name in ('ANDROID_HOME', 'ANDROID_SDK_ROOT'):
+        configured = os.environ.get(variable_name)
+        if configured:
+            candidates.append(Path(configured))
+    local_app_data = os.environ.get('LOCALAPPDATA')
+    if local_app_data:
+        candidates.append(Path(local_app_data) / 'Android' / 'Sdk')
+    user_profile = os.environ.get('USERPROFILE')
+    if user_profile:
+        candidates.append(Path(user_profile) / 'AppData' / 'Local' / 'Android' / 'Sdk')
+
+    seen = set()
+    for candidate in candidates:
+        try:
+            resolved = candidate.expanduser().resolve()
+        except Exception:
+            continue
+        key = str(resolved).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if (resolved / 'platforms').is_dir() and (resolved / 'build-tools').is_dir():
+            return resolved
+    return None
+
+
+def _version_sort_key(value):
+    parts = re.findall(r'\d+', str(value or ''))
+    return tuple(int(part) for part in parts) if parts else (0,)
+
+
+def get_android_build_toolchain_status():
+    java_home = _find_android_java_home()
+    java_version = _android_java_major_version(java_home)
+    sdk_root = _find_android_sdk_root()
+    installed_platforms = []
+    installed_build_tools = []
+
+    if sdk_root:
+        platforms_root = sdk_root / 'platforms'
+        for directory in platforms_root.iterdir() if platforms_root.is_dir() else []:
+            match = re.fullmatch(r'android-(\d+)', directory.name)
+            if directory.is_dir() and match and (directory / 'android.jar').is_file():
+                installed_platforms.append(int(match.group(1)))
+
+        build_tools_root = sdk_root / 'build-tools'
+        for directory in build_tools_root.iterdir() if build_tools_root.is_dir() else []:
+            aapt2_name = 'aapt2.exe' if os.name == 'nt' else 'aapt2'
+            if directory.is_dir() and (directory / aapt2_name).is_file():
+                installed_build_tools.append(directory.name)
+
+    supported_platforms = [
+        api_level for api_level in installed_platforms
+        if 35 <= api_level <= ANDROID_BUILD_MAX_COMPILE_SDK
+    ]
+    compile_sdk = max(supported_platforms) if supported_platforms else None
+    installed_build_tools.sort(key=_version_sort_key)
+    template_ready = (
+        ANDROID_BUILD_TEMPLATE_DIR.is_dir()
+        and (ANDROID_BUILD_TEMPLATE_DIR / 'gradlew.bat').is_file()
+        and (ANDROID_BUILD_TEMPLATE_DIR / 'app' / 'build.gradle.kts').is_file()
+        and (ANDROID_BUILD_TEMPLATE_DIR / 'app' / 'src' / 'main' / 'AndroidManifest.xml').is_file()
+    )
+
+    missing = []
+    if not template_ready:
+        missing.append('EDGE Android template')
+    if not java_home:
+        missing.append('JDK 17-26 / Android Studio JBR')
+    if not sdk_root:
+        missing.append('Android SDK')
+    elif not compile_sdk:
+        missing.append('Android SDK Platform 35 or 36')
+    if sdk_root and not installed_build_tools:
+        missing.append('Android SDK Build-Tools')
+
+    return {
+        'ready': not missing,
+        'templateReady': template_ready,
+        'templatePath': normalize_fs_path(ANDROID_BUILD_TEMPLATE_DIR),
+        'javaHome': normalize_fs_path(java_home) if java_home else '',
+        'javaVersion': java_version,
+        'sdkRoot': normalize_fs_path(sdk_root) if sdk_root else '',
+        'compileSdk': compile_sdk or 0,
+        'targetSdk': compile_sdk or 0,
+        'minSdk': 24,
+        'installedPlatforms': sorted(installed_platforms),
+        'installedBuildTools': installed_build_tools,
+        'gradleVersion': ANDROID_BUILD_GRADLE_VERSION,
+        'gradleBootstrap': 'verified-download',
+        'missing': missing,
+    }
+
+
+def _validate_android_color(value, fallback):
+    text = str(value or '').strip().upper()
+    return text if re.fullmatch(r'#[0-9A-F]{6}', text) else fallback
+
+
+def _write_android_generated_resources(project_root, metadata, icon_source_path=None):
+    resources_root = project_root / 'app' / 'src' / 'main' / 'res'
+    values_root = resources_root / 'values'
+    drawable_root = resources_root / 'drawable'
+    drawable_nodpi_root = resources_root / 'drawable-nodpi'
+    values_root.mkdir(parents=True, exist_ok=True)
+    drawable_root.mkdir(parents=True, exist_ok=True)
+
+    game_name = str(metadata.get('gameName') or 'EDGE Game')
+    description = str(metadata.get('description') or 'Built with EDGE')
+    icon_background = _validate_android_color(metadata.get('iconBackground'), '#0B1020')
+    splash_background = _validate_android_color(metadata.get('splashBackground'), '#070A12')
+
+    (values_root / 'strings.xml').write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<resources>\n'
+        f'    <string name="app_name">{xml_escape(game_name)}</string>\n'
+        f'    <string name="app_description">{xml_escape(description)}</string>\n'
+        '</resources>\n',
+        encoding='utf-8'
+    )
+    (values_root / 'colors.xml').write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<resources>\n'
+        f'    <color name="edge_icon_background">{icon_background}</color>\n'
+        f'    <color name="edge_splash_background">{splash_background}</color>\n'
+        '</resources>\n',
+        encoding='utf-8'
+    )
+
+    if not icon_source_path:
+        return {'custom': False, 'source': ''}
+
+    source = Path(icon_source_path).resolve()
+    if not source.is_file():
+        raise FileNotFoundError('Android icon file does not exist.')
+    suffix = source.suffix.lower()
+    if suffix not in {'.png', '.jpg', '.jpeg', '.webp'}:
+        raise ValueError('Android icon must be PNG, JPG, JPEG, or WebP.')
+
+    drawable_nodpi_root.mkdir(parents=True, exist_ok=True)
+    normalized_suffix = '.jpg' if suffix == '.jpeg' else suffix
+    destination = drawable_nodpi_root / ('edge_icon_source' + normalized_suffix)
+    shutil.copy2(str(source), str(destination))
+    (drawable_root / 'edge_icon_foreground.xml').write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="18dp">\n'
+        '    <bitmap android:antialias="true" android:filter="true"\n'
+        '        android:gravity="center" android:src="@drawable/edge_icon_source" />\n'
+        '</inset>\n',
+        encoding='utf-8'
+    )
+    return {'custom': True, 'source': normalize_fs_path(source)}
+
+
+def _write_android_build_properties(project_root, metadata, toolchain):
+    properties = {
+        'edge.applicationId': metadata['applicationId'],
+        'edge.compileSdk': str(toolchain['compileSdk']),
+        'edge.targetSdk': str(toolchain['targetSdk']),
+        'edge.minSdk': str(toolchain['minSdk']),
+        'edge.versionCode': str(metadata['versionCode']),
+        'edge.versionName': str(metadata['versionName']),
+        'edge.orientation': str(metadata['orientation']),
+    }
+    (project_root / 'edge-build.properties').write_text(
+        '\n'.join(f'{key}={value}' for key, value in properties.items()) + '\n',
+        encoding='utf-8'
+    )
+
+
+def _android_readme(metadata, artifact_name, toolchain):
+    build_type = str(metadata.get('buildType') or 'debug').lower()
+    signing_line = (
+        '- Signed with the selected release keystore.'
+        if build_type == 'release'
+        else '- Signed automatically with the Android debug key; intended for testing and direct installation.'
+    )
+    return '\n'.join([
+        f"{metadata.get('gameName') or 'EDGE Game'} - Android Build",
+        '',
+        'This APK was generated by EDGE Editor using its native Kotlin/WebView player.',
+        '',
+        'Install:',
+        f'- Copy {artifact_name} to the Android device and open it.',
+        '- Allow installation from the file manager/browser when Android asks.',
+        f'- Or use: adb install "{artifact_name}"',
+        '',
+        'Build:',
+        f"- Installed package ID: {metadata.get('installedApplicationId') or metadata['applicationId']}",
+        f"- Version: {metadata['versionName']} ({metadata['versionCode']})",
+        f"- Type: {build_type}",
+        f"- Android API: min {toolchain['minSdk']}, target {toolchain['targetSdk']}",
+        signing_line,
+        '',
+        'Notes:',
+        '- The game player and project assets are embedded in the APK.',
+        '- Keep the same package ID and release signing key to install future updates over this app.',
+    ]) + '\n'
+
+
+def build_android_apk(payload_root, output_root, metadata, icon_source_path=None, signing=None):
+    payload = Path(payload_root).resolve()
+    output = Path(output_root).resolve()
+    if not payload.is_dir() or not (payload / 'index.html').is_file():
+        raise FileNotFoundError('Android web player payload is missing index.html.')
+    if not ANDROID_BUILD_TEMPLATE_DIR.is_dir():
+        raise FileNotFoundError('EDGE Android build template is missing.')
+
+    try:
+        payload.relative_to(output)
+    except ValueError as error:
+        raise ValueError('Android payload must be inside the selected build output folder.') from error
+
+    toolchain = get_android_build_toolchain_status()
+    if not toolchain['ready']:
+        raise RuntimeError('Android build tools are not ready: ' + ', '.join(toolchain['missing']))
+
+    application_id = str(metadata.get('applicationId') or '').strip()
+    if not _is_android_application_id(application_id):
+        raise ValueError('Invalid Android package ID.')
+    version_code = int(metadata.get('versionCode') or 1)
+    if version_code < 1 or version_code > 2100000000:
+        raise ValueError('Android version code must be between 1 and 2100000000.')
+    version_name = str(metadata.get('versionName') or '1.0.0').strip()
+    if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z._+\-]{0,39}', version_name):
+        raise ValueError('Android version name must use 1-40 letters, numbers, dots, underscores, +, or -.')
+
+    orientation = str(metadata.get('orientation') or 'unspecified')
+    if orientation not in {'unspecified', 'landscape', 'portrait', 'sensorLandscape', 'sensorPortrait'}:
+        raise ValueError('Unsupported Android screen orientation.')
+    build_type = str(metadata.get('buildType') or 'debug').strip().lower()
+    if build_type not in {'debug', 'release'}:
+        raise ValueError('Android build type must be debug or release.')
+
+    signing = signing if isinstance(signing, dict) else {}
+    if build_type == 'release':
+        required_signing_fields = ('keystorePath', 'storePassword', 'keyAlias', 'keyPassword')
+        missing_signing = [
+            field for field in required_signing_fields
+            if not str(signing.get(field) or '').strip()
+        ]
+        if missing_signing:
+            raise ValueError('Release signing is incomplete: ' + ', '.join(missing_signing))
+        if not Path(str(signing['keystorePath'])).resolve().is_file():
+            raise FileNotFoundError('Release keystore file does not exist.')
+
+    output.mkdir(parents=True, exist_ok=True)
+    build_error_log = output / 'android-build-error.log'
+    if build_error_log.is_file():
+        build_error_log.unlink()
+    project_root = output / '.edge-android-project'
+    if project_root.exists():
+        try:
+            project_root.relative_to(output)
+        except ValueError as error:
+            raise RuntimeError('Unsafe Android staging path.') from error
+        shutil.rmtree(project_root)
+    shutil.copytree(str(ANDROID_BUILD_TEMPLATE_DIR), str(project_root))
+
+    web_assets_root = project_root / 'app' / 'src' / 'main' / 'assets' / 'www'
+    web_assets_root.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(str(payload), str(web_assets_root))
+
+    normalized_metadata = dict(metadata)
+    normalized_metadata.update({
+        'applicationId': application_id,
+        'installedApplicationId': application_id + '.debug' if build_type == 'debug' else application_id,
+        'versionCode': version_code,
+        'versionName': version_name,
+        'orientation': orientation,
+        'buildType': build_type,
+        'generatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+    })
+    _write_android_build_properties(project_root, normalized_metadata, toolchain)
+    icon_result = _write_android_generated_resources(
+        project_root,
+        normalized_metadata,
+        icon_source_path
+    )
+
+    environment = os.environ.copy()
+    environment['JAVA_HOME'] = str(Path(toolchain['javaHome']))
+    environment['ANDROID_HOME'] = str(Path(toolchain['sdkRoot']))
+    environment['ANDROID_SDK_ROOT'] = str(Path(toolchain['sdkRoot']))
+    if build_type == 'release':
+        environment.update({
+            'EDGE_ANDROID_KEYSTORE_PATH': str(Path(str(signing['keystorePath'])).resolve()),
+            'EDGE_ANDROID_KEYSTORE_PASSWORD': str(signing['storePassword']),
+            'EDGE_ANDROID_KEY_ALIAS': str(signing['keyAlias']),
+            'EDGE_ANDROID_KEY_PASSWORD': str(signing['keyPassword']),
+        })
+
+    gradle_script = project_root / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
+    if not gradle_script.is_file():
+        raise FileNotFoundError('Android Gradle bootstrap script is missing.')
+    task = 'assembleRelease' if build_type == 'release' else 'assembleDebug'
+    command = [str(gradle_script), '--no-daemon', '--stacktrace', task]
+    result = subprocess.run(
+        command,
+        cwd=str(project_root),
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        timeout=1800,
+        check=False,
+    )
+    if result.returncode != 0:
+        build_error_log.write_text(result.stdout or '', encoding='utf-8')
+        output_tail = '\n'.join((result.stdout or '').splitlines()[-120:])
+        raise RuntimeError(
+            'Android Gradle build failed. The generated project was kept at '
+            + normalize_fs_path(project_root)
+            + '\nFull build log: '
+            + normalize_fs_path(build_error_log)
+            + ('\n\n' + output_tail if output_tail else '')
+        )
+
+    artifact_source = (
+        project_root / 'app' / 'build' / 'outputs' / 'apk'
+        / build_type / f'app-{build_type}.apk'
+    )
+    if not artifact_source.is_file():
+        raise FileNotFoundError('Gradle completed but the expected APK was not found.')
+
+    safe_game_name = sanitize_windows_file_name(
+        normalized_metadata.get('gameName'),
+        'EDGE-Game'
+    )
+    artifact_name = f'{safe_game_name}-Android-{build_type}.apk'
+    artifact_path = output / artifact_name
+    shutil.copy2(str(artifact_source), str(artifact_path))
+
+    public_metadata = dict(normalized_metadata)
+    public_metadata.update({
+        'apk': artifact_name,
+        'icon': icon_result,
+        'toolchain': {
+            'compileSdk': toolchain['compileSdk'],
+            'targetSdk': toolchain['targetSdk'],
+            'minSdk': toolchain['minSdk'],
+            'gradleVersion': toolchain['gradleVersion'],
+        },
+    })
+    (output / 'android-build-metadata.json').write_text(
+        json.dumps(public_metadata, indent=2, ensure_ascii=False),
+        encoding='utf-8'
+    )
+    (output / 'README.txt').write_text(
+        _android_readme(normalized_metadata, artifact_name, toolchain),
+        encoding='utf-8'
+    )
+
+    shutil.rmtree(project_root)
+    if payload.exists():
+        shutil.rmtree(payload)
+
+    return {
+        'success': True,
+        'apkPath': normalize_fs_path(artifact_path),
+        'apkName': artifact_name,
+        'apkBytes': artifact_path.stat().st_size,
+        'buildType': build_type,
+        'applicationId': application_id,
+        'installedApplicationId': normalized_metadata['installedApplicationId'],
+        'versionCode': version_code,
+        'versionName': normalized_metadata['versionName'],
+        'compileSdk': toolchain['compileSdk'],
+        'minSdk': toolchain['minSdk'],
+        'projectRetained': False,
+    }
+
+
 def is_edge_project_root(path):
     try:
         return os.path.isfile(os.path.join(os.path.abspath(path), 'projectData.vv'))
@@ -1060,6 +1514,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(b'{"status": "ok", "version": "v1.3_texture_binary_upload"}')
         elif self.path.startswith('/api/windows_build_template_status'):
             self.handle_windows_build_template_status()
+        elif self.path.startswith('/api/android_build_toolchain_status'):
+            self.handle_android_build_toolchain_status()
         elif self.path.startswith('/api/python/status'):
             self.handle_python_status()
         else:
@@ -1099,6 +1555,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_prepare_windows_build()
         elif parsed_path == '/api/edit_windows_executable_resources':
             self.handle_edit_windows_executable_resources()
+        elif parsed_path == '/api/build_android_apk':
+            self.handle_build_android_apk()
         elif parsed_path == '/api/python/compile':
             self.handle_python_compile()
         elif parsed_path == '/api/python/compile_project':
@@ -1828,6 +2286,13 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return
 
             full_path = os.path.abspath(folder_path)
+            if os.path.isdir(full_path):
+                self.send_json({
+                    'status': 'success',
+                    'path': full_path,
+                    'alreadyExists': True,
+                })
+                return
             if os.path.exists(full_path):
                 self.send_response(409)
                 self.send_header('Content-type', 'text/plain; charset=utf-8')
@@ -1913,6 +2378,49 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_response(500)
             self.end_headers()
             self.wfile.write(str(e).encode())
+
+    def handle_android_build_toolchain_status(self):
+        try:
+            self.send_json(get_android_build_toolchain_status())
+        except Exception as e:
+            self.send_json({'ready': False, 'error': str(e)}, status_code=500)
+
+    def handle_build_android_apk(self):
+        try:
+            content_length = int(self.headers.get('Content-Length') or 0)
+            post_data = self.rfile.read(content_length)
+            data = json.loads(post_data.decode('utf-8'))
+
+            payload_root = data.get('payloadRoot')
+            output_root = data.get('outputRoot')
+            metadata = data.get('metadata') if isinstance(data.get('metadata'), dict) else {}
+            signing = data.get('signing') if isinstance(data.get('signing'), dict) else {}
+            icon_path = str(data.get('iconPath') or '').strip()
+
+            if not payload_root or not output_root:
+                self.send_json(
+                    {'success': False, 'error': 'payloadRoot and outputRoot are required.'},
+                    status_code=400
+                )
+                return
+
+            result = build_android_apk(
+                payload_root,
+                output_root,
+                metadata,
+                icon_source_path=icon_path or None,
+                signing=signing,
+            )
+            self.send_json(result)
+        except (ValueError, FileNotFoundError) as e:
+            self.send_json({'success': False, 'error': str(e)}, status_code=400)
+        except subprocess.TimeoutExpired:
+            self.send_json({
+                'success': False,
+                'error': 'Android build exceeded the 30 minute timeout. The staging project was kept for diagnostics.'
+            }, status_code=504)
+        except Exception as e:
+            self.send_json({'success': False, 'error': str(e)}, status_code=500)
 
     def handle_repair_windows_build_template(self):
         try:

@@ -18,6 +18,7 @@ export default {
         text: 'Editor',
         items: [
           { text: 'Overview and Workflow', link: '/editor/overview' },
+          { text: 'Android APK Export', link: '/editor/android-build' },
           { text: '3D View Navigation and UI', link: '/editor/3d-view-navigation' },
           { text: 'Logic Editor Concepts', link: '/editor/logic-editor' },
           { text: 'Action Editor', link: '/editor/action-editor' },

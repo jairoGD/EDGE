@@ -151,6 +151,67 @@ test('GUI variable Copy updates matching names without discarding unrelated targ
     assert.deepEqual(target.vars.find((entry) => entry.name === 'sourceItems').value, ['sword']);
 });
 
+test('GUI copies one selected widget variable without copying its siblings', async () => {
+    const { ProjectGUIEditor } = await loadEsmModuleFromRepo('engine/editor/gui/GUIEditor.js');
+    const editor = createSharedPropertyEditor(ProjectGUIEditor);
+    editor.updateWidget('main', 'source', {
+        vars: [
+            { name: 'sourceItems', type: 'Array', value: ['sword'] },
+            { name: 'sourceState', type: 'String', value: 'ready' }
+        ]
+    });
+    editor.updateWidget('overlay', 'target', {
+        vars: [
+            { name: 'targetCount', type: 'Int', value: 3 },
+            { name: 'sourceState', type: 'String', value: 'old' }
+        ]
+    });
+
+    const updated = editor.applyWidgetSharedPropertyValueAcrossInterfaces(
+        'main',
+        'source',
+        [{ interfaceId: 'overlay', widgetId: 'target' }],
+        'variables',
+        1
+    );
+
+    assert.equal(updated.length, 1);
+    const source = editor.getWidgetById('main', 'source');
+    const target = editor.getWidgetById('overlay', 'target');
+    assert.deepEqual(target.vars.map((entry) => entry.name), ['targetCount', 'sourceState']);
+    assert.equal(target.vars.find((entry) => entry.name === 'sourceState').value, 'ready');
+    assert.equal(target.vars.some((entry) => entry.name === 'sourceItems'), false);
+    target.vars.find((entry) => entry.name === 'sourceState').value = 'changed';
+    assert.equal(source.vars[1].value, 'ready');
+});
+
+test('GUI copies one selected script or logic while preserving other attachments', async () => {
+    const { ProjectGUIEditor } = await loadEsmModuleFromRepo('engine/editor/gui/GUIEditor.js');
+    const editor = createSharedPropertyEditor(ProjectGUIEditor);
+    editor.updateWidget('main', 'source', {
+        scripts: [
+            { path: 'scripts/first.js', functionName: 'start' },
+            { path: 'scripts/second.py', functionName: 'update' },
+            { path: 'logics/first.logic' },
+            { path: 'logics/second.logic' }
+        ]
+    });
+    const targetRefs = [{ interfaceId: 'overlay', widgetId: 'target' }];
+
+    editor.applyWidgetSharedPropertyValueAcrossInterfaces('main', 'source', targetRefs, 'scripts', 1);
+    editor.applyWidgetSharedPropertyValueAcrossInterfaces('main', 'source', targetRefs, 'logics', 0);
+
+    const targetPaths = editor.getWidgetById('overlay', 'target').scripts.map((entry) => entry.path);
+    assert.deepEqual(targetPaths, [
+        'scripts/target.py',
+        'logics/target.logic',
+        'scripts/second.py',
+        'logics/first.logic'
+    ]);
+    assert.equal(targetPaths.includes('scripts/first.js'), false);
+    assert.equal(targetPaths.includes('logics/second.logic'), false);
+});
+
 test('GUI property binding transfer remaps self variables and matching texture layers', async () => {
     const { ProjectGUIEditor } = await loadEsmModuleFromRepo('engine/editor/gui/GUIEditor.js');
     const editor = createSharedPropertyEditor(ProjectGUIEditor);
@@ -343,6 +404,9 @@ test('GUI widget context menu exposes organized transfer and clear submenus', as
     assert.match(panelSource, /createWidgetSharedPropertyTransferMenuItem\([\s\S]*'Variables'[\s\S]*'Scripts'[\s\S]*'Logics'[\s\S]*'Property Bindings'/);
     assert.match(panelSource, /label: 'Clear'[\s\S]*label: 'Variables'[\s\S]*label: 'Logics'[\s\S]*label: 'Scripts'[\s\S]*label: 'Property Bindings'/);
     assert.match(panelSource, /submenu: \[[\s\S]*label: 'Copy'[\s\S]*label: 'Replace'/);
+    assert.match(panelSource, /supportsIndividualCopy = \['variables', 'scripts', 'logics'\]\.includes\(category\)/);
+    assert.match(panelSource, /individualItems\.length > 0[\s\S]*type: 'separator'[\s\S]*\.\.\.individualItems/);
+    assert.match(panelSource, /applyWidgetSharedPropertyValueAcrossInterfaces/);
     assert.match(panelSource, /const sharedPropertyTargetRefs = isSourceSelected[\s\S]*selectedWidgetRefs\.filter/);
     assert.match(panelSource, /isWidgetPropertyBindingTransferCompatible\(widget, targetWidget\)/);
     assert.match(panelSource, /Array\.isArray\(item\.submenu\)/);

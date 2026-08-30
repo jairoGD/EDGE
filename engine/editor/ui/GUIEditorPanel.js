@@ -14302,6 +14302,44 @@ def update():
         return updatedWidgets;
     }
 
+    applySelectedWidgetSharedPropertyValue(
+        sourceInterfaceId,
+        sourceWidgetId,
+        targetWidgetRefs,
+        category,
+        sourceValueIndex,
+        valueLabel
+    ) {
+        const categoryLabel = {
+            variables: 'Variable',
+            scripts: 'Script',
+            logics: 'Logic'
+        }[category] || 'Property';
+        const updatedWidgets = this.recordEditorMutation(
+            `GUI: Copy Widget ${categoryLabel} ${String(valueLabel || '').trim()}`.trim(),
+            () => this.editor.applyWidgetSharedPropertyValueAcrossInterfaces(
+                sourceInterfaceId,
+                sourceWidgetId,
+                targetWidgetRefs,
+                category,
+                sourceValueIndex
+            )
+        );
+        if (updatedWidgets.length > 0) this.renderAll();
+        return updatedWidgets;
+    }
+
+    getWidgetSharedPropertyValueMenuLabel(value, category, index) {
+        if (category === 'variables') {
+            return String(value?.name || '').trim() || `Variable ${index + 1}`;
+        }
+        const normalizedPath = String(value?.path || '').trim().replace(/\\/g, '/');
+        const fileName = normalizedPath.slice(normalizedPath.lastIndexOf('/') + 1)
+            || `${category === 'logics' ? 'Logic' : 'Script'} ${index + 1}`;
+        const functionName = String(value?.functionName || '').trim();
+        return functionName ? `${fileName} \u2192 ${functionName}()` : fileName;
+    }
+
     clearSelectedWidgetSharedProperties(targetWidgetRefs, category) {
         const categoryLabel = {
             variables: 'Variables',
@@ -14327,6 +14365,25 @@ def update():
         const sourceWidget = this.editor.getWidgetById(sourceInterfaceId, sourceWidgetId);
         const sourceValues = this.editor.getWidgetSharedPropertyValues(sourceWidget, category);
         const hasTargets = Array.isArray(targetWidgetRefs) && targetWidgetRefs.length > 0;
+        const supportsIndividualCopy = ['variables', 'scripts', 'logics'].includes(category);
+        const individualItems = supportsIndividualCopy
+            ? sourceValues.map((value, index) => {
+                const valueLabel = this.getWidgetSharedPropertyValueMenuLabel(value, category, index);
+                return {
+                    label: valueLabel,
+                    iconLabel: String(value?.path || value?.name || valueLabel),
+                    disabled: !hasTargets,
+                    action: () => this.applySelectedWidgetSharedPropertyValue(
+                        sourceInterfaceId,
+                        sourceWidgetId,
+                        targetWidgetRefs,
+                        category,
+                        index,
+                        valueLabel
+                    )
+                };
+            })
+            : [];
         return {
             label,
             disabled: !hasTargets,
@@ -14352,7 +14409,11 @@ def update():
                         category,
                         'replace'
                     )
-                }
+                },
+                ...(individualItems.length > 0 ? [
+                    { type: 'separator' },
+                    ...individualItems
+                ] : [])
             ]
         };
     }
@@ -14897,7 +14958,9 @@ def update():
             boxShadow: '0 16px 36px rgba(0, 0, 0, 0.42)',
             padding: '6px',
             zIndex: isSubmenu ? '1' : '50000',
-            display: isSubmenu ? 'none' : 'block'
+            display: isSubmenu ? 'none' : 'block',
+            maxHeight: isSubmenu ? 'min(70vh, 520px)' : '',
+            overflowY: isSubmenu ? 'auto' : ''
         });
         const menu = createMenuSurface(false);
 

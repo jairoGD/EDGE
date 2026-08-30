@@ -55,6 +55,24 @@ test('System.exitGame uses the protected desktop bridge in exported games', asyn
     assert.deepEqual(result, { success: true, environment: 'desktop' });
 });
 
+test('System.exitGame uses the Android host bridge in APK exports', async () => {
+    const { SystemAPI } = await loadEsmModuleFromRepo('engine/core/api/SystemAPI.js');
+    let bridgeCalls = 0;
+
+    const result = await withWindow({
+        edgeHost: {
+            platform: 'android',
+            exitGame() {
+                bridgeCalls += 1;
+                return { success: true };
+            }
+        }
+    }, async () => new SystemAPI({ isEditorMode: false }).exitGame());
+
+    assert.equal(bridgeCalls, 1);
+    assert.deepEqual(result, { success: true, environment: 'android' });
+});
+
 test('System.exitGame requests window close in a browser game', async () => {
     const { SystemAPI } = await loadEsmModuleFromRepo('engine/core/api/SystemAPI.js');
     let closeCalls = 0;

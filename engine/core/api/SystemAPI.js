@@ -260,11 +260,17 @@ export class SystemAPI {
         }
 
         try {
-            if (windowRef.edgeDesktop && typeof windowRef.edgeDesktop.exitGame === 'function') {
-                const accepted = await Promise.resolve(windowRef.edgeDesktop.exitGame());
+            const desktopHost = windowRef.edgeDesktop && typeof windowRef.edgeDesktop.exitGame === 'function'
+                ? windowRef.edgeDesktop
+                : null;
+            const exitHost = desktopHost
+                || (windowRef.edgeHost && typeof windowRef.edgeHost.exitGame === 'function' ? windowRef.edgeHost : null);
+            if (exitHost) {
+                const environment = desktopHost ? 'desktop' : (exitHost.platform || 'native');
+                const accepted = await Promise.resolve(exitHost.exitGame());
                 return accepted === false
-                    ? { success: false, environment: 'desktop', reason: 'exit-request-rejected' }
-                    : { success: true, environment: 'desktop' };
+                    ? { success: false, environment, reason: 'exit-request-rejected' }
+                    : { success: true, environment };
             }
 
             if (typeof windowRef.close === 'function') {
@@ -274,7 +280,9 @@ export class SystemAPI {
         } catch (_error) {
             return {
                 success: false,
-                environment: windowRef.edgeDesktop ? 'desktop' : 'browser',
+                environment: windowRef.edgeDesktop
+                    ? 'desktop'
+                    : (windowRef.edgeHost && windowRef.edgeHost.platform ? windowRef.edgeHost.platform : (windowRef.edgeHost ? 'native' : 'browser')),
                 reason: 'exit-request-failed'
             };
         }

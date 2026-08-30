@@ -57,6 +57,9 @@ export class InputSystem {
             deadzone: 0.15
         };
         this._gamepadsPolled = false;
+        this._activeTouchId = null;
+        this._lastTouchX = NaN;
+        this._lastTouchY = NaN;
 
         this.config = {
             actions: [],
@@ -73,6 +76,9 @@ export class InputSystem {
         this._onMouseActivityDown = this._onMouseActivityDown.bind(this);
         this._onMouseActivityUp = this._onMouseActivityUp.bind(this);
         this._onMouseMove = this._onMouseMove.bind(this);
+        this._onTouchStart = this._onTouchStart.bind(this);
+        this._onTouchMove = this._onTouchMove.bind(this);
+        this._onTouchEnd = this._onTouchEnd.bind(this);
         this._onWheel = this._onWheel.bind(this);
         this._onContextMenu = this._onContextMenu.bind(this);
         this._onPointerLockChange = this._onPointerLockChange.bind(this);
@@ -96,6 +102,12 @@ export class InputSystem {
         window.addEventListener('mouseup', this._onMouseUp);
         window.addEventListener('mousemove', this._onMouseMove);
         this.canvas.addEventListener('wheel', this._onWheel, { passive: true });
+        // Android/WebView and mobile web builds expose the primary finger as
+        // mouse button 0, keeping existing game input mappings useful on touch.
+        this.canvas.addEventListener('touchstart', this._onTouchStart, { passive: false });
+        this.canvas.addEventListener('touchmove', this._onTouchMove, { passive: false });
+        window.addEventListener('touchend', this._onTouchEnd, { passive: false });
+        window.addEventListener('touchcancel', this._onTouchEnd, { passive: false });
         this.canvas.addEventListener('contextmenu', this._onContextMenu);
         document.addEventListener('pointerlockchange', this._onPointerLockChange);
     }
@@ -552,6 +564,69 @@ export class InputSystem {
         const nextY = (Number(this.mouse.y) || 0) + (Number(e.movementY) || 0);
         this.mouse.x = Math.max(0, Math.min(width - 1, nextX));
         this.mouse.y = Math.max(0, Math.min(height - 1, nextY));
+    }
+
+    _findTouch(touchList, identifier = this._activeTouchId) {
+        if (!touchList) return null;
+        for (let index = 0; index < touchList.length; index++) {
+            const touch = touchList[index];
+            if (identifier == null || touch.identifier === identifier) return touch;
+        }
+        return null;
+    }
+
+    _updatePrimaryTouchPosition(touch) {
+        if (!touch || typeof this.canvas.getBoundingClientRect !== 'function') return;
+        const rect = this.canvas.getBoundingClientRect();
+        const nextX = Number(touch.clientX) - (Number(rect.left) || 0);
+        const nextY = Number(touch.clientY) - (Number(rect.top) || 0);
+        if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) return;
+
+        if (Number.isFinite(this._lastTouchX) && Number.isFinite(this._lastTouchY)) {
+            this.mouse.dx += nextX - this._lastTouchX;
+            this.mouse.dy += nextY - this._lastTouchY;
+        }
+        this.mouse.x = nextX;
+        this.mouse.y = nextY;
+        this._lastTouchX = nextX;
+        this._lastTouchY = nextY;
+    }
+
+    _onTouchStart(event) {
+        if (this._activeTouchId != null) return;
+        const touch = this._findTouch(event && event.changedTouches, null);
+        if (!touch) return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+
+        this._activeTouchId = touch.identifier;
+        this._lastTouchX = NaN;
+        this._lastTouchY = NaN;
+        this._updatePrimaryTouchPosition(touch);
+        this.mouse.buttons.set(0, true);
+        this.mouse.buttonsPressed.add(0);
+        this.activityMouseButtons.set(0, true);
+        this.activityMouseButtonsPressed.add(0);
+    }
+
+    _onTouchMove(event) {
+        const touch = this._findTouch(event && event.touches);
+        if (!touch) return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        this._updatePrimaryTouchPosition(touch);
+    }
+
+    _onTouchEnd(event) {
+        const touch = this._findTouch(event && event.changedTouches);
+        if (!touch) return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        this._updatePrimaryTouchPosition(touch);
+        this.mouse.buttons.set(0, false);
+        this.mouse.buttonsReleased.add(0);
+        this.activityMouseButtons.set(0, false);
+        this.activityMouseButtonsReleased.add(0);
+        this._activeTouchId = null;
+        this._lastTouchX = NaN;
+        this._lastTouchY = NaN;
     }
 
     _onPointerLockChange() {

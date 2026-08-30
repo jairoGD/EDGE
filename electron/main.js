@@ -129,6 +129,7 @@ const PACKAGED_RUNTIME_ITEMS = [
     path.join('Documentation', 'types'),
     path.join('Documentation', 'site', 'docs', '.vitepress', 'dist')
 ];
+const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1';
 
 function copyDirectoryRecursive(sourceDir, targetDir) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -171,7 +172,7 @@ function ensurePackagedRuntimeReady() {
 
     const runtimeRootDir = path.join(app.getPath('userData'), 'runtime');
     const runtimeVersionMarker = path.join(runtimeRootDir, '.runtime-version');
-    const expectedVersion = String(app.getVersion() || '0');
+    const expectedVersion = `${String(app.getVersion() || '0')}:${PACKAGED_RUNTIME_REVISION}`;
 
     let hasValidRuntime = false;
     try {

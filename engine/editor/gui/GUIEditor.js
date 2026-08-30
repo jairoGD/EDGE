@@ -1434,6 +1434,60 @@ export class ProjectGUIEditor {
         return updatedWidgets;
     }
 
+    applyWidgetSharedPropertyValueAcrossInterfaces(
+        sourceInterfaceId,
+        sourceWidgetId,
+        targetWidgetRefs = [],
+        category,
+        sourceValueIndex = -1
+    ) {
+        const normalizedCategory = normalizeWidgetSharedPropertyCategory(category);
+        if (!['variables', 'scripts', 'logics'].includes(normalizedCategory)) return [];
+
+        const sourceWidget = this.getWidgetById(sourceInterfaceId, sourceWidgetId);
+        if (!sourceWidget) return [];
+        const sourceValues = this.getWidgetSharedPropertyValues(sourceWidget, normalizedCategory);
+        const normalizedIndex = Math.trunc(Number(sourceValueIndex));
+        if (normalizedIndex < 0 || normalizedIndex >= sourceValues.length) return [];
+        const sourceValue = sourceValues[normalizedIndex];
+
+        const updatedWidgets = [];
+        const seen = new Set();
+        (Array.isArray(targetWidgetRefs) ? targetWidgetRefs : []).forEach((ref) => {
+            const interfaceId = String(ref?.interfaceId || '').trim();
+            const widgetId = String(ref?.widgetId || '').trim();
+            const key = `${interfaceId}\u0000${widgetId}`;
+            if (!interfaceId || !widgetId || seen.has(key)) return;
+            seen.add(key);
+            if (interfaceId === sourceInterfaceId && widgetId === sourceWidgetId) return;
+
+            const targetWidget = this.getWidgetById(interfaceId, widgetId);
+            if (!targetWidget) return;
+
+            let patch;
+            if (normalizedCategory === 'variables') {
+                const sourceName = String(sourceValue?.name || '').trim().toLowerCase();
+                const targetValues = Array.isArray(targetWidget.vars) ? targetWidget.vars : [];
+                patch = {
+                    vars: cloneValue([
+                        ...targetValues.filter((entry) => (
+                            !sourceName
+                            || String(entry?.name || '').trim().toLowerCase() !== sourceName
+                        )),
+                        sourceValue
+                    ])
+                };
+            } else {
+                const targetAttachments = Array.isArray(targetWidget.scripts) ? targetWidget.scripts : [];
+                patch = { scripts: cloneValue([...targetAttachments, sourceValue]) };
+            }
+
+            const updatedWidget = this.updateWidget(interfaceId, widgetId, patch);
+            if (updatedWidget) updatedWidgets.push(updatedWidget);
+        });
+        return updatedWidgets;
+    }
+
     clearWidgetSharedPropertiesAcrossInterfaces(targetWidgetRefs = [], category) {
         const normalizedCategory = normalizeWidgetSharedPropertyCategory(category);
         if (!normalizedCategory) return [];

@@ -63,6 +63,21 @@ if (typeof window.uiBuildForWindows !== 'function') {
     };
 }
 
+if (typeof window.uiBuildForAndroid !== 'function') {
+    window.uiBuildForAndroid = () => {
+        const workflow = window.__projectWorkflowBootstrapController;
+        if (workflow && typeof workflow.uiBuildForAndroid === 'function') {
+            return workflow.uiBuildForAndroid();
+        }
+        const message = 'Build for Android is not ready yet. Reload the editor (Ctrl+F5).';
+        if (typeof window.showToast === 'function') {
+            window.showToast(message, 'error');
+            return;
+        }
+        if (typeof window.alert === 'function') window.alert(message);
+    };
+}
+
 (async () => {
     const startupLoading = createStartupLoadingBridge();
     startupLoading.setProgress(2);
