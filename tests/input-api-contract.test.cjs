@@ -106,6 +106,19 @@ test('anyPressed sees Text Input typing and GUI clicks without leaking typed key
         assert.equal(input.keyboardPressed('t'), false);
         assert.equal(input.keyboardDown('t'), false);
 
+        const sharedRuntimeTextInput = {
+            tagName: 'INPUT',
+            closest: (selector) => selector.includes('data-EDGE-widget-kind')
+                ? { getAttribute: (name) => name === 'data-EDGE-consume-keyboard-input' ? 'false' : null }
+                : null
+        };
+        input._onKeyDown({ key: 'X', repeat: false, target: sharedRuntimeTextInput });
+        assert.equal(input.keyboardPressed('x'), true);
+        assert.equal(input.keyboardDown('X'), true);
+        input._onKeyUp({ key: 'x', target: sharedRuntimeTextInput });
+        assert.equal(input.keyboardDown('x'), false);
+        assert.equal(input.keyboardReleased('X'), true);
+
         input.postUpdate();
         assert.equal(input.anyPressed(), false);
         assert.equal(input.anyDown(), true);

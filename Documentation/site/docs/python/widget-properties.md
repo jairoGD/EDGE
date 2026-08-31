@@ -182,7 +182,7 @@ event.
 | --- | --- | --- |
 | Button | `text`, `enabled`, `interactive`, `visible` | `widgetClicked`, `widgetHeld`, `widgetReleased`, `isWidgetHovered` |
 | Label | `text`, `parentScale`, `visible`, `opacity` | Direct property access |
-| Text Input | `text`, `inputMode`, `autoFocus`, `focused`, `enabled`, `interactive` | `focus()`, `blur()`, `clear()`, plus `"input"`, `"change"`, `"submit"`, `"cancel"`, `"focus"`, and `"blur"` events |
+| Text Input | `text`, `inputMode`, `autoFocus`, `consumeKeyboardInput`, `focused`, `enabled`, `interactive` | `focus()`, `blur()`, `clear()`, plus `"input"`, `"change"`, `"submit"`, `"cancel"`, `"focus"`, and `"blur"` events |
 
 ```python
 name_input = gui.getWidget("player_name")
@@ -213,12 +213,18 @@ name_input = gui.getWidget("player_name")
 if name_input is not None:
     name_input.inputMode = "focused"
     name_input.autoFocus = True
+    name_input.consumeKeyboardInput = False  # Text Input and gameplay both receive keys
 
     has_focus = name_input.focused
     name_input.clear()       # Sets text to "" and emits the input event
     name_input.focus()       # Give keyboard focus
     name_input.blur()        # Release keyboard focus
 ```
+
+**Consume Keyboard Input** is enabled by default. When it is `True`, keys
+accepted by the field do not reach `input.keyboardPressed()`,
+`input.keyboardDown()`, or Input Mappings. Set it to `False` when typing and
+gameplay should receive the same keyboard event.
 
 The equivalent namespace functions are
 `gui.focusTextInput("player_name", selectAll=False)`,
@@ -299,6 +305,46 @@ The snapshot contains `x`, `y`, `magnitude`, and `pressed`. All direction
 values reset to zero when the touch ends. For activation-area setup, dead zone,
 events, multitouch, and Android layout guidance, see the
 [complete Directional Pad guide](/editor/directional-pad).
+
+## Gesture Pad
+
+The Gesture Pad is invisible at runtime and activates on the first touch. It
+exposes one-finger drag plus multi-touch pan, pinch zoom, and rotation as
+read-only live properties.
+
+| What you need | Python |
+| --- | --- |
+| Check active gesture | `pad.active` or `pad.pressed` |
+| Current touch count | `pad.touchCount` |
+| One-finger drag | `pad.dragX`, `pad.dragY` |
+| Multi-touch pan | `pad.panX`, `pad.panY` |
+| Pinch zoom | `pad.zoom` |
+| Multi-touch rotation | `pad.rotation` |
+| Complete snapshot | `gui.getGesturePadState(ref)` |
+
+```python
+pad = gui.getWidget("camera_gestures")
+if pad is not None and pad.active:
+    camera_root.rotation.y -= pad.dragX * look_speed
+    camera_root.rotation.x -= pad.dragY * look_speed
+    camera.position.z -= pad.zoom * zoom_speed
+```
+
+Every gesture value is normalized to `-1..1`, uses `0` as neutral, and contains
+only movement received during the current frame. One finger controls
+`dragX`/`dragY`; two or more control `panX`/`panY`, `zoom`, and `rotation`.
+See the [complete Gesture Pad guide](/editor/gesture-pad) for events, Xray
+behavior, Android guidance, and a complete camera example.
+
+```python
+if pad is not None and pad.active:
+    camera_yaw -= pad.dragX * look_sensitivity
+    camera_pitch -= pad.dragY * look_sensitivity
+    camera_pan_x += pad.panX * pan_sensitivity
+    camera_pan_y += pad.panY * pan_sensitivity
+    camera_zoom += pad.zoom * zoom_speed
+    camera_angle += pad.rotation * rotation_speed
+```
 
 ## Sprite and Mask
 

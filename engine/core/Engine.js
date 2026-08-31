@@ -12,7 +12,7 @@ import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
-import { InputSystem } from './InputSystem.js?v=109'; // Mapping Input System
+import { InputSystem } from './InputSystem.js?v=111'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=143';
 import { Camera } from './Camera.js?v=123';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
@@ -25,7 +25,7 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=11';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=57';
+import { LogicAPI } from './api/LogicAPI.js?v=61';
 import { PrefabActor } from './PrefabActor.js?v=104';
 import { Empty } from './Empty.js?v=104';
 import { Speaker } from './Speaker.js?v=2';
@@ -35,7 +35,7 @@ import { LogicRunner } from './LogicRunner.js?v=266';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
-import { GUIManager } from './GUIManager.js?v=162';
+import { GUIManager } from './GUIManager.js?v=169';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import {

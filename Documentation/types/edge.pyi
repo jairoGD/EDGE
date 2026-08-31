@@ -211,7 +211,7 @@ EdgeGUIEventState = Literal[
 EdgeWidgetStyleState = Literal['normal', 'over', 'click', 'idle', 'on', 'off']
 EdgeWidgetType = Literal[
     'button', 'label', 'panel', 'sprite', 'mask',
-    'grid-layout', 'directional-pad',
+    'grid-layout', 'directional-pad', 'gesture-pad',
     'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'
 ]
 EdgeTextInputMode = Literal['disabled', 'focused', 'always']
@@ -808,6 +808,7 @@ class EdgeWidget(Protocol):
     text: Optional[str]
     inputMode: EdgeTextInputMode
     autoFocus: bool
+    consumeKeyboardInput: bool
     focused: bool
     visible: Optional[bool]
     enabled: Optional[bool]
@@ -831,7 +832,17 @@ class EdgeWidget(Protocol):
     direction: Optional[EdgeVector2]  # Directional Pad only; up is negative Y.
     directionX: Optional[float]  # Directional Pad only: -1 left, 1 right.
     directionY: Optional[float]  # Directional Pad only: -1 up, 1 down.
-    pressed: Optional[bool]  # Directional Pad only; true while a pointer owns it.
+    gesture: Optional[EdgeGesturePadState]  # Gesture Pad complete snapshot.
+    drag: Optional[EdgeVector2]
+    dragX: Optional[float]
+    dragY: Optional[float]
+    pan: Optional[EdgeVector2]
+    panX: Optional[float]
+    panY: Optional[float]
+    zoom: Optional[float]  # Signed current-frame zoom axis (-1..1); 0 is neutral.
+    active: Optional[bool]
+    touchCount: Optional[int]
+    pressed: Optional[bool]  # Directional or Gesture Pad active state.
     activeTabIndex: int  # Tabs selected index, zero-based.
     activeOptionIndex: int  # Dropdown/Popover selected index; -1 means none.
     children: Optional[List[EdgeWidget]]
@@ -1130,6 +1141,17 @@ class EdgeDirectionalPadState(TypedDict):
     y: float  # -1 up, 1 down.
     magnitude: float  # Clamped vector length from 0 to 1.
     pressed: bool  # True while a pointer owns the pad.
+
+
+class EdgeGesturePadState(TypedDict):
+    active: bool
+    touchCount: int
+    dragX: float  # One-finger current-frame axis from -1 to 1.
+    dragY: float
+    panX: float  # Multi-touch current-frame axis from -1 to 1.
+    panY: float
+    zoom: float  # Signed current-frame zoom axis (-1..1); 0 is neutral.
+    rotation: float  # Signed current-frame rotation axis (-1..1).
 
 
 class EdgeWidgetChildRect(TypedDict):
@@ -1646,6 +1668,26 @@ class _LogicAPIInternal(Protocol):
     def getDirectionalPadY(self, ref: EdgeWidgetRef) -> float:
         """Return the live vertical axis from -1 (up) to 1 (down)."""
         ...
+    def getGesturePadState(self, ref: EdgeWidgetRef) -> EdgeGesturePadState:
+        """Return normalized drag, pan, zoom, and rotation inputs plus touch state.
+
+        Example using the live widget properties::
+
+            cameraRoot.rotate(pad.dragY * 3, pad.dragX * 3, 0)
+            gameCamera.applyMovement(0, 0, pad.zoom * 5)
+
+        The first line rotates the camera root from one-finger drag. The second
+        moves the camera on local Z from pinch zoom.
+        """
+        ...
+    def getGesturePadDragX(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadDragY(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadPanX(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadPanY(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadZoom(self, ref: EdgeWidgetRef) -> float:
+        """Return the current signed zoom axis from -1 to 1; 0 is neutral."""
+        ...
+    def getGesturePadRotation(self, ref: EdgeWidgetRef) -> float: ...
     def getGridLayoutWidgetChildCount(self, ref: EdgeWidgetRef) -> int: ...
     def getGridLayoutWidgetChildByIndex(self, ref: EdgeWidgetRef, index: int) -> Optional[EdgeWidget]: ...
     def getGridLayoutWidgetChildByName(self, ref: EdgeWidgetRef, name: str) -> Optional[EdgeWidget]: ...
@@ -1841,6 +1883,23 @@ class GuiAPI(Protocol):
     def getDirectionalPadState(self, ref: EdgeWidgetRef) -> EdgeDirectionalPadState: ...
     def getDirectionalPadX(self, ref: EdgeWidgetRef) -> float: ...
     def getDirectionalPadY(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadState(self, ref: EdgeWidgetRef) -> EdgeGesturePadState:
+        """Return normalized Gesture Pad input.
+
+        Example using the live widget properties::
+
+            cameraRoot.rotate(pad.dragY * 3, pad.dragX * 3, 0)
+            gameCamera.applyMovement(0, 0, pad.zoom * 5)
+
+        Drag rotates the camera root; pinch zoom moves the camera on local Z.
+        """
+        ...
+    def getGesturePadDragX(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadDragY(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadPanX(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadPanY(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadZoom(self, ref: EdgeWidgetRef) -> float: ...
+    def getGesturePadRotation(self, ref: EdgeWidgetRef) -> float: ...
     def getGridLayoutWidgetChildCount(self, ref: EdgeWidgetRef) -> int: ...
     def getGridLayoutWidgetChildByIndex(self, ref: EdgeWidgetRef, index: int) -> Optional[EdgeWidget]: ...
     def getGridLayoutWidgetChildByName(self, ref: EdgeWidgetRef, name: str) -> Optional[EdgeWidget]: ...

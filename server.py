@@ -71,6 +71,10 @@ WINDOWS_BUILD_TEMPLATE_MANIFEST = WINDOWS_BUILD_TEMPLATE_DIR / 'template-manifes
 ANDROID_BUILD_TEMPLATE_DIR = ENGINE_ROOT / 'engine' / 'android-build-template'
 ANDROID_BUILD_GRADLE_VERSION = '9.5.0'
 ANDROID_BUILD_MAX_COMPILE_SDK = 36
+ANDROID_ADAPTIVE_ICON_CANVAS_DP = 108
+ANDROID_ADAPTIVE_ICON_SAFE_DP = 66
+ANDROID_LEGACY_ICON_CANVAS_DP = 48
+ANDROID_LEGACY_ICON_SAFE_DP = 32
 
 REQUIRED_PROJECT_ROOT_FOLDERS = {
     'actions',
@@ -1125,6 +1129,36 @@ def _validate_android_color(value, fallback):
     return text if re.fullmatch(r'#[0-9A-F]{6}', text) else fallback
 
 
+def _android_bitmap_foreground_xml(inset_dp):
+    inset = max(0, int(inset_dp))
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        f'<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="{inset}dp">\n'
+        '    <bitmap android:antialias="true" android:filter="true"\n'
+        '        android:gravity="fill" android:src="@drawable/edge_icon_source" />\n'
+        '</inset>\n'
+    )
+
+
+def _android_legacy_launcher_xml(round_icon=False):
+    background = (
+        '    <item>\n'
+        '        <shape android:shape="oval">\n'
+        '            <solid android:color="@color/edge_icon_background" />\n'
+        '        </shape>\n'
+        '    </item>\n'
+        if round_icon
+        else '    <item android:drawable="@drawable/edge_icon_legacy_background" />\n'
+    )
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        f'{background}'
+        '    <item android:drawable="@drawable/edge_icon_foreground_legacy" android:gravity="center" />\n'
+        '</layer-list>\n'
+    )
+
+
 def _write_android_generated_resources(project_root, metadata, icon_source_path=None):
     resources_root = project_root / 'app' / 'src' / 'main' / 'res'
     values_root = resources_root / 'values'
@@ -1169,15 +1203,35 @@ def _write_android_generated_resources(project_root, metadata, icon_source_path=
     normalized_suffix = '.jpg' if suffix == '.jpeg' else suffix
     destination = drawable_nodpi_root / ('edge_icon_source' + normalized_suffix)
     shutil.copy2(str(source), str(destination))
+    adaptive_inset_dp = (ANDROID_ADAPTIVE_ICON_CANVAS_DP - ANDROID_ADAPTIVE_ICON_SAFE_DP) // 2
+    legacy_inset_dp = (ANDROID_LEGACY_ICON_CANVAS_DP - ANDROID_LEGACY_ICON_SAFE_DP) // 2
     (drawable_root / 'edge_icon_foreground.xml').write_text(
-        '<?xml version="1.0" encoding="utf-8"?>\n'
-        '<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="18dp">\n'
-        '    <bitmap android:antialias="true" android:filter="true"\n'
-        '        android:gravity="center" android:src="@drawable/edge_icon_source" />\n'
-        '</inset>\n',
+        _android_bitmap_foreground_xml(adaptive_inset_dp),
         encoding='utf-8'
     )
-    return {'custom': True, 'source': normalize_fs_path(source)}
+    (drawable_root / 'edge_icon_foreground_legacy.xml').write_text(
+        _android_bitmap_foreground_xml(legacy_inset_dp),
+        encoding='utf-8'
+    )
+
+    # API 26+ uses the 108dp adaptive-icon canvas above. The fallback launcher
+    # resources are only 48dp, so they need their own inset instead of reusing
+    # the adaptive foreground and accidentally shrinking it to nothing.
+    legacy_mipmap_root = resources_root / 'mipmap-anydpi'
+    legacy_mipmap_root.mkdir(parents=True, exist_ok=True)
+    (legacy_mipmap_root / 'ic_launcher.xml').write_text(
+        _android_legacy_launcher_xml(round_icon=False),
+        encoding='utf-8'
+    )
+    (legacy_mipmap_root / 'ic_launcher_round.xml').write_text(
+        _android_legacy_launcher_xml(round_icon=True),
+        encoding='utf-8'
+    )
+    return {
+        'custom': True,
+        'source': normalize_fs_path(source),
+        'adaptiveSafeZoneDp': ANDROID_ADAPTIVE_ICON_SAFE_DP,
+    }
 
 
 def _write_android_build_properties(project_root, metadata, toolchain):

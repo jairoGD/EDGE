@@ -4,7 +4,7 @@ import { AudioAPI } from './AudioAPI.js?v=3';
 import { CameraAPI } from './CameraAPI.js?v=7';
 import { SystemAPI } from './SystemAPI.js?v=4';
 import { CharacterAPI } from './CharacterAPI.js?v=11';
-import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=12';
+import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=14';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=11';
 
 const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);
@@ -1348,6 +1348,45 @@ export class LogicAPI {
 
     getDirectionalPadY(ref) {
         return this.engine.guiManager ? this.engine.guiManager.getDirectionalPadY(ref) : 0;
+    }
+
+    getGesturePadState(ref) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getGesturePadState(ref)
+            : {
+                active: false,
+                touchCount: 0,
+                dragX: 0,
+                dragY: 0,
+                panX: 0,
+                panY: 0,
+                zoom: 0,
+                rotation: 0
+            };
+    }
+
+    getGesturePadDragX(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getGesturePadDragX(ref) : 0;
+    }
+
+    getGesturePadDragY(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getGesturePadDragY(ref) : 0;
+    }
+
+    getGesturePadPanX(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getGesturePadPanX(ref) : 0;
+    }
+
+    getGesturePadPanY(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getGesturePadPanY(ref) : 0;
+    }
+
+    getGesturePadZoom(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getGesturePadZoom(ref) : 0;
+    }
+
+    getGesturePadRotation(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getGesturePadRotation(ref) : 0;
     }
 
     getGridLayoutWidgetChildCount(ref) {

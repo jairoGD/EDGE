@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=72';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=74';
 
 import {
     createWidget,
@@ -33,7 +33,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=72';
+} from '../shared/GUIAsset.js?v=74';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -521,7 +521,9 @@ const GUI_TEXTURE_LAYER_PROPERTY_ALIASES = Object.freeze({
 });
 
 const POPUP_WIDGET_TYPES = new Set(['popover', 'dropdown']);
-const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'directional-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
+const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'directional-pad', 'gesture-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
+const GESTURE_PAD_TRANSLATION_FULL_SCALE = 64;
+const GESTURE_PAD_ROTATION_FULL_SCALE_DEGREES = 45;
 
 function isScrollableGUIWidgetType(type) {
     return type === 'panel' || type === 'grid-layout' || type === 'virtual-grid-layout';
@@ -568,7 +570,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '54';
+        this.runtimeVersion = '57';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetLogicRevision = 0;
@@ -649,6 +651,10 @@ export class GUIManager {
         this.boundXrayDirectionalPadPointerMove = this.handleXrayDirectionalPadPointerMove.bind(this);
         this.boundXrayDirectionalPadPointerUp = (event) => this.releaseXrayDirectionalPadPointer(event?.pointerId, false);
         this.boundXrayDirectionalPadPointerCancel = (event) => this.releaseXrayDirectionalPadPointer(event?.pointerId, true);
+        this.boundDirectionalPadLostPointerCapture = (event) => this.releaseXrayDirectionalPadPointer(event?.pointerId, true);
+        this.boundXrayGesturePadPointerMove = this.handleXrayGesturePadPointerMove.bind(this);
+        this.boundXrayGesturePadPointerUp = (event) => this.releaseXrayGesturePadPointer(event?.pointerId, false);
+        this.boundXrayGesturePadPointerCancel = (event) => this.releaseXrayGesturePadPointer(event?.pointerId, true);
         this.boundUncapturedPointerUp = this.handleUncapturedPointerUp.bind(this);
         this.boundUncapturedPointerCancel = this.handleUncapturedPointerCancel.bind(this);
         this.boundPointerLockChange = this.handlePointerLockChange.bind(this);
@@ -679,7 +685,9 @@ export class GUIManager {
             top: '0',
             transform: 'none',
             pointerEvents: 'auto',
-            overflow: 'hidden'
+            overflow: 'hidden',
+            touchAction: 'none',
+            overscrollBehavior: 'none'
         });
         this.root.appendChild(this.viewportFrame);
         this.applyInterfaceMipmapSetting(this.useInterfaceMipmaps);
@@ -697,6 +705,10 @@ export class GUIManager {
         window.addEventListener('pointermove', this.boundXrayDirectionalPadPointerMove, true);
         window.addEventListener('pointerup', this.boundXrayDirectionalPadPointerUp, true);
         window.addEventListener('pointercancel', this.boundXrayDirectionalPadPointerCancel, true);
+        window.addEventListener('lostpointercapture', this.boundDirectionalPadLostPointerCapture, true);
+        window.addEventListener('pointermove', this.boundXrayGesturePadPointerMove, true);
+        window.addEventListener('pointerup', this.boundXrayGesturePadPointerUp, true);
+        window.addEventListener('pointercancel', this.boundXrayGesturePadPointerCancel, true);
         window.addEventListener('pointerup', this.boundUncapturedPointerUp);
         window.addEventListener('pointercancel', this.boundUncapturedPointerCancel);
         this.root.addEventListener('wheel', this.boundWheel, { capture: true, passive: false });
@@ -728,6 +740,10 @@ export class GUIManager {
         window.removeEventListener('pointermove', this.boundXrayDirectionalPadPointerMove, true);
         window.removeEventListener('pointerup', this.boundXrayDirectionalPadPointerUp, true);
         window.removeEventListener('pointercancel', this.boundXrayDirectionalPadPointerCancel, true);
+        window.removeEventListener('lostpointercapture', this.boundDirectionalPadLostPointerCapture, true);
+        window.removeEventListener('pointermove', this.boundXrayGesturePadPointerMove, true);
+        window.removeEventListener('pointerup', this.boundXrayGesturePadPointerUp, true);
+        window.removeEventListener('pointercancel', this.boundXrayGesturePadPointerCancel, true);
         window.removeEventListener('pointerup', this.boundUncapturedPointerUp);
         window.removeEventListener('pointercancel', this.boundUncapturedPointerCancel);
         this.root?.removeEventListener('wheel', this.boundWheel, true);
@@ -979,6 +995,8 @@ export class GUIManager {
             zIndex: '10000',
             pointerEvents: 'auto',
             overflow: 'hidden',
+            touchAction: 'none',
+            overscrollBehavior: 'none',
             fontFamily: "'Segoe UI', Tahoma, sans-serif",
             userSelect: 'none',
             WebkitUserSelect: 'none'
@@ -1273,6 +1291,7 @@ export class GUIManager {
         this.windowActive = false;
         this.releaseAllDomButtonHolds();
         this.releaseAllXrayDirectionalPads(true);
+        this.releaseAllGesturePads(true);
         this.syncSystemCursorVisibility();
         this.refreshCursorElement();
     }
@@ -1282,6 +1301,7 @@ export class GUIManager {
         if (!this.pageVisible) {
             this.releaseAllDomButtonHolds();
             this.releaseAllXrayDirectionalPads(true);
+            this.releaseAllGesturePads(true);
         }
         this.syncSystemCursorVisibility();
         this.refreshCursorElement();
@@ -1336,12 +1356,23 @@ export class GUIManager {
         if (!record?.directionalPadRuntime || record.directionalPadRuntime.pointerId !== null) return false;
 
         record.directionalPadRuntime.pointerId = pointerId;
+        let captureTarget = null;
+        if (event.target && typeof event.target.setPointerCapture === 'function') {
+            try {
+                event.target.setPointerCapture(pointerId);
+                captureTarget = event.target;
+            } catch (_error) {
+                // Some Android WebViews reject explicit capture. Window-level
+                // tracking below remains active for the full pointer stream.
+            }
+        }
         this.syncCursorFromPointerEvent(event);
         this.applyDirectionalPadFromClientPoint(record, point.x, point.y, { start: true });
         const holdKey = `${record.widget.id}:${pointerId}`;
         this.activeHoldWidgets.set(holdKey, {
             kind: 'xray-directional-pad',
             pointerId,
+            captureTarget,
             interfaceId: record.interfaceId,
             widget: record.widget,
             record
@@ -1356,7 +1387,11 @@ export class GUIManager {
         if (!event) return;
         let payload = null;
         this.activeHoldWidgets.forEach((entry) => {
-            if (!payload && entry?.kind === 'xray-directional-pad' && entry.pointerId === event.pointerId) {
+            if (
+                !payload
+                && (entry?.kind === 'xray-directional-pad' || entry?.kind === 'dom-directional-pad')
+                && (entry.pointerId === event.pointerId || entry.record?.directionalPadRuntime?.pointerId === event.pointerId)
+            ) {
                 payload = entry;
             }
         });
@@ -1372,13 +1407,29 @@ export class GUIManager {
         let holdKey = '';
         let payload = null;
         this.activeHoldWidgets.forEach((entry, key) => {
-            if (!payload && entry?.kind === 'xray-directional-pad' && entry.pointerId === pointerId) {
+            if (
+                !payload
+                && (entry?.kind === 'xray-directional-pad' || entry?.kind === 'dom-directional-pad')
+                && (entry.pointerId === pointerId || entry.record?.directionalPadRuntime?.pointerId === pointerId)
+            ) {
                 holdKey = key;
                 payload = entry;
             }
         });
         if (!payload) return false;
         this.activeHoldWidgets.delete(holdKey);
+        const captureTarget = payload.captureTarget;
+        if (
+            captureTarget
+            && typeof captureTarget.hasPointerCapture === 'function'
+            && typeof captureTarget.releasePointerCapture === 'function'
+        ) {
+            try {
+                if (captureTarget.hasPointerCapture(pointerId)) captureTarget.releasePointerCapture(pointerId);
+            } catch (_error) {
+                // The browser may already have released capture for up/cancel.
+            }
+        }
         const changed = this.resetDirectionalPad(payload.record);
         if (changed) this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'change');
         this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, cancelled ? 'cancel' : 'released');
@@ -1388,10 +1439,99 @@ export class GUIManager {
     releaseAllXrayDirectionalPads(cancelled = false) {
         const pointerIds = [];
         this.activeHoldWidgets.forEach((payload) => {
-            if (payload?.kind === 'xray-directional-pad') pointerIds.push(payload.pointerId);
+            if (payload?.kind === 'xray-directional-pad' || payload?.kind === 'dom-directional-pad') {
+                pointerIds.push(payload.pointerId ?? payload.record?.directionalPadRuntime?.pointerId);
+            }
         });
         pointerIds.forEach((pointerId) => this.releaseXrayDirectionalPadPointer(pointerId, cancelled));
         return pointerIds.length > 0;
+    }
+
+    isXrayGesturePadRecordAtPoint(record, clientX, clientY) {
+        const widget = record?.widget;
+        const element = record?.element;
+        if (
+            !widget
+            || widget.type !== 'gesture-pad'
+            || widget.xray !== true
+            || widget.enabled === false
+            || widget.interactive === false
+            || widget.visible === false
+            || !element?.isConnected
+            || typeof element.getBoundingClientRect !== 'function'
+        ) {
+            return false;
+        }
+        const rect = element.getBoundingClientRect();
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || rect.width <= 0 || rect.height <= 0) return false;
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    }
+
+    getXrayGesturePadRecordAtPoint(clientX, clientY) {
+        const matches = [];
+        this.widgetRecordsById.forEach((record) => {
+            if (this.isXrayGesturePadRecordAtPoint(record, clientX, clientY)) matches.push(record);
+        });
+        matches.sort((a, b) => {
+            const depthDiff = this.getWidgetRecordDepth(b) - this.getWidgetRecordDepth(a);
+            if (depthDiff !== 0) return depthDiff;
+            return (Number(b.siblingZIndex) || 0) - (Number(a.siblingZIndex) || 0);
+        });
+        return matches[0] || null;
+    }
+
+    getXrayGesturePadRecordForPointer(pointerId) {
+        let match = null;
+        this.widgetRecordsById.forEach((record) => {
+            if (
+                !match
+                && record?.widget?.type === 'gesture-pad'
+                && record.gesturePadRuntime?.pointers?.has(pointerId)
+            ) {
+                match = record;
+            }
+        });
+        return match;
+    }
+
+    startXrayGesturePadPointer(event) {
+        if (!event || event.pointerType === 'mouse') return false;
+        const pointerId = event.pointerId;
+        if (pointerId === undefined || pointerId === null || this.getXrayGesturePadRecordForPointer(pointerId)) return false;
+        const point = this.getEventClientPoint(event);
+        const record = this.getXrayGesturePadRecordAtPoint(point.x, point.y);
+        if (!record?.gesturePadRuntime) return false;
+        return this.beginGesturePadPointer(record, pointerId, point.x, point.y);
+    }
+
+    handleXrayGesturePadPointerMove(event) {
+        if (!event) return;
+        const record = this.getXrayGesturePadRecordForPointer(event.pointerId);
+        if (!record) return;
+        const point = this.getEventClientPoint(event);
+        this.moveGesturePadPointer(record, event.pointerId, point.x, point.y);
+    }
+
+    releaseXrayGesturePadPointer(pointerId, cancelled = false) {
+        const record = this.getXrayGesturePadRecordForPointer(pointerId);
+        return record ? this.endGesturePadPointer(record, pointerId, cancelled) : false;
+    }
+
+    releaseAllGesturePads(cancelled = false) {
+        let released = 0;
+        this.widgetRecordsById.forEach((record) => {
+            const runtime = record?.gesturePadRuntime;
+            if (!runtime?.pointers || runtime.pointers.size === 0) return;
+            const wasActive = runtime.active === true;
+            this.resetGesturePad(record, { clearPointers: true });
+            this.activeHoldWidgets.delete(`gesture:${record.widget.id}`);
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
+            if (wasActive) this.emitWidgetEvent(record.interfaceId, record.widget, record, cancelled ? 'cancel' : 'released');
+            released += 1;
+        });
+        return released;
     }
 
     handlePointerDown(event) {
@@ -1405,8 +1545,24 @@ export class GUIManager {
                 || (canvas && typeof canvas.contains === 'function' && canvas.contains(target))
             )
         );
+        // Resolve and dismiss an expanded popup before the Xray early return.
+        // On Android a fullscreen Xray pad commonly owns the touch point; if
+        // dismissal happens later, that valid touch never reaches this logic.
+        const hitRecord = this.isPointerLockedToCanvas()
+            ? this.getWidgetRecordAtCursor()
+            : this.getWidgetRecordFromTarget(target);
+        const expandedPopupId = String(this.expandedPopupWidgetId || '').trim();
+        if (expandedPopupId) {
+            const hitWidgetId = String(hitRecord?.widget?.id || '').trim();
+            if (!this.isWidgetInsidePopup(hitWidgetId, expandedPopupId)) {
+                this.setExpandedPopupAndRefresh(null);
+            }
+        }
         const startedXrayDirectionalPad = targetsRuntimeViewport
             ? this.startXrayDirectionalPadPointer(event)
+            : false;
+        const startedXrayGesturePad = targetsRuntimeViewport
+            ? this.startXrayGesturePadPointer(event)
             : false;
         if (this.engine?.isEditorMode && this.engine?.isPlaying) {
             if (targetsRuntimeViewport && typeof this.engine.resumeEditorGamePointerCapture === 'function') {
@@ -1417,23 +1573,13 @@ export class GUIManager {
         }
         // X-Ray keeps the DOM transparent, so the original event continues to
         // the canvas/game while the pad is tracked by the global capture path.
-        if (startedXrayDirectionalPad) return;
+        if (startedXrayDirectionalPad || startedXrayGesturePad) return;
 
         // Avoid pointer lock when user is interacting with a GUI button.
         // Non-interactive GUI areas can still lock for gameplay.
         // While pointer lock is active, browser pointer events target the canvas rather
         // than the widget under EDGE's virtual cursor. Resolve the virtual hit first so
         // expanded popups do not treat their own descendants as outside clicks.
-        const hitRecord = this.isPointerLockedToCanvas()
-            ? this.getWidgetRecordAtCursor()
-            : this.getWidgetRecordFromTarget(event ? event.target : null);
-        const expandedPopupId = String(this.expandedPopupWidgetId || '').trim();
-        if (expandedPopupId) {
-            const hitWidgetId = String(hitRecord?.widget?.id || '').trim();
-            if (!this.isWidgetInsidePopup(hitWidgetId, expandedPopupId)) {
-                this.setExpandedPopupAndRefresh(null);
-            }
-        }
         if (hitRecord && hitRecord.widget && hitRecord.widget.enabled) {
             if (INTERACTIVE_WIDGET_TYPES.has(hitRecord.widget.type)) return;
             if (
@@ -1569,8 +1715,10 @@ export class GUIManager {
         }
 
         if (!handled) return;
-        event.preventDefault();
-        event.stopPropagation();
+        if (record.widget.consumeKeyboardInput !== false) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
     }
 
     handleAlwaysTextInputPaste(event) {
@@ -1582,8 +1730,10 @@ export class GUIManager {
         if (!record || !pastedText) return;
         const currentText = record.widget.text == null ? '' : String(record.widget.text);
         this.updateTextInputRecordValue(record, currentText + pastedText, 'input');
-        event.preventDefault();
-        event.stopPropagation();
+        if (record.widget.consumeKeyboardInput !== false) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
     }
 
     getWidgetRecordFromTarget(target) {
@@ -2039,6 +2189,227 @@ export class GUIManager {
         return this.getDirectionalPadState(ref).y;
     }
 
+    getGesturePadClientScale(record) {
+        const rect = record?.contentElement?.getBoundingClientRect?.() || record?.element?.getBoundingClientRect?.();
+        const layoutWidth = Math.max(1, Number(record?.layoutRect?.width) || Number(record?.widget?.width) || 1);
+        const layoutHeight = Math.max(1, Number(record?.layoutRect?.height) || Number(record?.widget?.height) || 1);
+        return {
+            rect,
+            x: layoutWidth / Math.max(0.0001, Math.abs(Number(rect?.width) || layoutWidth)),
+            y: layoutHeight / Math.max(0.0001, Math.abs(Number(rect?.height) || layoutHeight))
+        };
+    }
+
+    calculateGesturePadTransform(previousPoints, currentPoints) {
+        const ids = previousPoints instanceof Map
+            ? Array.from(previousPoints.keys()).filter((id) => currentPoints?.has(id))
+            : [];
+        if (ids.length < 2) return null;
+        const previousCentroid = ids.reduce((result, id) => {
+            const point = previousPoints.get(id);
+            result.x += Number(point?.x) || 0;
+            result.y += Number(point?.y) || 0;
+            return result;
+        }, { x: 0, y: 0 });
+        const currentCentroid = ids.reduce((result, id) => {
+            const point = currentPoints.get(id);
+            result.x += Number(point?.x) || 0;
+            result.y += Number(point?.y) || 0;
+            return result;
+        }, { x: 0, y: 0 });
+        previousCentroid.x /= ids.length;
+        previousCentroid.y /= ids.length;
+        currentCentroid.x /= ids.length;
+        currentCentroid.y /= ids.length;
+
+        let dot = 0;
+        let cross = 0;
+        let denominator = 0;
+        ids.forEach((id) => {
+            const previous = previousPoints.get(id);
+            const current = currentPoints.get(id);
+            const previousX = (Number(previous?.x) || 0) - previousCentroid.x;
+            const previousY = (Number(previous?.y) || 0) - previousCentroid.y;
+            const currentX = (Number(current?.x) || 0) - currentCentroid.x;
+            const currentY = (Number(current?.y) || 0) - currentCentroid.y;
+            dot += previousX * currentX + previousY * currentY;
+            cross += previousX * currentY - previousY * currentX;
+            denominator += previousX * previousX + previousY * previousY;
+        });
+        if (denominator <= 0.000001) {
+            return { previousCentroid, currentCentroid, scale: 1, rotation: 0 };
+        }
+        return {
+            previousCentroid,
+            currentCentroid,
+            scale: Math.sqrt(dot * dot + cross * cross) / denominator,
+            rotation: Math.atan2(cross, dot) * (180 / Math.PI)
+        };
+    }
+
+    resetGesturePadFrameDeltas(record) {
+        const runtime = record?.gesturePadRuntime;
+        if (!runtime) return;
+        runtime.dragX = 0;
+        runtime.dragY = 0;
+        runtime.panX = 0;
+        runtime.panY = 0;
+        runtime.zoom = 0;
+        runtime.rotation = 0;
+    }
+
+    resetGesturePad(record, options = {}) {
+        const runtime = record?.gesturePadRuntime;
+        if (!runtime) return false;
+        const changed = runtime.active
+            || Math.abs(Number(runtime.dragX) || 0) > 0.000001
+            || Math.abs(Number(runtime.dragY) || 0) > 0.000001
+            || Math.abs(Number(runtime.panX) || 0) > 0.000001
+            || Math.abs(Number(runtime.panY) || 0) > 0.000001
+            || Math.abs(Number(runtime.zoom) || 0) > 0.000001
+            || Math.abs(Number(runtime.rotation) || 0) > 0.000001;
+        if (options.clearPointers === true) runtime.pointers.clear();
+        runtime.touchCount = runtime.pointers.size;
+        runtime.active = false;
+        this.resetGesturePadFrameDeltas(record);
+        return changed;
+    }
+
+    beginGesturePadPointer(record, pointerId, clientX, clientY) {
+        const runtime = record?.gesturePadRuntime;
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!runtime?.pointers || runtime.pointers.has(pointerId) || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+        runtime.pointers.set(pointerId, { x, y });
+        runtime.touchCount = runtime.pointers.size;
+        if (!runtime.active) {
+            runtime.active = true;
+            this.resetGesturePadFrameDeltas(record);
+            this.activeHoldWidgets.set(`gesture:${record.widget.id}`, {
+                kind: 'gesture-pad',
+                interfaceId: record.interfaceId,
+                widget: record.widget,
+                record
+            });
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'pressed');
+            this.startHoldEventLoop();
+        } else if (runtime.touchCount === 2) {
+            // Switching from one-finger drag to a multi-touch gesture starts a
+            // clean input sample instead of leaking drag into pan/zoom/rotation.
+            this.resetGesturePadFrameDeltas(record);
+        }
+        this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
+        return true;
+    }
+
+    moveGesturePadPointer(record, pointerId, clientX, clientY) {
+        const runtime = record?.gesturePadRuntime;
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!runtime?.pointers?.has(pointerId) || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+        const previousPoints = new Map(Array.from(runtime.pointers.entries()).map(([id, point]) => [id, { ...point }]));
+        runtime.pointers.set(pointerId, { x, y });
+        if (!runtime.active) return false;
+        const localScale = this.getGesturePadClientScale(record);
+
+        if (runtime.pointers.size === 1) {
+            const previousPoint = previousPoints.get(pointerId);
+            const previousX = Number(previousPoint?.x);
+            const previousY = Number(previousPoint?.y);
+            const dragX = ((x - (Number.isFinite(previousX) ? previousX : x)) * localScale.x)
+                / GESTURE_PAD_TRANSLATION_FULL_SCALE;
+            const dragY = ((y - (Number.isFinite(previousY) ? previousY : y)) * localScale.y)
+                / GESTURE_PAD_TRANSLATION_FULL_SCALE;
+            if (Math.abs(dragX) <= 0.000001 && Math.abs(dragY) <= 0.000001) return false;
+            runtime.dragX = clamp((Number(runtime.dragX) || 0) + dragX, -1, 1);
+            runtime.dragY = clamp((Number(runtime.dragY) || 0) + dragY, -1, 1);
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
+            return true;
+        }
+
+        const transform = this.calculateGesturePadTransform(previousPoints, runtime.pointers);
+        if (!transform) return false;
+        const panX = ((transform.currentCentroid.x - transform.previousCentroid.x) * localScale.x)
+            / GESTURE_PAD_TRANSLATION_FULL_SCALE;
+        const panY = ((transform.currentCentroid.y - transform.previousCentroid.y) * localScale.y)
+            / GESTURE_PAD_TRANSLATION_FULL_SCALE;
+        const safeScale = clamp(Number(transform.scale) || 1, 0.01, 100);
+        const previousZoom = clamp(Number(runtime.zoom) || 0, -1, 1);
+        const previousFrameScale = clamp(1 + previousZoom, 0.0001, 2);
+        const nextZoom = clamp((previousFrameScale * safeScale) - 1, -1, 1);
+        const rotation = (Number(transform.rotation) || 0) / GESTURE_PAD_ROTATION_FULL_SCALE_DEGREES;
+        const changed = Math.abs(panX) > 0.000001
+            || Math.abs(panY) > 0.000001
+            || Math.abs(nextZoom - previousZoom) > 0.000001
+            || Math.abs(rotation) > 0.000001;
+        if (!changed) return false;
+        runtime.dragX = 0;
+        runtime.dragY = 0;
+        runtime.panX = clamp((Number(runtime.panX) || 0) + panX, -1, 1);
+        runtime.panY = clamp((Number(runtime.panY) || 0) + panY, -1, 1);
+        runtime.zoom = nextZoom;
+        runtime.rotation = clamp((Number(runtime.rotation) || 0) + rotation, -1, 1);
+        this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
+        return true;
+    }
+
+    endGesturePadPointer(record, pointerId, cancelled = false) {
+        const runtime = record?.gesturePadRuntime;
+        if (!runtime?.pointers?.has(pointerId)) return false;
+        const wasActive = runtime.active === true;
+        runtime.pointers.delete(pointerId);
+        runtime.touchCount = runtime.pointers.size;
+        this.resetGesturePadFrameDeltas(record);
+        if (wasActive && runtime.touchCount === 0) {
+            this.activeHoldWidgets.delete(`gesture:${record.widget.id}`);
+            this.resetGesturePad(record);
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, cancelled ? 'cancel' : 'released');
+            return true;
+        }
+        this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
+        return true;
+    }
+
+    getGesturePadState(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const runtime = record?.widget?.type === 'gesture-pad' ? record.gesturePadRuntime : null;
+        return {
+            active: !!runtime?.active,
+            touchCount: Math.max(0, Number(runtime?.touchCount) || 0),
+            dragX: clamp(Number(runtime?.dragX) || 0, -1, 1),
+            dragY: clamp(Number(runtime?.dragY) || 0, -1, 1),
+            panX: clamp(Number(runtime?.panX) || 0, -1, 1),
+            panY: clamp(Number(runtime?.panY) || 0, -1, 1),
+            zoom: clamp(Number(runtime?.zoom) || 0, -1, 1),
+            rotation: clamp(Number(runtime?.rotation) || 0, -1, 1)
+        };
+    }
+
+    getGesturePadDragX(ref) {
+        return this.getGesturePadState(ref).dragX;
+    }
+
+    getGesturePadDragY(ref) {
+        return this.getGesturePadState(ref).dragY;
+    }
+
+    getGesturePadPanX(ref) {
+        return this.getGesturePadState(ref).panX;
+    }
+
+    getGesturePadPanY(ref) {
+        return this.getGesturePadState(ref).panY;
+    }
+
+    getGesturePadZoom(ref) {
+        return this.getGesturePadState(ref).zoom;
+    }
+
+    getGesturePadRotation(ref) {
+        return this.getGesturePadState(ref).rotation;
+    }
+
     getPanelScrollbarHit(record, clientX, clientY) {
         if (!record?.widget || !isScrollableGUIWidgetType(record.widget.type) || !record.panelScrollViewport) return null;
         const rect = record.panelScrollViewport.getBoundingClientRect();
@@ -2378,11 +2749,7 @@ export class GUIManager {
 
         if (POPUP_WIDGET_TYPES.has(record.widget.type)) {
             const expanded = this.isPopupExpanded(record.widget);
-            if (record.widget.type === 'dropdown') {
-                this.setExpandedPopupAndRefresh(expanded ? null : record.widget.id);
-            } else if (!expanded) {
-                this.setExpandedPopupAndRefresh(record.widget.id);
-            }
+            this.setExpandedPopupAndRefresh(expanded ? null : record.widget.id);
             this.emitWidgetEvent(record.interfaceId, record.widget, record, 'click');
             this.emitWidgetEvent(record.interfaceId, record.widget, record, 'released');
         }
@@ -5381,6 +5748,23 @@ export class GUIManager {
         this.applyDirectionalPadVisualState(record);
     }
 
+    applyGesturePadWidgetStyles(record) {
+        const { contentElement } = record;
+        contentElement.textContent = '';
+        contentElement.style.position = 'relative';
+        contentElement.style.display = 'block';
+        contentElement.style.overflow = 'hidden';
+        contentElement.style.background = 'transparent';
+        contentElement.style.backgroundImage = 'none';
+        contentElement.style.border = 'none';
+        contentElement.style.borderRadius = '0';
+        contentElement.style.boxShadow = 'none';
+        contentElement.style.color = 'transparent';
+        contentElement.style.cursor = 'default';
+        contentElement.style.userSelect = 'none';
+        contentElement.style.touchAction = 'none';
+    }
+
     applyProgressBarWidgetStyles(record) {
         const { widget, contentElement, layoutRect } = record;
         record.rangeFillElement = null;
@@ -5529,6 +5913,10 @@ export class GUIManager {
         contentElement.autocomplete = 'off';
         contentElement.autocapitalize = 'off';
         contentElement.setAttribute('data-EDGE-widget-kind', 'text-input');
+        contentElement.setAttribute(
+            'data-EDGE-consume-keyboard-input',
+            widget.consumeKeyboardInput !== false ? 'true' : 'false'
+        );
         contentElement.setAttribute('type', 'text');
         if (contentElement.value !== nextValue) {
             contentElement.value = nextValue;
@@ -6594,6 +6982,9 @@ export class GUIManager {
         this.widgetEventsById.clear();
         this.lastWidgetEventById.clear();
         this.lastWidgetEvent = null;
+        this.widgetRecordsById.forEach((record) => {
+            if (record?.widget?.type === 'gesture-pad') this.resetGesturePadFrameDeltas(record);
+        });
     }
 
     hasWidgetEvent(ref, state = 'click') {
@@ -6616,6 +7007,7 @@ export class GUIManager {
     isWidgetPressed(ref) {
         const record = this.resolveWidgetRecord(ref);
         if (record?.widget?.type === 'directional-pad') return record.directionalPadRuntime?.pressed === true;
+        if (record?.widget?.type === 'gesture-pad') return record.gesturePadRuntime?.active === true;
         return !!(record?.buttonPointersPressed && record.buttonPointersPressed.size > 0);
     }
 
@@ -7290,6 +7682,17 @@ export class GUIManager {
                 directionY: 0,
                 pressed: false
             } : null,
+            gesturePadRuntime: widget.type === 'gesture-pad' ? {
+                pointers: new Map(),
+                active: false,
+                touchCount: 0,
+                dragX: 0,
+                dragY: 0,
+                panX: 0,
+                panY: 0,
+                zoom: 0,
+                rotation: 0
+            } : null,
             directionalPadBaseElement: null,
             directionalPadKnobElement: null,
             panelScrollRoot,
@@ -7458,11 +7861,7 @@ export class GUIManager {
                 event.preventDefault();
                 event.stopPropagation();
                 const expanded = this.isPopupExpanded(widget);
-                if (widget.type === 'dropdown') {
-                    this.setExpandedPopupAndRefresh(expanded ? null : widget.id);
-                } else if (!expanded) {
-                    this.setExpandedPopupAndRefresh(widget.id);
-                }
+                this.setExpandedPopupAndRefresh(expanded ? null : widget.id);
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
             });
@@ -7506,7 +7905,7 @@ export class GUIManager {
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
             });
             content.addEventListener('keydown', (event) => {
-                event.stopPropagation();
+                if (widget.consumeKeyboardInput !== false) event.stopPropagation();
                 if (event.key === 'Enter') {
                     widget.text = content.value == null ? '' : String(content.value);
                     this.emitWidgetEvent(guiInterface.id, widget, record, 'submit');
@@ -7547,7 +7946,13 @@ export class GUIManager {
                 this.syncCursorFromPointerEvent(event);
                 this.applyDirectionalPadFromClientPoint(record, event.clientX, event.clientY, { start: true });
                 const holdKey = `${widget.id}:${event.pointerId}`;
-                this.activeHoldWidgets.set(holdKey, { kind: 'dom-directional-pad', interfaceId: guiInterface.id, widget, record });
+                this.activeHoldWidgets.set(holdKey, {
+                    kind: 'dom-directional-pad',
+                    pointerId: event.pointerId,
+                    interfaceId: guiInterface.id,
+                    widget,
+                    record
+                });
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'pressed');
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
                 this.startHoldEventLoop();
@@ -7573,6 +7978,43 @@ export class GUIManager {
                 if (changed) this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
             });
+        }
+
+        if (widget.type === 'gesture-pad') {
+            const releasePointer = (event, cancelled = false, consumeEvent = true) => {
+                if (!record.gesturePadRuntime?.pointers?.has(event.pointerId)) return;
+                if (consumeEvent) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+                this.endGesturePadPointer(record, event.pointerId, cancelled);
+            };
+
+            content.addEventListener('pointerdown', (event) => {
+                if (event.pointerType === 'mouse' || record.gesturePadRuntime?.pointers?.has(event.pointerId)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (content.setPointerCapture && event.pointerId !== undefined) {
+                    try {
+                        content.setPointerCapture(event.pointerId);
+                    } catch (_error) {
+                        // Older Android WebViews can reject capture for a pointer
+                        // that ended between dispatch and this handler.
+                    }
+                }
+                this.beginGesturePadPointer(record, event.pointerId, event.clientX, event.clientY);
+            });
+
+            content.addEventListener('pointermove', (event) => {
+                if (!record.gesturePadRuntime?.pointers?.has(event.pointerId)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                this.moveGesturePadPointer(record, event.pointerId, event.clientX, event.clientY);
+            });
+
+            content.addEventListener('pointerup', (event) => releasePointer(event, false));
+            content.addEventListener('pointercancel', (event) => releasePointer(event, true));
+            content.addEventListener('lostpointercapture', (event) => releasePointer(event, false, false));
         }
 
         if (widget.type === 'slider') {
@@ -7754,6 +8196,10 @@ export class GUIManager {
                     record.switchSpriteRuntime.elapsed = 0;
                 }
                 if (record.directionalPadRuntime?.pressed) this.resetDirectionalPad(record);
+                if (record.gesturePadRuntime?.pointers?.size > 0) {
+                    this.activeHoldWidgets.delete(`gesture:${record.widget.id}`);
+                    this.resetGesturePad(record, { clearPointers: true });
+                }
             }
 
             const hasActionBaseX = typeof record.widgetActionBaseX === 'number' && Number.isFinite(record.widgetActionBaseX);
@@ -7825,6 +8271,15 @@ export class GUIManager {
             contentElement.style.transition = 'none';
             contentElement.style.transform = 'scale(1)';
             this.applyPanelScrollbarBehavior(record);
+            return;
+        }
+
+        if (widget.type === 'gesture-pad') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.applyGesturePadWidgetStyles(record);
             return;
         }
 
@@ -8302,6 +8757,7 @@ export class GUIManager {
             textValue: widget.text == null ? '' : String(widget.text),
             inputMode: normalizeTextInputMode(widget.inputMode, 'focused'),
             autoFocus: widget.autoFocus === true,
+            consumeKeyboardInput: widget.consumeKeyboardInput !== false,
             vars: normalizeWidgetVariables(widget.vars).map((variable) => ({
                 ...variable,
                 value: this.cloneWidgetRuntimeValue(variable.value)
@@ -8356,23 +8812,36 @@ export class GUIManager {
         defineLiveProperty('textValue', () => widgetRef.text, (value) => { widgetRef.text = value; });
         defineLiveProperty('inputMode', () => normalizeTextInputMode(widget.inputMode, 'focused'), (value) => this.setTextInputMode(widget, value));
         defineLiveProperty('autoFocus', () => widget.autoFocus === true, (value) => this.setTextInputAutoFocus(widget, value));
+        defineLiveProperty('consumeKeyboardInput', () => widget.consumeKeyboardInput !== false, (value) => this.setTextInputConsumeKeyboardInput(widget, value));
         defineLiveProperty('focused', () => this.isTextInputFocused(widget));
         defineLiveProperty('value', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.VALUE), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.VALUE, value));
         defineLiveProperty('checked', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.CHECKED) > 0.5, (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.CHECKED, value));
-        // Directional Pad output names must only be reserved by that widget type.
-        // Other widgets may legitimately have Inspector variables named
-        // direction, directionX, directionY, or pressed; LogicAPI installs those
-        // variable accessors after this reference is created.
+        // Gesture output names are reserved only by their matching widget type.
+        // Other widgets may legitimately use the same names for Inspector variables.
         if (widget.type === 'directional-pad') {
             defineLiveProperty('directionX', () => this.getDirectionalPadX(widget));
             defineLiveProperty('directionY', () => this.getDirectionalPadY(widget));
+        }
+        if (widget.type === 'gesture-pad') {
+            defineLiveProperty('active', () => this.getGesturePadState(widget).active);
+            defineLiveProperty('touchCount', () => this.getGesturePadState(widget).touchCount);
+            defineLiveProperty('dragX', () => this.getGesturePadDragX(widget));
+            defineLiveProperty('dragY', () => this.getGesturePadDragY(widget));
+            defineLiveProperty('panX', () => this.getGesturePadState(widget).panX);
+            defineLiveProperty('panY', () => this.getGesturePadState(widget).panY);
+            defineLiveProperty('zoom', () => this.getGesturePadZoom(widget));
+            defineLiveProperty('rotation', () => this.getGesturePadRotation(widget));
+        }
+        if (widget.type === 'directional-pad' || widget.type === 'gesture-pad') {
             defineLiveProperty('pressed', () => this.isWidgetPressed(widget));
         }
         defineLiveProperty('x', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_X, value));
         defineLiveProperty('y', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_Y), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.POSITION_Y, value));
         defineLiveProperty('width', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.WIDTH), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.WIDTH, value));
         defineLiveProperty('height', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.HEIGHT), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.HEIGHT, value));
-        defineLiveProperty('rotation', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ROTATION), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ROTATION, value));
+        if (widget.type !== 'gesture-pad') {
+            defineLiveProperty('rotation', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ROTATION), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.ROTATION, value));
+        }
         defineLiveProperty('scaleX', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_X), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_X, value));
         defineLiveProperty('scaleY', () => this.getWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_Y), (value) => this.setWidgetValue(widget, GUI_WIDGET_VALUE_TYPES.SCALE_Y, value));
         defineLiveProperty('parentScale', () => widget.parentScale === true, (value) => {
@@ -8403,6 +8872,18 @@ export class GUIManager {
                 y: { enumerable: true, get: () => widgetRef.directionY }
             });
         }
+        const gestureDragRef = widget.type === 'gesture-pad' ? {} : null;
+        const gesturePanRef = widget.type === 'gesture-pad' ? {} : null;
+        if (gesturePanRef) {
+            Object.defineProperties(gestureDragRef, {
+                x: { enumerable: true, get: () => widgetRef.dragX },
+                y: { enumerable: true, get: () => widgetRef.dragY }
+            });
+            Object.defineProperties(gesturePanRef, {
+                x: { enumerable: true, get: () => widgetRef.panX },
+                y: { enumerable: true, get: () => widgetRef.panY }
+            });
+        }
         defineLiveProperty('position', () => positionRef, (value) => {
             if (!value || typeof value !== 'object') return;
             if (value.x !== undefined) widgetRef.x = value.x;
@@ -8424,6 +8905,11 @@ export class GUIManager {
             if (value.y !== undefined) widgetRef.pivotY = value.y;
         });
         if (directionRef) defineLiveProperty('direction', () => directionRef);
+        if (gesturePanRef) {
+            defineLiveProperty('drag', () => gestureDragRef);
+            defineLiveProperty('pan', () => gesturePanRef);
+            defineLiveProperty('gesture', () => this.getGesturePadState(widget));
+        }
         Object.defineProperties(widgetRef, {
             _widget: {
                 enumerable: false,
@@ -11138,6 +11624,15 @@ export class GUIManager {
         if (!widget || widget.type !== 'text-input') return false;
         widget.autoFocus = autoFocus === true;
         if (widget.autoFocus && record) this.focusTextInput(record.widget);
+        return true;
+    }
+
+    setTextInputConsumeKeyboardInput(ref, consumeKeyboardInput = true) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'text-input') return false;
+        widget.consumeKeyboardInput = consumeKeyboardInput !== false;
+        if (record) this.applyTextInputWidgetStyles(record);
         return true;
     }
 

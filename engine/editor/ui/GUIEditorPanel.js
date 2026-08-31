@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=68';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=69';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -33,7 +33,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=72';
+} from '../../shared/GUIAsset.js?v=74';
 import { SnapshotCommand } from '../history/Commands.js?v=18';
 import {
     extractScriptFunctionNames,
@@ -46,8 +46,8 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v90';
-const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'directional-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
+const GUI_EDITOR_VERSION = 'v91';
+const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
     button: 'engine/editor/ui/icons/button.svg',
@@ -57,6 +57,7 @@ const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     mask: 'engine/editor/ui/icons/mask.svg',
     'grid-layout': 'engine/editor/ui/icons/grid.svg',
     'directional-pad': 'engine/editor/ui/icons/DirectionalPad.svg',
+    'gesture-pad': 'engine/editor/ui/icons/GesturePad.svg',
     slider: 'engine/editor/ui/icons/slider.svg',
     'progress-bar': 'engine/editor/ui/icons/progressbar.svg',
     switch: 'engine/editor/ui/icons/toggle.svg',
@@ -5233,6 +5234,25 @@ class GUIEditorPanelController {
             return;
         }
 
+        if (widget.type === 'gesture-pad') {
+            wrapper.textContent = '';
+            wrapper.style.display = 'flex';
+            wrapper.style.alignItems = 'center';
+            wrapper.style.justifyContent = 'center';
+            wrapper.style.padding = '0';
+            wrapper.style.overflow = 'hidden';
+            wrapper.style.background = 'rgba(62, 125, 190, 0.08)';
+            wrapper.style.border = '1px dashed rgba(116, 181, 255, 0.7)';
+            wrapper.style.borderRadius = `${Math.max(0, Number(widget.radius) || 12)}px`;
+            wrapper.style.color = 'rgba(174, 216, 255, 0.92)';
+            wrapper.style.fontSize = '12px';
+            wrapper.style.fontWeight = '700';
+            wrapper.style.textAlign = 'center';
+            wrapper.style.letterSpacing = '0.04em';
+            wrapper.appendChild(createElement('div', { pointerEvents: 'none' }, 'GESTURE PAD · 1 TOUCH DRAG / 2+ MULTI'));
+            return;
+        }
+
         if (widget.type === 'directional-pad') {
             const width = Math.max(1, Number(layoutRect?.width) || Number(widget.width) || 1);
             const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
@@ -5282,7 +5302,6 @@ class GUIEditorPanelController {
             wrapper.appendChild(base);
             return;
         }
-
         if (widget.type === 'button') {
             const appearanceMode = normalizeButtonAppearanceMode(widget.appearanceMode);
             if (appearanceMode === 'sprite') {
@@ -7074,6 +7093,14 @@ class GUIEditorPanelController {
             }, {
                 title: 'Focus this Text Input automatically when it becomes visible in the running game.'
             }));
+            inputTypeSection.body.appendChild(this.createCheckboxField('Consume Keyboard Input', widget.consumeKeyboardInput !== false, (checked) => {
+                this.recordEditorMutation('GUI: Toggle Text Input Keyboard Consumption', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { consumeKeyboardInput: checked });
+                });
+                this.renderStage();
+            }, {
+                title: 'When enabled, keys typed into this Text Input do not reach gameplay keyboard input. Disable it to let both the Text Input and input.keyboardPressed()/Input Mappings receive the same keys.'
+            }));
             inputTypeSection.body.appendChild(this.createTextField('Placeholder', widget.placeholder || '', (value) => {
                 this.recordEditorMutation('GUI: Update Input Placeholder', () => {
                     this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { placeholder: value });
@@ -7215,6 +7242,14 @@ class GUIEditorPanelController {
             this.renderDirectionalPadWidgetInspector(widget, typeTab, appearanceTab);
             this.renderWidgetLogicInspector(widget, logicTab);
             this.ensureWidgetInspectorTabHasContent(appearanceTab, 'No appearance settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
+            return;
+        }
+        if (widget.type === 'gesture-pad') {
+            this.renderGesturePadWidgetInspector(widget, typeTab);
+            this.renderWidgetLogicInspector(widget, logicTab);
+            this.ensureWidgetInspectorTabHasContent(appearanceTab, 'Gesture Pad is invisible at runtime and has no appearance settings.');
             this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');
             this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
             return;
@@ -8772,6 +8807,16 @@ class GUIEditorPanelController {
             knobShadowBlurFallback: 12,
             knobShadowSpreadFallback: 0
         });
+    }
+
+    renderGesturePadWidgetInspector(_widget, typeContainer = this.inspectorContent) {
+        const section = this.createInspectorSectionCard('Gesture Pad', 'widget-gesture-pad-settings');
+        typeContainer.appendChild(section.section);
+        section.body.appendChild(createElement('div', {
+            color: '#a9bad6',
+            fontSize: '11px',
+            lineHeight: '1.5'
+        }, 'Invisible at runtime. One finger returns dragX/dragY. Two or more fingers return panX/panY, zoom, and rotation. Every gesture value uses the same -1 to 1 range and returns to 0 when there is no new movement.'));
     }
 
     renderDropdownWidgetInspector(widget, targetContainer = this.inspectorContent) {
@@ -15148,6 +15193,7 @@ def update():
             mask: { width: 128, height: 128 },
             'grid-layout': { width: 420, height: 260 },
             'directional-pad': { width: 320, height: 240 },
+            'gesture-pad': { width: 420, height: 320 },
             slider: { width: 260, height: 34 },
             'progress-bar': { width: 260, height: 28 },
             switch: { width: 200, height: 38 },

@@ -41,7 +41,7 @@ type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 /** Widget kinds created by the GUI Editor and returned by GUI enumeration methods. */
 type EdgeWidgetType =
   | 'button' | 'label' | 'panel' | 'sprite' | 'mask'
-  | 'grid-layout' | 'directional-pad'
+  | 'grid-layout' | 'directional-pad' | 'gesture-pad'
   | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'popover' | 'dropdown';
 
 type EdgeTextInputMode = 'disabled' | 'focused' | 'always';
@@ -910,7 +910,7 @@ interface LogicAPIInternal {
   widgetReleased(ref: EdgeWidgetRef): boolean;
   /** Returns true during frames while a widget is held. */
   widgetHeld(ref: EdgeWidgetRef): boolean;
-  /** Returns true while a Button or Directional Pad has an active pointer press. */
+  /** Returns true while a Button, Directional Pad, or Gesture Pad has an active pointer press. */
   isWidgetPressed(ref: EdgeWidgetRef): boolean;
   /** Returns true while the pointer is over an enabled widget. */
   isWidgetHovered(ref: EdgeWidgetRef): boolean;
@@ -938,6 +938,26 @@ interface LogicAPIInternal {
   getDirectionalPadX(ref: EdgeWidgetRef): number;
   /** Returns the live vertical Directional Pad axis from -1 (up) to 1 (down). */
   getDirectionalPadY(ref: EdgeWidgetRef): number;
+  /**
+   * Returns all normalized live Gesture Pad inputs. One finger drives drag; two or more drive pan, zoom, and rotation.
+   * @example Python camera rotation and zoom using the live widget properties:
+   * ```python
+   * cameraRoot.rotate(pad.dragY * 3, pad.dragX * 3, 0)
+   * gameCamera.applyMovement(0, 0, pad.zoom * 5)
+   * ```
+   * The first line rotates the camera root from one-finger drag. The second moves the camera on local Z from pinch zoom.
+   */
+  getGesturePadState(ref: EdgeWidgetRef): EdgeGesturePadState;
+  /** Returns the one-finger horizontal/vertical drag input from -1 to 1. */
+  getGesturePadDragX(ref: EdgeWidgetRef): number;
+  getGesturePadDragY(ref: EdgeWidgetRef): number;
+  /** Returns the two-or-more-finger pan input from -1 to 1. */
+  getGesturePadPanX(ref: EdgeWidgetRef): number;
+  getGesturePadPanY(ref: EdgeWidgetRef): number;
+  /** Returns the current signed zoom axis from -1 to 1; 0 is neutral. */
+  getGesturePadZoom(ref: EdgeWidgetRef): number;
+  /** Returns the signed rotation input from -1 to 1. */
+  getGesturePadRotation(ref: EdgeWidgetRef): number;
   getGridLayoutWidgetChildCount(ref: EdgeWidgetRef): number;
   getGridLayoutWidgetChildByIndex(ref: EdgeWidgetRef, index: number): EdgeWidget | null;
   getGridLayoutWidgetChildByName(ref: EdgeWidgetRef, name: string): EdgeWidget | null;
@@ -1007,7 +1027,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'focusTextInput' | 'blurTextInput' | 'clearTextInput' | 'isTextInputFocused'
   | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
-  | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getDirectionalPadState' | 'getDirectionalPadX' | 'getDirectionalPadY' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
+  | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getDirectionalPadState' | 'getDirectionalPadX' | 'getDirectionalPadY' | 'getGesturePadState' | 'getGesturePadDragX' | 'getGesturePadDragY' | 'getGesturePadPanX' | 'getGesturePadPanY' | 'getGesturePadZoom' | 'getGesturePadRotation' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
   | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
   | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
   | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
@@ -1713,6 +1733,8 @@ interface EdgeWidget {
   inputMode: EdgeTextInputMode;
   /** Text Input only: focus automatically when the widget becomes visible. */
   autoFocus: boolean;
+  /** Text Input only: prevent typed keys from also reaching gameplay input. Defaults to true. */
+  consumeKeyboardInput: boolean;
   /** Text Input only: true while its real input element owns keyboard focus. */
   readonly focused: boolean;
   /** Live visibility state. */
@@ -1727,7 +1749,7 @@ interface EdgeWidget {
   size: EdgeVector2;
   width: number;
   height: number;
-  /** Clockwise rotation in degrees. */
+  /** Clockwise layout rotation in degrees; on a Gesture Pad this is its signed current-frame rotation input (-1..1). */
   rotation: number;
   /** Local two-axis scale, clamped to at least 0.01. */
   scale: EdgeVector2;
@@ -1754,7 +1776,21 @@ interface EdgeWidget {
   readonly direction?: EdgeVector2;
   readonly directionX?: number;
   readonly directionY?: number;
-  /** True while a pointer is controlling this Directional Pad. */
+  /** Gesture Pad complete snapshot. */
+  readonly gesture?: EdgeGesturePadState;
+  /** Gesture Pad one-finger drag axes, normalized to -1..1. */
+  readonly drag?: EdgeVector2;
+  readonly dragX?: number;
+  readonly dragY?: number;
+  /** Gesture Pad two-or-more-finger pan axes, normalized to -1..1. */
+  readonly pan?: EdgeVector2;
+  readonly panX?: number;
+  readonly panY?: number;
+  /** Gesture Pad signed current-frame zoom axis (-1..1); 0 is neutral. */
+  readonly zoom?: number;
+  readonly active?: boolean;
+  readonly touchCount?: number;
+  /** True while a pointer controls a Directional Pad or at least one touch controls a Gesture Pad. */
   readonly pressed?: boolean;
   /** Live Tabs selected index, zero-based. */
   activeTabIndex: number;
@@ -2153,6 +2189,22 @@ interface EdgeDirectionalPadState {
   readonly magnitude: number;
   /** True while a pointer owns the pad. */
   readonly pressed: boolean;
+}
+
+interface EdgeGesturePadState {
+  /** True while at least one touch pointer owns the pad. */
+  readonly active: boolean;
+  readonly touchCount: number;
+  /** One-finger drag axes accumulated during the current frame, normalized to -1..1. */
+  readonly dragX: number;
+  readonly dragY: number;
+  /** Two-or-more-finger pan axes accumulated during the current frame, normalized to -1..1. */
+  readonly panX: number;
+  readonly panY: number;
+  /** Signed current-frame zoom axis (-1..1); 0 is neutral. */
+  readonly zoom: number;
+  /** Signed current-frame rotation axis (-1..1); clockwise is positive. */
+  readonly rotation: number;
 }
 
 interface EdgeWidgetChildRect {

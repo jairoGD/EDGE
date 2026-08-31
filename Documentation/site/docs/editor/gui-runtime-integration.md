@@ -56,12 +56,17 @@ Use cases:
 - `input`: live typing updates.
 - `change`: value committed/changed.
 - `submit`: final text input submit flow.
-- `pressed`: a Directional Pad acquired a pointer.
+- `pressed`: a Directional Pad or Gesture Pad acquired its first pointer.
 
 Directional Pad also emits `change` when its normalized vector changes,
 `hold` while a pointer controls it, and `released`/`cancel` when control ends.
 See [Directional Pad](/editor/directional-pad) for setup, axes, multitouch, and
 JavaScript/Python examples.
+
+Gesture Pad emits the same transition/hold events. One touch reports
+`dragX`/`dragY`; two or more report `panX`/`panY`, `zoom`, and `rotation`.
+Every gesture axis is normalized to `-1..1` and returns to `0` without new
+movement. See [Gesture Pad](/editor/gesture-pad).
 
 Important:
 
@@ -108,6 +113,7 @@ Check duplicate names and verify which widget is linked in node inputs.
 - [GUI Editor Overview](/editor/gui-editor-overview)
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
 - [Directional Pad](/editor/directional-pad)
+- [Gesture Pad](/editor/gesture-pad)
 - [GUI Components and States](/editor/gui-components-and-states)
 - [GUI API Reference](/scripting/api-gui)
 - [GUI Nodes (Audio, VFX, and Spawn)](/nodes/audio-vfx)

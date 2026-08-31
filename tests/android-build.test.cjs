@@ -77,6 +77,18 @@ test('Android Gradle bootstrap pins and verifies its distribution', () => {
     assert.match(appGradleSource, /buildConfig = true/);
 });
 
+test('Android custom launcher icons scale into the safe foreground area instead of being cropped', () => {
+    const serverSource = read('server.py');
+
+    assert.match(serverSource, /ANDROID_ADAPTIVE_ICON_CANVAS_DP = 108/);
+    assert.match(serverSource, /ANDROID_ADAPTIVE_ICON_SAFE_DP = 66/);
+    assert.match(serverSource, /ANDROID_LEGACY_ICON_CANVAS_DP = 48/);
+    assert.match(serverSource, /edge_icon_foreground_legacy\.xml/);
+    assert.match(serverSource, /<bitmap android:antialias="true" android:filter="true"/);
+    assert.match(serverSource, /android:gravity="fill" android:src="@drawable\/edge_icon_source"/);
+    assert.match(serverSource, /@drawable\/edge_icon_foreground_legacy/);
+});
+
 test('loose project exports retain only required hidden runtime assets', () => {
     const workflowSource = read('engine/editor/project/ProjectWorkflowBootstrapController.js');
 

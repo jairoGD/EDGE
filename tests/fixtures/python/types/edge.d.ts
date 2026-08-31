@@ -41,10 +41,16 @@ type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 /** Widget kinds created by the GUI Editor and returned by GUI enumeration methods. */
 type EdgeWidgetType =
   | 'button' | 'label' | 'panel' | 'sprite' | 'mask'
-  | 'grid-layout' | 'directional-pad'
+  | 'grid-layout' | 'directional-pad' | 'gesture-pad'
   | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'popover' | 'dropdown';
 
 type EdgeTextInputMode = 'disabled' | 'focused' | 'always';
+
+/** Exact field names shared by the Get/Set Widget Value Logic Nodes and the scripting API. */
+type EdgeWidgetValueType =
+  | 'Position X' | 'Position Y' | 'Width' | 'Height' | 'Rotation'
+  | 'Scale X' | 'Scale Y' | 'Opacity' | 'Pivot X' | 'Pivot Y'
+  | 'Text' | 'Value' | 'Checked' | 'Active Tab' | 'Active Option';
 
 /** Stable color fields accepted by `gui.setWidgetColor()`. Colors use CSS strings such as `#ff8800` or `rgba(...)`. */
 type EdgeWidgetColorField =
@@ -278,6 +284,8 @@ interface EdgeMeshView {
   hasAttribute(attributeName: string): boolean;
   getMaterialName(materialIndex?: number): string;
   getTextureName(materialIndex?: number): string;
+  /** Applies one `.mat` asset from Materials to this exact mesh. Example: `mesh.setMaterial('armor.mat')`. */
+  setMaterial(materialRef: string): Promise<boolean>;
   getVertex(vertexIndex: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getVertices(options?: EdgeMeshVertexReadOptions): EdgeVector3[];
   getIndices(): number[];
@@ -324,8 +332,11 @@ declare global {
    */
   const gui: GuiAPI;
 
-  /** The object or widget that owns the current script. Global scripts use a virtual global host object. */
-  const self: EdgeGameObject;
+  /**
+   * The object or widget that owns the current script.
+   * Widget scripts expose the exact Inspector `name` and their real widget `type`.
+   */
+  const self: EdgeScriptOwner;
 
   /** Input manager exposed to scripts. Use mapped actions or the documented raw keyboard/mouse state. */
   const input: EdgeInputAPI;
@@ -782,6 +793,16 @@ interface LogicAPIInternal {
   getWidgetType(ref: EdgeWidgetRef): EdgeWidgetType | '';
   /** Tests the exact GUI Editor widget type. */
   isWidgetType(ref: EdgeWidgetRef, type: EdgeWidgetType): boolean;
+  /**
+   * Reads a field using the same names and behavior as the Get Widget Value Logic Node.
+   * For example: `gui.getWidgetValue('volume_slider', 'Value')`.
+   */
+  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType): any;
+  /**
+   * Updates a field using the same names and behavior as the Set Widget Value Logic Node.
+   * For example: `gui.setWidgetValue('panel', 'Position X', 120)`.
+   */
+  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: any): boolean;
   /** Returns an Inspector variable from a widget, or fallback when it does not exist. */
   getWidgetVariable(ref: EdgeWidgetRef, variableName: string, fallback?: any): any;
   /** Updates an existing widget Inspector variable while preserving its configured type. */
@@ -889,7 +910,7 @@ interface LogicAPIInternal {
   widgetReleased(ref: EdgeWidgetRef): boolean;
   /** Returns true during frames while a widget is held. */
   widgetHeld(ref: EdgeWidgetRef): boolean;
-  /** Returns true while a button widget has an active pointer press. */
+  /** Returns true while a Button, Directional Pad, or Gesture Pad has an active pointer press. */
   isWidgetPressed(ref: EdgeWidgetRef): boolean;
   /** Returns true while the pointer is over an enabled widget. */
   isWidgetHovered(ref: EdgeWidgetRef): boolean;
@@ -917,6 +938,26 @@ interface LogicAPIInternal {
   getDirectionalPadX(ref: EdgeWidgetRef): number;
   /** Returns the live vertical Directional Pad axis from -1 (up) to 1 (down). */
   getDirectionalPadY(ref: EdgeWidgetRef): number;
+  /**
+   * Returns all normalized live Gesture Pad inputs. One finger drives drag; two or more drive pan, zoom, and rotation.
+   * @example Python camera rotation and zoom using the live widget properties:
+   * ```python
+   * cameraRoot.rotate(pad.dragY * 3, pad.dragX * 3, 0)
+   * gameCamera.applyMovement(0, 0, pad.zoom * 5)
+   * ```
+   * The first line rotates the camera root from one-finger drag. The second moves the camera on local Z from pinch zoom.
+   */
+  getGesturePadState(ref: EdgeWidgetRef): EdgeGesturePadState;
+  /** Returns the one-finger horizontal/vertical drag input from -1 to 1. */
+  getGesturePadDragX(ref: EdgeWidgetRef): number;
+  getGesturePadDragY(ref: EdgeWidgetRef): number;
+  /** Returns the two-or-more-finger pan input from -1 to 1. */
+  getGesturePadPanX(ref: EdgeWidgetRef): number;
+  getGesturePadPanY(ref: EdgeWidgetRef): number;
+  /** Returns the current signed zoom axis from -1 to 1; 0 is neutral. */
+  getGesturePadZoom(ref: EdgeWidgetRef): number;
+  /** Returns the signed rotation input from -1 to 1. */
+  getGesturePadRotation(ref: EdgeWidgetRef): number;
   getGridLayoutWidgetChildCount(ref: EdgeWidgetRef): number;
   getGridLayoutWidgetChildByIndex(ref: EdgeWidgetRef, index: number): EdgeWidget | null;
   getGridLayoutWidgetChildByName(ref: EdgeWidgetRef, name: string): EdgeWidget | null;
@@ -972,6 +1013,7 @@ interface LogicAPIInternal {
 type GuiAPI = Pick<LogicAPIInternal,
   | 'getInterface' | 'getInterfaceList' | 'getInterfaceCount' | 'isInterfaceVisible' | 'setInterfaceVisible'
   | 'getWidget' | 'getWidgetList' | 'getWidgetCount' | 'getWidgetByIndex' | 'getWidgetByName' | 'getWidgetsByType' | 'getWidgetType' | 'isWidgetType'
+  | 'getWidgetValue' | 'setWidgetValue'
   | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
@@ -985,7 +1027,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'focusTextInput' | 'blurTextInput' | 'clearTextInput' | 'isTextInputFocused'
   | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
-  | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getDirectionalPadState' | 'getDirectionalPadX' | 'getDirectionalPadY' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
+  | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getDirectionalPadState' | 'getDirectionalPadX' | 'getDirectionalPadY' | 'getGesturePadState' | 'getGesturePadDragX' | 'getGesturePadDragY' | 'getGesturePadPanX' | 'getGesturePadPanY' | 'getGesturePadZoom' | 'getGesturePadRotation' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
   | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
   | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
   | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
@@ -1066,7 +1108,6 @@ interface EdgeObjectAPI {
   setDynamics(target: EdgeTargetRef, options?: Record<string, any>): any;
   setValue(target: EdgeTargetRef, valueType: EdgeTransformValueType, value: any, influence?: number): any;
   getValue(target: EdgeTargetRef, valueType?: EdgeTransformValueType): any;
-  setMaterial(target: EdgeTargetRef, slotIndex: number, materialRef: string): any;
   setColor(target: EdgeTargetRef, slotIndex: number, color: EdgeColor, influence?: number): any;
   getColor(target: EdgeTargetRef, slotIndex?: number): EdgeColor | null;
   getOwner(): EdgeGameObject | null;
@@ -1361,8 +1402,6 @@ interface EdgeGameObject {
   lookAt(target: EdgeLookAtTarget, front?: EdgeAxisName, rotationAxis?: EdgeLookAtRotationAxis, influence?: number, turnSpeed?: number, mode?: EdgeLookAtMode): boolean;
   /** Horizontal-plane-only look-at; changes yaw without pitching up/down. */
   lookAt2D(target: EdgeLookAtTarget, front?: EdgeLookAt2DFrontAxis, influence?: number, turnSpeed?: number): boolean;
-  setMaterial(slotIndex: number, materialRef: string): boolean;
-  setMaterialSlot(slotIndex: number, materialRef: string): boolean;
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   setMaterialColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   getMeshes(): EdgeMeshInfo[];
@@ -1430,6 +1469,26 @@ interface EdgeCamera extends EdgeGameObject {
   resolutionHeight: number;
   showFOV: boolean;
 }
+
+/** Widget identity exposed as `self` inside a widget-attached script. */
+interface EdgeWidgetScriptOwner {
+  /** Stable widget id. */
+  id: string;
+  /** Exact value of the Inspector Name field; no debug prefix is added. */
+  name: string;
+  /** Real widget type, such as `button`, `dropdown`, or `slider`. */
+  type: EdgeWidgetType | '';
+  logicName: string;
+  interfaceId: string;
+  vars: EdgeVariable[];
+  getVariable(variableName: string, fallback?: any): any;
+  setVariable(variableName: string, value: any): boolean;
+  hasVariable(variableName: string): boolean;
+  getVariableNames(): string[];
+  [variableName: string]: any;
+}
+
+type EdgeScriptOwner = EdgeGameObject | EdgeWidgetScriptOwner;
 
 interface EdgeQuaternion {
   x: number;
@@ -1674,6 +1733,8 @@ interface EdgeWidget {
   inputMode: EdgeTextInputMode;
   /** Text Input only: focus automatically when the widget becomes visible. */
   autoFocus: boolean;
+  /** Text Input only: prevent typed keys from also reaching gameplay input. Defaults to true. */
+  consumeKeyboardInput: boolean;
   /** Text Input only: true while its real input element owns keyboard focus. */
   readonly focused: boolean;
   /** Live visibility state. */
@@ -1688,7 +1749,7 @@ interface EdgeWidget {
   size: EdgeVector2;
   width: number;
   height: number;
-  /** Clockwise rotation in degrees. */
+  /** Clockwise layout rotation in degrees; on a Gesture Pad this is its signed current-frame rotation input (-1..1). */
   rotation: number;
   /** Local two-axis scale, clamped to at least 0.01. */
   scale: EdgeVector2;
@@ -1715,7 +1776,21 @@ interface EdgeWidget {
   readonly direction?: EdgeVector2;
   readonly directionX?: number;
   readonly directionY?: number;
-  /** True while a pointer is controlling this Directional Pad. */
+  /** Gesture Pad complete snapshot. */
+  readonly gesture?: EdgeGesturePadState;
+  /** Gesture Pad one-finger drag axes, normalized to -1..1. */
+  readonly drag?: EdgeVector2;
+  readonly dragX?: number;
+  readonly dragY?: number;
+  /** Gesture Pad two-or-more-finger pan axes, normalized to -1..1. */
+  readonly pan?: EdgeVector2;
+  readonly panX?: number;
+  readonly panY?: number;
+  /** Gesture Pad signed current-frame zoom axis (-1..1); 0 is neutral. */
+  readonly zoom?: number;
+  readonly active?: boolean;
+  readonly touchCount?: number;
+  /** True while a pointer controls a Directional Pad or at least one touch controls a Gesture Pad. */
   readonly pressed?: boolean;
   /** Live Tabs selected index, zero-based. */
   activeTabIndex: number;
@@ -2106,10 +2181,30 @@ interface EdgeGridLayoutOptions {
 }
 
 interface EdgeDirectionalPadState {
+  /** Horizontal axis: -1 left, 1 right. */
   readonly x: number;
+  /** Vertical screen axis: -1 up, 1 down. */
   readonly y: number;
+  /** Clamped vector length from 0 to 1. */
   readonly magnitude: number;
+  /** True while a pointer owns the pad. */
   readonly pressed: boolean;
+}
+
+interface EdgeGesturePadState {
+  /** True while at least one touch pointer owns the pad. */
+  readonly active: boolean;
+  readonly touchCount: number;
+  /** One-finger drag axes accumulated during the current frame, normalized to -1..1. */
+  readonly dragX: number;
+  readonly dragY: number;
+  /** Two-or-more-finger pan axes accumulated during the current frame, normalized to -1..1. */
+  readonly panX: number;
+  readonly panY: number;
+  /** Signed current-frame zoom axis (-1..1); 0 is neutral. */
+  readonly zoom: number;
+  /** Signed current-frame rotation axis (-1..1); clockwise is positive. */
+  readonly rotation: number;
 }
 
 interface EdgeWidgetChildRect {

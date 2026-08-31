@@ -21,7 +21,9 @@ dependencies. Later builds use the local caches.
 1. Open the project and choose **Build > For Android**.
 2. Enter the app name, version, and package ID.
 3. Optionally choose a square PNG, JPG, or WebP icon and customize the icon and
-   splash-screen background colors.
+   splash-screen background colors. Source images such as 128×128, 512×512, or
+   larger are scaled into Android's central 66×66dp adaptive-icon safe zone so
+   circular and rounded launcher masks do not crop important artwork.
 4. Choose the orientation.
 5. Leave **Debug APK** selected for direct testing without managing a signing key.
 6. Choose an output folder and select **Generate APK**.

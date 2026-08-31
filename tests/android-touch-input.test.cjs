@@ -10,11 +10,15 @@ test('primary Android touch maps to mouse button 0 and pointer movement', async 
 
     try {
         const { InputSystem } = await loadEsmModuleFromRepo('engine/core/InputSystem.js');
-        const input = new InputSystem({
+        const canvas = {
+            style: {},
             addEventListener() {},
             getBoundingClientRect: () => ({ left: 10, top: 20, width: 400, height: 300 }),
             requestPointerLock() {}
-        });
+        };
+        const input = new InputSystem(canvas);
+        assert.equal(canvas.style.touchAction, 'none');
+        assert.equal(canvas.style.overscrollBehavior, 'none');
         let prevented = 0;
         const preventDefault = () => { prevented += 1; };
 

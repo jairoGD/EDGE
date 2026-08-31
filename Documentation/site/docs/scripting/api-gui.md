@@ -310,6 +310,7 @@ gui.animateWidget('pause_panel', {
 - Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.
 - Grid Layout: child helpers and `gui.setGridLayoutSettings(...)`.
 - Directional Pad: read `widget.directionX`, `widget.directionY`, `widget.direction`, or `gui.getDirectionalPadState(widget)`. Values are normalized from `-1` to `1`; upward movement is negative Y. See the [complete Directional Pad guide](/editor/directional-pad) for activation-area setup, events, multitouch, and Android usage.
+- Gesture Pad: one finger drives `widget.dragX`/`dragY`; two or more fingers drive `panX`/`panY`, `zoom`, and `rotation`. Every output is a current-frame `-1..1` input where `0` is neutral. See the [complete Gesture Pad guide](/editor/gesture-pad).
 
 ```js
 const slider = gui.getWidget('volume_slider');
@@ -319,6 +320,57 @@ const normalizedPercent = gui.getSliderWidgetPercent(slider);
 const switchWidget = gui.getWidget('music_switch');
 const checked = switchWidget.checked;
 ```
+
+### Gesture Pad
+
+Gesture Pad is an invisible touch area. One finger measures drag; two or more
+measure pan, pinch zoom, and rotation. It does not control a camera or object
+automatically.
+
+Use the live widget properties when reading input every frame:
+
+```js
+const pad = gui.getWidget('camera_gestures');
+
+if (pad?.active) {
+  const lookX = pad.dragX;       // One finger: -1 left, 1 right
+  const lookY = pad.dragY;       // One finger: -1 up, 1 down
+  const panX = pad.panX;         // Two or more fingers
+  const panY = pad.panY;
+  const zoomInput = pad.zoom;    // -1 together, 1 apart
+  const rotationInput = pad.rotation; // -1 counter-clockwise, 1 clockwise
+}
+```
+
+| Method | Return value |
+| --- | --- |
+| `getGesturePadState(ref)` | Complete normalized snapshot containing active state, touch count, drag, pan, zoom, and rotation. |
+| `getGesturePadDragX(ref)` | One-finger horizontal drag input from `-1` to `1`. |
+| `getGesturePadDragY(ref)` | One-finger vertical drag input from `-1` to `1`. |
+| `getGesturePadPanX(ref)` | Multi-touch horizontal pan input from `-1` to `1`. |
+| `getGesturePadPanY(ref)` | Multi-touch vertical pan input from `-1` to `1`. |
+| `getGesturePadZoom(ref)` | Current signed zoom input from `-1` to `1`; `0` is neutral. |
+| `getGesturePadRotation(ref)` | Current signed rotation input from `-1` to `1`. |
+
+The snapshot returned by `getGesturePadState()` contains:
+
+```js
+{
+  active,
+  touchCount,
+  dragX,
+  dragY,
+  panX,
+  panY,
+  zoom,
+  rotation
+}
+```
+
+All gesture values represent only movement received during the current frame
+and automatically return to `0`. See the
+[Gesture Pad guide](/editor/gesture-pad) for the gesture lifecycle, Xray
+behavior, numeric examples, JavaScript/Python usage, and troubleshooting.
 
 ### Text Input
 
@@ -334,6 +386,11 @@ The Text Input Inspector has three **Input Mode** values:
 that focus if another GUI change rebuilds the interface. Input capture is
 event-driven and does not run a text-input polling loop in `update()`.
 
+**Consume Keyboard Input** is enabled by default. While enabled, keys accepted
+by the Text Input are not exposed to gameplay keyboard methods or Input
+Mappings. Disable it when the same key must both type into the field and reach
+`input.keyboardPressed()`, `input.keyboardDown()`, or a mapped action.
+
 ```js
 const playerName = gui.getWidget('player_name');
 
@@ -345,6 +402,7 @@ playerName.blur();
 
 playerName.inputMode = 'always';
 playerName.autoFocus = true;
+playerName.consumeKeyboardInput = false; // Text Input and gameplay both receive keys
 const ownsKeyboardFocus = playerName.focused;
 ```
 

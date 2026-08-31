@@ -6,16 +6,23 @@ const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-test('Text Input assets sanitize input mode and auto focus settings', async () => {
+test('Text Input assets sanitize input mode, auto focus, and keyboard consumption settings', async () => {
     const { createWidget, sanitizeWidget } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
 
     const defaults = createWidget('text-input');
     assert.equal(defaults.inputMode, 'focused');
     assert.equal(defaults.autoFocus, false);
+    assert.equal(defaults.consumeKeyboardInput, true);
 
-    const configured = sanitizeWidget({ type: 'text-input', inputMode: 'always', autoFocus: true });
+    const configured = sanitizeWidget({
+        type: 'text-input',
+        inputMode: 'always',
+        autoFocus: true,
+        consumeKeyboardInput: false
+    });
     assert.equal(configured.inputMode, 'always');
     assert.equal(configured.autoFocus, true);
+    assert.equal(configured.consumeKeyboardInput, false);
 
     const invalid = sanitizeWidget({ type: 'text-input', inputMode: 'anything' });
     assert.equal(invalid.inputMode, 'focused');
@@ -74,6 +81,14 @@ test('Always Text Input captures keys without a per-frame update loop', async ()
     sendKey('Enter');
     sendKey('Escape');
     assert.deepEqual(events, ['input', 'input', 'input', 'input', 'submit', 'cancel']);
+
+    record.widget.text = '';
+    record.contentElement.value = '';
+    record.widget.consumeKeyboardInput = false;
+    const sharedKey = sendKey('X');
+    assert.equal(record.widget.text, 'X');
+    assert.equal(sharedKey.defaultWasPrevented, undefined);
+    assert.equal(sharedKey.propagationWasStopped, undefined);
 });
 
 test('Always Text Input never consumes editor keyboard input outside active Play capture', async () => {
@@ -181,6 +196,7 @@ test('Text Input widget reference helpers work through the real runtime methods'
         interactive: true,
         inputMode: 'always',
         autoFocus: false,
+        consumeKeyboardInput: true,
         vars: []
     };
     manager.asset = { interfaces: [{ id: 'main', name: 'Main', widgets: [widget] }] };
@@ -237,6 +253,10 @@ test('Text Input widget reference helpers work through the real runtime methods'
         assert.equal(widgetRef.autoFocus, true);
         assert.equal(widgetRef.focused, true);
 
+        widgetRef.consumeKeyboardInput = false;
+        assert.equal(widgetRef.consumeKeyboardInput, false);
+        assert.equal(widget.consumeKeyboardInput, false);
+
         assert.equal(typeof widgetRef.clear, 'function');
         assert.equal(typeof widgetRef.py_clear, 'function');
         assert.equal(widgetRef.py_clear(), true);
@@ -291,9 +311,11 @@ test('Text Input inspector, APIs, stubs, and documentation expose the complete c
 
     assert.match(asset, /inputMode: 'focused'/);
     assert.match(asset, /autoFocus: false/);
+    assert.match(asset, /consumeKeyboardInput: true/);
     assert.match(inspector, /createSelectField\('Input Mode'/);
     assert.match(inspector, /Disabled[\s\S]*When Focused[\s\S]*Always/);
     assert.match(inspector, /createCheckboxField\('Auto Focus'/);
+    assert.match(inspector, /createCheckboxField\('Consume Keyboard Input'/);
     assert.match(manager, /boundAlwaysTextInputKeyDown/);
     assert.match(manager, /boundAlwaysTextInputPaste/);
     assert.match(manager, /widgetRef\.focus =/);
@@ -305,6 +327,7 @@ test('Text Input inspector, APIs, stubs, and documentation expose the complete c
     for (const source of [dts, pyi]) {
         assert.match(source, /inputMode/);
         assert.match(source, /autoFocus/);
+        assert.match(source, /consumeKeyboardInput/);
         assert.match(source, /focusTextInput/);
         assert.match(source, /clearTextInput/);
     }
@@ -312,4 +335,5 @@ test('Text Input inspector, APIs, stubs, and documentation expose the complete c
     assert.match(jsDocs, /playerName\.focus\(true\)/);
     assert.match(pyDocs, /name_input\.focus\(True\)/);
     assert.match(pyDocs, /name_input\.inputMode = "focused"/);
+    assert.match(pyDocs, /name_input\.consumeKeyboardInput = False/);
 });

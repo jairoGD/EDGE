@@ -23,6 +23,7 @@ Use this workflow to build a UI screen from layout to gameplay integration.
 - `button` for actions.
 - `progress-bar`/`slider`/`switch` for values.
 - `directional-pad` for floating analog touch input on mobile.
+- `gesture-pad` for invisible one-finger drag plus multi-touch pan, pinch, and rotation.
 - `tabs`, `popover`, `dropdown`, `text-input` only when needed.
 
 5. Style interaction states
@@ -99,5 +100,6 @@ Enable **Keep** in an interface Inspector when that interface must preserve its 
 
 - [GUI Editor Overview](/editor/gui-editor-overview)
 - [Directional Pad](/editor/directional-pad)
+- [Gesture Pad](/editor/gesture-pad)
 - [GUI Components and States](/editor/gui-components-and-states)
 - [GUI Runtime Integration](/editor/gui-runtime-integration)

@@ -32,7 +32,7 @@ Use to split content into sections inside one screen.
 Use for single-value selection. It shows the selected direct child and closes when an option is chosen.
 
 - `popover`
-Use for an expandable floating menu that contains arbitrary interactive widgets. It stays open while its children are used and closes only when the pointer clicks outside.
+Use for an expandable floating menu that contains arbitrary interactive widgets. It stays open while its children are used and closes when the trigger is pressed again or the pointer/touch presses anywhere outside its list.
 
 - `text-input`
 Use for text entry (player name, search, custom seed).
@@ -43,6 +43,11 @@ Use to auto-place repeated children (inventory slots, item grids).
 - `directional-pad`
 Use for floating analog movement or aiming on touch screens. Its resizable
 rectangle is the activation area; see [Directional Pad](/editor/directional-pad).
+
+- `gesture-pad`
+Use as an invisible touch area. One finger returns normalized drag; two or more
+return normalized pan, pinch zoom, and rotation; see
+[Gesture Pad](/editor/gesture-pad).
 
 - `mask`
 Use to clip child visuals to a shape/area.
@@ -130,4 +135,5 @@ For `sprite` widgets, runtime control supports:
 
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
 - [Directional Pad](/editor/directional-pad)
+- [Gesture Pad](/editor/gesture-pad)
 - [GUI Runtime Integration](/editor/gui-runtime-integration)

@@ -109,7 +109,7 @@ test('Popup stays expanded when a locked virtual cursor presses a nested child',
     assert.equal(renderCount, 0);
 });
 
-test('Expanded Popover ignores another press on its header', async () => {
+test('Expanded Popover toggles closed when its header is pressed again', async () => {
     const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
     const manager = Object.create(GUIManager.prototype);
     const popover = { id: 'popover-actions', type: 'popover', enabled: true };
@@ -129,8 +129,8 @@ test('Expanded Popover ignores another press on its header', async () => {
 
     manager.handleLockedCanvasPointerDown({ preventDefault() {}, stopPropagation() {} });
 
-    assert.equal(manager.expandedPopupWidgetId, popover.id);
-    assert.equal(renderCount, 0);
+    assert.equal(manager.expandedPopupWidgetId, null);
+    assert.equal(renderCount, 1);
 });
 
 test('Expanded Dropdown toggles closed when its header is pressed', async () => {
@@ -180,6 +180,44 @@ test('Expanded popup closes when the pointer presses outside it', async () => {
 
     manager.handlePointerDown({ target: null });
 
+    assert.equal(manager.expandedPopupWidgetId, null);
+    assert.equal(renderCount, 1);
+});
+
+test('Expanded Popover closes on an outside Android touch handled by an Xray pad', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    manager.widgetRecordsById = new Map();
+    manager.expandedPopupWidgetId = 'popover-actions';
+    manager.asset = {
+        interfaces: [{
+            id: 'game',
+            visible: true,
+            widgets: [{ id: 'popover-actions', type: 'popover', enabled: true }]
+        }]
+    };
+    manager.engine = {};
+    manager.viewportFrame = { contains: () => true };
+    manager.isPointerLockedToCanvas = () => false;
+    manager.getWidgetRecordFromTarget = () => null;
+    manager.startXrayDirectionalPadPointer = () => false;
+    let xrayGestureStarted = false;
+    manager.startXrayGesturePadPointer = () => {
+        xrayGestureStarted = true;
+        return true;
+    };
+    let renderCount = 0;
+    manager.render = () => { renderCount += 1; };
+
+    manager.handlePointerDown({
+        target: {},
+        pointerId: 7,
+        pointerType: 'touch',
+        clientX: 600,
+        clientY: 400
+    });
+
+    assert.equal(xrayGestureStarted, true);
     assert.equal(manager.expandedPopupWidgetId, null);
     assert.equal(renderCount, 1);
 });

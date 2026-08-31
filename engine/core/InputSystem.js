@@ -87,6 +87,13 @@ export class InputSystem {
     }
 
     init() {
+        // A game canvas owns direct touch manipulation. Declaring this before
+        // the first contact prevents Android WebView from converting a drag
+        // into viewport panning and cancelling the Pointer Events stream.
+        if (this.canvas?.style) {
+            this.canvas.style.touchAction = 'none';
+            this.canvas.style.overscrollBehavior = 'none';
+        }
         // Capture before an always-listening GUI Text Input consumes the event.
         window.addEventListener('keydown', this._onKeyboardActivityDown, true);
         window.addEventListener('keyup', this._onKeyboardActivityUp, true);
@@ -128,6 +135,13 @@ export class InputSystem {
     _isRuntimeTextInputEventTarget(target) {
         if (!target || typeof target !== 'object' || typeof target.closest !== 'function') return false;
         return !!target.closest('#EDGE-runtime-gui-root, [data-EDGE-widget-kind="text-input"]');
+    }
+
+    _runtimeTextInputAllowsGameplayKeyboard(target) {
+        if (!target || typeof target !== 'object' || typeof target.closest !== 'function') return false;
+        const textInput = target.closest('[data-EDGE-widget-kind="text-input"]');
+        if (!textInput || typeof textInput.getAttribute !== 'function') return false;
+        return textInput.getAttribute('data-EDGE-consume-keyboard-input') === 'false';
     }
 
     // --- PUBLIC API ---
@@ -504,7 +518,7 @@ export class InputSystem {
     _onKeyDown(e) {
         if (e.repeat) return;
         const key = this._normalizeKeyboardKeyName(e.key);
-        if (this._isEditableEventTarget(e.target)) return;
+        if (this._isEditableEventTarget(e.target) && !this._runtimeTextInputAllowsGameplayKeyboard(e.target)) return;
         if (!this.keys.get(key)) {
             this.keys.set(key, true);
             this.keysPressed.add(key);
@@ -514,7 +528,7 @@ export class InputSystem {
 
     _onKeyUp(e) {
         const key = this._normalizeKeyboardKeyName(e.key);
-        if (this._isEditableEventTarget(e.target)) return;
+        if (this._isEditableEventTarget(e.target) && !this._runtimeTextInputAllowsGameplayKeyboard(e.target)) return;
         this.keys.set(key, false);
         this.keysReleased.add(key);
     }

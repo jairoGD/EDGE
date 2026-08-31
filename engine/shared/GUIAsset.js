@@ -11,7 +11,7 @@ export const GUI_ASSET_VERSION = 3;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
-const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'directional-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
+const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
 const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
@@ -2225,6 +2225,24 @@ function getWidgetDefaults(type) {
             directionalPadShowWhenIdle: false
         };
     }
+    if (type === 'gesture-pad') {
+        return {
+            width: 420,
+            height: 320,
+            text: '',
+            color: 'rgba(174, 216, 255, 0.92)',
+            backgroundColor: 'rgba(62, 125, 190, 0.08)',
+            borderColor: 'rgba(116, 181, 255, 0.55)',
+            borderWidth: 1,
+            radius: 12,
+            fontSize: 14,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1
+        };
+    }
     if (type === 'slider') {
         return {
             width: 260,
@@ -2386,6 +2404,7 @@ function getWidgetDefaults(type) {
             maxLength: 0,
             inputMode: 'focused',
             autoFocus: false,
+            consumeKeyboardInput: true,
             color: '#f4f6fb',
             backgroundColor: '#1a2333',
             borderColor: '#8db8ff',
@@ -3301,6 +3320,10 @@ export function sanitizeWidget(raw = {}) {
         sanitized.placeholderColor = normalizeColor(raw.placeholderColor, defaults.placeholderColor);
         sanitized.inputMode = normalizeTextInputMode(raw.inputMode, defaults.inputMode);
         sanitized.autoFocus = normalizeBoolean(raw.autoFocus, defaults.autoFocus);
+        sanitized.consumeKeyboardInput = normalizeBoolean(
+            raw.consumeKeyboardInput,
+            defaults.consumeKeyboardInput
+        );
         sanitized.maxLength = clampInteger(
             raw.maxLength,
             Number.isFinite(Number(defaults.maxLength)) ? Number(defaults.maxLength) : 0,

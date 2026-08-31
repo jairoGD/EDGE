@@ -188,16 +188,28 @@ test('X-Ray Directional Pad tracks a pointer without consuming its DOM event', a
 
     let prevented = false;
     let stopped = false;
+    let capturedPointerId = null;
+    let releasedPointerId = null;
+    const captureTarget = {
+        setPointerCapture: (pointerId) => { capturedPointerId = pointerId; },
+        hasPointerCapture: (pointerId) => capturedPointerId === pointerId,
+        releasePointerCapture: (pointerId) => {
+            releasedPointerId = pointerId;
+            capturedPointerId = null;
+        }
+    };
     const event = {
         pointerId: 7,
         pointerType: 'touch',
         clientX: 60,
         clientY: 70,
+        target: captureTarget,
         preventDefault: () => { prevented = true; },
         stopPropagation: () => { stopped = true; }
     };
     assert.equal(manager.startXrayDirectionalPadPointer(event), true);
     assert.equal(record.directionalPadRuntime.pressed, true);
+    assert.equal(capturedPointerId, 7);
     assert.equal(prevented, false);
     assert.equal(stopped, false);
 
@@ -205,7 +217,54 @@ test('X-Ray Directional Pad tracks a pointer without consuming its DOM event', a
     assert.equal(record.directionalPadRuntime.directionX, 1);
     assert.equal(manager.releaseXrayDirectionalPadPointer(7), true);
     assert.equal(record.directionalPadRuntime.pressed, false);
+    assert.equal(releasedPointerId, 7);
     assert.deepEqual(emitted, ['pressed', 'change', 'change', 'change', 'released']);
+});
+
+test('Directional Pad keeps tracking globally when Android pointer capture is unavailable', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const emitted = [];
+    const record = {
+        interfaceId: 'hud',
+        widget: {
+            id: 'move-pad',
+            type: 'directional-pad',
+            directionalPadRadius: 50,
+            directionalPadDeadZone: 0
+        },
+        layoutRect: { width: 200, height: 200 },
+        contentElement: {
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 })
+        },
+        directionalPadRuntime: {
+            pointerId: 12,
+            originClientX: 50,
+            originClientY: 50,
+            directionX: 0,
+            directionY: 0,
+            pressed: true
+        }
+    };
+    manager.activeHoldWidgets = new Map([['move-pad:12', {
+        kind: 'dom-directional-pad',
+        pointerId: 12,
+        interfaceId: 'hud',
+        widget: record.widget,
+        record
+    }]]);
+    manager.getEventClientPoint = (event) => ({ x: event.clientX, y: event.clientY });
+    manager.syncCursorFromPointerEvent = () => true;
+    manager.applyDirectionalPadVisualState = () => {};
+    manager.emitWidgetEvent = (_interfaceId, _widget, _record, eventName) => emitted.push(eventName);
+
+    manager.handleXrayDirectionalPadPointerMove({ pointerId: 12, clientX: 100, clientY: 50 });
+    assert.equal(record.directionalPadRuntime.directionX, 1);
+    assert.equal(record.directionalPadRuntime.pressed, true);
+
+    assert.equal(manager.releaseXrayDirectionalPadPointer(12), true);
+    assert.equal(record.directionalPadRuntime.pressed, false);
+    assert.deepEqual(emitted, ['change', 'change', 'released']);
 });
 
 test('Directional Pad output names do not shadow variables on other widgets', async () => {
@@ -296,6 +355,8 @@ test('Directional Pad editor, runtime pointer flow, icon, and script API stay wi
     assert.match(manager, /content\.addEventListener\('pointermove'/);
     assert.match(manager, /content\.addEventListener\('pointercancel'/);
     assert.match(manager, /startXrayDirectionalPadPointer/);
+    assert.match(manager, /touchAction: 'none'/);
+    assert.match(manager, /dom-directional-pad/);
     assert.match(panel, /Active \(Touch \/ Drag\)/);
     assert.match(panel, /directionalPadActiveKnobColor/);
     assert.match(panel, /Knob Shadow/);
