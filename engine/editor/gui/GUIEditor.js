@@ -18,8 +18,8 @@ import {
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=70';
-import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=3';
+} from '../../shared/GUIAsset.js?v=72';
+import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=5';
 
 function normalizeProjectRoot(projectRoot) {
     return typeof projectRoot === 'string'

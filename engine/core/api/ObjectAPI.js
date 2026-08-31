@@ -179,6 +179,7 @@ export class ObjectAPI {
         this._meshAccessorKeys = new WeakMap();
         this._variableIndexes = new WeakMap();
         this._variableAccessorKeys = new WeakMap();
+        this._variableNameConflictWarnings = new WeakMap();
         this.sceneQuery = new SceneQueryService(engine, {
             resolveGameObject: (reference) => this._resolveGameObject(reference),
             getObject3D: (target) => this._getObject3D(target),
@@ -633,10 +634,102 @@ export class ObjectAPI {
         return cached;
     }
 
+    _findVariableNameConflict(target, variableName) {
+        const key = String(variableName || '').trim();
+        if (!target || !key) return null;
+
+        let owner = target;
+        while (owner) {
+            const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+            if (descriptor) {
+                // Accessors installed by this API are the intended direct-variable
+                // bridge, not an engine-name collision.
+                if (descriptor.get?.__edgeVariableAccessor === true) return null;
+
+                const constructorName = String(owner.constructor?.name || '').trim();
+                const ownerName = owner === target
+                    ? (constructorName && constructorName !== 'Object' ? constructorName : 'object instance')
+                    : `${constructorName || 'Object'} prototype`;
+                let memberType = 'property';
+                if (typeof descriptor.value === 'function') memberType = 'method';
+                else if (descriptor.get || descriptor.set) memberType = 'accessor';
+
+                return { key, owner, ownerName, memberType, descriptor };
+            }
+            owner = Object.getPrototypeOf(owner);
+        }
+        return null;
+    }
+
+    _emitVariableNameConflictWarning(target, variableName, conflict) {
+        if (!target || !conflict) return;
+        let warned = this._variableNameConflictWarnings.get(target);
+        if (!warned) {
+            warned = new Map();
+            this._variableNameConflictWarnings.set(target, warned);
+        }
+
+        const key = String(variableName || conflict.key || '').trim();
+        const signature = `${conflict.ownerName}:${conflict.memberType}`;
+        if (warned.get(key) === signature) return;
+        warned.set(key, signature);
+
+        const objectName = String(target.name || target.uuid || '[unnamed object]');
+        const directReference = `${objectName}[${JSON.stringify(key)}]`;
+        const message = [
+            '[EDGE Warning] Variable name conflicts with an engine member',
+            `Object: ${objectName}`,
+            `Variable: ${key}`,
+            `Conflict: ${conflict.ownerName}.${key} (${conflict.memberType})`,
+            `Direct access ${directReference} resolves the engine member instead of the variable.`,
+            `Use getVariable(${JSON.stringify(key)}) / setVariable(${JSON.stringify(key)}, value), or rename the variable.`
+        ].join('\n');
+        const diagnosticKey = [
+            'object.variable.nameConflict',
+            String(target.uuid || objectName),
+            key,
+            signature
+        ].join(':');
+        const runner = this._getLogicRunner();
+
+        if (runner && typeof runner._emitEditorConsoleEntry === 'function') {
+            runner._emitEditorConsoleEntry('warn', [message], {
+                source: 'Object API',
+                objectName,
+                diagnosticId: 'object.variable.nameConflict',
+                diagnosticKey,
+                details: `Variable ${JSON.stringify(key)} conflicts with ${conflict.ownerName}.${key}.`
+            });
+        } else {
+            console.warn(message);
+        }
+    }
+
+    _diagnoseVariableNameConflicts(target, variables) {
+        if (!target) return;
+        const activeConflicts = new Set();
+        (Array.isArray(variables) ? variables : []).forEach((entry) => {
+            const key = String(entry?.name || '').trim();
+            if (!key) return;
+            const conflict = this._findVariableNameConflict(target, key);
+            if (!conflict) return;
+            activeConflicts.add(key);
+            this._emitVariableNameConflictWarning(target, key, conflict);
+        });
+
+        const warned = this._variableNameConflictWarnings.get(target);
+        if (!warned) return;
+        [...warned.keys()].forEach((key) => {
+            if (!activeConflicts.has(key)) warned.delete(key);
+        });
+        if (warned.size === 0) this._variableNameConflictWarnings.delete(target);
+    }
+
     refreshVariableAccessors(targetReference) {
         const target = this._resolveGameObject(targetReference);
         if (!target) return false;
         const variables = Array.isArray(target.vars) ? target.vars : [];
+        this._diagnoseVariableNameConflicts(target, variables);
         const cached = this._variableAccessorKeys.get(target);
         if (cached?.source === variables && cached?.length === variables.length) return true;
 

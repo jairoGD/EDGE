@@ -126,6 +126,7 @@ test('Logic API preserves configured variable types through LogicRunner', async 
 
 test('Game objects expose configured variables through direct indexed access', async () => {
     const { ObjectAPI } = await loadObjectAPIForVariableTest();
+    const diagnostics = [];
     const target = {
         name: 'Player',
         vars: [
@@ -136,6 +137,9 @@ test('Game objects expose configured variables through direct indexed access', a
     };
     const engine = {
         logicRunner: {
+            _emitEditorConsoleEntry(level, args, meta) {
+                diagnostics.push({ level, args, meta });
+            },
             _applyLogicVariableOperation(variable, value) {
                 variable.value = variable.type === 'Int' ? Math.trunc(Number(value) || 0) : Number(value);
                 return true;
@@ -154,6 +158,43 @@ test('Game objects expose configured variables through direct indexed access', a
     assert.equal(prepared.name, 'Player');
     assert.equal(prepared.getVariable, undefined);
     assert.equal(objectAPI.getVariable(prepared, 'name'), 'Variable Name');
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0].level, 'warn');
+    assert.equal(diagnostics[0].meta.diagnosticId, 'object.variable.nameConflict');
+    assert.match(diagnostics[0].args[0], /Variable: name/);
+    assert.match(diagnostics[0].args[0], /getVariable\("name"\)/);
+});
+
+test('variable conflict diagnostics discover future prototype APIs and deduplicate warnings', async () => {
+    const { ObjectAPI } = await loadObjectAPIForVariableTest();
+    const diagnostics = [];
+    class FutureGameObject {
+        constructor() {
+            this.name = 'Future Player';
+            this.uuid = 'future-player';
+            this.vars = [{ name: 'futureCommand', type: 'String', value: 'variable value' }];
+        }
+
+        futureCommand() {}
+    }
+
+    const engine = {
+        logicRunner: {
+            _emitEditorConsoleEntry(level, args, meta) {
+                diagnostics.push({ level, args, meta });
+            }
+        }
+    };
+    const objectAPI = new ObjectAPI(engine);
+    const target = new FutureGameObject();
+
+    objectAPI.refreshVariableAccessors(target);
+    objectAPI.refreshVariableAccessors(target);
+
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0].meta.objectName, 'Future Player');
+    assert.equal(diagnostics[0].meta.diagnosticKey.includes('futureCommand'), true);
+    assert.match(diagnostics[0].args[0], /FutureGameObject prototype\.futureCommand \(method\)/);
 });
 
 test('Logic API creates typed runtime global variables from scripts', async () => {

@@ -17,6 +17,11 @@ test('Directional Pad is a supported widget and Virtual Grid Layout is removed',
     assert.equal(pad.directionalPadRadius, 64);
     assert.equal(pad.directionalPadDeadZone, 0.08);
     assert.equal(pad.directionalPadShowWhenIdle, false);
+    assert.equal(pad.directionalPadActiveBaseBorderWidth, 3);
+    assert.equal(pad.directionalPadActiveKnobBorderWidth, 3);
+    assert.equal(pad.directionalPadKnobShadowY, 4);
+    assert.equal(pad.directionalPadKnobShadowBlur, 12);
+    assert.equal(pad.directionalPadActiveKnobShadowBlur, 12);
     assert.equal(sanitizeWidget({ type: 'virtual-grid-layout' }).type, 'panel');
 });
 
@@ -71,10 +76,155 @@ test('Directional Pad calculates a clamped normalized vector with dead zone', as
     assert.equal(record.directionalPadRuntime.pressed, false);
 });
 
+test('Directional Pad switches between inactive and active appearance', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const base = { style: {} };
+    const knob = { style: {} };
+    const record = {
+        widget: {
+            type: 'directional-pad',
+            width: 320,
+            height: 240,
+            directionalPadRadius: 64,
+            directionalPadShowWhenIdle: true,
+            directionalPadBaseColor: 'idle-base',
+            directionalPadBaseBorderColor: 'idle-base-border',
+            directionalPadBaseBorderWidth: 2,
+            directionalPadKnobColor: 'idle-knob',
+            directionalPadKnobBorderColor: 'idle-knob-border',
+            directionalPadKnobBorderWidth: 2,
+            directionalPadKnobShadowColor: 'idle-shadow',
+            directionalPadKnobShadowX: 1,
+            directionalPadKnobShadowY: 2,
+            directionalPadKnobShadowBlur: 3,
+            directionalPadKnobShadowSpread: 4,
+            directionalPadActiveBaseColor: 'active-base',
+            directionalPadActiveBaseBorderColor: 'active-base-border',
+            directionalPadActiveBaseBorderWidth: 4,
+            directionalPadActiveKnobColor: 'active-knob',
+            directionalPadActiveKnobBorderColor: 'active-knob-border',
+            directionalPadActiveKnobBorderWidth: 5,
+            directionalPadActiveKnobShadowColor: 'active-shadow',
+            directionalPadActiveKnobShadowX: 5,
+            directionalPadActiveKnobShadowY: 6,
+            directionalPadActiveKnobShadowBlur: 7,
+            directionalPadActiveKnobShadowSpread: 8
+        },
+        layoutRect: { width: 320, height: 240 },
+        contentElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 240 }) },
+        directionalPadBaseElement: base,
+        directionalPadKnobElement: knob,
+        directionalPadRuntime: {
+            originClientX: NaN,
+            originClientY: NaN,
+            directionX: 0,
+            directionY: 0,
+            pressed: false
+        }
+    };
+
+    manager.applyDirectionalPadVisualState(record);
+    assert.equal(base.style.background, 'idle-base');
+    assert.equal(base.style.border, '2px solid idle-base-border');
+    assert.equal(knob.style.background, 'idle-knob');
+    assert.equal(knob.style.boxShadow, '1px 2px 3px 4px idle-shadow');
+
+    record.directionalPadRuntime.pressed = true;
+    record.directionalPadRuntime.originClientX = 120;
+    record.directionalPadRuntime.originClientY = 100;
+    manager.applyDirectionalPadVisualState(record);
+    assert.equal(base.style.background, 'active-base');
+    assert.equal(base.style.border, '4px solid active-base-border');
+    assert.equal(knob.style.background, 'active-knob');
+    assert.equal(knob.style.border, '5px solid active-knob-border');
+    assert.equal(knob.style.boxShadow, '5px 6px 7px 8px active-shadow');
+});
+
+test('X-Ray Directional Pad tracks a pointer without consuming its DOM event', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const emitted = [];
+    const record = {
+        interfaceId: 'hud',
+        siblingZIndex: 2,
+        element: {
+            isConnected: true,
+            getBoundingClientRect: () => ({ left: 10, top: 20, right: 210, bottom: 220, width: 200, height: 200 })
+        },
+        widget: {
+            id: 'move-pad',
+            type: 'directional-pad',
+            xray: true,
+            enabled: true,
+            interactive: true,
+            visible: true,
+            width: 200,
+            height: 200,
+            directionalPadRadius: 50,
+            directionalPadDeadZone: 0
+        },
+        layoutRect: { width: 200, height: 200 },
+        contentElement: {
+            getBoundingClientRect: () => ({ left: 10, top: 20, width: 200, height: 200 })
+        },
+        directionalPadRuntime: {
+            pointerId: null,
+            originClientX: NaN,
+            originClientY: NaN,
+            directionX: 0,
+            directionY: 0,
+            pressed: false
+        }
+    };
+    manager.widgetRecordsById = new Map([[record.widget.id, record]]);
+    manager.activeHoldWidgets = new Map();
+    manager.holdTickHandle = 1;
+    manager.getEventClientPoint = (event) => ({ x: event.clientX, y: event.clientY });
+    manager.syncCursorFromPointerEvent = () => true;
+    manager.applyDirectionalPadVisualState = () => {};
+    manager.emitWidgetEvent = (_interfaceId, _widget, _record, eventName) => emitted.push(eventName);
+    manager.startHoldEventLoop = () => {};
+
+    let prevented = false;
+    let stopped = false;
+    const event = {
+        pointerId: 7,
+        pointerType: 'touch',
+        clientX: 60,
+        clientY: 70,
+        preventDefault: () => { prevented = true; },
+        stopPropagation: () => { stopped = true; }
+    };
+    assert.equal(manager.startXrayDirectionalPadPointer(event), true);
+    assert.equal(record.directionalPadRuntime.pressed, true);
+    assert.equal(prevented, false);
+    assert.equal(stopped, false);
+
+    manager.handleXrayDirectionalPadPointerMove({ ...event, clientX: 110, clientY: 70 });
+    assert.equal(record.directionalPadRuntime.directionX, 1);
+    assert.equal(manager.releaseXrayDirectionalPadPointer(7), true);
+    assert.equal(record.directionalPadRuntime.pressed, false);
+    assert.deepEqual(emitted, ['pressed', 'change', 'change', 'change', 'released']);
+});
+
 test('Directional Pad output names do not shadow variables on other widgets', async () => {
+    const logicApiSource = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/LogicAPI.js'), 'utf8');
+    const logicApiWithoutImports = logicApiSource.replace(/^import\s+.*?;\s*$/gm, '');
+    const logicApiDependencyStubs = `
+        const THREE = {};
+        class ObjectAPI {}
+        class AudioAPI {}
+        class CameraAPI {}
+        class SystemAPI {}
+        class CharacterAPI {}
+        class GuiAPI {}
+        const GUI_API_METHODS = [];
+        class InputNodeExecutionService {}
+    `;
     const [{ GUIManager }, { LogicAPI }] = await Promise.all([
         loadEsmModuleFromRepo('engine/core/GUIManager.js'),
-        loadEsmModuleFromRepo('engine/core/api/LogicAPI.js')
+        import(`data:text/javascript;base64,${Buffer.from(`${logicApiDependencyStubs}\n${logicApiWithoutImports}`, 'utf8').toString('base64')}`)
     ]);
     const manager = Object.create(GUIManager.prototype);
     manager.getInterfaceContainingWidget = () => ({ id: 'hud', name: 'HUD' });
@@ -100,7 +250,11 @@ test('Directional Pad output names do not shadow variables on other widgets', as
     assert.equal('pressed' in panelRef, false);
 
     const logic = Object.create(LogicAPI.prototype);
-    logic.engine = {};
+    logic.engine = {
+        guiManager: {
+            resolveWidgetHierarchyTarget: (ref) => ({ widget: ref })
+        }
+    };
     logic._widgetVariableIndexes = new WeakMap();
     logic.gui = {
         getWidgetVariable: logic.getWidgetVariable.bind(logic),
@@ -141,6 +295,14 @@ test('Directional Pad editor, runtime pointer flow, icon, and script API stay wi
     assert.match(manager, /content\.addEventListener\('pointerdown'.*directionalPadRuntime/s);
     assert.match(manager, /content\.addEventListener\('pointermove'/);
     assert.match(manager, /content\.addEventListener\('pointercancel'/);
+    assert.match(manager, /startXrayDirectionalPadPointer/);
+    assert.match(panel, /Active \(Touch \/ Drag\)/);
+    assert.match(panel, /directionalPadActiveKnobColor/);
+    assert.match(panel, /Knob Shadow/);
+    assert.match(panel, /directionalPadActiveKnobShadowBlur/);
+    assert.match(panel, /appearanceSection\.body\.appendChild\(subgroup\.container\)/);
+    assert.doesNotMatch(panel, /appearanceSection\.body\.appendChild\(subgroup\.section\)/);
+    assert.match(panel, /finally\s*\{[\s\S]*?this\.widgetDrag = null;[\s\S]*?removeEventListener\('pointerup'/);
     assert.match(guiApi, /'getDirectionalPadState', 'getDirectionalPadX', 'getDirectionalPadY'/);
     assert.match(logicApi, /getDirectionalPadState\(ref\)/);
     assert.match(javascriptStub, /readonly directionX\?: number/);

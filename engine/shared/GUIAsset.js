@@ -2206,6 +2206,22 @@ function getWidgetDefaults(type) {
             directionalPadKnobColor: 'rgba(244, 246, 251, 0.94)',
             directionalPadKnobBorderColor: 'rgba(77, 147, 255, 0.96)',
             directionalPadKnobBorderWidth: 2,
+            directionalPadKnobShadowColor: 'rgba(0, 0, 0, 0.32)',
+            directionalPadKnobShadowX: 0,
+            directionalPadKnobShadowY: 4,
+            directionalPadKnobShadowBlur: 12,
+            directionalPadKnobShadowSpread: 0,
+            directionalPadActiveBaseColor: 'rgba(34, 73, 128, 0.86)',
+            directionalPadActiveBaseBorderColor: 'rgba(116, 181, 255, 0.98)',
+            directionalPadActiveBaseBorderWidth: 3,
+            directionalPadActiveKnobColor: 'rgba(255, 255, 255, 0.98)',
+            directionalPadActiveKnobBorderColor: 'rgba(54, 158, 255, 1)',
+            directionalPadActiveKnobBorderWidth: 3,
+            directionalPadActiveKnobShadowColor: 'rgba(0, 0, 0, 0.32)',
+            directionalPadActiveKnobShadowX: 0,
+            directionalPadActiveKnobShadowY: 4,
+            directionalPadActiveKnobShadowBlur: 12,
+            directionalPadActiveKnobShadowSpread: 0,
             directionalPadShowWhenIdle: false
         };
     }
@@ -2832,6 +2848,90 @@ export function sanitizeWidget(raw = {}) {
             0,
             256
         );
+        sanitized.directionalPadKnobShadowColor = normalizeColor(
+            raw.directionalPadKnobShadowColor ?? raw.knobShadowColor,
+            defaults.directionalPadKnobShadowColor
+        );
+        sanitized.directionalPadKnobShadowX = clampNumber(
+            raw.directionalPadKnobShadowX ?? raw.knobShadowX,
+            defaults.directionalPadKnobShadowX,
+            -4096,
+            4096
+        );
+        sanitized.directionalPadKnobShadowY = clampNumber(
+            raw.directionalPadKnobShadowY ?? raw.knobShadowY,
+            defaults.directionalPadKnobShadowY,
+            -4096,
+            4096
+        );
+        sanitized.directionalPadKnobShadowBlur = clampNumber(
+            raw.directionalPadKnobShadowBlur ?? raw.knobShadowBlur,
+            defaults.directionalPadKnobShadowBlur,
+            0,
+            4096
+        );
+        sanitized.directionalPadKnobShadowSpread = clampNumber(
+            raw.directionalPadKnobShadowSpread ?? raw.knobShadowSpread,
+            defaults.directionalPadKnobShadowSpread,
+            -4096,
+            4096
+        );
+        sanitized.directionalPadActiveBaseColor = normalizeColor(
+            raw.directionalPadActiveBaseColor ?? raw.activeBaseColor,
+            defaults.directionalPadActiveBaseColor
+        );
+        sanitized.directionalPadActiveBaseBorderColor = normalizeColor(
+            raw.directionalPadActiveBaseBorderColor ?? raw.activeBaseBorderColor,
+            defaults.directionalPadActiveBaseBorderColor
+        );
+        sanitized.directionalPadActiveBaseBorderWidth = clampNumber(
+            raw.directionalPadActiveBaseBorderWidth ?? raw.activeBaseBorderWidth,
+            defaults.directionalPadActiveBaseBorderWidth,
+            0,
+            256
+        );
+        sanitized.directionalPadActiveKnobColor = normalizeColor(
+            raw.directionalPadActiveKnobColor ?? raw.activeKnobColor,
+            defaults.directionalPadActiveKnobColor
+        );
+        sanitized.directionalPadActiveKnobBorderColor = normalizeColor(
+            raw.directionalPadActiveKnobBorderColor ?? raw.activeKnobBorderColor,
+            defaults.directionalPadActiveKnobBorderColor
+        );
+        sanitized.directionalPadActiveKnobBorderWidth = clampNumber(
+            raw.directionalPadActiveKnobBorderWidth ?? raw.activeKnobBorderWidth,
+            defaults.directionalPadActiveKnobBorderWidth,
+            0,
+            256
+        );
+        sanitized.directionalPadActiveKnobShadowColor = normalizeColor(
+            raw.directionalPadActiveKnobShadowColor ?? raw.activeKnobShadowColor,
+            defaults.directionalPadActiveKnobShadowColor
+        );
+        sanitized.directionalPadActiveKnobShadowX = clampNumber(
+            raw.directionalPadActiveKnobShadowX ?? raw.activeKnobShadowX,
+            defaults.directionalPadActiveKnobShadowX,
+            -4096,
+            4096
+        );
+        sanitized.directionalPadActiveKnobShadowY = clampNumber(
+            raw.directionalPadActiveKnobShadowY ?? raw.activeKnobShadowY,
+            defaults.directionalPadActiveKnobShadowY,
+            -4096,
+            4096
+        );
+        sanitized.directionalPadActiveKnobShadowBlur = clampNumber(
+            raw.directionalPadActiveKnobShadowBlur ?? raw.activeKnobShadowBlur,
+            defaults.directionalPadActiveKnobShadowBlur,
+            0,
+            4096
+        );
+        sanitized.directionalPadActiveKnobShadowSpread = clampNumber(
+            raw.directionalPadActiveKnobShadowSpread ?? raw.activeKnobShadowSpread,
+            defaults.directionalPadActiveKnobShadowSpread,
+            -4096,
+            4096
+        );
         sanitized.directionalPadShowWhenIdle = normalizeBoolean(
             raw.directionalPadShowWhenIdle ?? raw.showWhenIdle,
             defaults.directionalPadShowWhenIdle
@@ -3391,6 +3491,22 @@ export function createWidget(type = 'panel', overrides = {}) {
         directionalPadKnobColor: overrides.directionalPadKnobColor ?? overrides.knobColor ?? defaults.directionalPadKnobColor,
         directionalPadKnobBorderColor: overrides.directionalPadKnobBorderColor ?? overrides.knobBorderColor ?? defaults.directionalPadKnobBorderColor,
         directionalPadKnobBorderWidth: overrides.directionalPadKnobBorderWidth ?? overrides.knobBorderWidth ?? defaults.directionalPadKnobBorderWidth,
+        directionalPadKnobShadowColor: overrides.directionalPadKnobShadowColor ?? overrides.knobShadowColor ?? defaults.directionalPadKnobShadowColor,
+        directionalPadKnobShadowX: overrides.directionalPadKnobShadowX ?? overrides.knobShadowX ?? defaults.directionalPadKnobShadowX,
+        directionalPadKnobShadowY: overrides.directionalPadKnobShadowY ?? overrides.knobShadowY ?? defaults.directionalPadKnobShadowY,
+        directionalPadKnobShadowBlur: overrides.directionalPadKnobShadowBlur ?? overrides.knobShadowBlur ?? defaults.directionalPadKnobShadowBlur,
+        directionalPadKnobShadowSpread: overrides.directionalPadKnobShadowSpread ?? overrides.knobShadowSpread ?? defaults.directionalPadKnobShadowSpread,
+        directionalPadActiveBaseColor: overrides.directionalPadActiveBaseColor ?? overrides.activeBaseColor ?? defaults.directionalPadActiveBaseColor,
+        directionalPadActiveBaseBorderColor: overrides.directionalPadActiveBaseBorderColor ?? overrides.activeBaseBorderColor ?? defaults.directionalPadActiveBaseBorderColor,
+        directionalPadActiveBaseBorderWidth: overrides.directionalPadActiveBaseBorderWidth ?? overrides.activeBaseBorderWidth ?? defaults.directionalPadActiveBaseBorderWidth,
+        directionalPadActiveKnobColor: overrides.directionalPadActiveKnobColor ?? overrides.activeKnobColor ?? defaults.directionalPadActiveKnobColor,
+        directionalPadActiveKnobBorderColor: overrides.directionalPadActiveKnobBorderColor ?? overrides.activeKnobBorderColor ?? defaults.directionalPadActiveKnobBorderColor,
+        directionalPadActiveKnobBorderWidth: overrides.directionalPadActiveKnobBorderWidth ?? overrides.activeKnobBorderWidth ?? defaults.directionalPadActiveKnobBorderWidth,
+        directionalPadActiveKnobShadowColor: overrides.directionalPadActiveKnobShadowColor ?? overrides.activeKnobShadowColor ?? defaults.directionalPadActiveKnobShadowColor,
+        directionalPadActiveKnobShadowX: overrides.directionalPadActiveKnobShadowX ?? overrides.activeKnobShadowX ?? defaults.directionalPadActiveKnobShadowX,
+        directionalPadActiveKnobShadowY: overrides.directionalPadActiveKnobShadowY ?? overrides.activeKnobShadowY ?? defaults.directionalPadActiveKnobShadowY,
+        directionalPadActiveKnobShadowBlur: overrides.directionalPadActiveKnobShadowBlur ?? overrides.activeKnobShadowBlur ?? defaults.directionalPadActiveKnobShadowBlur,
+        directionalPadActiveKnobShadowSpread: overrides.directionalPadActiveKnobShadowSpread ?? overrides.activeKnobShadowSpread ?? defaults.directionalPadActiveKnobShadowSpread,
         directionalPadShowWhenIdle: overrides.directionalPadShowWhenIdle ?? overrides.showWhenIdle ?? defaults.directionalPadShowWhenIdle,
         checked: overrides.checked ?? defaults.checked,
         switchAppearance: overrides.switchAppearance ?? overrides.switchMode ?? overrides.appearance ?? legacySwitchAppearance ?? defaults.switchAppearance,

@@ -15,7 +15,8 @@ mode.
    to match the visible circle.
 4. Give it a unique **Logic Name**, such as `move_pad`.
 5. In the **Directional Pad** Inspector tab, tune the radius, knob, and dead
-   zone.
+   zone. Under **Appearance**, configure the separate **Inactive** and
+   **Active (Touch / Drag)** styles.
 6. Test the interaction in Play mode or in an Android APK. The editor design
    surface uses pointer input for selection and layout, so it is not the final
    interaction test.
@@ -33,8 +34,15 @@ does not make the visible pad larger.
 | Knob Size | Visual diameter of the movable knob. It does not change the activation area. |
 | Dead Zone | Normalized inner range (`0..0.95`) that returns zero, useful for filtering small accidental movement. |
 | Show Pad When Idle | Shows the base at the center of the activation area before a touch. When disabled, the pad appears only while it is being used. |
-| Base / Knob | Fill colors for the two circles. |
-| Base Border / Knob Border | Border colors and widths for the two circles. |
+| Inactive: Base / Knob | Fill colors used while no pointer controls the pad. |
+| Inactive: Base Border / Knob Border | Border colors and widths used while the pad is idle. |
+| Active (Touch / Drag): Base / Knob | Fill colors applied immediately after the player touches the pad. |
+| Active (Touch / Drag): Base Border / Knob Border | Border colors and widths kept active until the pointer is released or cancelled. |
+| Knob Shadow Color | Shadow color and opacity for the knob in the corresponding inactive or active state. Set its alpha to zero to disable the shadow. |
+| Knob Shadow Offset X / Y | Horizontal and vertical displacement of the shadow in GUI pixels. Negative values move it left or up. |
+| Knob Shadow Blur | Softness of the shadow. `0` produces a sharp shadow. |
+| Knob Shadow Spread | Expands or contracts the shadow before blur; negative values are supported. |
+| Xray | Keeps the pad fully operational while allowing the same touch or mouse event to pass through to the game/canvas underneath it. |
 
 The defaults are a `320 x 240` activation area, `64` maximum radius, `52`
 knob size, and `0.08` dead zone.
@@ -63,6 +71,15 @@ at `1`.
 Once a touch starts, pointer capture keeps the pad active even if the finger
 leaves its rectangle. Each Directional Pad tracks its own pointer, so two pads
 can be used at the same time for movement and aiming on multitouch devices.
+
+While the pointer owns the pad, its visual automatically switches from the
+**Inactive** appearance to **Active (Touch / Drag)**. Releasing or cancelling
+the pointer restores the inactive appearance together with the zeroed vector.
+
+When **Xray** is enabled, the Directional Pad is tracked through the global
+pointer path instead of intercepting the DOM event. The pad still emits all of
+its normal events and updates X/Y, but controls or gameplay input underneath
+also receive the original pointer event.
 
 ## Read the Pad in JavaScript
 
@@ -196,6 +213,9 @@ The Directional Pad does not emit `click`; use `pressed`, `hold`, `change`,
 - **Full speed is reached too quickly:** increase **Max Radius**.
 - **The touch only works over the visible circle:** resize the widget rectangle;
   the rectangle, not the circle, defines the activation area.
+- **The pad stopped reacting after enabling Xray:** ensure the widget is still
+  visible, enabled, and interactive. Xray passes the event through; it does not
+  disable the Directional Pad itself.
 - **Up moves the object backward:** the pad uses screen coordinates, where up
   is negative Y. Invert Y when the target movement convention requires it.
 

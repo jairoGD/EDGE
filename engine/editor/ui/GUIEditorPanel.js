@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=66';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=68';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -33,7 +33,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=70';
+} from '../../shared/GUIAsset.js?v=72';
 import { SnapshotCommand } from '../history/Commands.js?v=18';
 import {
     extractScriptFunctionNames,
@@ -5238,6 +5238,11 @@ class GUIEditorPanelController {
             const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
             const radius = Math.max(8, Number(widget.directionalPadRadius) || 64);
             const knobSize = Math.max(4, Number(widget.directionalPadKnobSize) || 52);
+            const knobShadowX = Number.isFinite(Number(widget.directionalPadKnobShadowX)) ? Number(widget.directionalPadKnobShadowX) : 0;
+            const knobShadowY = Number.isFinite(Number(widget.directionalPadKnobShadowY)) ? Number(widget.directionalPadKnobShadowY) : 4;
+            const knobShadowBlur = Number.isFinite(Number(widget.directionalPadKnobShadowBlur)) ? Math.max(0, Number(widget.directionalPadKnobShadowBlur)) : 12;
+            const knobShadowSpread = Number.isFinite(Number(widget.directionalPadKnobShadowSpread)) ? Number(widget.directionalPadKnobShadowSpread) : 0;
+            const knobShadowColor = widget.directionalPadKnobShadowColor || 'rgba(0, 0, 0, 0.32)';
             wrapper.textContent = '';
             wrapper.style.display = 'block';
             wrapper.style.padding = '0';
@@ -5269,7 +5274,7 @@ class GUIEditorPanelController {
                 borderRadius: '50%',
                 background: widget.directionalPadKnobColor || 'rgba(244, 246, 251, 0.94)',
                 border: `${Math.max(0, Number(widget.directionalPadKnobBorderWidth) || 0)}px solid ${widget.directionalPadKnobBorderColor || 'rgba(77, 147, 255, 0.96)'}`,
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.32)',
+                boxShadow: `${knobShadowX}px ${knobShadowY}px ${knobShadowBlur}px ${knobShadowSpread}px ${knobShadowColor}`,
                 transform: 'translate(-50%, -50%)',
                 pointerEvents: 'none'
             });
@@ -8643,20 +8648,130 @@ class GUIEditorPanelController {
             widget[property] || fallback,
             (value) => update(`GUI: Directional Pad ${label}`, { [property]: value })
         ), { marginBottom: '0px' });
-        const colors = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '7px' });
-        colors.appendChild(addColor('directionalPadBaseColor', 'Base', 'rgba(20, 31, 49, 0.72)'));
-        colors.appendChild(addColor('directionalPadKnobColor', 'Knob', 'rgba(244, 246, 251, 0.94)'));
-        colors.appendChild(addColor('directionalPadBaseBorderColor', 'Base Border', 'rgba(141, 184, 255, 0.82)'));
-        colors.appendChild(addColor('directionalPadKnobBorderColor', 'Knob Border', 'rgba(77, 147, 255, 0.96)'));
-        appearanceSection.body.appendChild(colors);
-        const borders = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' });
-        borders.appendChild(this.compactifyField(this.createNumberField('Base Border', Number(widget.directionalPadBaseBorderWidth) || 0, (value) => {
-            update('GUI: Directional Pad Base Border', { directionalPadBaseBorderWidth: Math.max(0, Number(value) || 0) });
-        }).wrapper, { marginBottom: '0px' }));
-        borders.appendChild(this.compactifyField(this.createNumberField('Knob Border', Number(widget.directionalPadKnobBorderWidth) || 0, (value) => {
-            update('GUI: Directional Pad Knob Border', { directionalPadKnobBorderWidth: Math.max(0, Number(value) || 0) });
-        }).wrapper, { marginBottom: '0px' }));
-        appearanceSection.body.appendChild(borders);
+        const appendStateAppearance = ({
+            title,
+            baseColorProperty,
+            knobColorProperty,
+            baseBorderColorProperty,
+            knobBorderColorProperty,
+            baseBorderWidthProperty,
+            knobBorderWidthProperty,
+            knobShadowColorProperty,
+            knobShadowXProperty,
+            knobShadowYProperty,
+            knobShadowBlurProperty,
+            knobShadowSpreadProperty,
+            baseColorFallback,
+            knobColorFallback,
+            baseBorderColorFallback,
+            knobBorderColorFallback,
+            baseBorderWidthFallback,
+            knobBorderWidthFallback,
+            knobShadowColorFallback,
+            knobShadowXFallback,
+            knobShadowYFallback,
+            knobShadowBlurFallback,
+            knobShadowSpreadFallback
+        }) => {
+            const numberOrFallback = (value, fallback) => {
+                const numericValue = Number(value);
+                return Number.isFinite(numericValue) ? numericValue : fallback;
+            };
+            const subgroup = this.createInspectorSubgroup(title, { marginBottom: '8px' });
+            const colors = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '7px' });
+            colors.appendChild(addColor(baseColorProperty, 'Base', baseColorFallback));
+            colors.appendChild(addColor(knobColorProperty, 'Knob', knobColorFallback));
+            colors.appendChild(addColor(baseBorderColorProperty, 'Base Border', baseBorderColorFallback));
+            colors.appendChild(addColor(knobBorderColorProperty, 'Knob Border', knobBorderColorFallback));
+            subgroup.body.appendChild(colors);
+            const borders = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' });
+            borders.appendChild(this.compactifyField(this.createNumberField('Base Border', numberOrFallback(widget[baseBorderWidthProperty], baseBorderWidthFallback), (value) => {
+                update(`GUI: Directional Pad ${title} Base Border`, { [baseBorderWidthProperty]: Math.max(0, Number(value) || 0) });
+            }).wrapper, { marginBottom: '0px' }));
+            borders.appendChild(this.compactifyField(this.createNumberField('Knob Border', numberOrFallback(widget[knobBorderWidthProperty], knobBorderWidthFallback), (value) => {
+                update(`GUI: Directional Pad ${title} Knob Border`, { [knobBorderWidthProperty]: Math.max(0, Number(value) || 0) });
+            }).wrapper, { marginBottom: '0px' }));
+            subgroup.body.appendChild(borders);
+            const shadowLabel = createElement('div', {
+                marginTop: '8px',
+                marginBottom: '6px',
+                color: 'var(--editor-text-muted)',
+                fontSize: '10px',
+                fontWeight: '700'
+            }, 'Knob Shadow');
+            subgroup.body.appendChild(shadowLabel);
+            subgroup.body.appendChild(addColor(knobShadowColorProperty, 'Shadow Color', knobShadowColorFallback));
+            const shadowMetrics = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginTop: '7px'
+            });
+            const appendShadowNumber = (label, property, fallback, minimum = null) => {
+                shadowMetrics.appendChild(this.compactifyField(this.createNumberField(label, numberOrFallback(widget[property], fallback), (value) => {
+                    const numericValue = Number(value) || 0;
+                    update(`GUI: Directional Pad ${title} Knob Shadow ${label}`, {
+                        [property]: minimum === null ? numericValue : Math.max(minimum, numericValue)
+                    });
+                }).wrapper, { marginBottom: '0px' }));
+            };
+            appendShadowNumber('Offset X', knobShadowXProperty, knobShadowXFallback);
+            appendShadowNumber('Offset Y', knobShadowYProperty, knobShadowYFallback);
+            appendShadowNumber('Blur', knobShadowBlurProperty, knobShadowBlurFallback, 0);
+            appendShadowNumber('Spread', knobShadowSpreadProperty, knobShadowSpreadFallback);
+            subgroup.body.appendChild(shadowMetrics);
+            appearanceSection.body.appendChild(subgroup.container);
+        };
+        appendStateAppearance({
+            title: 'Inactive',
+            baseColorProperty: 'directionalPadBaseColor',
+            knobColorProperty: 'directionalPadKnobColor',
+            baseBorderColorProperty: 'directionalPadBaseBorderColor',
+            knobBorderColorProperty: 'directionalPadKnobBorderColor',
+            baseBorderWidthProperty: 'directionalPadBaseBorderWidth',
+            knobBorderWidthProperty: 'directionalPadKnobBorderWidth',
+            knobShadowColorProperty: 'directionalPadKnobShadowColor',
+            knobShadowXProperty: 'directionalPadKnobShadowX',
+            knobShadowYProperty: 'directionalPadKnobShadowY',
+            knobShadowBlurProperty: 'directionalPadKnobShadowBlur',
+            knobShadowSpreadProperty: 'directionalPadKnobShadowSpread',
+            baseColorFallback: 'rgba(20, 31, 49, 0.72)',
+            knobColorFallback: 'rgba(244, 246, 251, 0.94)',
+            baseBorderColorFallback: 'rgba(141, 184, 255, 0.82)',
+            knobBorderColorFallback: 'rgba(77, 147, 255, 0.96)',
+            baseBorderWidthFallback: 2,
+            knobBorderWidthFallback: 2,
+            knobShadowColorFallback: 'rgba(0, 0, 0, 0.32)',
+            knobShadowXFallback: 0,
+            knobShadowYFallback: 4,
+            knobShadowBlurFallback: 12,
+            knobShadowSpreadFallback: 0
+        });
+        appendStateAppearance({
+            title: 'Active (Touch / Drag)',
+            baseColorProperty: 'directionalPadActiveBaseColor',
+            knobColorProperty: 'directionalPadActiveKnobColor',
+            baseBorderColorProperty: 'directionalPadActiveBaseBorderColor',
+            knobBorderColorProperty: 'directionalPadActiveKnobBorderColor',
+            baseBorderWidthProperty: 'directionalPadActiveBaseBorderWidth',
+            knobBorderWidthProperty: 'directionalPadActiveKnobBorderWidth',
+            knobShadowColorProperty: 'directionalPadActiveKnobShadowColor',
+            knobShadowXProperty: 'directionalPadActiveKnobShadowX',
+            knobShadowYProperty: 'directionalPadActiveKnobShadowY',
+            knobShadowBlurProperty: 'directionalPadActiveKnobShadowBlur',
+            knobShadowSpreadProperty: 'directionalPadActiveKnobShadowSpread',
+            baseColorFallback: 'rgba(34, 73, 128, 0.86)',
+            knobColorFallback: 'rgba(255, 255, 255, 0.98)',
+            baseBorderColorFallback: 'rgba(116, 181, 255, 0.98)',
+            knobBorderColorFallback: 'rgba(54, 158, 255, 1)',
+            baseBorderWidthFallback: 3,
+            knobBorderWidthFallback: 3,
+            knobShadowColorFallback: 'rgba(0, 0, 0, 0.32)',
+            knobShadowXFallback: 0,
+            knobShadowYFallback: 4,
+            knobShadowBlurFallback: 12,
+            knobShadowSpreadFallback: 0
+        });
     }
 
     renderDropdownWidgetInspector(widget, targetContainer = this.inspectorContent) {
@@ -15765,27 +15880,28 @@ def update():
     }
 
     onGlobalPointerUp() {
-        if (this.pointerPan) {
-            this.pointerPan = null;
-            this.stageViewport.style.cursor = 'default';
-        }
-
-        if (this.backgroundSelectionDrag) {
-            const hadSelectionDrag = this.finishBackgroundSelectionDrag();
-            if (hadSelectionDrag) {
-                this.renderStageHeader();
-                this.renderOutliner();
-                this.renderStage();
-                this.renderInspector();
+        try {
+            if (this.pointerPan) {
+                this.pointerPan = null;
+                this.stageViewport.style.cursor = 'default';
             }
-        }
 
-        if (this.widgetDrag) {
-            if (this.widgetDrag.moved) {
+            if (this.backgroundSelectionDrag) {
+                const hadSelectionDrag = this.finishBackgroundSelectionDrag();
+                if (hadSelectionDrag) {
+                    this.renderStageHeader();
+                    this.renderOutliner();
+                    this.renderStage();
+                    this.renderInspector();
+                }
+            }
+
+            const completedDrag = this.widgetDrag;
+            if (completedDrag?.moved) {
                 this.editor.markDirty();
                 this.pushWidgetTransformSnapshot(
-                    this.widgetDrag.historyLabel || 'GUI: Transform Widget',
-                    this.widgetDrag.beforeSnapshot
+                    completedDrag.historyLabel || 'GUI: Transform Widget',
+                    completedDrag.beforeSnapshot
                 );
                 this.suppressWidgetClick = true;
                 if (this.root && !isTextEditingTarget(document.activeElement)) {
@@ -15796,7 +15912,7 @@ def update():
                     this.suppressWidgetClick = false;
                 }, 0);
                 this.renderInspector();
-                if (this.widgetDrag.mode === 'resize') {
+                if (completedDrag.mode === 'resize') {
                     this.renderOutliner();
                     this.renderStage();
                 } else {
@@ -15804,11 +15920,13 @@ def update():
                     this.refreshStageSelectionDecorations();
                 }
             }
+        } finally {
+            // A rendering error must never leave the editor in a permanent
+            // drag state with the selected widget attached to the cursor.
             this.widgetDrag = null;
+            window.removeEventListener('pointermove', this.boundStagePointerMove);
+            window.removeEventListener('pointerup', this.boundStagePointerUp);
         }
-
-        window.removeEventListener('pointermove', this.boundStagePointerMove);
-        window.removeEventListener('pointerup', this.boundStagePointerUp);
     }
 
     updateWidgetElementFrame(widgetId, widget) {

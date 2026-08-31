@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=70';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=72';
 
 import {
     createWidget,
@@ -33,7 +33,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=70';
+} from '../shared/GUIAsset.js?v=72';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -568,7 +568,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '52';
+        this.runtimeVersion = '54';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetLogicRevision = 0;
@@ -646,6 +646,9 @@ export class GUIManager {
         this.boundWindowBlur = this.handleWindowBlur.bind(this);
         this.boundVisibilityChange = this.handleVisibilityChange.bind(this);
         this.boundPointerDown = this.handlePointerDown.bind(this);
+        this.boundXrayDirectionalPadPointerMove = this.handleXrayDirectionalPadPointerMove.bind(this);
+        this.boundXrayDirectionalPadPointerUp = (event) => this.releaseXrayDirectionalPadPointer(event?.pointerId, false);
+        this.boundXrayDirectionalPadPointerCancel = (event) => this.releaseXrayDirectionalPadPointer(event?.pointerId, true);
         this.boundUncapturedPointerUp = this.handleUncapturedPointerUp.bind(this);
         this.boundUncapturedPointerCancel = this.handleUncapturedPointerCancel.bind(this);
         this.boundPointerLockChange = this.handlePointerLockChange.bind(this);
@@ -691,6 +694,9 @@ export class GUIManager {
         document.addEventListener('keydown', this.boundAlwaysTextInputKeyDown, true);
         document.addEventListener('paste', this.boundAlwaysTextInputPaste, true);
         window.addEventListener('pointerdown', this.boundPointerDown, true);
+        window.addEventListener('pointermove', this.boundXrayDirectionalPadPointerMove, true);
+        window.addEventListener('pointerup', this.boundXrayDirectionalPadPointerUp, true);
+        window.addEventListener('pointercancel', this.boundXrayDirectionalPadPointerCancel, true);
         window.addEventListener('pointerup', this.boundUncapturedPointerUp);
         window.addEventListener('pointercancel', this.boundUncapturedPointerCancel);
         this.root.addEventListener('wheel', this.boundWheel, { capture: true, passive: false });
@@ -719,6 +725,9 @@ export class GUIManager {
         document.removeEventListener('keydown', this.boundAlwaysTextInputKeyDown, true);
         document.removeEventListener('paste', this.boundAlwaysTextInputPaste, true);
         window.removeEventListener('pointerdown', this.boundPointerDown, true);
+        window.removeEventListener('pointermove', this.boundXrayDirectionalPadPointerMove, true);
+        window.removeEventListener('pointerup', this.boundXrayDirectionalPadPointerUp, true);
+        window.removeEventListener('pointercancel', this.boundXrayDirectionalPadPointerCancel, true);
         window.removeEventListener('pointerup', this.boundUncapturedPointerUp);
         window.removeEventListener('pointercancel', this.boundUncapturedPointerCancel);
         this.root?.removeEventListener('wheel', this.boundWheel, true);
@@ -1263,13 +1272,17 @@ export class GUIManager {
     handleWindowBlur() {
         this.windowActive = false;
         this.releaseAllDomButtonHolds();
+        this.releaseAllXrayDirectionalPads(true);
         this.syncSystemCursorVisibility();
         this.refreshCursorElement();
     }
 
     handleVisibilityChange() {
         this.pageVisible = document.visibilityState !== 'hidden';
-        if (!this.pageVisible) this.releaseAllDomButtonHolds();
+        if (!this.pageVisible) {
+            this.releaseAllDomButtonHolds();
+            this.releaseAllXrayDirectionalPads(true);
+        }
         this.syncSystemCursorVisibility();
         this.refreshCursorElement();
     }
@@ -1277,6 +1290,108 @@ export class GUIManager {
     handlePointerLockChange() {
         this.syncSystemCursorVisibility();
         this.refreshCursorElement();
+    }
+
+    isXrayDirectionalPadRecordAtPoint(record, clientX, clientY) {
+        const widget = record?.widget;
+        const element = record?.element;
+        if (
+            !widget
+            || widget.type !== 'directional-pad'
+            || widget.xray !== true
+            || widget.enabled === false
+            || widget.interactive === false
+            || widget.visible === false
+            || !element?.isConnected
+            || typeof element.getBoundingClientRect !== 'function'
+        ) {
+            return false;
+        }
+        const rect = element.getBoundingClientRect();
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || rect.width <= 0 || rect.height <= 0) return false;
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    }
+
+    getXrayDirectionalPadRecordAtPoint(clientX, clientY) {
+        const matches = [];
+        this.widgetRecordsById.forEach((record) => {
+            if (this.isXrayDirectionalPadRecordAtPoint(record, clientX, clientY)) matches.push(record);
+        });
+        matches.sort((a, b) => {
+            const depthDiff = this.getWidgetRecordDepth(b) - this.getWidgetRecordDepth(a);
+            if (depthDiff !== 0) return depthDiff;
+            return (Number(b.siblingZIndex) || 0) - (Number(a.siblingZIndex) || 0);
+        });
+        return matches[0] || null;
+    }
+
+    startXrayDirectionalPadPointer(event) {
+        if (!event || (event.pointerType === 'mouse' && event.button !== 0)) return false;
+        const pointerId = event.pointerId;
+        if (pointerId === undefined || pointerId === null) return false;
+        const point = this.getEventClientPoint(event);
+        const record = this.getXrayDirectionalPadRecordAtPoint(point.x, point.y);
+        if (!record?.directionalPadRuntime || record.directionalPadRuntime.pointerId !== null) return false;
+
+        record.directionalPadRuntime.pointerId = pointerId;
+        this.syncCursorFromPointerEvent(event);
+        this.applyDirectionalPadFromClientPoint(record, point.x, point.y, { start: true });
+        const holdKey = `${record.widget.id}:${pointerId}`;
+        this.activeHoldWidgets.set(holdKey, {
+            kind: 'xray-directional-pad',
+            pointerId,
+            interfaceId: record.interfaceId,
+            widget: record.widget,
+            record
+        });
+        this.emitWidgetEvent(record.interfaceId, record.widget, record, 'pressed');
+        this.emitWidgetEvent(record.interfaceId, record.widget, record, 'change');
+        this.startHoldEventLoop();
+        return true;
+    }
+
+    handleXrayDirectionalPadPointerMove(event) {
+        if (!event) return;
+        let payload = null;
+        this.activeHoldWidgets.forEach((entry) => {
+            if (!payload && entry?.kind === 'xray-directional-pad' && entry.pointerId === event.pointerId) {
+                payload = entry;
+            }
+        });
+        if (!payload?.record) return;
+        const point = this.getEventClientPoint(event);
+        this.syncCursorFromPointerEvent(event);
+        if (this.applyDirectionalPadFromClientPoint(payload.record, point.x, point.y)) {
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'change');
+        }
+    }
+
+    releaseXrayDirectionalPadPointer(pointerId, cancelled = false) {
+        let holdKey = '';
+        let payload = null;
+        this.activeHoldWidgets.forEach((entry, key) => {
+            if (!payload && entry?.kind === 'xray-directional-pad' && entry.pointerId === pointerId) {
+                holdKey = key;
+                payload = entry;
+            }
+        });
+        if (!payload) return false;
+        this.activeHoldWidgets.delete(holdKey);
+        const changed = this.resetDirectionalPad(payload.record);
+        if (changed) this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'change');
+        this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, cancelled ? 'cancel' : 'released');
+        return true;
+    }
+
+    releaseAllXrayDirectionalPads(cancelled = false) {
+        const pointerIds = [];
+        this.activeHoldWidgets.forEach((payload) => {
+            if (payload?.kind === 'xray-directional-pad') pointerIds.push(payload.pointerId);
+        });
+        pointerIds.forEach((pointerId) => this.releaseXrayDirectionalPadPointer(pointerId, cancelled));
+        return pointerIds.length > 0;
     }
 
     handlePointerDown(event) {
@@ -1290,6 +1405,9 @@ export class GUIManager {
                 || (canvas && typeof canvas.contains === 'function' && canvas.contains(target))
             )
         );
+        const startedXrayDirectionalPad = targetsRuntimeViewport
+            ? this.startXrayDirectionalPadPointer(event)
+            : false;
         if (this.engine?.isEditorMode && this.engine?.isPlaying) {
             if (targetsRuntimeViewport && typeof this.engine.resumeEditorGamePointerCapture === 'function') {
                 this.engine.resumeEditorGamePointerCapture();
@@ -1297,6 +1415,9 @@ export class GUIManager {
                 this.engine.suspendEditorGamePointerCapture();
             }
         }
+        // X-Ray keeps the DOM transparent, so the original event continues to
+        // the canvas/game while the pad is tracked by the global capture path.
+        if (startedXrayDirectionalPad) return;
 
         // Avoid pointer lock when user is interacting with a GUI button.
         // Non-interactive GUI areas can still lock for gameplay.
@@ -1793,10 +1914,12 @@ export class GUIManager {
 
     handleUncapturedPointerUp(event) {
         this.releaseDomButtonHoldForPointer(event?.pointerId);
+        this.releaseXrayDirectionalPadPointer(event?.pointerId, false);
     }
 
     handleUncapturedPointerCancel(event) {
         this.releaseDomButtonHoldForPointer(event?.pointerId);
+        this.releaseXrayDirectionalPadPointer(event?.pointerId, true);
     }
 
     releaseDomButtonHoldForPointer(pointerId) {
@@ -5155,6 +5278,43 @@ export class GUIManager {
         const scaleX = Math.max(0.0001, Math.abs((Number(rect?.width) || layoutWidth) / layoutWidth));
         const scaleY = Math.max(0.0001, Math.abs((Number(rect?.height) || layoutHeight) / layoutHeight));
         const isPressed = runtime.pressed === true;
+        const baseColor = isPressed
+            ? (record.widget.directionalPadActiveBaseColor || 'rgba(34, 73, 128, 0.86)')
+            : (record.widget.directionalPadBaseColor || 'rgba(20, 31, 49, 0.72)');
+        const baseBorderColor = isPressed
+            ? (record.widget.directionalPadActiveBaseBorderColor || 'rgba(116, 181, 255, 0.98)')
+            : (record.widget.directionalPadBaseBorderColor || 'rgba(141, 184, 255, 0.82)');
+        const baseBorderWidth = Math.max(0, Number(isPressed
+            ? record.widget.directionalPadActiveBaseBorderWidth
+            : record.widget.directionalPadBaseBorderWidth) || 0);
+        const knobColor = isPressed
+            ? (record.widget.directionalPadActiveKnobColor || 'rgba(255, 255, 255, 0.98)')
+            : (record.widget.directionalPadKnobColor || 'rgba(244, 246, 251, 0.94)');
+        const knobBorderColor = isPressed
+            ? (record.widget.directionalPadActiveKnobBorderColor || 'rgba(54, 158, 255, 1)')
+            : (record.widget.directionalPadKnobBorderColor || 'rgba(77, 147, 255, 0.96)');
+        const knobBorderWidth = Math.max(0, Number(isPressed
+            ? record.widget.directionalPadActiveKnobBorderWidth
+            : record.widget.directionalPadKnobBorderWidth) || 0);
+        const knobShadowColor = isPressed
+            ? (record.widget.directionalPadActiveKnobShadowColor || 'rgba(0, 0, 0, 0.32)')
+            : (record.widget.directionalPadKnobShadowColor || 'rgba(0, 0, 0, 0.32)');
+        const resolveShadowNumber = (value, fallback, minimum = -Infinity) => {
+            const numericValue = Number(value);
+            return Number.isFinite(numericValue) ? Math.max(minimum, numericValue) : fallback;
+        };
+        const knobShadowX = resolveShadowNumber(isPressed
+            ? record.widget.directionalPadActiveKnobShadowX
+            : record.widget.directionalPadKnobShadowX, 0);
+        const knobShadowY = resolveShadowNumber(isPressed
+            ? record.widget.directionalPadActiveKnobShadowY
+            : record.widget.directionalPadKnobShadowY, 4);
+        const knobShadowBlur = resolveShadowNumber(isPressed
+            ? record.widget.directionalPadActiveKnobShadowBlur
+            : record.widget.directionalPadKnobShadowBlur, 12, 0);
+        const knobShadowSpread = resolveShadowNumber(isPressed
+            ? record.widget.directionalPadActiveKnobShadowSpread
+            : record.widget.directionalPadKnobShadowSpread, 0);
         const showIdle = record.widget.directionalPadShowWhenIdle === true;
         const centerX = isPressed && Number.isFinite(runtime.originClientX)
             ? (runtime.originClientX - (Number(rect?.left) || 0)) / scaleX
@@ -5164,8 +5324,13 @@ export class GUIManager {
             : layoutHeight / 2;
         const radius = Math.max(8, Number(record.widget.directionalPadRadius) || 64);
         base.style.display = (isPressed || showIdle) ? 'block' : 'none';
+        base.style.background = baseColor;
+        base.style.border = baseBorderWidth > 0 ? `${baseBorderWidth}px solid ${baseBorderColor}` : 'none';
         base.style.left = `${centerX}px`;
         base.style.top = `${centerY}px`;
+        knob.style.background = knobColor;
+        knob.style.border = knobBorderWidth > 0 ? `${knobBorderWidth}px solid ${knobBorderColor}` : 'none';
+        knob.style.boxShadow = `${knobShadowX}px ${knobShadowY}px ${knobShadowBlur}px ${knobShadowSpread}px ${knobShadowColor}`;
         knob.style.left = `${radius + (Number(runtime.directionX) || 0) * radius}px`;
         knob.style.top = `${radius + (Number(runtime.directionY) || 0) * radius}px`;
     }
@@ -5205,7 +5370,7 @@ export class GUIManager {
             borderRadius: '50%',
             background: widget.directionalPadKnobColor || 'rgba(244, 246, 251, 0.94)',
             border: `${Math.max(0, Number(widget.directionalPadKnobBorderWidth) || 0)}px solid ${widget.directionalPadKnobBorderColor || 'rgba(77, 147, 255, 0.96)'}`,
-            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.32)',
+            boxShadow: `${Number(widget.directionalPadKnobShadowX) || 0}px ${Number.isFinite(Number(widget.directionalPadKnobShadowY)) ? Number(widget.directionalPadKnobShadowY) : 4}px ${Math.max(0, Number.isFinite(Number(widget.directionalPadKnobShadowBlur)) ? Number(widget.directionalPadKnobShadowBlur) : 12)}px ${Number(widget.directionalPadKnobShadowSpread) || 0}px ${widget.directionalPadKnobShadowColor || 'rgba(0, 0, 0, 0.32)'}`,
             transform: 'translate(-50%, -50%)',
             pointerEvents: 'none'
         });
