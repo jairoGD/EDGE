@@ -19,6 +19,21 @@ export function applyImportAssetPrefix(prefix, assetName) {
         : normalizedAssetName;
 }
 
+export function normalizeImportedMaterialSide(value) {
+    const numericSide = Number(value);
+    return numericSide === 1 || numericSide === 2 ? numericSide : 0;
+}
+
+export function normalizeSerializedModelMaterialSides(modelData) {
+    if (!modelData || typeof modelData !== 'object') return modelData;
+    const materials = Array.isArray(modelData.materials) ? modelData.materials : [];
+    materials.forEach((materialJson) => {
+        if (!materialJson || typeof materialJson !== 'object') return;
+        materialJson.side = normalizeImportedMaterialSide(materialJson.side);
+    });
+    return modelData;
+}
+
 export function createProjectImportController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || (windowRef ? windowRef.document : globalThis.document);
@@ -785,6 +800,7 @@ export function createProjectImportController(options = {}) {
 
     function persistModelMaterialSlots(modelData, sourceRoot, materialEntries) {
         if (!modelData || !sourceRoot || typeof sourceRoot.traverse !== 'function') return modelData;
+        normalizeSerializedModelMaterialSides(modelData);
 
         const exportPathByMaterial = new Map();
         (materialEntries || []).forEach((entry) => {
@@ -872,6 +888,10 @@ export function createProjectImportController(options = {}) {
 
     function buildMaterialExportJson(material, options = {}) {
         const json = material.toJSON();
+        // Material.toJSON() omits FrontSide because it is Three.js' default. Keep
+        // the value explicit in .mat assets so no importer/runtime fallback can
+        // reinterpret an absent side as DoubleSide.
+        json.side = normalizeImportedMaterialSide(material.side);
         json.userData = json.userData || {};
         stripImportedMaterialLegacyUserData(json.userData);
         delete json.textureLayerTree;

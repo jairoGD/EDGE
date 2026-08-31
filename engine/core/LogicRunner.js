@@ -23,11 +23,12 @@ import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionServ
 import {
     prepareReplaceMeshMaterialSet,
     releaseReplaceMeshMaterialSet
-} from './ReplaceMeshMaterial.js?v=2';
+} from './ReplaceMeshMaterial.js?v=3';
 import {
     resolveReplaceMeshSourceNode,
-    updateReplaceMeshNodeInPlace
-} from './ReplaceMeshNode.js?v=2';
+    updateReplaceMeshNodeInPlace,
+    validateReplaceMeshNodeSets
+} from './ReplaceMeshNode.js?v=3';
 
 const _cache = Symbol('logicCache');
 const _jitCache = Symbol('jitCache');
@@ -7861,6 +7862,22 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return exact || caseInsensitive || null;
     }
 
+    _findReplaceMeshNodeByName(root, nodeName) {
+        if (!root || typeof root.traverse !== 'function') return null;
+        const requested = String(nodeName || '').trim();
+        if (!requested) return null;
+        const requestedLower = requested.toLowerCase();
+        let exact = null;
+        let caseInsensitive = null;
+        root.traverse((node) => {
+            if (!node) return;
+            const name = String(node.name || '');
+            if (!exact && name === requested) exact = node;
+            if (!caseInsensitive && name.toLowerCase() === requestedLower) caseInsensitive = node;
+        });
+        return exact || caseInsensitive || null;
+    }
+
     _cloneMaterialSet(materialRef) {
         return prepareReplaceMeshMaterialSet(materialRef, this.engine);
     }
@@ -8115,60 +8132,41 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return systemApi.setScene(scenePath, { activateInitialCamera: true });
     }
 
-    async _runReplaceMeshNode(node, targetObject, srcModelRef, srcMeshName, targetModelRef, targetMeshName) {
-        const srcModel = await this._loadModelAssetForReplaceMesh(srcModelRef);
-        if (!srcModel) return { success: false, reason: 'Source model not found' };
-
-        const targetModel = await this._loadModelAssetForReplaceMesh(targetModelRef);
-        if (!targetModel) return { success: false, reason: 'Target model not found' };
-
-        const targetMeshTemplate = this._findRenderableNodeByName(targetModel, targetMeshName);
-        if (!targetMeshTemplate) return { success: false, reason: `Target mesh "${targetMeshName}" not found in target model` };
-
-        const sourceResolution = resolveReplaceMeshSourceNode(
-            srcModel,
-            targetModel,
-            srcMeshName,
-            targetMeshName,
-            (model, meshName) => this._findRenderableNodeByName(model, meshName)
-        );
-        const sourceMesh = sourceResolution.node;
-        if (!sourceMesh) return { success: false, reason: `Source mesh "${srcMeshName}" not found` };
-
-        const liveTargetMesh = this._findRenderableNodeByName(targetObject.mesh, targetMeshName);
-        if (!liveTargetMesh) return { success: false, reason: `Target mesh "${targetMeshName}" not found in object` };
-
+    _prepareReplaceMeshReplacement(sourceMesh, liveTargetMesh, targetMeshTemplate, sourceLabel, targetLabel) {
         const clonedGeometry = sourceMesh.geometry ? sourceMesh.geometry.clone() : null;
-        if (!clonedGeometry) return { success: false, reason: 'Source mesh has no geometry' };
-        const clonedMaterial = this._cloneMaterialSet(sourceMesh.material);
+        if (!clonedGeometry) return { success: false, reason: `Source mesh "${sourceLabel}" has no geometry` };
 
-        let replacementMesh = null;
         let compatInfo = null;
         const sourceVertexGroups = sourceMesh?.userData?.EDGEVertexGroups;
         const sourceHasVertexGroups = !!(sourceVertexGroups && Array.isArray(sourceVertexGroups.boneNames) && sourceVertexGroups.boneNames.length > 0);
         const sourceHasSkinData = !!(clonedGeometry.getAttribute('skinIndex') && clonedGeometry.getAttribute('skinWeight'));
         const sourceSupportsSkinning = (sourceMesh.isSkinnedMesh || sourceHasVertexGroups) && sourceHasSkinData;
+
         if (liveTargetMesh.isSkinnedMesh) {
             if (!sourceSupportsSkinning) {
+                clonedGeometry.dispose?.();
                 return {
                     success: false,
-                    reason: `Source mesh "${srcMeshName}" has no skinning data required by target "${targetMeshName}"`
+                    reason: `Source mesh "${sourceLabel}" has no skinning data required by target "${targetLabel}"`
                 };
             }
-            const targetSkeleton = this._getTargetSkeletonForReplacement(targetObject, liveTargetMesh);
+            const targetSkeleton = this._getTargetSkeletonForReplacement(null, liveTargetMesh);
             if (!targetSkeleton) {
-                return { success: false, reason: 'Target object has no compatible skeleton' };
+                clonedGeometry.dispose?.();
+                return { success: false, reason: `Target mesh "${targetLabel}" has no compatible skeleton` };
             }
 
             compatInfo = this._remapSkinWeightsToTargetSkeleton(sourceMesh, clonedGeometry, targetSkeleton);
             if (!compatInfo.compatible) {
+                clonedGeometry.dispose?.();
                 return {
                     success: false,
-                    reason: `Weight paint incompatível (match ${(compatInfo.ratio * 100).toFixed(1)}%)`
+                    reason: `Weight paint incompatível em "${sourceLabel}" (match ${(compatInfo.ratio * 100).toFixed(1)}%)`
                 };
             }
 
-            replacementMesh = new THREE.SkinnedMesh(clonedGeometry, clonedMaterial);
+            const clonedMaterial = this._cloneMaterialSet(sourceMesh.material);
+            const replacementMesh = new THREE.SkinnedMesh(clonedGeometry, clonedMaterial);
             const replacementMaterials = Array.isArray(clonedMaterial) ? clonedMaterial : [clonedMaterial];
             replacementMaterials.forEach((material) => {
                 if (material && Object.prototype.hasOwnProperty.call(material, 'skinning')) {
@@ -8176,32 +8174,116 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     material.needsUpdate = true;
                 }
             });
-            const bindMatrix = (liveTargetMesh && liveTargetMesh.isSkinnedMesh && liveTargetMesh.bindMatrix)
+            const bindMatrix = liveTargetMesh.bindMatrix
                 ? liveTargetMesh.bindMatrix.clone()
-                : ((targetMeshTemplate && targetMeshTemplate.isSkinnedMesh && targetMeshTemplate.bindMatrix)
+                : ((targetMeshTemplate?.bindMatrix)
                     ? targetMeshTemplate.bindMatrix.clone()
                     : new THREE.Matrix4());
             replacementMesh.bind(targetSkeleton, bindMatrix);
             replacementMesh.frustumCulled = false;
-        } else {
-            replacementMesh = new THREE.Mesh(clonedGeometry, clonedMaterial);
+            replacementMesh.userData.__edgeReplaceMeshRuntimeGenerated = true;
+            return { success: true, replacementMesh, compatibility: compatInfo };
         }
 
-        replacementMesh.userData = replacementMesh.userData || {};
-        replacementMesh.userData.__edgeReplaceMeshRuntimeGenerated = true;
-        const replacedMesh = this._replaceMeshNodeInHierarchy(targetObject, liveTargetMesh, replacementMesh);
-        if (!replacedMesh) {
+        if (sourceMesh.isSkinnedMesh) {
+            clonedGeometry.dispose?.();
             return {
                 success: false,
-                reason: 'Replacement mesh type is incompatible with the target identity'
+                reason: `Source mesh "${sourceLabel}" is skinned but target "${targetLabel}" is not`
             };
         }
-        this._syncReplaceMeshMaterialRuntimeState(replacedMesh);
+
+        const clonedMaterial = this._cloneMaterialSet(sourceMesh.material);
+        const replacementMesh = new THREE.Mesh(clonedGeometry, clonedMaterial);
+        replacementMesh.userData.__edgeReplaceMeshRuntimeGenerated = true;
+        return { success: true, replacementMesh, compatibility: compatInfo };
+    }
+
+    _disposePreparedReplaceMeshReplacement(prepared) {
+        const replacement = prepared?.replacementMesh;
+        if (!replacement) return;
+        replacement.geometry?.dispose?.();
+        releaseReplaceMeshMaterialSet(replacement.material, this.engine);
+    }
+
+    async _runReplaceMeshNode(node, targetObject, srcModelRef, srcMeshName, targetModelRef, targetMeshName) {
+        const srcModel = await this._loadModelAssetForReplaceMesh(srcModelRef);
+        if (!srcModel) return { success: false, reason: 'Source model not found' };
+
+        const targetModel = await this._loadModelAssetForReplaceMesh(targetModelRef);
+        if (!targetModel) return { success: false, reason: 'Target model not found' };
+
+        const targetTemplateNode = this._findReplaceMeshNodeByName(targetModel, targetMeshName);
+        if (!targetTemplateNode) return { success: false, reason: `Target mesh or group "${targetMeshName}" not found in target model` };
+
+        const sourceResolution = resolveReplaceMeshSourceNode(
+            srcModel,
+            targetModel,
+            srcMeshName,
+            targetMeshName,
+            (model, meshName) => this._findReplaceMeshNodeByName(model, meshName)
+        );
+        const sourceNode = sourceResolution.node;
+        if (!sourceNode) return { success: false, reason: `Source mesh or group "${srcMeshName}" not found` };
+
+        const liveTargetNode = this._findReplaceMeshNodeByName(targetObject.mesh, targetMeshName);
+        if (!liveTargetNode) return { success: false, reason: `Target mesh or group "${targetMeshName}" not found in object` };
+
+        const {
+            sourceMeshes,
+            targetTemplateMeshes,
+            liveTargetMeshes,
+            compatible: compatibleNodeSets
+        } = validateReplaceMeshNodeSets(sourceNode, targetTemplateNode, liveTargetNode);
+        if (sourceMeshes.length === 0) return { success: false, reason: `Source group "${srcMeshName}" contains no meshes` };
+        if (!compatibleNodeSets) {
+            return {
+                success: false,
+                reason: `Group mesh count mismatch: source "${srcMeshName}" has ${sourceMeshes.length}, target "${targetMeshName}" expects ${targetTemplateMeshes.length} and currently has ${liveTargetMeshes.length}`
+            };
+        }
+
+        const prepared = [];
+        for (let index = 0; index < sourceMeshes.length; index++) {
+            const sourceMesh = sourceMeshes[index];
+            const liveTargetMesh = liveTargetMeshes[index];
+            const targetMeshTemplate = targetTemplateMeshes[index];
+            const result = this._prepareReplaceMeshReplacement(
+                sourceMesh,
+                liveTargetMesh,
+                targetMeshTemplate,
+                sourceMesh.name || `${srcMeshName}[${index}]`,
+                liveTargetMesh.name || `${targetMeshName}[${index}]`
+            );
+            if (!result.success) {
+                prepared.forEach((entry) => this._disposePreparedReplaceMeshReplacement(entry));
+                return result;
+            }
+            prepared.push(result);
+        }
+
+        const replacedMeshes = [];
+        for (let index = 0; index < prepared.length; index++) {
+            const replacedMesh = this._replaceMeshNodeInHierarchy(
+                targetObject,
+                liveTargetMeshes[index],
+                prepared[index].replacementMesh
+            );
+            if (!replacedMesh) {
+                prepared.slice(index).forEach((entry) => this._disposePreparedReplaceMeshReplacement(entry));
+                return { success: false, reason: 'Replacement mesh type is incompatible with the target identity' };
+            }
+            this._syncReplaceMeshMaterialRuntimeState(replacedMesh);
+            replacedMeshes.push(replacedMesh);
+        }
 
         return {
             success: true,
-            output: replacedMesh,
-            compatibility: compatInfo,
+            output: sourceMeshes.length === 1 ? replacedMeshes[0] : liveTargetNode,
+            outputs: replacedMeshes,
+            compatibility: sourceMeshes.length === 1
+                ? prepared[0].compatibility
+                : prepared.map((entry) => entry.compatibility),
             sourceOrigin: sourceResolution.origin
         };
     }

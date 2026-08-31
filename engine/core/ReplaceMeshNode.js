@@ -6,6 +6,35 @@ export function canUpdateReplaceMeshNodeInPlace(targetMesh, replacementMesh) {
     return (targetMesh.isSkinnedMesh === true) === (replacementMesh.isSkinnedMesh === true);
 }
 
+export function collectReplaceMeshRenderableNodes(node) {
+    if (!node) return [];
+    if (node.isMesh === true || node.isSkinnedMesh === true) return [node];
+
+    const renderables = [];
+    if (typeof node.traverse === 'function') {
+        node.traverse((child) => {
+            if (child && (child.isMesh === true || child.isSkinnedMesh === true)) {
+                renderables.push(child);
+            }
+        });
+    }
+    return renderables;
+}
+
+export function validateReplaceMeshNodeSets(sourceNode, targetTemplateNode, liveTargetNode) {
+    const sourceMeshes = collectReplaceMeshRenderableNodes(sourceNode);
+    const targetTemplateMeshes = collectReplaceMeshRenderableNodes(targetTemplateNode);
+    const liveTargetMeshes = collectReplaceMeshRenderableNodes(liveTargetNode);
+    return {
+        compatible: sourceMeshes.length > 0
+            && sourceMeshes.length === targetTemplateMeshes.length
+            && sourceMeshes.length === liveTargetMeshes.length,
+        sourceMeshes,
+        targetTemplateMeshes,
+        liveTargetMeshes
+    };
+}
+
 export function resolveReplaceMeshSourceNode(
     sourceModel,
     targetModel,

@@ -6,6 +6,7 @@ function cloneCustomMaterial(material) {
 export function prepareReplaceMeshMaterial(material, engine = null) {
     if (!material) return material;
 
+    const originalSide = material.side;
     const cloned = cloneCustomMaterial(material);
     if (!cloned || cloned === material) return cloned;
 
@@ -26,6 +27,14 @@ export function prepareReplaceMeshMaterial(material, engine = null) {
         if (engine.managedMaterials && typeof engine.managedMaterials.add === 'function') {
             engine.managedMaterials.add(cloned);
         }
+    }
+
+    // Runtime shader reconstruction must not alter the asset's culling mode.
+    // In particular, replaceMesh() must preserve FrontSide, BackSide and
+    // DoubleSide exactly as configured on its source material.
+    if (originalSide !== undefined && cloned.side !== originalSide) {
+        cloned.side = originalSide;
+        cloned.needsUpdate = true;
     }
 
     return cloned;

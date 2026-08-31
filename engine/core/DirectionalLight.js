@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=15';
+import { SceneObject } from './SceneObject.js?v=16';
 
 export class DirectionalLight extends SceneObject {
     constructor(name = 'Directional Light', uuid = null) {

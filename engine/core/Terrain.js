@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameObject } from './GameObject.js?v=142';
+import { GameObject } from './GameObject.js?v=143';
 import {
     TERRAIN_LOD_STEPS,
     buildTerrainChunkGeometry,

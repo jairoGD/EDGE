@@ -291,8 +291,8 @@ export class SceneObject {
         return this._getObjectAPI()?.setMeshVertices(this, meshReference, vertices, options) ?? 0;
     }
 
-    replaceMesh(srcModelRef, srcMeshName, targetMeshName, options = {}) {
-        return this._getObjectAPI()?.replaceMesh(this, srcModelRef, srcMeshName, targetMeshName, options)
+    replaceMesh(srcModelRef, srcMeshName, targetMeshName, targetModelRef = '') {
+        return this._getObjectAPI()?.replaceMesh(this, srcModelRef, srcMeshName, targetMeshName, targetModelRef)
             ?? Promise.resolve({ success: false, reason: 'Object is not attached to an engine' });
     }
 

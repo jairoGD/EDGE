@@ -1115,7 +1115,8 @@ interface EdgeObjectAPI {
   lookAt2D(target: EdgeTargetRef, focus: EdgeLookAtTarget, front?: EdgeLookAt2DFrontAxis, influence?: number, turnSpeed?: number): boolean;
   /** Alias for lookAt2D(). */
   faceTarget(target: EdgeTargetRef, focus: EdgeLookAtTarget, front?: EdgeLookAt2DFrontAxis, influence?: number, turnSpeed?: number): boolean;
-  replaceMesh(target: EdgeTargetRef, srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
+  /** Replaces one mesh or every mesh inside a group. targetModelRef defaults to the target object's model. */
+  replaceMesh(target: EdgeTargetRef, srcModelRef: string, srcMeshName: string, targetMeshName: string, targetModelRef?: string): any;
   setParent(target: EdgeTargetRef, parent?: EdgeTargetRef | null, options?: EdgeParentOptions): any;
   clearParent(target: EdgeTargetRef, options?: EdgeParentOptions): any;
 }
@@ -1394,7 +1395,8 @@ interface EdgeGameObject {
   getMeshPolygon(meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
   setMeshVertex(meshReference: EdgeMeshReference, vertexIndex: number, value: Partial<EdgeVector3>, options?: Omit<EdgeMeshVertexWriteOptions, 'start'>): boolean;
   setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;
-  replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
+  /** Replaces one mesh or every mesh inside a group. Child mesh counts must match. */
+  replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName: string, targetModelRef?: string): any;
   /**
    * Plays an imported action. `Instant` cuts the previous Replace action, cancels active fades,
    * ignores `blendIn`, and samples the new pose in the same frame.

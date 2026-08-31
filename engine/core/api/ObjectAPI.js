@@ -1852,16 +1852,15 @@ export class ObjectAPI {
         return true;
     }
 
-    async replaceMesh(targetReference, srcModelRef, srcMeshName, targetMeshName, options = {}) {
+    async replaceMesh(targetReference, srcModelRef, srcMeshName, targetMeshName, targetModelRef = '') {
         const target = this._resolveGameObject(targetReference);
-        const opts = options && typeof options === 'object' ? options : {};
-        const targetModelRef = opts.targetModelRef || (target && target.meshPath) || '';
+        const resolvedTargetModelRef = String(targetModelRef || '').trim() || (target && target.meshPath) || '';
         const fail = (reason, result = null) => this._reportReplaceMeshFailure({
             targetReference,
             target,
             srcModelRef,
             srcMeshName,
-            targetModelRef,
+            targetModelRef: resolvedTargetModelRef,
             targetMeshName,
             reason,
             result
@@ -1876,7 +1875,7 @@ export class ObjectAPI {
             return fail('replaceMesh is unavailable');
         }
 
-        if (!targetModelRef) {
+        if (!resolvedTargetModelRef) {
             return fail('Target object has no .model (meshPath)');
         }
 
@@ -1890,7 +1889,7 @@ export class ObjectAPI {
                 target,
                 srcModelRef,
                 srcMeshName,
-                targetModelRef,
+                resolvedTargetModelRef,
                 targetMeshName
             );
             if (!result || result.success !== true) {

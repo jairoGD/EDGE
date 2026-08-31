@@ -66,6 +66,35 @@ test('replaceMesh rebuilds shader graph state for an unmanaged material clone', 
     assert.equal(engine.managedMaterials.has(clonedMaterial), true);
 });
 
+test('replaceMesh preserves the original material side during runtime reconstruction', async () => {
+    const { prepareReplaceMeshMaterialSet } = await loadEsmModuleFromRepo(
+        'engine/core/ReplaceMeshMaterial.js'
+    );
+    const createMaterial = (side) => ({
+        side,
+        userData: { shaderGraph: { nodes: [] } },
+        clone() {
+            return { side: this.side, userData: JSON.parse(JSON.stringify(this.userData)) };
+        }
+    });
+    const engine = {
+        managedMaterials: new Set(),
+        _applyManagedMaterialRuntimeState(material) {
+            material.side = 2;
+        }
+    };
+
+    const replacements = prepareReplaceMeshMaterialSet([
+        createMaterial(0),
+        createMaterial(1),
+        createMaterial(2)
+    ], engine);
+
+    assert.deepEqual(replacements.map((material) => material.side), [0, 1, 2]);
+    assert.equal(replacements[0].needsUpdate, true);
+    assert.equal(replacements[1].needsUpdate, true);
+});
+
 test('replaceMesh releases only generated material instances after repeated replacement', async () => {
     const {
         prepareReplaceMeshMaterial,

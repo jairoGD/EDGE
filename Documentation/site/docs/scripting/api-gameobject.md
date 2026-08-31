@@ -389,25 +389,89 @@ Direct-object variant of color change.
 
 Direct-object variant of color read.
 
-### `self.replaceMesh(srcModelRef, srcMeshName, targetMeshName, options = {})`
+### `self.replaceMesh(srcModelRef, srcMeshName, targetMeshName, targetModelRef = "")`
 
-Replaces target mesh part using source model mesh.
+Replaces one mesh, or all meshes contained in a named group, using regular
+positional parameters. The operation is asynchronous and returns a result object.
 
-Returns an object like:
+Parameters:
+
+- `srcModelRef`: path to the `.model` that supplies the replacement geometry and materials.
+- `srcMeshName`: exact source mesh or group name inside `srcModelRef`.
+- `targetMeshName`: exact mesh or group name to replace on `self`.
+- `targetModelRef`: optional path to the target's original `.model`. Leave it empty to use `self.meshPath`, which is the normal case.
+
+When both names identify individual meshes, only that mesh is replaced. When
+they identify groups, every renderable child is paired in traversal order. The
+source group, original target group, and live target group must contain exactly
+the same number of meshes. Skinning and weight-paint compatibility are checked
+for every pair before any replacement is applied, so a failed group operation
+does not leave a partially replaced model. Each source child keeps its own
+geometry, material, and material side configuration.
 
 ```js
-{ success: boolean, reason?: string }
+// Individual mesh
+const one = await self.replaceMesh(
+  'models/outfits.model',
+  'haroinBodyVariant_1',
+  'haroinBody_1'
+);
+
+// Complete four-part group
+const group = await self.replaceMesh(
+  'models/outfits.model',
+  'haroinBodyVariant',
+  'haroinBody'
+);
+
+if (!group.success) console.error(group.reason);
 ```
 
-`options`:
+```python
+# Individual mesh
+one = await self.replaceMesh(
+    "models/outfits.model",
+    "haroinBodyVariant_1",
+    "haroinBody_1"
+)
 
-- `targetModelRef` (optional override; defaults to target model path)
+# Complete group; targetModelRef is normally omitted
+group = await self.replaceMesh(
+    "models/outfits.model",
+    "haroinBodyVariant",
+    "haroinBody"
+)
+
+if not group.success:
+    print(group.reason)
+```
+
+The namespace form lists the target object first:
+
+```js
+await logic.object.replaceMesh(
+  hero,
+  'models/outfits.model',
+  'haroinBodyVariant',
+  'haroinBody'
+);
+```
+
+The returned object contains:
+
+- `success`: whether the complete operation succeeded.
+- `reason`: failure explanation when `success` is `false`.
+- `output`: replaced mesh for an individual operation, or the live target group for a group operation.
+- `outputs`: array containing every replaced mesh.
+- `compatibility`: skinning compatibility result for one mesh, or an array for a group.
+- `sourceOrigin`: whether the replacement came from the source model or the target's original model.
 
 ### Inspecting model meshes
 
-Use the exact mesh name, UUID, or zero-based index to identify a part of a `.model`.
-Names must come from `getMeshNames()` or the `name` field of `getMeshes()`; scene
-object names and parent-group names are not mesh references.
+Use the exact mesh name, UUID, or zero-based index to inspect an individual part
+of a `.model`. Names must come from `getMeshNames()` or the `name` field of
+`getMeshes()`. Parent-group names are additionally accepted by `replaceMesh()`
+for complete group replacement, but not by these individual mesh inspection APIs.
 
 ```js
 const meshes = hero.getMeshes();

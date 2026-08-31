@@ -94,3 +94,24 @@ test('replaceMesh reports thrown errors and does not report successful replaceme
     assert.equal(success.success, true);
     assert.equal(successFixture.consoleEntries.length, 0);
 });
+
+test('replaceMesh accepts targetModelRef as a regular positional parameter', async () => {
+    let receivedTargetModelRef = '';
+    const fixture = createFixture(async (_node, _target, _srcModel, _srcMesh, targetModelRef) => {
+        receivedTargetModelRef = targetModelRef;
+        return { success: true };
+    });
+    const { ObjectAPI } = await loadObjectAPI();
+    const api = new ObjectAPI(fixture.engine);
+
+    const result = await api.replaceMesh(
+        fixture.target,
+        'models/outfits.model',
+        'haroinBodyVariant',
+        'haroinBody',
+        'models/custom-original.model'
+    );
+
+    assert.equal(result.success, true);
+    assert.equal(receivedTargetModelRef, 'models/custom-original.model');
+});

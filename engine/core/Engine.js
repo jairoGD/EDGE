@@ -13,25 +13,25 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=109'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=142';
-import { Camera } from './Camera.js?v=122';
+import { GameObject } from './GameObject.js?v=143';
+import { Camera } from './Camera.js?v=123';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
-import { DirectionalLight } from './DirectionalLight.js?v=119';
+import { DirectionalLight } from './DirectionalLight.js?v=120';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=119';
-import { SpotLight } from './SpotLight.js?v=119';
+import { PointLight } from './PointLight.js?v=120';
+import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=11';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=55';
+import { LogicAPI } from './api/LogicAPI.js?v=56';
 import { PrefabActor } from './PrefabActor.js?v=104';
 import { Empty } from './Empty.js?v=104';
 import { Speaker } from './Speaker.js?v=2';
 import { Text3D } from './Text3D.js?v=8';
 import { Terrain } from './Terrain.js?v=18';
-import { LogicRunner } from './LogicRunner.js?v=264';
+import { LogicRunner } from './LogicRunner.js?v=266';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
@@ -383,7 +383,9 @@ export class Engine {
         this.physicsContacts = new PhysicsContactState();
         this.physicsEventQueue = null;
         this.characterController = null;
+        this._updateFrameActive = false;
         this._physicsStepActive = false;
+        this._physicsMutationSuspendDepth = 0;
         this._deferredPhysicsBodyInits = new Map();
         this._deferredRigidBodyRemovals = new Map();
         this._logicMessageIdCounter = 0;
@@ -2553,6 +2555,21 @@ export class Engine {
     }
 
     update() {
+        // Rapier's wasm bindings use exclusive mutable borrows while stepping the
+        // world. A nested engine update would try to borrow the same World again
+        // and permanently flood the loop with "unsafe aliasing" errors.
+        if (this._updateFrameActive) return false;
+
+        this._updateFrameActive = true;
+        try {
+            this._updateFrame();
+            return true;
+        } finally {
+            this._updateFrameActive = false;
+        }
+    }
+
+    _updateFrame() {
         const currentScriptFlowFrame = Number(this._scriptFlowFrame);
         this._scriptFlowFrame = Number.isSafeInteger(currentScriptFlowFrame) && currentScriptFlowFrame < Number.MAX_SAFE_INTEGER
             ? currentScriptFlowFrame + 1
@@ -2783,7 +2800,12 @@ export class Engine {
             // Writing both `integrationParameters.dt` and `timestep` can trigger
             // unsafe aliasing in wasm-bindgen on some Rapier builds.
             try {
-                if (Object.prototype.hasOwnProperty.call(this.physicsWorld, 'timestep')) {
+                // `timestep` is an accessor on Rapier World's prototype, not an
+                // own property. hasOwnProperty() therefore selected the raw
+                // integrationParameters wrapper every frame. Mutating that
+                // borrowed wasm object can overlap another World borrow during
+                // startup and trigger Rapier's recursive-use protection.
+                if ('timestep' in this.physicsWorld) {
                     this.physicsWorld.timestep = deltaTime;
                 } else if (this.physicsWorld.integrationParameters) {
                     this.physicsWorld.integrationParameters.dt = deltaTime;
@@ -9105,7 +9127,7 @@ export class Engine {
 
     deferPhysicsBodyInit(go) {
         if (!go || !this.physicsWorld) return false;
-        if (!this._physicsStepActive) return false;
+        if (!this._physicsStepActive && this._physicsMutationSuspendDepth <= 0) return false;
         const key = go.uuid ? String(go.uuid) : String(Math.random());
         this._deferredPhysicsBodyInits.set(key, go);
         return true;
@@ -9113,7 +9135,7 @@ export class Engine {
 
     deferRigidBodyRemoval(body) {
         if (!body || !this.physicsWorld) return false;
-        if (!this._physicsStepActive) return false;
+        if (!this._physicsStepActive && this._physicsMutationSuspendDepth <= 0) return false;
         const handle = Number(body.handle);
         const key = Number.isFinite(handle) ? String(handle) : `rb_${this._deferredRigidBodyRemovals.size}`;
         this._deferredRigidBodyRemovals.set(key, body);
@@ -9121,7 +9143,7 @@ export class Engine {
     }
 
     _flushDeferredPhysicsMutations() {
-        if (this._physicsStepActive || !this.physicsWorld) return;
+        if (this._physicsStepActive || this._physicsMutationSuspendDepth > 0 || !this.physicsWorld) return;
         let guard = 0;
         while (
             guard < 8
@@ -11086,6 +11108,18 @@ export class Engine {
     }
 
     async fromJSON(json) {
+        this._physicsMutationSuspendDepth = Math.max(0, Number(this._physicsMutationSuspendDepth) || 0) + 1;
+        try {
+            return await this._fromJSONWithSuspendedPhysics(json);
+        } finally {
+            this._physicsMutationSuspendDepth = Math.max(0, this._physicsMutationSuspendDepth - 1);
+            if (this._physicsMutationSuspendDepth === 0) {
+                this._flushDeferredPhysicsMutations();
+            }
+        }
+    }
+
+    async _fromJSONWithSuspendedPhysics(json) {
         // Clear existing correctly to trigger cleanup hooks (e.g., removing editor helpers)
         this.clearScene();
         this._activeCollisionPairs = new Map();

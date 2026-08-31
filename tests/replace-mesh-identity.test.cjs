@@ -132,3 +132,46 @@ test('replaceMesh resolves the original target mesh when the external model omit
     assert.equal(missingUnrelated.node, null);
     assert.equal(missingUnrelated.origin, '');
 });
+
+test('replaceMesh accepts groups and validates every child mesh before replacement', async () => {
+    const {
+        collectReplaceMeshRenderableNodes,
+        validateReplaceMeshNodeSets
+    } = await loadEsmModuleFromRepo('engine/core/ReplaceMeshNode.js');
+    const mesh = (name) => ({ name, isMesh: true });
+    const group = (name, children) => ({
+        name,
+        traverse(visitor) {
+            visitor(this);
+            children.forEach(visitor);
+        }
+    });
+    const source = group('shirtVariant', [mesh('shirtVariant_1'), mesh('shirtVariant_2'), mesh('shirtVariant_3')]);
+    const template = group('shirt', [mesh('shirt_1'), mesh('shirt_2'), mesh('shirt_3')]);
+    const live = group('shirt', [mesh('shirt_1'), mesh('shirt_2'), mesh('shirt_3')]);
+
+    assert.deepEqual(
+        collectReplaceMeshRenderableNodes(source).map((entry) => entry.name),
+        ['shirtVariant_1', 'shirtVariant_2', 'shirtVariant_3']
+    );
+    assert.equal(validateReplaceMeshNodeSets(source, template, live).compatible, true);
+
+    const incompleteLiveGroup = group('shirt', [mesh('shirt_1'), mesh('shirt_2')]);
+    const mismatch = validateReplaceMeshNodeSets(source, template, incompleteLiveGroup);
+    assert.equal(mismatch.compatible, false);
+    assert.equal(mismatch.sourceMeshes.length, 3);
+    assert.equal(mismatch.liveTargetMeshes.length, 2);
+});
+
+test('replaceMesh still treats one directly selected mesh as a single replacement', async () => {
+    const { validateReplaceMeshNodeSets } = await loadEsmModuleFromRepo(
+        'engine/core/ReplaceMeshNode.js'
+    );
+    const source = createMesh({ name: 'hair2' });
+    const template = createMesh({ name: 'hair1' });
+    const live = createMesh({ name: 'hair1' });
+
+    const result = validateReplaceMeshNodeSets(source, template, live);
+    assert.equal(result.compatible, true);
+    assert.equal(result.sourceMeshes.length, 1);
+});
