@@ -1,5 +1,27 @@
-import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=5';
+import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=8';
 import { TerrainDensityCommand } from './TerrainEditingHistory.js?v=3';
+
+const TERRAIN_BRUSH_TOOLS = Object.freeze([
+    { mode: 'add', label: 'Sculpt', description: 'Build terrain volume', icon: 'sculpt_sphere.svg' },
+    { mode: 'roof', label: 'Roof', description: 'Build a hollow ceiling layer', icon: 'sculpt_roof.svg' },
+    { mode: 'smooth', label: 'Smooth', description: 'Relax surface variation', icon: 'sculpt_smooth.svg' },
+    { mode: 'flatten', label: 'Flatten', description: 'Level toward a sampled plane', icon: 'sculpt_flatten.svg' },
+    { mode: 'layer', label: 'Layer', description: 'Build up to an exact height', icon: 'sculpt_layer.svg' }
+]);
+
+function getTerrainBrushTool(mode) {
+    return TERRAIN_BRUSH_TOOLS.find((tool) => tool.mode === mode) || TERRAIN_BRUSH_TOOLS[0];
+}
+
+function buildTerrainBrushButtons(activeMode) {
+    return TERRAIN_BRUSH_TOOLS.map((tool) => `
+        <button type="button" class="terrain-tool-button${tool.mode === activeMode ? ' is-active' : ''}"
+            data-terrain-brush-mode="${tool.mode}" title="${tool.label} — ${tool.description}"
+            aria-label="${tool.label}" aria-pressed="${tool.mode === activeMode}">
+            <span class="terrain-masked-icon" style="--terrain-icon:url('engine/editor/ui/icons/${tool.icon}');" aria-hidden="true"></span>
+        </button>
+    `).join('');
+}
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -24,16 +46,16 @@ function getTerrainStats(terrain) {
     };
 }
 
-function buildBrushSlider({ label, numberId, sliderId, value, min, max, step, decimals }) {
+function buildBrushSlider({ label, numberId, sliderId, value, min, max, step, decimals, disabled = false }) {
     return `
-        <div class="terrain-brush-control">
+        <div class="terrain-brush-control${disabled ? ' is-disabled' : ''}">
             <div class="terrain-brush-control-header">
                 <label for="${sliderId}">${label}</label>
                 <input id="${numberId}" class="ins-input terrain-brush-number" type="number"
-                    value="${Number(value).toFixed(decimals)}" min="${min}" max="${max}" step="${step}">
+                    value="${Number(value).toFixed(decimals)}" min="${min}" max="${max}" step="${step}" ${disabled ? 'disabled' : ''}>
             </div>
             <input id="${sliderId}" class="terrain-brush-slider" type="range"
-                value="${value}" min="${min}" max="${max}" step="${step}" style="margin:0;">
+                value="${value}" min="${min}" max="${max}" step="${step}" style="margin:0;" ${disabled ? 'disabled' : ''}>
         </div>
     `;
 }
@@ -50,12 +72,39 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
         Math.ceil(Math.max(terrain.terrainSize.x, terrain.terrainSize.y, terrain.terrainSize.z) * 0.75)
     );
     const brushEnabled = !!terrain.terrainEditEnabled;
+    const activeBrush = getTerrainBrushTool(terrain.brushMode);
     const gridResolution = terrain.voxelGridResolution || {
         x: terrain.voxelResolution || 24,
         y: terrain.voxelResolution || 24,
         z: terrain.voxelResolution || 24
     };
     const voxelCellSize = Number(terrain.voxelCellSize) || 0.5;
+    const halfTerrainHeight = Math.max(voxelCellSize, Number(terrain.terrainSize.y) * 0.5 || 4);
+    const flattenSamplesHeight = terrain.brushFlattenSampleHeight !== false;
+    let contextualBrushOptions = '';
+    if (activeBrush.mode === 'flatten') {
+        contextualBrushOptions = `
+            ${ui.header('Flatten')}
+            <div class="terrain-toggle-row"><label for="terrain-flatten-sample-height">Sample height at stroke start</label><input id="terrain-flatten-sample-height" type="checkbox" ${flattenSamplesHeight ? 'checked' : ''}></div>
+            ${buildBrushSlider({ label: 'Target Height', numberId: 'terrain-flatten-height-number', sliderId: 'terrain-flatten-height-slider', value: terrain.brushFlattenHeight ?? 0, min: -halfTerrainHeight, max: halfTerrainHeight, step: voxelCellSize * 0.25, decimals: 3, disabled: flattenSamplesHeight })}
+            <div class="terrain-note">Flatten moves high and low areas toward one plane. Sampled height stays fixed for the entire stroke.</div>
+        `;
+    } else if (activeBrush.mode === 'layer') {
+        contextualBrushOptions = `
+            ${ui.header('Layer')}
+            ${buildBrushSlider({ label: 'Layer Height', numberId: 'terrain-layer-height-number', sliderId: 'terrain-layer-height-slider', value: terrain.brushLayerHeight ?? 1, min: -halfTerrainHeight, max: halfTerrainHeight, step: voxelCellSize * 0.25, decimals: 3 })}
+            <div class="terrain-note">Layer only adds volume until the surface reaches the target height; existing higher terrain is preserved.</div>
+        `;
+    } else if (activeBrush.mode === 'roof') {
+        contextualBrushOptions = `
+            ${ui.header('Roof')}
+            ${buildBrushSlider({ label: 'Roof Height', numberId: 'terrain-roof-height-number', sliderId: 'terrain-roof-height-slider', value: terrain.brushRoofHeight ?? 2, min: -halfTerrainHeight, max: halfTerrainHeight, step: voxelCellSize * 0.25, decimals: 3 })}
+            ${buildBrushSlider({ label: 'Thickness', numberId: 'terrain-roof-thickness-number', sliderId: 'terrain-roof-thickness-slider', value: terrain.brushRoofThickness ?? 2, min: Math.max(voxelCellSize * 0.5, 0.05), max: Math.max(voxelCellSize, Number(terrain.terrainSize.y) || 8), step: voxelCellSize * 0.25, decimals: 3 })}
+            <div class="terrain-note">Roof creates a solid ceiling band at the target height and clears the space beneath it without filling a supporting column.</div>
+        `;
+    } else if (activeBrush.mode === 'smooth') {
+        contextualBrushOptions = '<div class="terrain-note">Smooth averages neighboring density samples. Strength controls how quickly the surface relaxes.</div>';
+    }
     const content = `
         <style>
             .terrain-editor-panel { display:flex; flex-direction:column; gap:6px; }
@@ -69,26 +118,44 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
             .terrain-category > summary::before { content:'▸'; width:13px; color:var(--editor-text-soft); transform-origin:40% 50%; transition:transform .12s; }
             .terrain-category[open] > summary::before { transform:rotate(90deg); }
             .terrain-category-body { display:flex; flex-direction:column; gap:8px; padding:8px; border-top:1px solid var(--editor-border); }
-            .terrain-brush-button {
-                width:100%; min-height:34px; display:flex; align-items:center; gap:8px; padding:6px 8px;
+            .terrain-sculpt-topbar {
+                min-height:30px; display:flex; align-items:center; gap:7px; padding:4px;
                 border:1px solid var(--editor-border-strong); background:var(--editor-button-bg);
-                color:var(--editor-button-text); text-align:left; transition:background .15s, border-color .15s;
+                border-radius:3px; color:var(--editor-button-text);
             }
-            .terrain-brush-button:hover { background:var(--editor-button-hover); }
-            .terrain-brush-button.is-active {
-                border-color:var(--editor-accent); background:color-mix(in srgb, var(--editor-accent) 16%, var(--editor-button-bg));
+            .terrain-brush-button {
+                width:26px; height:26px; flex:0 0 26px; display:grid; place-items:center; padding:0;
+                border:1px solid var(--editor-border-strong); border-radius:3px; background:var(--editor-surface-2);
+                color:var(--editor-text-soft); transition:background .15s, border-color .15s, color .15s;
             }
-            .terrain-brush-icon {
-                width:14px; height:14px; flex:0 0 14px; border:2px solid currentColor; border-radius:50%;
-                box-sizing:border-box; box-shadow:inset 0 0 0 3px var(--editor-button-bg);
+            .terrain-brush-button:hover { background:var(--editor-button-hover); color:var(--editor-text); }
+            .terrain-brush-button.is-active { border-color:var(--editor-accent); color:var(--editor-accent); }
+            .terrain-masked-icon {
+                width:16px; height:16px; display:block; background:currentColor;
+                -webkit-mask:var(--terrain-icon) center / contain no-repeat;
+                mask:var(--terrain-icon) center / contain no-repeat;
             }
-            .terrain-brush-button.is-active .terrain-brush-icon { background:var(--editor-accent); color:var(--editor-accent); }
             .terrain-brush-copy { min-width:0; flex:1; display:flex; flex-direction:column; gap:1px; }
-            .terrain-brush-title { font-size:11px; color:var(--editor-text); }
+            .terrain-brush-title { font-size:10px; color:var(--editor-text); }
             .terrain-brush-subtitle { font-size:9px; font-weight:normal; color:var(--editor-text-soft); }
             .terrain-brush-state { font-size:9px; letter-spacing:.5px; color:var(--editor-text-soft); }
-            .terrain-brush-button.is-active .terrain-brush-state { color:var(--editor-accent); }
-            .terrain-shortcuts { display:flex; align-items:center; gap:8px; padding:4px 6px; border:1px solid var(--editor-border); border-radius:3px; background:var(--editor-input-bg); }
+            .terrain-sculpt-topbar:has(.terrain-brush-button.is-active) .terrain-brush-state { color:var(--editor-accent); }
+            .terrain-tool-grid { display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; }
+            .terrain-tool-button {
+                min-width:0; height:31px; display:grid; place-items:center; padding:0; border:1px solid var(--editor-border);
+                border-radius:3px; background:var(--editor-input-bg); color:var(--editor-text-soft);
+                transition:background .12s, border-color .12s, color .12s;
+            }
+            .terrain-tool-button:hover { background:var(--editor-button-hover); color:var(--editor-text); }
+            .terrain-tool-button.is-active {
+                border-color:var(--editor-accent); color:var(--editor-accent);
+                background:color-mix(in srgb, var(--editor-accent) 14%, var(--editor-input-bg));
+            }
+            .terrain-tool-button .terrain-masked-icon { width:18px; height:18px; }
+            .terrain-active-tool { display:flex; align-items:baseline; gap:6px; min-width:0; margin-top:-2px; }
+            .terrain-active-tool strong { flex:none; font-size:10px; font-weight:600; color:var(--editor-text); }
+            .terrain-active-tool span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:9px; color:var(--editor-text-soft); }
+            .terrain-shortcuts { display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px; padding:4px 6px; border:1px solid var(--editor-border); border-radius:3px; background:var(--editor-input-bg); }
             .terrain-shortcut { display:flex; align-items:center; gap:4px; color:var(--editor-text-soft); font-size:9px; min-width:0; }
             .terrain-shortcut kbd {
                 min-width:0; padding:1px 4px; box-sizing:border-box; text-align:center; font-size:9px; font-family:inherit;
@@ -97,6 +164,7 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
             }
             .terrain-brush-controls { display:flex; flex-direction:column; gap:7px; }
             .terrain-brush-control { display:flex; flex-direction:column; gap:5px; }
+            .terrain-brush-control.is-disabled { opacity:.48; }
             .terrain-brush-control-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
             .terrain-brush-control-header label { color:var(--editor-text-soft); font-size:10px; }
             .terrain-brush-number { width:64px; flex:0 0 64px; padding:3px 5px; text-align:right; }
@@ -116,31 +184,37 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
             .terrain-metric-label { display:block; margin-bottom:3px; font-size:9px; color:var(--editor-text-soft); }
             .terrain-metric-value { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; color:var(--editor-text); }
             .terrain-axis-labels { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:3px; font-size:8px; text-align:center; color:var(--editor-text-soft); }
-            .terrain-material-link { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:6px; border:1px solid var(--editor-border); border-radius:3px; background:var(--editor-input-bg); }
         </style>
         <div class="terrain-editor-panel">
             <details class="terrain-category" open>
                 <summary>Sculpt Tools</summary>
                 <div class="terrain-category-body">
-            <button type="button" id="terrain-brush-toggle" class="gc-btn-small terrain-brush-button${brushEnabled ? ' is-active' : ''}" aria-pressed="${brushEnabled}">
-                <span class="terrain-brush-icon" aria-hidden="true"></span>
+            <div class="terrain-sculpt-topbar">
+            <button type="button" id="terrain-brush-toggle" class="terrain-brush-button${brushEnabled ? ' is-active' : ''}" aria-pressed="${brushEnabled}" title="Toggle terrain sculpting" aria-label="Toggle terrain sculpting">
+                <span class="terrain-masked-icon" style="--terrain-icon:url('engine/editor/ui/icons/sculpt_sphere.svg');" aria-hidden="true"></span>
+            </button>
                 <span class="terrain-brush-copy">
-                    <span class="terrain-brush-title">Terrain Brush</span>
-                    <span id="terrain-brush-subtitle" class="terrain-brush-subtitle">${brushEnabled ? 'Paint directly in the 3D View' : 'Click to enable sculpting'}</span>
+                    <span class="terrain-brush-title">Sculpting</span>
+                    <span id="terrain-brush-subtitle" class="terrain-brush-subtitle">${brushEnabled ? 'Active in the 3D View' : 'Disabled'}</span>
                 </span>
                 <span id="terrain-brush-state" class="terrain-brush-state">${brushEnabled ? 'ON' : 'OFF'}</span>
-            </button>
-            <div class="terrain-shortcuts" aria-label="Terrain brush controls">
-                <span class="terrain-shortcut"><kbd>Click</kbd><span>Add</span></span>
-                <span class="terrain-shortcut"><kbd>Ctrl</kbd><span>Remove</span></span>
-                <span class="terrain-shortcut"><kbd>Shift</kbd><span>Smooth</span></span>
             </div>
-            ${ui.header('Brush')}
+            <div class="terrain-tool-grid" role="toolbar" aria-label="Terrain sculpt brushes">${buildTerrainBrushButtons(activeBrush.mode)}</div>
+            <div class="terrain-active-tool"><strong>${activeBrush.label}</strong><span>${activeBrush.description}</span></div>
+            <div class="terrain-shortcuts" aria-label="Terrain brush controls">
+                <span class="terrain-shortcut"><kbd>Hold</kbd><span>Apply</span></span>
+                <span class="terrain-shortcut"><kbd>Ctrl</kbd><span>Erase</span></span>
+                <span class="terrain-shortcut"><kbd>Shift</kbd><span>Smooth</span></span>
+                <span class="terrain-shortcut"><kbd>R</kbd><span>Radius</span></span>
+                <span class="terrain-shortcut"><kbd>S</kbd><span>Strength</span></span>
+            </div>
+            ${ui.header('Brush Settings')}
             <div class="terrain-brush-controls">
                 ${buildBrushSlider({ label: 'Radius', numberId: 'terrain-brush-radius-number', sliderId: 'terrain-brush-radius-slider', value: terrain.brushRadius || 1.5, min: 0.05, max: radiusMax, step: 0.05, decimals: 2 })}
                 ${buildBrushSlider({ label: 'Strength', numberId: 'terrain-brush-strength-number', sliderId: 'terrain-brush-strength-slider', value: terrain.brushStrength || 0.65, min: 0.001, max: 10, step: 0.01, decimals: 3 })}
                 ${buildBrushSlider({ label: 'Falloff', numberId: 'terrain-brush-falloff-number', sliderId: 'terrain-brush-falloff-slider', value: terrain.brushFalloff ?? 0.7, min: 0, max: 1, step: 0.01, decimals: 2 })}
             </div>
+            ${contextualBrushOptions}
                 </div>
             </details>
             <details class="terrain-category" open>
@@ -164,10 +238,6 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
                 </div>
             </div>
             ${ui.row('Surface Level', ui.input('terrain-iso-level', Number(terrain.isoLevel || 0).toFixed(3), 'number', 'step="0.05"'))}
-            <div class="terrain-material-link">
-                <div style="min-width:0;"><div style="font-size:10px; color:var(--editor-text);">Surface Material</div><div style="font-size:9px; color:var(--editor-text-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(terrain.terrainMaterialPath ? terrain.terrainMaterialPath.split('/').pop() : 'Built-in fallback')}</div></div>
-                <button type="button" class="gc-btn-small" onclick="window.inspectorTab='render'; window.rebuildInspector();" style="padding:3px 8px; font-size:9px;">Edit in Render</button>
-            </div>
                 </div>
             </details>
             <details class="terrain-category" open>
@@ -241,10 +311,20 @@ export function bindTerrainInspectorControls(terrain, options = {}) {
         const subtitle = byId('terrain-brush-subtitle');
         if (state) state.textContent = terrain.terrainEditEnabled ? 'ON' : 'OFF';
         if (subtitle) subtitle.textContent = terrain.terrainEditEnabled
-            ? 'Paint directly in the 3D View'
-            : 'Click to enable sculpting';
+            ? 'Active in the 3D View'
+            : 'Disabled';
         if (viewportController) viewportController.setTerrain(terrain);
         if (!terrain.terrainEditEnabled && viewportController) viewportController.hidePreview();
+    });
+
+    (documentRef.querySelectorAll?.('[data-terrain-brush-mode]') || []).forEach((button) => {
+        button.addEventListener('click', () => {
+            const mode = button.dataset.terrainBrushMode;
+            if (!TERRAIN_BRUSH_TOOLS.some((tool) => tool.mode === mode) || terrain.brushMode === mode) return;
+            terrain.brushMode = mode;
+            markDirty();
+            rebuildInspector();
+        });
     });
 
     const bindBrushValue = ({ numberId, sliderId, property, min, max, fallback, decimals }) => {
@@ -290,6 +370,48 @@ export function bindTerrainInspectorControls(terrain, options = {}) {
         max: 1,
         fallback: 0.7,
         decimals: 2
+    });
+    const flattenSampleHeight = byId('terrain-flatten-sample-height');
+    if (flattenSampleHeight) flattenSampleHeight.addEventListener('change', () => {
+        terrain.brushFlattenSampleHeight = flattenSampleHeight.checked;
+        markDirty();
+        rebuildInspector();
+    });
+    bindBrushValue({
+        numberId: 'terrain-flatten-height-number',
+        sliderId: 'terrain-flatten-height-slider',
+        property: 'brushFlattenHeight',
+        min: -Math.max(terrain.voxelCellSize || 0.5, Number(terrain.terrainSize?.y) * 0.5 || 4),
+        max: Math.max(terrain.voxelCellSize || 0.5, Number(terrain.terrainSize?.y) * 0.5 || 4),
+        fallback: 0,
+        decimals: 3
+    });
+    bindBrushValue({
+        numberId: 'terrain-layer-height-number',
+        sliderId: 'terrain-layer-height-slider',
+        property: 'brushLayerHeight',
+        min: -Math.max(terrain.voxelCellSize || 0.5, Number(terrain.terrainSize?.y) * 0.5 || 4),
+        max: Math.max(terrain.voxelCellSize || 0.5, Number(terrain.terrainSize?.y) * 0.5 || 4),
+        fallback: 1,
+        decimals: 3
+    });
+    bindBrushValue({
+        numberId: 'terrain-roof-height-number',
+        sliderId: 'terrain-roof-height-slider',
+        property: 'brushRoofHeight',
+        min: -Math.max(terrain.voxelCellSize || 0.5, Number(terrain.terrainSize?.y) * 0.5 || 4),
+        max: Math.max(terrain.voxelCellSize || 0.5, Number(terrain.terrainSize?.y) * 0.5 || 4),
+        fallback: 2,
+        decimals: 3
+    });
+    bindBrushValue({
+        numberId: 'terrain-roof-thickness-number',
+        sliderId: 'terrain-roof-thickness-slider',
+        property: 'brushRoofThickness',
+        min: Math.max((terrain.voxelCellSize || 0.5) * 0.5, 0.05),
+        max: Math.max(terrain.voxelCellSize || 0.5, Number(terrain.terrainSize?.y) || 8),
+        fallback: 2,
+        decimals: 3
     });
     const cellSizeNumber = byId('terrain-cell-size-number');
     const cellSizeSlider = byId('terrain-cell-size-slider');

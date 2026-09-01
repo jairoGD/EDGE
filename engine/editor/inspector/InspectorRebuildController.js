@@ -4,7 +4,7 @@ import {
     bindTerrainInspectorControls,
     buildTerrainInspectorContent,
     syncTerrainViewportEditor
-} from '../terrain/TerrainInspectorController.js?v=10';
+} from '../terrain/TerrainInspectorController.js?v=14';
 import {
     bindTerrainTexturePaintInspectorControls,
     buildTerrainTexturePaintInspectorContent
@@ -230,7 +230,10 @@ export function createInspectorRebuildController(options = {}) {
                         contentDiv.innerHTML = '<div style="padding: 10px; color: var(--editor-text-soft);">Object not found</div>';
                         return;
                     }
-                    if (selectionChanged && obj.type === 'Terrain') window.inspectorTab = 'data';
+                    if (selectionChanged && obj.type === 'Terrain') {
+                        window.inspectorTab = 'render';
+                        window.inspectorRenderSubTab = 'model';
+                    }
 
                     const isVirtual = obj.isVirtual === true;
                     const target = isVirtual ? obj.mesh : obj;
@@ -257,67 +260,76 @@ export function createInspectorRebuildController(options = {}) {
                             isVirtual,
                             isLockedVirtual
                         });
-                        if (obj.type === 'Terrain') {
-                            html += buildTerrainInspectorContent(obj, {
-                                editorUI: window.editorUI,
-                                createInspectorSection
-                            });
-                        }
                     }
 
                     if (window.inspectorTab === 'render') {
                         // 2. MODEL + MATERIALS SECTIONS
                         if (obj.type === 'Terrain') {
-                            html += buildTerrainTexturePaintInspectorContent(obj, {
-                                createInspectorSection,
-                                engine
-                            });
-                            if (!window._deferredInspectorBinds) window._deferredInspectorBinds = [];
-                            window._deferredInspectorBinds.push(() => {
-                                bindTerrainTexturePaintInspectorControls(obj, {
-                                    windowRef: window,
-                                    documentRef: document,
-                                    engine,
-                                    rebuildInspector,
-                                    markSceneDirty: window.markSceneDirty
-                                });
-                            });
-                            const activeTerrainMaterialPath = obj.terrainMaterialPath
-                                || (Array.isArray(obj.materialSlots) ? obj.materialSlots[0] : null);
-                            const terrainMaterialName = activeTerrainMaterialPath
-                                ? String(activeTerrainMaterialPath).replace(/\\/g, '/').split('/').pop()
-                                : 'Built-in Terrain Material';
-                            const terrainMaterialContent = `
-                                <div style="display:flex; gap:5px; align-items:stretch;">
-                                    <button type="button" class="gc-btn-small" onclick="window.uiShowMaterialPicker('${escapeHtml(obj.uuid)}', 0, this)" style="flex:1; min-width:0; display:flex; align-items:center; justify-content:space-between; padding:5px 7px;">
-                                        <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(terrainMaterialName)}</span>
-                                        <span style="color:var(--editor-text-soft);">▾</span>
-                                    </button>
-                                    <button type="button" class="gc-btn-small" onclick="window.uiSetMaterialSlot('${escapeHtml(obj.uuid)}', 0, null)" title="Use built-in terrain material" style="width:28px; padding:0;">×</button>
-                                </div>
-                                <div style="margin-top:7px; font-size:9px; line-height:1.4; color:var(--editor-text-soft);">
-                                    Supports standard PBR maps, texture layers, masks, normal layers, UV mapping and triplanar projection.
-                                </div>
-                            `;
-                            html += createInspectorSection('Terrain Material', terrainMaterialContent, 'terrainMaterial');
+                            const activeTerrainRenderSubTab = typeof window.getInspectorRenderSubTab === 'function'
+                                ? window.getInspectorRenderSubTab()
+                                : normalizeRenderSubTab(window.inspectorRenderSubTab);
+                            html += buildRenderSubTabsHtml(activeTerrainRenderSubTab);
 
-                            if (activeTerrainMaterialPath) {
-                                const absoluteTerrainMaterialPath = engine.absolutizePath(activeTerrainMaterialPath);
-                                const cachedTerrainMaterial = engine.materialCache.get(absoluteTerrainMaterialPath);
-                                if (!cachedTerrainMaterial) {
-                                    engine.loadMaterial(activeTerrainMaterialPath, obj).then((material) => {
-                                        if (material) {
-                                            obj._setTerrainRenderMaterial?.(material);
-                                            rebuildInspector();
-                                        }
-                                    });
-                                }
-                            } else {
-                                html += createInspectorSection('Fallback Surface', `
-                                    <div style="font-size:10px; line-height:1.45; color:var(--editor-text-soft);">
-                                        Assign a material asset to enable textures and layers. The fallback color remains available in Terrain Volume.
+                            if (activeTerrainRenderSubTab === 'model') {
+                                html += buildTerrainInspectorContent(obj, {
+                                    editorUI: window.editorUI,
+                                    createInspectorSection
+                                });
+                            }
+
+                            if (activeTerrainRenderSubTab === 'material') {
+                                const activeTerrainMaterialPath = obj.terrainMaterialPath
+                                    || (Array.isArray(obj.materialSlots) ? obj.materialSlots[0] : null);
+                                const terrainMaterialName = activeTerrainMaterialPath
+                                    ? String(activeTerrainMaterialPath).replace(/\\/g, '/').split('/').pop()
+                                    : 'Built-in Terrain Material';
+                                const terrainMaterialContent = `
+                                    <div style="display:flex; gap:5px; align-items:stretch;">
+                                        <button type="button" class="gc-btn-small" onclick="window.uiShowMaterialPicker('${escapeHtml(obj.uuid)}', 0, this)" style="flex:1; min-width:0; display:flex; align-items:center; justify-content:space-between; padding:5px 7px;">
+                                            <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(terrainMaterialName)}</span>
+                                            <span style="color:var(--editor-text-soft);">▾</span>
+                                        </button>
+                                        <button type="button" class="gc-btn-small" onclick="window.uiSetMaterialSlot('${escapeHtml(obj.uuid)}', 0, null)" title="Use built-in terrain material" style="width:28px; padding:0;">×</button>
                                     </div>
-                                `, 'terrainFallbackMaterial');
+                                    <div style="margin-top:7px; font-size:9px; line-height:1.4; color:var(--editor-text-soft);">
+                                        Supports standard PBR maps, texture layers, masks, normal layers, UV mapping and triplanar projection.
+                                    </div>
+                                `;
+                                html += createInspectorSection('Terrain Material', terrainMaterialContent, 'terrainMaterial');
+
+                                if (activeTerrainMaterialPath) {
+                                    const absoluteTerrainMaterialPath = engine.absolutizePath(activeTerrainMaterialPath);
+                                    const cachedTerrainMaterial = engine.materialCache.get(absoluteTerrainMaterialPath);
+                                    if (!cachedTerrainMaterial) {
+                                        engine.loadMaterial(activeTerrainMaterialPath, obj).then((material) => {
+                                            if (material) {
+                                                obj._setTerrainRenderMaterial?.(material);
+                                                rebuildInspector();
+                                            }
+                                        });
+                                    }
+                                } else {
+                                    html += createInspectorSection('Fallback Surface', `
+                                        <div style="font-size:10px; line-height:1.45; color:var(--editor-text-soft);">
+                                            Assign a material asset to enable textures and layers. The built-in fallback remains active until then.
+                                        </div>
+                                    `, 'terrainFallbackMaterial');
+                                }
+
+                                html += buildTerrainTexturePaintInspectorContent(obj, {
+                                    createInspectorSection,
+                                    engine
+                                });
+                                if (!window._deferredInspectorBinds) window._deferredInspectorBinds = [];
+                                window._deferredInspectorBinds.push(() => {
+                                    bindTerrainTexturePaintInspectorControls(obj, {
+                                        windowRef: window,
+                                        documentRef: document,
+                                        engine,
+                                        rebuildInspector,
+                                        markSceneDirty: window.markSceneDirty
+                                    });
+                                });
                             }
                         }
 
@@ -419,8 +431,7 @@ export function createInspectorRebuildController(options = {}) {
 
                     contentDiv.innerHTML = html;
                     syncTerrainViewportEditor(
-                        (window.inspectorTab === 'data' || window.inspectorTab === 'render')
-                            && obj.type === 'Terrain'
+                        window.inspectorTab === 'render' && obj.type === 'Terrain'
                             ? obj
                             : null,
                         { windowRef: window, documentRef: document }
@@ -432,7 +443,10 @@ export function createInspectorRebuildController(options = {}) {
                     bindLogicInspectorControls(obj);
 
                     bindDataInspectorControls({ obj, target, isVirtual, isLockedVirtual });
-                    if (window.inspectorTab === 'data' && obj.type === 'Terrain') {
+                    const activeTerrainRenderSubTab = typeof window.getInspectorRenderSubTab === 'function'
+                        ? window.getInspectorRenderSubTab()
+                        : normalizeRenderSubTab(window.inspectorRenderSubTab);
+                    if (window.inspectorTab === 'render' && obj.type === 'Terrain' && activeTerrainRenderSubTab === 'model') {
                         bindTerrainInspectorControls(obj, {
                             windowRef: window,
                             documentRef: document,

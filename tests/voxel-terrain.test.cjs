@@ -114,7 +114,11 @@ test('terrain sculpt history restores sparse density changes', async () => {
 });
 
 test('terrain brush modifiers select add, remove, and smooth operations', async () => {
-    const { resolveTerrainBrushMode } = await loadEsmModuleFromRepo(
+    const {
+        canStartTerrainBrushAdjustment,
+        resolveTerrainBrushMode,
+        resolveTerrainBrushAdjustmentValue
+    } = await loadEsmModuleFromRepo(
         'engine/editor/terrain/TerrainViewportEditingController.js'
     );
 
@@ -123,6 +127,41 @@ test('terrain brush modifiers select add, remove, and smooth operations', async 
     assert.equal(resolveTerrainBrushMode({ metaKey: true }), 'remove');
     assert.equal(resolveTerrainBrushMode({ shiftKey: true }), 'smooth');
     assert.equal(resolveTerrainBrushMode({ ctrlKey: true, shiftKey: true }), 'smooth');
+    assert.equal(resolveTerrainBrushMode({}, 'flatten'), 'flatten');
+    assert.equal(resolveTerrainBrushMode({}, 'layer'), 'layer');
+    assert.equal(resolveTerrainBrushMode({}, 'roof'), 'roof');
+    assert.equal(resolveTerrainBrushMode({ ctrlKey: true }, 'remove'), 'add');
+    assert.equal(resolveTerrainBrushAdjustmentValue('radius', 2, 160), 4);
+    assert.equal(resolveTerrainBrushAdjustmentValue('radius', 2, -160), 1);
+    assert.equal(resolveTerrainBrushAdjustmentValue('strength', 0.5, 160), 1);
+    assert.equal(resolveTerrainBrushAdjustmentValue('strength', 0.5, 10000), 10);
+    const activeState = { terrainSelected: true, sculptEnabled: true, pointerInViewport: true };
+    assert.equal(canStartTerrainBrushAdjustment({}, activeState), true);
+    assert.equal(canStartTerrainBrushAdjustment({}, { ...activeState, terrainSelected: false }), false);
+    assert.equal(canStartTerrainBrushAdjustment({}, { ...activeState, sculptEnabled: false }), false);
+    assert.equal(canStartTerrainBrushAdjustment({}, { ...activeState, pointerInViewport: false }), false);
+    assert.equal(canStartTerrainBrushAdjustment({}, { ...activeState, textEditing: true }), false);
+    assert.equal(canStartTerrainBrushAdjustment({}, { ...activeState, editorModalActive: true }), false);
+    assert.equal(canStartTerrainBrushAdjustment({}, { ...activeState, kind: 'strength', rightMouseDown: true }), false);
+    assert.equal(canStartTerrainBrushAdjustment({}, { ...activeState, kind: 'radius', rightMouseDown: true }), true);
+    assert.equal(canStartTerrainBrushAdjustment({ ctrlKey: true }, activeState), false);
+});
+
+test('terrain viewport brush supports continuous hold strokes and fixed plane targets', () => {
+    const source = fs.readFileSync(
+        path.join(REPO_ROOT, 'engine/editor/terrain/TerrainViewportEditingController.js'),
+        'utf8'
+    );
+    assert.match(source, /HOLD_DAB_INTERVAL_MS/);
+    assert.match(source, /requestAnimationFrame\(applyHeldBrush\)/);
+    assert.match(source, /resolveStrokeTargetHeight/);
+    assert.match(source, /brushFlattenSampleHeight/);
+    assert.match(source, /brushLayerHeight/);
+    assert.match(source, /brushRoofThickness/);
+    assert.match(source, /code === 'KeyR'/);
+    assert.match(source, /code === 'KeyS'/);
+    assert.match(source, /terrain-brush-adjustment-hud/);
+    assert.match(source, /stopImmediatePropagation/);
 });
 
 test('terrain density codec round-trips compact scene data', async () => {
@@ -295,7 +334,7 @@ test('adjacent terrain chunks share a crack-free contour across different LODs',
     });
 });
 
-test('terrain inspector groups sculpt, volume, LOD, physics, material, and asset controls', async () => {
+test('terrain Geometry inspector groups sculpt, volume, LOD, physics, and asset controls', async () => {
     const { buildTerrainInspectorContent } = await loadEsmModuleFromRepo('engine/editor/terrain/TerrainInspectorController.js');
     const ui = {
         row: (label, content) => `<row label="${label}">${content}</row>`,
@@ -331,7 +370,17 @@ test('terrain inspector groups sculpt, volume, LOD, physics, material, and asset
 
     assert.match(html, /Voxel Terrain/);
     assert.match(html, /id="terrain-brush-toggle"/);
-    assert.doesNotMatch(html, /terrain-brush-mode/);
+    assert.match(html, /data-terrain-brush-mode="add"/);
+    assert.match(html, /data-terrain-brush-mode="roof"/);
+    assert.doesNotMatch(html, /data-terrain-brush-mode="remove"/);
+    assert.match(html, /data-terrain-brush-mode="smooth"/);
+    assert.match(html, /data-terrain-brush-mode="flatten"/);
+    assert.match(html, /data-terrain-brush-mode="layer"/);
+    assert.match(html, /sculpt_sphere\.svg/);
+    assert.match(html, /sculpt_flatten\.svg/);
+    assert.match(html, /sculpt_layer\.svg/);
+    assert.match(html, /sculpt_roof\.svg/);
+    assert.match(html, /--terrain-icon/);
     assert.match(html, /terrain-brush-radius-slider/);
     assert.match(html, /terrain-brush-strength-slider/);
     assert.match(html, /terrain-brush-falloff-slider/);
@@ -349,7 +398,7 @@ test('terrain inspector groups sculpt, volume, LOD, physics, material, and asset
     assert.match(html, /Terrain Volume/);
     assert.match(html, /Level of Detail/);
     assert.match(html, /Terrain Physics/);
-    assert.match(html, /Surface Material/);
+    assert.doesNotMatch(html, /Surface Material/);
     assert.match(html, /Asset &amp; Statistics|Asset & Statistics/);
     assert.match(html, /max="1000"/);
     assert.match(html, /value="0\.500"/);
@@ -358,6 +407,35 @@ test('terrain inspector groups sculpt, volume, LOD, physics, material, and asset
     assert.match(html, /terrain-reset-flat/);
     assert.match(html, /20 triangles/);
     assert.doesNotMatch(html, /Fallback Color|terrain-color/);
+
+    terrain.brushMode = 'flatten';
+    terrain.brushFlattenSampleHeight = true;
+    const flattenHtml = buildTerrainInspectorContent(terrain, {
+        editorUI: ui,
+        createInspectorSection: (title, sectionContent) => `<section title="${title}">${sectionContent}</section>`
+    });
+    assert.match(flattenHtml, /terrain-flatten-sample-height/);
+    assert.match(flattenHtml, /terrain-flatten-height-slider/);
+    assert.doesNotMatch(flattenHtml, /terrain-layer-height-slider/);
+
+    terrain.brushMode = 'layer';
+    const layerHtml = buildTerrainInspectorContent(terrain, {
+        editorUI: ui,
+        createInspectorSection: (title, sectionContent) => `<section title="${title}">${sectionContent}</section>`
+    });
+    assert.match(layerHtml, /terrain-layer-height-slider/);
+    assert.doesNotMatch(layerHtml, /terrain-flatten-height-slider/);
+
+    terrain.brushMode = 'roof';
+    terrain.brushRoofHeight = 2;
+    terrain.brushRoofThickness = 0.5;
+    const roofHtml = buildTerrainInspectorContent(terrain, {
+        editorUI: ui,
+        createInspectorSection: (title, sectionContent) => `<section title="${title}">${sectionContent}</section>`
+    });
+    assert.match(roofHtml, /terrain-roof-height-slider/);
+    assert.match(roofHtml, /terrain-roof-thickness-slider/);
+    assert.doesNotMatch(roofHtml, /terrain-layer-height-slider/);
 });
 
 test('terrain is wired into creation, scene loading, commands, outliner, and Create menu', () => {
@@ -767,13 +845,14 @@ test('terrain MultiTexture graph compiles albedo, normal and roughness for top, 
     assert.ok(singleProgram.uniforms.some((uniform) => uniform.key === 'triplanarBlend' && uniform.value === 5));
 });
 
-test('terrain texture paint stays attached to the viewport when the Render inspector rebuilds', () => {
+test('terrain render inspector separates Geometry sculpting from Shader painting', () => {
     const inspectorSource = fs.readFileSync(
         path.join(REPO_ROOT, 'engine/editor/inspector/InspectorRebuildController.js'),
         'utf8'
     );
-    assert.match(
-        inspectorSource,
-        /syncTerrainViewportEditor\([\s\S]*?window\.inspectorTab === 'data'\s*\|\|\s*window\.inspectorTab === 'render'[\s\S]*?obj\.type === 'Terrain'/
-    );
+    assert.match(inspectorSource, /obj\.type === 'Terrain'[\s\S]*?buildRenderSubTabsHtml\(activeTerrainRenderSubTab\)/);
+    assert.match(inspectorSource, /activeTerrainRenderSubTab === 'model'[\s\S]*?buildTerrainInspectorContent/);
+    assert.match(inspectorSource, /activeTerrainRenderSubTab === 'material'[\s\S]*?buildTerrainTexturePaintInspectorContent/);
+    assert.match(inspectorSource, /window\.inspectorTab === 'render'\s*&&\s*obj\.type === 'Terrain'/);
+    assert.doesNotMatch(inspectorSource, /window\.inspectorTab === 'data'[\s\S]{0,180}?buildTerrainInspectorContent/);
 });

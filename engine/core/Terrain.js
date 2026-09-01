@@ -72,6 +72,11 @@ export class Terrain extends GameObject {
         this.brushRadius = 1.5;
         this.brushStrength = 0.65;
         this.brushFalloff = 0.7;
+        this.brushFlattenSampleHeight = true;
+        this.brushFlattenHeight = 0;
+        this.brushLayerHeight = 1;
+        this.brushRoofHeight = 2;
+        this.brushRoofThickness = 2;
         this.terrainEditEnabled = false;
         this.terrainColor = '#71865a';
         this.terrainTexturePaintEnabled = false;
@@ -838,12 +843,30 @@ export class Terrain extends GameObject {
         }
     }
 
-    sculptLocalPoint(localPoint, mode = this.brushMode, radius = this.brushRadius, strength = this.brushStrength) {
+    sculptLocalPoint(localPoint, mode = this.brushMode, radius = this.brushRadius, strength = this.brushStrength, options = {}) {
         if (!localPoint) return false;
         const resolution = this._getResolution();
         const safeRadius = Math.max(0.05, Number(radius) || 0.05);
         const safeStrength = Math.max(0.001, Number(strength) || 0.001);
-        const normalizedMode = ['add', 'remove', 'smooth'].includes(mode) ? mode : 'add';
+        const normalizedMode = ['add', 'remove', 'smooth', 'flatten', 'layer', 'roof'].includes(mode) ? mode : 'add';
+        const isPlaneBrush = normalizedMode === 'flatten' || normalizedMode === 'layer' || normalizedMode === 'roof';
+        const fallbackHeight = normalizedMode === 'layer'
+            ? this.brushLayerHeight
+            : normalizedMode === 'roof' ? this.brushRoofHeight : this.brushFlattenHeight;
+        const targetHeight = clamp(
+            options.targetHeight !== null && options.targetHeight !== undefined
+                && Number.isFinite(Number(options.targetHeight))
+                ? Number(options.targetHeight)
+                : Number(fallbackHeight) || 0,
+            -this.terrainSize.y * 0.5,
+            this.terrainSize.y * 0.5
+        );
+        const roofThickness = clamp(
+            Number.isFinite(Number(options.thickness)) ? Number(options.thickness) : Number(this.brushRoofThickness) || this.voxelCellSize,
+            Math.max(this.voxelCellSize * 0.5, 0.05),
+            this.terrainSize.y
+        );
+        const roofBottomHeight = targetHeight - roofThickness;
         const sourceDensity = normalizedMode === 'smooth' ? new Float32Array(this._density) : this._density;
         const minGrid = (coordinate, axis) => clamp(
             Math.floor((coordinate + this.terrainSize[axis] * 0.5 - safeRadius) / this.voxelCellSize),
@@ -857,7 +880,8 @@ export class Terrain extends GameObject {
         );
         const bounds = {
             minX: minGrid(localPoint.x, 'x'), maxX: maxGrid(localPoint.x, 'x'),
-            minY: minGrid(localPoint.y, 'y'), maxY: maxGrid(localPoint.y, 'y'),
+            minY: minGrid(isPlaneBrush ? Math.min(localPoint.y, targetHeight, roofBottomHeight) : localPoint.y, 'y'),
+            maxY: maxGrid(isPlaneBrush ? Math.max(localPoint.y, targetHeight) : localPoint.y, 'y'),
             minZ: minGrid(localPoint.z, 'z'), maxZ: maxGrid(localPoint.z, 'z')
         };
         let changed = false;
@@ -866,7 +890,9 @@ export class Terrain extends GameObject {
                 for (let x = bounds.minX; x <= bounds.maxX; x += 1) {
                     const point = this._gridToLocal(x, y, z);
                     const dx = point.x - localPoint.x; const dy = point.y - localPoint.y; const dz = point.z - localPoint.z;
-                    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    const distance = isPlaneBrush
+                        ? Math.sqrt(dx * dx + dz * dz)
+                        : Math.sqrt(dx * dx + dy * dy + dz * dz);
                     if (distance > safeRadius) continue;
                     const weight = Math.pow(1 - distance / safeRadius, 1 + clamp(this.brushFalloff, 0, 1) * 3);
                     const index = this._gridIndex(x, y, z);
@@ -874,7 +900,7 @@ export class Terrain extends GameObject {
                     let next = previous;
                     if (normalizedMode === 'add') next = previous + safeStrength * weight;
                     else if (normalizedMode === 'remove') next = previous - safeStrength * weight;
-                    else {
+                    else if (normalizedMode === 'smooth') {
                         let total = 0; let count = 0;
                         [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1]].forEach(([ox, oy, oz]) => {
                             const sx = x + ox; const sy = y + oy; const sz = z + oz;
@@ -883,6 +909,27 @@ export class Terrain extends GameObject {
                             total += sourceDensity[this._gridIndex(sx, sy, sz)]; count += 1;
                         });
                         if (count) next = previous + (total / count - previous) * clamp(safeStrength * weight, 0, 1);
+                    } else {
+                        // Horizontal signed-distance fields give the plane tools
+                        // precise stopping points. Roof uses a finite positive
+                        // band so the generated ceiling stays hollow underneath.
+                        const targetDensity = normalizedMode === 'roof'
+                            ? Math.min(targetHeight - point.y, point.y - roofBottomHeight)
+                            : targetHeight - point.y;
+                        const blend = clamp(safeStrength * weight, 0, 1);
+                        if (normalizedMode === 'flatten') {
+                            next = previous + (targetDensity - previous) * blend;
+                        } else if (normalizedMode === 'layer' && targetDensity > previous) {
+                            next = previous + (targetDensity - previous) * blend;
+                        } else if (normalizedMode === 'roof') {
+                            const clearanceFloor = Math.min(
+                                localPoint.y + this.voxelCellSize * 0.5,
+                                roofBottomHeight - this.voxelCellSize * 0.5
+                            );
+                            if (point.y > clearanceFloor) {
+                                next = previous + (targetDensity - previous) * blend;
+                            }
+                        }
                     }
                     if (Math.abs(next - previous) > 1e-7) {
                         this._density[index] = next;
@@ -899,8 +946,8 @@ export class Terrain extends GameObject {
         return changed;
     }
 
-    sculptWorldPoint(worldPoint, mode = this.brushMode, radius = this.brushRadius, strength = this.brushStrength) {
-        return this.sculptLocalPoint(this.mesh.worldToLocal(worldPoint.clone()), mode, radius, strength);
+    sculptWorldPoint(worldPoint, mode = this.brushMode, radius = this.brushRadius, strength = this.brushStrength, options = {}) {
+        return this.sculptLocalPoint(this.mesh.worldToLocal(worldPoint.clone()), mode, radius, strength, options);
     }
 
     refreshTerrainPaintAttributes(chunkKeys = null) {
@@ -1239,7 +1286,17 @@ export class Terrain extends GameObject {
                 friction: this.friction,
                 restitution: this.restitution
             },
-            brush: { radius: this.brushRadius, strength: this.brushStrength, falloff: this.brushFalloff },
+            brush: {
+                mode: this.brushMode,
+                radius: this.brushRadius,
+                strength: this.brushStrength,
+                falloff: this.brushFalloff,
+                flattenSampleHeight: this.brushFlattenSampleHeight,
+                flattenHeight: this.brushFlattenHeight,
+                layerHeight: this.brushLayerHeight,
+                roofHeight: this.brushRoofHeight,
+                roofThickness: this.brushRoofThickness
+            },
             texturePaint: {
                 layers: normalizeTerrainTextureLayers(this.terrainTextureLayers),
                 activeLayer: this.activeTerrainTextureLayer,
@@ -1278,10 +1335,19 @@ export class Terrain extends GameObject {
         this.friction = Number.isFinite(Number(collision.friction)) ? Number(collision.friction) : 1;
         this.restitution = Number.isFinite(Number(collision.restitution)) ? Number(collision.restitution) : 0;
         const brush = terrain.brush || {};
-        this.brushMode = 'add';
+        this.brushMode = ['add', 'remove', 'smooth', 'flatten', 'layer', 'roof'].includes(brush.mode)
+            ? brush.mode : 'add';
         this.brushRadius = Math.max(0.05, Number(brush.radius) || 1.5);
         this.brushStrength = Math.max(0.001, Number(brush.strength) || 0.65);
         this.brushFalloff = clamp(Number.isFinite(Number(brush.falloff)) ? Number(brush.falloff) : 0.7, 0, 1);
+        this.brushFlattenSampleHeight = brush.flattenSampleHeight !== false;
+        this.brushFlattenHeight = Number.isFinite(Number(brush.flattenHeight)) ? Number(brush.flattenHeight) : 0;
+        this.brushLayerHeight = Number.isFinite(Number(brush.layerHeight)) ? Number(brush.layerHeight) : 1;
+        this.brushRoofHeight = Number.isFinite(Number(brush.roofHeight)) ? Number(brush.roofHeight) : 2;
+        this.brushRoofThickness = Math.max(
+            this.voxelCellSize * 0.5,
+            Number.isFinite(Number(brush.roofThickness)) ? Number(brush.roofThickness) : 2
+        );
         const texturePaint = terrain.texturePaint || {};
         this.terrainTextureLayers = normalizeTerrainTextureLayers(texturePaint.layers);
         this.activeTerrainTextureLayer = clamp(
