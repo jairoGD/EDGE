@@ -130,8 +130,8 @@ Shortcut:
 
 Options:
 
-- `axisX`: horizontal look axis (default `Mouse X`)
-- `axisY`: vertical look axis (default `Mouse Y`)
+- `axisX`: horizontal look axis (default `mouseX`)
+- `axisY`: vertical look axis (default `mouseY`)
 - `sensX`: horizontal sensitivity (default `1.0`)
 - `sensY`: vertical sensitivity (default `1.0`)
 - `invX`: invert X axis

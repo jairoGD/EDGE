@@ -21,8 +21,8 @@ function update() {
   });
 
   logic.playerCamera(CAMERA_NAME, self, {
-    axisX: 'Mouse X',
-    axisY: 'Mouse Y',
+    axisX: 'mouseX',
+    axisY: 'mouseY',
     sensX: 1.0,
     sensY: 1.0,
     yOffset: 1.6,

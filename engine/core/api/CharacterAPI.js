@@ -251,8 +251,8 @@ export class CharacterAPI {
             };
         }
 
-        let ax = this._readAxisValue(opts.axisX, 'Mouse X');
-        let ay = this._readAxisValue(opts.axisY, 'Mouse Y');
+        let ax = this._readAxisValue(opts.axisX, 'mouseX');
+        let ay = this._readAxisValue(opts.axisY, 'mouseY');
 
         const minD = Number.isFinite(Number(opts.minDist)) ? Number(opts.minDist) : 2.0;
         const maxD = Number.isFinite(Number(opts.maxDist)) ? Number(opts.maxDist) : 10.0;
@@ -320,8 +320,12 @@ export class CharacterAPI {
         }
 
         camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
-        if (camGo.mesh.rotation && Number.isFinite(camGo._camState.roll)) {
-            camGo.mesh.rotation.z = camGo._camState.roll;
+        if (
+            Number.isFinite(camGo._camState.roll)
+            && Math.abs(camGo._camState.roll) > 1e-8
+            && typeof camGo.mesh.rotateZ === 'function'
+        ) {
+            camGo.mesh.rotateZ(camGo._camState.roll);
         }
         return true;
     }

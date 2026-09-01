@@ -32,7 +32,19 @@ test('Python template catalog exposes the state machine and character controller
         'utf8'
     );
     assert.match(characterControllerSource, /set Type to "Character"/);
+    assert.match(characterControllerSource, /from edge import gui, logic, self/);
+    assert.match(characterControllerSource, /def start\(\):\s*\n\s+gui\.setCursorVisible\(False\)/);
     assert.match(characterControllerSource, /active_camera = logic\.getActiveCamera\(\)/);
+    assert.match(characterControllerSource, /def game_camera\(\):/);
+    assert.match(characterControllerSource, /if active_camera is None:/);
+    assert.match(characterControllerSource, /print\("\[Character Controller\] Active scene camera not found\."\)/);
+    assert.match(characterControllerSource, /logic\.playerCamera\(active_camera, self, \{/);
+    assert.match(characterControllerSource, /"axisX": "mouseX"/);
+    assert.match(characterControllerSource, /"axisY": "mouseY"/);
+    assert.match(characterControllerSource, /"invY": False/);
+    assert.match(characterControllerSource, /"baseDist": CAMERA_DISTANCE/);
+    assert.match(characterControllerSource, /"yOffset": CAMERA_HEIGHT/);
+    assert.match(characterControllerSource, /active_camera = game_camera\(\)/);
     assert.match(characterControllerSource, /self\.characterController\(\{/);
     assert.match(characterControllerSource, /"horizontal": "horizontal"/);
     assert.match(characterControllerSource, /"vertical": "vertical"/);

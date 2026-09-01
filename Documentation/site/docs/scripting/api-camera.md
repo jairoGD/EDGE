@@ -145,8 +145,8 @@ Positions and orients a camera around a player using mouse/input axes and orbit 
 
 Main options:
 
-- `axisX`: horizontal look input (default uses `Mouse X`)
-- `axisY`: vertical look input (default uses `Mouse Y`)
+- `axisX`: horizontal look input (default uses `mouseX`)
+- `axisY`: vertical look input (default uses `mouseY`)
 - `sensX`: horizontal sensitivity (default `1.0`)
 - `sensY`: vertical sensitivity (default `1.0`)
 - `invX`: invert horizontal input

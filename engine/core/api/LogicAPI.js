@@ -3,7 +3,7 @@ import { ObjectAPI } from './ObjectAPI.js?v=24';
 import { AudioAPI } from './AudioAPI.js?v=3';
 import { CameraAPI } from './CameraAPI.js?v=7';
 import { SystemAPI } from './SystemAPI.js?v=4';
-import { CharacterAPI } from './CharacterAPI.js?v=11';
+import { CharacterAPI } from './CharacterAPI.js?v=13';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=14';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=11';
 
