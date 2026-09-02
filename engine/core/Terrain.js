@@ -114,6 +114,8 @@ export class Terrain extends GameObject {
         this._terrainRebuildQueued = false;
         this._terrainRebuildHandle = null;
         this._terrainRebuildUsesAnimationFrame = false;
+        this._colliderRebuildDeferralDepth = 0;
+        this._deferredColliderChunkKeys = new Set();
         this._lodElapsed = Number.POSITIVE_INFINITY;
         this._lastLodCameraPosition = new THREE.Vector3(Number.POSITIVE_INFINITY, 0, 0);
 
@@ -249,6 +251,7 @@ export class Terrain extends GameObject {
         this._terrainChunkDescriptors = [];
         this._dirtyChunkKeys.clear();
         this._lodChunkQueue.clear();
+        this._deferredColliderChunkKeys.clear();
     }
 
     _disposeRenderBatch() {
@@ -450,13 +453,52 @@ export class Terrain extends GameObject {
         return this.surfaceMesh;
     }
 
+    _cancelQueuedGeometryRebuild() {
+        if (this._terrainRebuildHandle === null) return false;
+        if (this._terrainRebuildUsesAnimationFrame && globalThis.cancelAnimationFrame) {
+            globalThis.cancelAnimationFrame(this._terrainRebuildHandle);
+        } else {
+            globalThis.clearTimeout(this._terrainRebuildHandle);
+        }
+        this._terrainRebuildHandle = null;
+        this._terrainRebuildQueued = false;
+        return true;
+    }
+
     _flushDirtyChunks() {
         const keys = [...this._dirtyChunkKeys];
         this._dirtyChunkKeys.clear();
+        const deferColliders = this._colliderRebuildDeferralDepth > 0;
         keys.forEach((key) => {
             const record = this._terrainChunks.get(key);
-            if (record) this._replaceChunkGeometry(record, record.lod, true);
+            if (!record) return;
+            this._replaceChunkGeometry(record, record.lod, !deferColliders);
+            if (deferColliders) this._deferredColliderChunkKeys.add(key);
         });
+    }
+
+    beginColliderRebuildDeferral() {
+        this._colliderRebuildDeferralDepth += 1;
+        return this._colliderRebuildDeferralDepth;
+    }
+
+    endColliderRebuildDeferral() {
+        if (this._colliderRebuildDeferralDepth <= 0) return false;
+
+        // A final dab may still be waiting for the next animation frame. Build
+        // its visual geometry now while collider rebuilding remains deferred.
+        this._cancelQueuedGeometryRebuild();
+        this._flushDirtyChunks();
+        this._colliderRebuildDeferralDepth -= 1;
+        if (this._colliderRebuildDeferralDepth > 0) return false;
+
+        const keys = [...this._deferredColliderChunkKeys];
+        this._deferredColliderChunkKeys.clear();
+        keys.forEach((key) => {
+            const record = this._terrainChunks.get(key);
+            if (record) this._rebuildChunkCollider(record);
+        });
+        return keys.length > 0;
     }
 
     queueGeometryRebuild(chunkKeys = null) {
@@ -1396,10 +1438,9 @@ export class Terrain extends GameObject {
 
     onRemove() {
         if (super.onRemove) super.onRemove();
-        if (this._terrainRebuildHandle !== null) {
-            if (this._terrainRebuildUsesAnimationFrame && globalThis.cancelAnimationFrame) globalThis.cancelAnimationFrame(this._terrainRebuildHandle);
-            else globalThis.clearTimeout(this._terrainRebuildHandle);
-        }
+        this._cancelQueuedGeometryRebuild();
+        this._colliderRebuildDeferralDepth = 0;
+        this._deferredColliderChunkKeys.clear();
         this._removePhysicsBody(this._engine);
         this._disposeChunkRecords();
         this._terrainMaterial?.dispose();

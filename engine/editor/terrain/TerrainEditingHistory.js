@@ -1,7 +1,8 @@
 export class TerrainDensityCommand {
-    constructor(terrain, beforeDensity, afterDensity, label = 'Sculpt Terrain') {
+    constructor(terrain, beforeDensity, afterDensity, label = 'Sculpt Terrain', options = {}) {
         this.terrain = terrain;
         this.label = label;
+        this.alreadyApplied = options.alreadyApplied === true;
         const indices = [];
         const beforeValues = [];
         const afterValues = [];
@@ -34,6 +35,10 @@ export class TerrainDensityCommand {
     }
 
     execute() {
+        if (this.alreadyApplied) {
+            this.alreadyApplied = false;
+            return;
+        }
         this._apply(this.afterValues);
     }
 

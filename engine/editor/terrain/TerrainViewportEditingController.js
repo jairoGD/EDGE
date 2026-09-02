@@ -1,4 +1,4 @@
-import { TerrainDensityCommand, TerrainTexturePaintCommand } from './TerrainEditingHistory.js?v=3';
+import { TerrainDensityCommand, TerrainTexturePaintCommand } from './TerrainEditingHistory.js?v=4';
 
 const MODE_COLORS = Object.freeze({
     add: 0x62d26f,
@@ -69,6 +69,7 @@ export function createTerrainViewportEditingController(options = {}) {
     let strokeBefore = null;
     let strokeMode = null;
     let strokeWasTexturePaint = false;
+    let strokeColliderDeferralTerrain = null;
     let isSculpting = false;
     let lastStrokePoint = null;
     let lastHoverHit = null;
@@ -444,6 +445,10 @@ export function createTerrainViewportEditingController(options = {}) {
             ? terrain.captureTexturePaintWeights()
             : terrain.captureDensity();
         strokeWasTexturePaint = isTexturePainting();
+        if (!strokeWasTexturePaint && typeof terrain.beginColliderRebuildDeferral === 'function') {
+            terrain.beginColliderRebuildDeferral();
+            strokeColliderDeferralTerrain = terrain;
+        }
         strokeMode = resolveActiveMode(event);
         strokeTargetHeight = resolveStrokeTargetHeight(hit, strokeMode);
         isSculpting = true;
@@ -482,6 +487,8 @@ export function createTerrainViewportEditingController(options = {}) {
         cancelHoldLoop();
         lastStrokePoint = null;
         if (!terrain || !strokeBefore) {
+            strokeColliderDeferralTerrain?.endColliderRebuildDeferral?.();
+            strokeColliderDeferralTerrain = null;
             strokeBefore = null;
             strokeMode = null;
             strokeTargetHeight = null;
@@ -497,13 +504,18 @@ export function createTerrainViewportEditingController(options = {}) {
             : `${strokeMode === 'smooth' ? 'Smooth' : strokeMode === 'remove' ? 'Remove' : strokeMode === 'flatten' ? 'Flatten' : strokeMode === 'layer' ? 'Layer' : strokeMode === 'roof' ? 'Roof' : 'Add'} Terrain`;
         const command = textureStroke
             ? new TerrainTexturePaintCommand(terrain, strokeBefore, after, label)
-            : new TerrainDensityCommand(terrain, strokeBefore, after, label);
-        if (command.indices.length > 0) {
-            if (history && typeof history.execute === 'function') {
-                history.execute(command);
+            : new TerrainDensityCommand(terrain, strokeBefore, after, label, { alreadyApplied: true });
+        try {
+            if (command.indices.length > 0) {
+                if (history && typeof history.execute === 'function') {
+                    history.execute(command);
+                }
+                markSceneDirty();
+                if (typeof windowRef.rebuildInspector === 'function') windowRef.rebuildInspector();
             }
-            markSceneDirty();
-            if (typeof windowRef.rebuildInspector === 'function') windowRef.rebuildInspector();
+        } finally {
+            strokeColliderDeferralTerrain?.endColliderRebuildDeferral?.();
+            strokeColliderDeferralTerrain = null;
         }
         strokeBefore = null;
         strokeMode = null;
@@ -574,6 +586,7 @@ export function createTerrainViewportEditingController(options = {}) {
 
     function setTerrain(nextTerrain) {
         if (brushAdjustment) finishBrushAdjustment(false);
+        if (isSculpting && terrain !== nextTerrain) finishStroke();
         if (terrain && terrain !== nextTerrain) {
             terrain.terrainEditEnabled = false;
             terrain.terrainTexturePaintEnabled = false;

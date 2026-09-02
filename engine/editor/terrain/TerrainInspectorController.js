@@ -1,5 +1,5 @@
-import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=8';
-import { TerrainDensityCommand } from './TerrainEditingHistory.js?v=3';
+import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=9';
+import { TerrainDensityCommand } from './TerrainEditingHistory.js?v=4';
 
 const TERRAIN_BRUSH_TOOLS = Object.freeze([
     { mode: 'add', label: 'Sculpt', description: 'Build terrain volume', icon: 'sculpt_sphere.svg' },

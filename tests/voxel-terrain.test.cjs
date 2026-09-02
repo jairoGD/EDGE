@@ -113,6 +113,30 @@ test('terrain sculpt history restores sparse density changes', async () => {
     assert.deepEqual([...command.indices], [0, 1, 2]);
 });
 
+test('terrain sculpt history can record a stroke that is already visually applied', async () => {
+    const { TerrainDensityCommand } = await loadEsmModuleFromRepo('engine/editor/terrain/TerrainEditingHistory.js');
+    const patches = [];
+    const terrain = {
+        applyDensityPatch(indices, values) {
+            patches.push({ indices: [...indices], values: [...values] });
+        }
+    };
+    const command = new TerrainDensityCommand(
+        terrain,
+        new Float32Array([1, 2]),
+        new Float32Array([3, 4]),
+        'Sculpt Terrain',
+        { alreadyApplied: true }
+    );
+
+    command.execute();
+    assert.equal(patches.length, 0, 'recording the completed stroke must not rebuild it again');
+    command.undo();
+    assert.deepEqual(patches.at(-1).values, [1, 2]);
+    command.execute();
+    assert.deepEqual(patches.at(-1).values, [3, 4]);
+});
+
 test('terrain brush modifiers select add, remove, and smooth operations', async () => {
     const {
         canStartTerrainBrushAdjustment,
@@ -162,6 +186,90 @@ test('terrain viewport brush supports continuous hold strokes and fixed plane ta
     assert.match(source, /code === 'KeyS'/);
     assert.match(source, /terrain-brush-adjustment-hud/);
     assert.match(source, /stopImmediatePropagation/);
+    assert.match(source, /beginColliderRebuildDeferral/);
+    assert.match(source, /endColliderRebuildDeferral/);
+    assert.match(source, /alreadyApplied: true/);
+});
+
+test('terrain collider rebuilds are deferred until the sculpt stroke ends', () => {
+    const source = fs.readFileSync(path.join(REPO_ROOT, 'engine/core/Terrain.js'), 'utf8');
+    const flushBlock = source.match(/_flushDirtyChunks\(\) \{[\s\S]*?\n    \}/)?.[0] || '';
+    const endBlock = source.match(/endColliderRebuildDeferral\(\) \{[\s\S]*?\n    \}/)?.[0] || '';
+
+    assert.match(flushBlock, /_colliderRebuildDeferralDepth > 0/);
+    assert.match(flushBlock, /_replaceChunkGeometry\(record, record\.lod, !deferColliders\)/);
+    assert.match(flushBlock, /_deferredColliderChunkKeys\.add\(key\)/);
+    assert.match(endBlock, /_flushDirtyChunks\(\)/);
+    assert.match(endBlock, /_rebuildChunkCollider\(record\)/);
+});
+
+test('terrain viewport begins collider deferral on press and ends it on release', async () => {
+    const { createTerrainViewportEditingController } = await loadEsmModuleFromRepo(
+        'engine/editor/terrain/TerrainViewportEditingController.js'
+    );
+    class Vector2 { constructor() { this.x = 0; this.y = 0; } }
+    class Vector3 {
+        constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+        clone() { return new Vector3(this.x, this.y, this.z); }
+        distanceTo(other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z); }
+    }
+    class Raycaster {
+        setFromCamera() {}
+        intersectObject() { return [{ point: new Vector3(1, 0, 1) }]; }
+    }
+    const canvasListeners = new Map();
+    const windowListeners = new Map();
+    const canvas = {
+        style: {},
+        getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: 100, width: 200, height: 100 }),
+        addEventListener: (type, callback) => canvasListeners.set(type, callback),
+        removeEventListener() {}
+    };
+    const windowRef = {
+        document: {
+            body: null,
+            activeElement: null,
+            querySelector: () => canvas
+        },
+        performance: { now: () => 0 },
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame() {},
+        addEventListener: (type, callback) => windowListeners.set(type, callback),
+        removeEventListener() {}
+    };
+    const engine = { canvas, camera: {}, isPlaying: false };
+    let density = 0;
+    let deferralBegins = 0;
+    let deferralEnds = 0;
+    const terrain = {
+        type: 'Terrain', uuid: 'terrain-1', terrainEditEnabled: true,
+        terrainTexturePaintEnabled: false, surfaceMesh: {}, brushMode: 'add',
+        brushRadius: 1.5, brushStrength: 0.65, brushRoofThickness: 2,
+        mesh: { updateMatrixWorld() {}, worldToLocal: (point) => point },
+        captureDensity: () => new Float32Array([density]),
+        sculptWorldPoint() { density += 1; return true; },
+        beginColliderRebuildDeferral() { deferralBegins += 1; },
+        endColliderRebuildDeferral() { deferralEnds += 1; }
+    };
+    const controller = createTerrainViewportEditingController({
+        windowRef,
+        documentRef: windowRef.document,
+        THREE: { Vector2, Raycaster },
+        engine,
+        history: { execute: (command) => command.execute() }
+    });
+    controller.setTerrain(terrain);
+    const event = {
+        button: 0, buttons: 1, clientX: 50, clientY: 50,
+        preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}
+    };
+
+    canvasListeners.get('mousedown')(event);
+    assert.equal(deferralBegins, 1);
+    assert.equal(deferralEnds, 0);
+    windowListeners.get('mouseup')({ ...event, buttons: 0 });
+    assert.equal(deferralEnds, 1);
+    controller.dispose();
 });
 
 test('terrain density codec round-trips compact scene data', async () => {
