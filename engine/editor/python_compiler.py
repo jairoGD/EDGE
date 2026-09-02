@@ -357,37 +357,12 @@ def _has_transcrypt(command):
         return False
 
 
-def _py_launcher_interpreters():
-    if os.name != 'nt':
-        return []
-    try:
-        result = subprocess.run(
-            ['py', '-0p'],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=8,
-            shell=False
-        )
-    except Exception:
-        return []
-    if result.returncode != 0:
-        return []
-    paths = []
-    for line in result.stdout.splitlines():
-        match = re.search(r'([A-Za-z]:\\[^\r\n]+?python(?:\.exe)?)\s*$', line.strip(), re.IGNORECASE)
-        if match:
-            paths.append([match.group(1)])
-    return paths
-
-
 def find_transcrypt_command():
     configured_python = os.environ.get('EDGE_TRANSCRYPT_PYTHON', '').strip()
     candidates = []
     if configured_python:
         candidates.append([configured_python])
-    candidates.extend(_py_launcher_interpreters())
-    candidates.extend([[sys.executable], ['python3'], ['python']])
+    candidates.append([sys.executable])
 
     seen = set()
     for command in candidates:
@@ -398,17 +373,9 @@ def find_transcrypt_command():
         if _has_transcrypt(command):
             return {
                 'command': [*command, '-m', 'transcrypt'],
-                'label': f'Transcrypt via {command[0]}',
-                'managed': False
+                'label': f'EDGE Transcrypt via {command[0]}',
+                'managed': True
             }
-
-    uv_path = shutil.which('uv')
-    if uv_path:
-        return {
-            'command': [uv_path, 'run', '--python', '3.12', '--with', 'Transcrypt', 'python', '-m', 'transcrypt'],
-            'label': 'Transcrypt via uv/Python 3.12',
-            'managed': True
-        }
     return None
 
 
@@ -419,7 +386,7 @@ def compiler_availability():
     return {
         'available': False,
         'compiler': 'Transcrypt',
-        'error': 'Transcrypt requires Python 3.8-3.12. Install it with "python -m pip install Transcrypt" or install uv.'
+        'error': 'The bundled EDGE Python/Transcrypt runtime is unavailable or damaged. Reinstall EDGE or run "npm run prepare:python" from the engine source tree.'
     }
 
 

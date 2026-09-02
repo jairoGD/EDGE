@@ -4524,6 +4524,10 @@ export class Engine {
         }
         video.onloadeddata = null;
         video.onerror = null;
+        if (video.__sceneBackgroundVisibilityHandler && typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', video.__sceneBackgroundVisibilityHandler);
+            video.__sceneBackgroundVisibilityHandler = null;
+        }
         try {
             video.pause();
         } catch (_error) {}
@@ -5223,8 +5227,22 @@ export class Engine {
             this._disposeSceneBackgroundVideo();
             const video = document.createElement('video');
             this._configureManagedVideoElement(video, { autoplay: true, loop: true });
+            if ('disablePictureInPicture' in video) video.disablePictureInPicture = true;
+            if ('disableRemotePlayback' in video) video.disableRemotePlayback = true;
             video.src = requestUrl;
             this._sceneBackgroundVideo = video;
+            const syncVideoPlaybackWithVisibility = () => {
+                if (loadToken !== this._sceneBackgroundLoadToken || this._sceneBackgroundVideo !== video) return;
+                if (document.hidden) {
+                    try {
+                        video.pause();
+                    } catch (_error) {}
+                    return;
+                }
+                this._ensureManagedVideoPlayback(video, { autoplay: true, loop: true });
+            };
+            video.__sceneBackgroundVisibilityHandler = syncVideoPlaybackWithVisibility;
+            document.addEventListener('visibilitychange', syncVideoPlaybackWithVisibility);
             let backgroundReadyResolved = false;
             let resolveBackgroundReady = null;
             this._sceneBackgroundReadyPromise = new Promise((resolve) => {
@@ -5264,7 +5282,9 @@ export class Engine {
                 if (previousTexture && previousTexture !== videoTexture && typeof previousTexture.dispose === 'function') {
                     previousTexture.dispose();
                 }
-                this._ensureManagedVideoPlayback(video, { autoplay: true, loop: true });
+                if (!document.hidden) {
+                    this._ensureManagedVideoPlayback(video, { autoplay: true, loop: true });
+                }
                 finishBackgroundReady(true);
             };
 

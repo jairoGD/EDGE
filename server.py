@@ -19,6 +19,13 @@ import threading
 from xml.sax.saxutils import escape as xml_escape
 from pathlib import Path
 
+# The Windows embeddable Python distribution starts in isolated path mode and
+# does not add the script directory to sys.path. Register the engine root before
+# importing editor modules so the bundled interpreter can launch this server.
+ENGINE_ROOT = Path(__file__).resolve().parent
+if str(ENGINE_ROOT) not in sys.path:
+    sys.path.insert(0, str(ENGINE_ROOT))
+
 from engine.editor import python_compiler as _python_compiler_module
 from engine.editor.web_build_packager import build_edgepack
 
@@ -64,7 +71,6 @@ def rename_python_asset(*args, **kwargs):
     return _get_python_compiler_module().rename_python_asset(*args, **kwargs)
 
 PORT = 8080
-ENGINE_ROOT = Path(__file__).resolve().parent
 WINDOWS_BUILD_TEMPLATE_DIR = ENGINE_ROOT / 'engine' / 'windows-build-template'
 WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR = WINDOWS_BUILD_TEMPLATE_DIR / 'win-unpacked'
 WINDOWS_BUILD_TEMPLATE_MANIFEST = WINDOWS_BUILD_TEMPLATE_DIR / 'template-manifest.json'

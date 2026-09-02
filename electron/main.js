@@ -8,6 +8,8 @@ const SERVER_URL = process.env.EDGE_ENGINE_URL || 'http://127.0.0.1:8080';
 const SERVER_HEALTH_PATH = '/api/health';
 const SERVER_START_TIMEOUT_MS = 25000;
 const ICON_RELATIVE_PATH = path.join('engine', 'editor', 'ui', 'icons', 'edge.png');
+const DEVELOPMENT_PYTHON_RELATIVE_PATH = path.join('vendor', 'python', 'win-x64', 'python.exe');
+const PACKAGED_PYTHON_RELATIVE_PATH = path.join('python-runtime', 'python.exe');
 
 let mainWindow = null;
 let serverProcess = null;
@@ -129,7 +131,7 @@ const PACKAGED_RUNTIME_ITEMS = [
     path.join('Documentation', 'types'),
     path.join('Documentation', 'site', 'docs', '.vitepress', 'dist')
 ];
-const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1';
+const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1-embedded-python-v1';
 
 function copyDirectoryRecursive(sourceDir, targetDir) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -242,30 +244,20 @@ async function clearRendererCaches(windowRef) {
     }
 }
 
-function detectPythonCommand() {
-    const candidates = process.platform === 'win32'
-        ? [
-            { command: 'py', args: ['-3'] },
-            { command: 'python', args: [] },
-            { command: 'python3', args: [] }
-        ]
-        : [
-            { command: 'python3', args: [] },
-            { command: 'python', args: [] }
-        ];
+function resolveBundledPythonCommand() {
+    if (process.platform !== 'win32') return null;
 
-    for (const candidate of candidates) {
-        const probe = spawnSync(candidate.command, [...candidate.args, '--version'], {
-            stdio: 'ignore',
-            windowsHide: true
-        });
+    const command = app.isPackaged
+        ? path.join(process.resourcesPath, PACKAGED_PYTHON_RELATIVE_PATH)
+        : path.resolve(__dirname, '..', DEVELOPMENT_PYTHON_RELATIVE_PATH);
 
-        if (probe.status === 0) {
-            return candidate;
-        }
-    }
-
-    return null;
+    if (!fs.existsSync(command)) return null;
+    const probe = spawnSync(command, ['-c', 'import transcrypt, sys; assert sys.version_info[:2] == (3, 12)'], {
+        stdio: 'ignore',
+        windowsHide: true,
+        env: { ...process.env, PYTHONNOUSERSITE: '1', PYTHONUTF8: '1' }
+    });
+    return probe.status === 0 ? { command, args: [] } : null;
 }
 
 function checkServerHealth() {
@@ -316,9 +308,9 @@ function startServer() {
         return true;
     }
 
-    const python = detectPythonCommand();
+    const python = resolveBundledPythonCommand();
     if (!python) {
-        console.error('[electron] Python interpreter not found.');
+        console.error('[electron] Bundled Python/Transcrypt runtime not found or invalid.');
         return false;
     }
 
@@ -332,7 +324,13 @@ function startServer() {
     serverManagedByElectron = true;
     serverProcess = spawn(python.command, [...python.args, serverScript], {
         cwd: runtimeRoot,
-        env: { ...process.env, PYTHONUNBUFFERED: '1' },
+        env: {
+            ...process.env,
+            EDGE_TRANSCRYPT_PYTHON: python.command,
+            PYTHONNOUSERSITE: '1',
+            PYTHONUNBUFFERED: '1',
+            PYTHONUTF8: '1'
+        },
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -459,7 +457,9 @@ async function bootstrap() {
     if (!alreadyRunning) {
         const started = startServer();
         if (!started) {
-            const message = 'Python not found. Install Python 3 and run again.';
+            const message = app.isPackaged
+                ? 'The bundled Python/Transcrypt runtime is missing or damaged. Reinstall EDGE.'
+                : 'The bundled Python/Transcrypt runtime is not ready. Run "npm run prepare:python" and try again.';
             dialog.showErrorBox('EDGE (Easy Design Game Engine)', message);
             loadFailurePage(message);
             return;

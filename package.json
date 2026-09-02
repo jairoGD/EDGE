@@ -4,16 +4,18 @@
   "description": "A powerful agentic AI game engine.",
   "main": "electron/main.js",
   "scripts": {
-    "electron": "electron .",
-    "start": "electron .",
+    "prepare:python": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-python-runtime.ps1",
+    "postinstall": "npm run prepare:python",
+    "electron": "npm run prepare:python && electron .",
+    "start": "npm run electron",
     "test": "node tests/run-tests.cjs",
     "test:watch": "node --watch tests/run-tests.cjs",
     "docs:dev": "vitepress dev Documentation/site/docs",
     "docs:build": "vitepress build Documentation/site/docs",
     "docs:preview": "vitepress preview Documentation/site/docs",
-    "build:editor": "set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win dir --x64",
-    "build:editor:portable": "set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable --x64",
-    "build:editor:installer": "set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win nsis --x64"
+    "build:editor": "npm run prepare:python && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win dir --x64",
+    "build:editor:portable": "npm run prepare:python && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable --x64",
+    "build:editor:installer": "npm run prepare:python && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win nsis --x64"
   },
   "keywords": [],
   "author": "",
@@ -43,6 +45,15 @@
       "engine/**/*",
       "Documentation/types/**/*",
       "Documentation/site/docs/.vitepress/dist/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/python/win-x64",
+        "to": "python-runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "win": {
       "target": [

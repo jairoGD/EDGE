@@ -19,7 +19,7 @@ test('Android build is exposed by the editor and server', () => {
     assert.match(serverSource, /def get_android_build_toolchain_status\(\):/);
     assert.match(serverSource, /def build_android_apk\(/);
     assert.match(serverSource, /parsed_path == '\/api\/build_android_apk'/);
-    assert.match(electronMainSource, /PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1'/);
+    assert.match(electronMainSource, /PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1-embedded-python-v1'/);
 });
 
 test('Android Kotlin shell serves embedded assets through a secure local HTTPS origin', () => {

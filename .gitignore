@@ -9,5 +9,7 @@ build/
 build-temp/
 build-exe*/
 build-no-installer*/
+/vendor/python/win-x64/
+/vendor/python/.win-x64-staging-*/
 engine/windows-build-template/win-unpacked/
 engine/windows-build-template/template-manifest.json

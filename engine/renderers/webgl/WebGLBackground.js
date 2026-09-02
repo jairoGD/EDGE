@@ -1,4 +1,11 @@
-import { BackSide, FrontSide, CubeUVReflectionMapping, SRGBTransfer } from '../../Constants.js';
+import {
+	BackSide,
+	FrontSide,
+	CubeUVReflectionMapping,
+	EquirectangularReflectionMapping,
+	EquirectangularRefractionMapping,
+	SRGBTransfer
+} from '../../Constants.js';
 import { BoxGeometry } from '../../geometries/BoxGeometry.js';
 import { PlaneGeometry } from '../../geometries/PlaneGeometry.js';
 import { ShaderMaterial } from '../../materials/ShaderMaterial.js';
@@ -21,16 +28,26 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 
 	let planeMesh;
 	let boxMesh;
+	let equirectMesh;
 
 	let currentBackground = null;
 	let currentBackgroundVersion = 0;
 	let currentTonemapping = null;
 
+	function isDirectEquirectangularVideo( background ) {
+
+		return background && background.isVideoTexture === true && (
+			background.mapping === EquirectangularReflectionMapping ||
+			background.mapping === EquirectangularRefractionMapping
+		);
+
+	}
+
 	function getBackground( scene ) {
 
 		let background = scene.isScene === true ? scene.background : null;
 
-		if ( background && background.isTexture ) {
+		if ( background && background.isTexture && isDirectEquirectangularVideo( background ) === false ) {
 
 			const usePMREM = scene.backgroundBlurriness > 0; // use PMREM if the user wants to blur the background
 			background = ( usePMREM ? cubeuvmaps : cubemaps ).get( background );
@@ -87,7 +104,80 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 
 		const background = getBackground( scene );
 
-		if ( background && ( background.isCubeTexture || background.mapping === CubeUVReflectionMapping ) ) {
+		if ( isDirectEquirectangularVideo( background ) ) {
+
+			if ( equirectMesh === undefined ) {
+
+				equirectMesh = new Mesh(
+					new BoxGeometry( 1, 1, 1 ),
+					new ShaderMaterial( {
+						name: 'BackgroundEquirectVideoMaterial',
+						uniforms: cloneUniforms( ShaderLib.equirect.uniforms ),
+						vertexShader: ShaderLib.equirect.vertexShader,
+						fragmentShader: ShaderLib.equirect.fragmentShader,
+						side: BackSide,
+						depthTest: false,
+						depthWrite: false,
+						fog: false,
+						allowOverride: false
+					} )
+				);
+
+				equirectMesh.geometry.deleteAttribute( 'normal' );
+				equirectMesh.geometry.deleteAttribute( 'uv' );
+
+				equirectMesh.onBeforeRender = function ( renderer, scene, camera ) {
+
+					this.matrixWorld.copyPosition( camera.matrixWorld );
+
+				};
+
+				// Expose the sampler as a map so the renderer enables its optimized
+				// VideoTexture upload and sRGB decode path.
+				Object.defineProperty( equirectMesh.material, 'map', {
+
+					get: function () {
+
+						return this.uniforms.tEquirect.value;
+
+					}
+
+				} );
+
+				objects.update( equirectMesh );
+
+			}
+
+			_e1.copy( scene.backgroundRotation );
+
+			// Match the orientation used by static panoramic backgrounds.
+			_e1.x *= - 1; _e1.y *= - 1; _e1.z *= - 1;
+
+			equirectMesh.material.uniforms.tEquirect.value = background;
+			equirectMesh.material.uniforms.backgroundIntensity.value = scene.backgroundIntensity;
+			equirectMesh.material.uniforms.backgroundRotation.value.setFromMatrix4( _m1.makeRotationFromEuler( _e1 ) );
+			equirectMesh.material.toneMapped = ColorManagement.getTransfer( background.colorSpace ) !== SRGBTransfer;
+
+			// VideoTexture.version changes for every decoded frame. The GPU upload
+			// already follows that signal, so recompiling the material per frame would
+			// only add CPU/GPU synchronization overhead.
+			if ( currentBackground !== background || currentTonemapping !== renderer.toneMapping ) {
+
+				equirectMesh.material.needsUpdate = true;
+
+				currentBackground = background;
+				currentBackgroundVersion = background.version;
+				currentTonemapping = renderer.toneMapping;
+
+			}
+
+			equirectMesh.layers.enableAll();
+
+			// Sample the equirectangular video directly in one draw call. Converting
+			// every frame to six cubemap faces is both slower and prone to stale frames.
+			renderList.unshift( equirectMesh, equirectMesh.geometry, equirectMesh.material, 0, 0, null );
+
+		} else if ( background && ( background.isCubeTexture || background.mapping === CubeUVReflectionMapping ) ) {
 
 			if ( boxMesh === undefined ) {
 
@@ -261,6 +351,15 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 			planeMesh.material.dispose();
 
 			planeMesh = undefined;
+
+		}
+
+		if ( equirectMesh !== undefined ) {
+
+			equirectMesh.geometry.dispose();
+			equirectMesh.material.dispose();
+
+			equirectMesh = undefined;
 
 		}
 

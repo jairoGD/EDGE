@@ -258,6 +258,8 @@ const ShaderLib = {
 
 		uniforms: {
 			tEquirect: { value: null },
+			backgroundIntensity: { value: 1 },
+			backgroundRotation: { value: /*@__PURE__*/ new Matrix3() }
 		},
 
 		vertexShader: ShaderChunk.equirect_vert,
