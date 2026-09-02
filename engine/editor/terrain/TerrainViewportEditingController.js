@@ -1,15 +1,6 @@
 import { TerrainDensityCommand, TerrainTexturePaintCommand } from './TerrainEditingHistory.js?v=4';
 
-const MODE_COLORS = Object.freeze({
-    add: 0x62d26f,
-    remove: 0xee6677,
-    paint: 0xffb347,
-    erase: 0xee6677,
-    smooth: 0x63a9ff,
-    flatten: 0xffc857,
-    layer: 0xb889ff,
-    roof: 0x56d6c9
-});
+const BRUSH_PREVIEW_COLOR = 0xffffff;
 const HOLD_DAB_INTERVAL_MS = 75;
 const SCULPT_MODES = Object.freeze(['add', 'remove', 'smooth', 'flatten', 'layer', 'roof']);
 
@@ -66,6 +57,8 @@ export function createTerrainViewportEditingController(options = {}) {
     let terrain = null;
     let canvas = null;
     let preview = null;
+    let previewBaseNormal = null;
+    let previewWorldNormal = null;
     let strokeBefore = null;
     let strokeMode = null;
     let strokeWasTexturePaint = false;
@@ -120,15 +113,50 @@ export function createTerrainViewportEditingController(options = {}) {
         const engine = getEngine();
         const helperScene = engine && (engine.gizmoScene || engine.scene);
         if (preview || !helperScene) return preview;
+        previewBaseNormal = new THREERef.Vector3(0, 0, 1);
+        previewWorldNormal = new THREERef.Vector3(0, 1, 0);
         preview = new THREERef.Mesh(
-            new THREERef.SphereGeometry(1, 24, 12),
-            new THREERef.MeshBasicMaterial({
-                color: MODE_COLORS.add,
-                wireframe: true,
+            new THREERef.CircleGeometry(1, 64),
+            new THREERef.ShaderMaterial({
+                uniforms: {
+                    uColor: { value: new THREERef.Color(BRUSH_PREVIEW_COLOR) }
+                },
+                vertexShader: `
+                    varying vec2 vBrushUv;
+                    void main() {
+                        vBrushUv = uv;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uColor;
+                    varying vec2 vBrushUv;
+
+                    void main() {
+                        vec2 point = (vBrushUv - 0.5) * 2.0;
+                        float radius = length(point);
+                        if (radius > 1.0) discard;
+
+                        float radialGlow = pow(max(1.0 - radius, 0.0), 1.65);
+                        float outerRing = smoothstep(0.925, 0.965, radius)
+                            * (1.0 - smoothstep(0.985, 1.0, radius));
+                        float falloffRing = 1.0 - smoothstep(0.012, 0.028, abs(radius - 0.58));
+                        float crossX = 1.0 - smoothstep(0.008, 0.02, abs(point.x));
+                        float crossY = 1.0 - smoothstep(0.008, 0.02, abs(point.y));
+                        float centerMask = 1.0 - smoothstep(0.08, 0.18, radius);
+                        float centerMark = max(crossX, crossY) * centerMask;
+
+                        float fillAlpha = (0.035 + radialGlow * 0.18) * (1.0 - smoothstep(0.94, 1.0, radius));
+                        float alpha = min(0.92, fillAlpha + outerRing * 0.82 + falloffRing * 0.16 + centerMark * 0.72);
+                        vec3 displayColor = mix(uColor, vec3(1.0), 0.12 + radialGlow * 0.32 + outerRing * 0.12);
+                        gl_FragColor = vec4(displayColor, alpha);
+                    }
+                `,
                 transparent: true,
-                opacity: 0.78,
+                side: THREERef.DoubleSide,
                 depthTest: false,
-                depthWrite: false
+                depthWrite: false,
+                toneMapped: false
             })
         );
         preview.name = '__TerrainBrushPreview';
@@ -140,6 +168,25 @@ export function createTerrainViewportEditingController(options = {}) {
         preview.layers.set(1);
         helperScene.add(preview);
         return preview;
+    }
+
+    function orientPreviewToBrushSurface(brushPreview, hit, mode) {
+        previewWorldNormal.set(0, 1, 0);
+        const usesHorizontalPlane = !isTexturePainting()
+            && (mode === 'flatten' || mode === 'layer' || mode === 'roof');
+        if (!usesHorizontalPlane) {
+            const hitNormal = hit?.normal || hit?.face?.normal;
+            if (hitNormal) {
+                previewWorldNormal.copy(hitNormal);
+                if (hit?.face?.normal === hitNormal && hit.object?.matrixWorld) {
+                    previewWorldNormal.transformDirection(hit.object.matrixWorld);
+                } else {
+                    previewWorldNormal.normalize();
+                }
+            }
+        }
+        brushPreview.quaternion.setFromUnitVectors(previewBaseNormal, previewWorldNormal);
+        return previewWorldNormal;
     }
 
     function hidePreview() {
@@ -198,15 +245,10 @@ export function createTerrainViewportEditingController(options = {}) {
         brushPreview.position.copy(previewPosition || hit.point);
         const radius = isTexturePainting() ? terrain.textureBrushRadius : terrain.brushRadius;
         const safeRadius = Math.max(0.05, Number(radius) || 0.05);
-        if (!isTexturePainting() && (mode === 'flatten' || mode === 'layer' || mode === 'roof')) {
-            const planeThickness = mode === 'roof'
-                ? Math.max(0.025, Number(terrain.brushRoofThickness) || terrain.voxelCellSize)
-                : Math.max(0.015, terrain.voxelCellSize * 0.08);
-            brushPreview.scale.set(safeRadius, planeThickness * 0.5, safeRadius);
-        } else {
-            brushPreview.scale.setScalar(safeRadius);
-        }
-        brushPreview.material.color.setHex(MODE_COLORS[mode] || MODE_COLORS.add);
+        const previewNormal = orientPreviewToBrushSurface(brushPreview, hit, mode);
+        brushPreview.position.addScaledVector(previewNormal, Math.max(0.004, safeRadius * 0.004));
+        brushPreview.scale.set(safeRadius, safeRadius, 1);
+        brushPreview.material.uniforms.uColor.value.setHex(BRUSH_PREVIEW_COLOR);
         brushPreview.visible = true;
     }
 
@@ -620,6 +662,8 @@ export function createTerrainViewportEditingController(options = {}) {
             preview.material.dispose();
         }
         preview = null;
+        previewBaseNormal = null;
+        previewWorldNormal = null;
         terrain = null;
         windowRef.__terrainBrushAdjustmentActive = false;
     }

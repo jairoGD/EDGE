@@ -1,4 +1,4 @@
-import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=9';
+import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=11';
 import { TerrainDensityCommand } from './TerrainEditingHistory.js?v=4';
 
 const TERRAIN_BRUSH_TOOLS = Object.freeze([
@@ -130,6 +130,12 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
             }
             .terrain-brush-button:hover { background:var(--editor-button-hover); color:var(--editor-text); }
             .terrain-brush-button.is-active { border-color:var(--editor-accent); color:var(--editor-accent); }
+            #terrain-brush-toggle.is-active .terrain-masked-icon {
+                background:var(--editor-success);
+                filter:
+                    drop-shadow(0 0 3px color-mix(in srgb, var(--editor-success) 95%, transparent))
+                    drop-shadow(0 0 7px color-mix(in srgb, var(--editor-success) 65%, transparent));
+            }
             .terrain-masked-icon {
                 width:16px; height:16px; display:block; background:currentColor;
                 -webkit-mask:var(--terrain-icon) center / contain no-repeat;
@@ -191,7 +197,7 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
                 <div class="terrain-category-body">
             <div class="terrain-sculpt-topbar">
             <button type="button" id="terrain-brush-toggle" class="terrain-brush-button${brushEnabled ? ' is-active' : ''}" aria-pressed="${brushEnabled}" title="Toggle terrain sculpting" aria-label="Toggle terrain sculpting">
-                <span class="terrain-masked-icon" style="--terrain-icon:url('engine/editor/ui/icons/sculpt_sphere.svg');" aria-hidden="true"></span>
+                <span class="terrain-masked-icon" style="--terrain-icon:url('engine/editor/ui/icons/sculpt_edit.svg');" aria-hidden="true"></span>
             </button>
                 <span class="terrain-brush-copy">
                     <span class="terrain-brush-title">Sculpting</span>

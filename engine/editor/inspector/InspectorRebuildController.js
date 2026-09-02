@@ -4,11 +4,11 @@ import {
     bindTerrainInspectorControls,
     buildTerrainInspectorContent,
     syncTerrainViewportEditor
-} from '../terrain/TerrainInspectorController.js?v=14';
+} from '../terrain/TerrainInspectorController.js?v=18';
 import {
     bindTerrainTexturePaintInspectorControls,
     buildTerrainTexturePaintInspectorContent
-} from '../terrain/TerrainTexturePaintInspectorController.js?v=6';
+} from '../terrain/TerrainTexturePaintInspectorController.js?v=8';
 
 export function createInspectorRebuildController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

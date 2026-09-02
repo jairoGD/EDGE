@@ -185,6 +185,15 @@ test('terrain viewport brush supports continuous hold strokes and fixed plane ta
     assert.match(source, /code === 'KeyR'/);
     assert.match(source, /code === 'KeyS'/);
     assert.match(source, /terrain-brush-adjustment-hud/);
+    assert.match(source, /new THREERef\.CircleGeometry\(1, 64\)/);
+    assert.match(source, /new THREERef\.ShaderMaterial/);
+    assert.match(source, /float radialGlow/);
+    assert.match(source, /float outerRing/);
+    assert.match(source, /float falloffRing/);
+    assert.match(source, /orientPreviewToBrushSurface/);
+    assert.match(source, /const BRUSH_PREVIEW_COLOR = 0xffffff/);
+    assert.doesNotMatch(source, /const MODE_COLORS/);
+    assert.doesNotMatch(source, /new THREERef\.SphereGeometry\(1, 24, 12\)/);
     assert.match(source, /stopImmediatePropagation/);
     assert.match(source, /beginColliderRebuildDeferral/);
     assert.match(source, /endColliderRebuildDeferral/);
@@ -478,6 +487,11 @@ test('terrain Geometry inspector groups sculpt, volume, LOD, physics, and asset 
 
     assert.match(html, /Voxel Terrain/);
     assert.match(html, /id="terrain-brush-toggle"/);
+    const sculptToggle = html.match(/<button[^>]+id="terrain-brush-toggle"[\s\S]*?<\/button>/)?.[0] || '';
+    assert.match(sculptToggle, /sculpt_edit\.svg/);
+    assert.doesNotMatch(sculptToggle, /sculpt_sphere\.svg/);
+    assert.match(html, /#terrain-brush-toggle\.is-active \.terrain-masked-icon\s*\{[\s\S]*?background:var\(--editor-success\)/);
+    assert.match(html, /#terrain-brush-toggle\.is-active \.terrain-masked-icon\s*\{[\s\S]*?drop-shadow\([\s\S]*?var\(--editor-success\)/);
     assert.match(html, /data-terrain-brush-mode="add"/);
     assert.match(html, /data-terrain-brush-mode="roof"/);
     assert.doesNotMatch(html, /data-terrain-brush-mode="remove"/);
