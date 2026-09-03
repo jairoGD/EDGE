@@ -243,6 +243,16 @@ export function createProjectAssetHotReloadController(options = {}) {
             await Promise.all(affectedObjects.map((go) => engine.applyMaterialsToMesh(go).catch(() => null)));
         }
 
+        if (Array.isArray(engine.gameObjects)) {
+            engine.gameObjects.forEach((gameObject) => {
+                const instancer = gameObject?.gpuInstancer;
+                if (!instancer || typeof instancer.usesMaterialPath !== 'function') return;
+                if (uniquePaths.some((absPath) => instancer.usesMaterialPath(absPath))) {
+                    instancer.requestRebuild('source-material-change');
+                }
+            });
+        }
+
         if (typeof engine.updateLighting === 'function') {
             engine.updateLighting();
         }
@@ -268,10 +278,21 @@ export function createProjectAssetHotReloadController(options = {}) {
 
         const affectedObjects = [];
         const affectedSet = new Set();
+        const affectedInstancers = [];
+        const affectedInstancerSet = new Set();
         const objectUsesModelPath = (gameObject, absModelPath) => {
             if (!gameObject || !gameObject.meshPath) return false;
             const absPath = normalizeFsPath(engine.absolutizePath(gameObject.meshPath));
             return absPath.toLowerCase() === absModelPath.toLowerCase();
+        };
+        const instancerUsesModelPath = (gameObject, absModelPath) => {
+            const layers = gameObject?.gpuInstancer?.layers;
+            if (!Array.isArray(layers)) return false;
+            return layers.some((layer) => {
+                if (!layer?.modelPath) return false;
+                const absPath = normalizeFsPath(engine.absolutizePath(layer.modelPath));
+                return absPath.toLowerCase() === absModelPath.toLowerCase();
+            });
         };
 
         if (Array.isArray(engine.gameObjects)) {
@@ -282,7 +303,10 @@ export function createProjectAssetHotReloadController(options = {}) {
                             affectedSet.add(gameObject.uuid);
                             affectedObjects.push(gameObject);
                         }
-                        break;
+                    }
+                    if (instancerUsesModelPath(gameObject, uniquePaths[i]) && !affectedInstancerSet.has(gameObject.uuid)) {
+                        affectedInstancerSet.add(gameObject.uuid);
+                        affectedInstancers.push(gameObject.gpuInstancer);
                     }
                 }
             });
@@ -291,6 +315,7 @@ export function createProjectAssetHotReloadController(options = {}) {
         if (affectedObjects.length > 0 && typeof engine.loadMeshForObject === 'function') {
             await Promise.all(affectedObjects.map((go) => engine.loadMeshForObject(go, true)));
         }
+        affectedInstancers.forEach((instancer) => instancer.requestRebuild('source-model-change'));
     }
 
     async function reloadAudioPaths(engine, absoluteAudioPaths = []) {

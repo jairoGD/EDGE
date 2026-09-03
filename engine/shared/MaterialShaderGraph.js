@@ -8,7 +8,8 @@ export const MATERIAL_OUTPUT_NODE_ID = 'material-output';
 export const PRINCIPLED_BSDF_NODE_ID = 'principled-bsdf';
 
 export const MATERIAL_OUTPUT_INPUTS = Object.freeze([
-    'Surface'
+    'Surface',
+    'Vertex Offset'
 ]);
 
 const MATERIAL_OUTPUT_LEGACY_INPUTS = Object.freeze([
@@ -32,7 +33,7 @@ export const MATERIAL_OUTPUT_DEFAULTS = Object.freeze({
 
 const MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS = 8;
 const MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES = 6;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 9;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 10;
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
@@ -3150,6 +3151,29 @@ function findMaterialOutputLink(graph, socketName) {
     )) || null;
 }
 
+function collectMaterialShaderGraphLinkDependencies(graph, rootLink) {
+    const nodesById = new Map((graph && Array.isArray(graph.nodes) ? graph.nodes : [])
+        .filter(Boolean)
+        .map((node) => [String(node.id || ''), node]));
+    const links = graph && Array.isArray(graph.links) ? graph.links : [];
+    const dependencies = new Set();
+    const visiting = new Set();
+    const visitNode = (nodeId) => {
+        const id = String(nodeId || '');
+        if (!id || visiting.has(id) || dependencies.has(id)) return;
+        visiting.add(id);
+        dependencies.add(id);
+        if (nodesById.has(id)) {
+            links.forEach((link) => {
+                if (link && String(link.to || '') === id) visitNode(link.from);
+            });
+        }
+        visiting.delete(id);
+    };
+    if (rootLink) visitNode(rootLink.from);
+    return [...dependencies].sort();
+}
+
 function assignMaterialOutputDependenciesForLink(evaluationContext, outputKey, link, dependencySocketName = null) {
     if (!outputKey || !evaluationContext || !evaluationContext.outputDependencies || !link) return;
     const linkedKey = `${link.from}:${dependencySocketName || link.fromSocket}`;
@@ -3512,15 +3536,6 @@ export function validateMaterialShaderGraphStructure(source) {
             ));
         }
 
-        if (toNodeId === MATERIAL_OUTPUT_NODE_ID && toSocket === 'Displacement') {
-            diagnostics.push(createGraphValidationDiagnostic(
-                'unsupported-output-socket',
-                'warning',
-                `Material Output "${toSocket}" is not compiled yet.`,
-                detail
-            ));
-        }
-
         if (isShaderGraphTextureSampleNodeType(sourceNode.type) && !String(sourceNode.path || '').trim()) {
             diagnostics.push(createGraphValidationDiagnostic(
                 'missing-texture-path',
@@ -3661,6 +3676,7 @@ function createShaderGraphGpuExpressionContext(compiledGraph, options = {}) {
         stack: [],
         surfaceCache: new Map(),
         surfaceStack: [],
+        stage: options.stage === 'vertex' ? 'vertex' : 'fragment',
         postLightingShaderToRgbNodeIds: new Set(
             Array.isArray(options.postLightingShaderToRgbNodeIds)
                 ? options.postLightingShaderToRgbNodeIds.map((nodeId) => String(nodeId || ''))
@@ -3937,6 +3953,49 @@ vec3 shaderGraphTangentSpaceNormal( vec3 mapColor, float strength, vec3 eyePosit
 }`.trim();
 }
 
+function createShaderGraphWindHelperDeclaration() {
+    return `
+vec3 shaderGraphWindOffset(
+    vec3 basePosition,
+    vec3 baseNormal,
+    vec3 direction,
+    float strength,
+    float speed,
+    float spatialScale,
+    float gust,
+    float flutter,
+    float mask,
+    float time,
+    float phaseOffset
+) {
+    float safeMask = clamp( mask, 0.0, 1.0 );
+    float safeStrength = max( strength, 0.0 );
+    if ( safeMask <= 0.000001 || safeStrength <= 0.000001 ) return vec3( 0.0 );
+
+    vec3 windDirection = direction;
+    if ( length( windDirection ) <= 0.000001 ) windDirection = vec3( 1.0, 0.0, 0.0 );
+    windDirection = normalize( windDirection );
+
+    vec2 horizontalDirection = windDirection.xz;
+    if ( length( horizontalDirection ) <= 0.000001 ) horizontalDirection = vec2( 1.0, 0.0 );
+    horizontalDirection = normalize( horizontalDirection );
+
+    float safeSpeed = max( speed, 0.0 );
+    float phase = time * safeSpeed
+        + dot( basePosition.xz, horizontalDirection ) * max( spatialScale, 0.0 ) * 6.28318530718
+        + phaseOffset;
+    float broadWave = sin( phase );
+    float detailWave = sin( phase * 1.913 + basePosition.y * 0.73 + phaseOffset * 0.37 );
+    float gustEnvelope = 1.0 + max( gust, 0.0 )
+        * ( 0.5 + 0.5 * sin( time * safeSpeed * 0.271 + phaseOffset * 0.619 ) );
+    float sway = ( broadWave * 0.72 + detailWave * 0.28 ) * safeStrength * gustEnvelope;
+    float leafFlutter = sin( phase * 3.17 + basePosition.y * 2.31 + phaseOffset )
+        * max( flutter, 0.0 ) * safeStrength;
+    vec3 flutterDirection = normalize( baseNormal + windDirection * 0.2 );
+    return ( windDirection * sway + flutterDirection * leafFlutter ) * safeMask;
+}`.trim();
+}
+
 function createShaderGraphVariableExpression(node, key, uniformType, glslType, value, options = {}) {
     return createShaderGraphSyntheticUniformExpression(
         node,
@@ -3976,7 +4035,7 @@ function createShaderGraphAttributeBinding(node, attributeName, options = {}) {
     };
 }
 
-function createShaderGraphUvChannelExpression(node, uvChannel) {
+function createShaderGraphUvChannelExpression(node, uvChannel, context = null) {
     const normalizedChannel = String(uvChannel || 'UV0').trim().toUpperCase();
     if (normalizedChannel === 'UV0') return createShaderGraphUvExpression();
     const attributeName = normalizedChannel === 'UV1'
@@ -3990,7 +4049,7 @@ function createShaderGraphUvChannelExpression(node, uvChannel) {
     });
     return {
         glslType: 'vec2',
-        code: binding.varyingName,
+        code: context && context.stage === 'vertex' ? binding.attributeName : binding.varyingName,
         uniforms: [],
         attributes: [binding],
         usesUv: true
@@ -5212,7 +5271,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 node.attributeName,
                 { isVertexColor: type === 'vertexColor' }
             );
-            const sourceCode = binding.varyingName;
+            const sourceCode = context.stage === 'vertex' ? binding.attributeName : binding.varyingName;
             if (socket === 'Color') {
                 expression = {
                     glslType: 'vec3',
@@ -5254,6 +5313,37 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     code: `${sourceCode}.z`,
                     uniforms: [],
                     attributes: [binding]
+                };
+            }
+        } else if (type === 'wind' && socket === 'Offset') {
+            const mask = getShaderGraphGpuInputExpression(context, node, 'Mask', 'mask', 'float');
+            const direction = getShaderGraphGpuInputExpression(context, node, 'Direction', 'direction', 'vec3');
+            const strength = getShaderGraphGpuInputExpression(context, node, 'Strength', 'strength', 'float');
+            const speed = getShaderGraphGpuInputExpression(context, node, 'Speed', 'speed', 'float');
+            const scale = getShaderGraphGpuInputExpression(context, node, 'Scale', 'scale', 'float');
+            const gust = getShaderGraphGpuInputExpression(context, node, 'Gust', 'gust', 'float');
+            const flutter = getShaderGraphGpuInputExpression(context, node, 'Flutter', 'flutter', 'float');
+            const time = getShaderGraphGpuInputExpression(context, node, 'Time', null, 'float')
+                || createShaderGraphTimeExpression(node, 'time', 0);
+            if (mask && direction && strength && speed && scale && gust && flutter && time) {
+                expression = {
+                    glslType: 'vec3',
+                    code: `shaderGraphWindOffset( position, normal, ${direction.code}, ${strength.code}, ${speed.code}, ${scale.code}, ${gust.code}, ${flutter.code}, ${mask.code}, ${time.code}, shaderGraphWindObjectPhase )`,
+                    uniforms: mergeShaderGraphGpuUniforms(mask, direction, strength, speed, scale, gust, flutter, time),
+                    attributes: mergeShaderGraphGpuAttributes(mask, direction, strength, speed, scale, gust, flutter, time),
+                    helpers: mergeShaderGraphGpuHelpers(mask, direction, strength, speed, scale, gust, flutter, time, { helpers: ['wind'] }),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        mask,
+                        direction,
+                        strength,
+                        speed,
+                        scale,
+                        gust,
+                        flutter,
+                        time,
+                        { helperDeclarations: [createShaderGraphWindHelperDeclaration()] }
+                    ),
+                    usesUv: mergeShaderGraphGpuUsesUv(mask, direction, strength, speed, scale, gust, flutter, time)
                 };
             }
         } else if (type === 'cameraData') {
@@ -5349,7 +5439,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 );
             }
         } else if (type === 'uvMap' && socket === 'UV') {
-            expression = createShaderGraphUvChannelExpression(node, node.uvChannel);
+            expression = createShaderGraphUvChannelExpression(node, node.uvChannel, context);
         } else if (type === 'time') {
             const time = createShaderGraphTimeExpression(node, 'time', 0);
             const deltaTime = createShaderGraphTimeExpression(node, 'deltaTime', 1 / 60);
@@ -5547,7 +5637,13 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 };
             }
         } else if (type === 'geometry') {
-            if (socket === 'Position') {
+            if (context.stage === 'vertex') {
+                if (socket === 'Position') {
+                    expression = { glslType: 'vec3', code: 'position', uniforms: [] };
+                } else if (socket === 'Normal' || socket === 'True Normal') {
+                    expression = { glslType: 'vec3', code: 'normalize( normal )', uniforms: [] };
+                }
+            } else if (socket === 'Position') {
                 expression = createShaderGraphGeometryDataExpression('vec3', 'vShaderGraphWorldPosition');
             } else if (socket === 'Normal' || socket === 'True Normal') {
                 expression = createShaderGraphGeometryDataExpression('vec3', 'normalize( vShaderGraphWorldNormal )');
@@ -5609,7 +5705,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     { shaderGraphSource: 'objectInfo' }
                 );
             }
-        } else if (isShaderGraphTextureSampleNodeType(type) && (socket === 'Color' || socket === 'Alpha')) {
+        } else if (isShaderGraphTextureSampleNodeType(type) && (socket === 'Color' || socket === 'Alpha' || socket === 'R' || socket === 'G' || socket === 'B')) {
             const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
             const vectorLink = getShaderGraphInputLink(context, node, 'Vector');
             const vectorSourceNode = vectorLink ? context.nodesById.get(vectorLink.from) : null;
@@ -5630,7 +5726,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 ? createShaderGraphUniformExpression(context, node, 'triplanarBlend', 'float')
                 : null;
             if (sampler && vector && tiling && offset) {
-                const normalCode = `normalize( vShaderGraphLocalNormal )`;
+                const normalCode = context.stage === 'vertex' ? 'normalize( normal )' : 'normalize( vShaderGraphLocalNormal )';
                 const sampleCode = projectionMapping
                     ? createShaderGraphImageTextureProjectionSampleCode(
                         vectorSourceMappingType,
@@ -5643,9 +5739,11 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                         triplanarBlend?.code || '1.0'
                     )
                     : `texture2D( ${sampler.code}, ( ( ${vector.code} ) * ${tiling.code} ) + ${offset.code} )`;
+                const channelBySocket = { Alpha: 'a', R: 'r', G: 'g', B: 'b' };
+                const scalarChannel = channelBySocket[socket] || '';
                 expression = {
-                    glslType: socket === 'Alpha' ? 'float' : 'vec3',
-                    code: socket === 'Alpha' ? `${sampleCode}.a` : `${sampleCode}.rgb`,
+                    glslType: scalarChannel ? 'float' : 'vec3',
+                    code: scalarChannel ? `${sampleCode}.${scalarChannel}` : `${sampleCode}.rgb`,
                     uniforms: mergeShaderGraphGpuUniforms(sampler, vector, tiling, offset, triplanarBlend),
                     helpers: mergeShaderGraphGpuHelpers(vector, tiling, offset, projectionMapping ? { helpers: ['geometryData'] } : null),
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
@@ -6495,6 +6593,17 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
     return { ...expression, outputKey };
 }
 
+function createMaterialShaderGraphVertexOffsetExpression(compiledGraph) {
+    const graph = compiledGraph && compiledGraph.graph;
+    if (!graph) return null;
+    const link = findMaterialOutputLink(graph, 'Vertex Offset')
+        || findMaterialOutputLink(graph, 'Displacement');
+    if (!link) return null;
+    const context = createShaderGraphGpuExpressionContext(compiledGraph, { stage: 'vertex' });
+    const expression = createShaderGraphGpuLinkedExpression(context, link, 'vec3');
+    return expression ? { ...expression, outputKey: 'vertexOffset' } : null;
+}
+
 export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const sourceCompiledGraph = compiledGraph && compiledGraph.shaderToRgb && compiledGraph.shaderToRgb.sourceCompiledGraph
         ? {
@@ -6507,6 +6616,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         const expression = createMaterialShaderGraphGpuExpression(sourceCompiledGraph, outputKey);
         if (expression) expressions[outputKey] = expression;
     });
+    const vertexOffset = createMaterialShaderGraphVertexOffsetExpression(sourceCompiledGraph);
     const postLightingColor = createMaterialShaderGraphPostLightingExpression(compiledGraph);
     let opticsLighting = null;
     const surfaceInfo = sourceCompiledGraph && sourceCompiledGraph.surfaceInfo;
@@ -6530,6 +6640,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const attributeBindingsByKey = new Map();
     const allExpressions = [
         ...Object.values(expressions),
+        vertexOffset,
         postLightingColor,
         ...(opticsLighting ? [opticsLighting.color, opticsLighting.lightingMix] : [])
     ].filter(Boolean);
@@ -6558,6 +6669,13 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     });
     const usesUv = uniforms.some((uniform) => uniform.type === 'sampler2D')
         || allExpressions.some(shaderGraphGpuExpressionUsesUv);
+    const vertexProgram = vertexOffset ? {
+        uniforms: mergeShaderGraphGpuUniforms(vertexOffset),
+        attributeBindings: mergeShaderGraphGpuAttributes(vertexOffset),
+        helpers: mergeShaderGraphGpuHelpers(vertexOffset),
+        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(vertexOffset),
+        usesUv: shaderGraphGpuExpressionUsesUv(vertexOffset)
+    } : null;
     const materialPatch = compiledGraph && compiledGraph.materialPatch ? compiledGraph.materialPatch : null;
     const renderState = materialPatch && materialPatch.renderState ? materialPatch.renderState : {};
     const surfaceMode = (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit';
@@ -6570,6 +6688,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const toonLightThreshold = clamp01(renderState.toonLightThreshold, 0.7);
     const signature = JSON.stringify({
         outputs: Object.entries(expressions).map(([key, expression]) => [key, expression.glslType, expression.code]),
+        vertexOffset: vertexOffset ? [vertexOffset.glslType, vertexOffset.code] : null,
         postLightingColor: postLightingColor
             ? [postLightingColor.glslType, postLightingColor.code]
             : null,
@@ -6598,12 +6717,14 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         toonLightThreshold
     });
 
-    const hasGpuExpressions = Object.keys(expressions).length > 0 || !!postLightingColor;
+    const hasGpuExpressions = Object.keys(expressions).length > 0 || !!postLightingColor || !!vertexOffset;
 
     return {
         supported: hasGpuExpressions,
         signature,
         expressions,
+        vertexOffset,
+        vertexProgram,
         postLightingColor,
         uniforms,
         attributeBindings,
@@ -6882,6 +7003,35 @@ function injectMaterialShaderGraphGpuAttributeProgram(shader, program) {
     return true;
 }
 
+function injectMaterialShaderGraphGpuVertexOffsetProgram(shader, program) {
+    const vertexOffset = program && program.vertexOffset;
+    const vertexProgram = program && program.vertexProgram;
+    if (!shader || !shader.vertexShader || !vertexOffset || vertexOffset.glslType !== 'vec3' || !vertexProgram) return false;
+
+    const declarations = [
+        createShaderGraphGpuUniformDeclarations(vertexProgram),
+        createShaderGraphGpuHelperDeclarations(vertexProgram)
+    ].filter(Boolean).join('\n');
+    if (declarations && !shader.vertexShader.includes('__MATERIAL_SHADER_GRAPH_GPU_VERTEX__')) {
+        shader.vertexShader = `#define __MATERIAL_SHADER_GRAPH_GPU_VERTEX__\n${declarations}\n${shader.vertexShader}`;
+    }
+
+    const displacementCode = `vec4 shaderGraphWindOrigin = vec4( 0.0, 0.0, 0.0, 1.0 );
+#ifdef USE_BATCHING
+shaderGraphWindOrigin = batchingMatrix * shaderGraphWindOrigin;
+#endif
+#ifdef USE_INSTANCING
+shaderGraphWindOrigin = instanceMatrix * shaderGraphWindOrigin;
+#endif
+shaderGraphWindOrigin = modelMatrix * shaderGraphWindOrigin;
+float shaderGraphWindObjectPhase = dot( shaderGraphWindOrigin.xyz, vec3( 0.1031, 0.11369, 0.13787 ) ) * 6.28318530718;
+transformed += ${vertexOffset.code};`;
+    const patched = injectAfterInclude(shader.vertexShader, 'begin_vertex', displacementCode);
+    if (patched === shader.vertexShader) return false;
+    shader.vertexShader = patched;
+    return true;
+}
+
 function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, options = {}) {
     if (!shader || !program || !program.supported) return false;
     shader.uniforms = shader.uniforms || {};
@@ -6900,6 +7050,7 @@ function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, o
     }
     injectMaterialShaderGraphGpuGeometryProgram(shader, program);
     injectMaterialShaderGraphGpuAttributeProgram(shader, program);
+    injectMaterialShaderGraphGpuVertexOffsetProgram(shader, program);
 
     const baseColor = program.expressions.baseColor;
     if (baseColor && baseColor.glslType === 'vec3') {
@@ -7043,13 +7194,21 @@ gl_FragColor.a *= material.transmissionAlpha;
 }
 
 function updateCompiledShaderGraphGpuUniforms(material, program, THREERef = null, options = {}) {
-    const shader = material && material.userData && material.userData._compiledShaderGraphGpuShader;
-    if (!shader || !shader.uniforms || !program) return false;
+    if (!material || !program) return false;
+    const shaders = [
+        material.userData && material.userData._compiledShaderGraphGpuShader,
+        material.customDepthMaterial && material.customDepthMaterial.userData && material.customDepthMaterial.userData._compiledShaderGraphGpuShader,
+        material.customDistanceMaterial && material.customDistanceMaterial.userData && material.customDistanceMaterial.userData._compiledShaderGraphGpuShader
+    ].filter((shader, index, all) => shader && shader.uniforms && all.indexOf(shader) === index);
+    if (shaders.length === 0) return false;
     program.uniforms.forEach((uniform) => {
         const value = createShaderGraphGpuUniformValue(uniform, THREERef, { ...options, material });
-        if (!shader.uniforms[uniform.name]) shader.uniforms[uniform.name] = { value };
-        else shader.uniforms[uniform.name].value = value;
+        shaders.forEach((shader) => {
+            if (!shader.uniforms[uniform.name]) shader.uniforms[uniform.name] = { value };
+            else shader.uniforms[uniform.name].value = value;
+        });
     });
+    const shader = shaders[0];
 
     const backend = material && material.userData && material.userData._shaderGraphGpuBackend;
     const renderer = backend && backend.renderer;
@@ -7313,7 +7472,11 @@ export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0,
     const timeUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'time');
     if (timeUniforms.length === 0) return false;
 
-    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    const shaders = [
+        material.userData._compiledShaderGraphGpuShader || null,
+        material.customDepthMaterial && material.customDepthMaterial.userData && material.customDepthMaterial.userData._compiledShaderGraphGpuShader,
+        material.customDistanceMaterial && material.customDistanceMaterial.userData && material.customDistanceMaterial.userData._compiledShaderGraphGpuShader
+    ].filter((shader, index, all) => shader && all.indexOf(shader) === index);
     const safeElapsedTime = Number.isFinite(Number(elapsedTime))
         ? Number(elapsedTime)
         : ((typeof performance !== 'undefined' && performance && typeof performance.now === 'function') ? performance.now() / 1000 : 0);
@@ -7326,7 +7489,17 @@ export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0,
     timeUniforms.forEach((uniform) => {
         const nextValue = valuesByKey[uniform.key];
         if (nextValue === undefined) return;
-        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
+        shaders.forEach((shader, index) => {
+            setShaderGraphProgramUniformValue(
+                material,
+                shader,
+                uniform.name,
+                nextValue,
+                index === 0 ? renderer : null,
+                index === 0 ? programHandle : null,
+                uniform.type
+            );
+        });
     });
 
     material.uniformsNeedUpdate = true;
@@ -7585,6 +7758,20 @@ export function clearMaterialShaderGraphGpuBackend(material) {
     material.onBeforeCompile = backend.baseOnBeforeCompile || null;
     if (backend.baseCustomProgramCacheKey) material.customProgramCacheKey = backend.baseCustomProgramCacheKey;
     else if (material.customProgramCacheKey) delete material.customProgramCacheKey;
+    if (backend.generatedDepthMaterial) {
+        if (material.customDepthMaterial === backend.generatedDepthMaterial) {
+            if (backend.baseCustomDepthMaterial) material.customDepthMaterial = backend.baseCustomDepthMaterial;
+            else delete material.customDepthMaterial;
+        }
+        if (typeof backend.generatedDepthMaterial.dispose === 'function') backend.generatedDepthMaterial.dispose();
+    }
+    if (backend.generatedDistanceMaterial) {
+        if (material.customDistanceMaterial === backend.generatedDistanceMaterial) {
+            if (backend.baseCustomDistanceMaterial) material.customDistanceMaterial = backend.baseCustomDistanceMaterial;
+            else delete material.customDistanceMaterial;
+        }
+        if (typeof backend.generatedDistanceMaterial.dispose === 'function') backend.generatedDistanceMaterial.dispose();
+    }
     delete material.userData._shaderGraphGpuBackend;
     delete material.userData._compiledShaderGraphGpuShader;
     if (material.userData._shaderGraphGpuSuppressedMap && !material.map) {
@@ -7625,6 +7812,47 @@ function materialSupportsShaderGraphGpuBackend(material) {
     );
 }
 
+function configureMaterialShaderGraphVertexShadowMaterials(material, backend, THREERef, options = {}) {
+    if (!material || !backend || !backend.program || !backend.program.vertexOffset || !THREERef) return;
+    const program = backend.program;
+    const configure = (shadowMaterial, kind) => {
+        if (!shadowMaterial) return null;
+        shadowMaterial.userData = shadowMaterial.userData || {};
+        shadowMaterial.defines = { ...(material.defines || {}) };
+        shadowMaterial.side = material.side;
+        shadowMaterial.alphaTest = Number(material.alphaTest) || 0;
+        shadowMaterial.onBeforeCompile = (shader, renderer) => {
+            shader.uniforms = shader.uniforms || {};
+            program.uniforms.forEach((uniform) => {
+                shader.uniforms[uniform.name] = {
+                    value: createShaderGraphGpuUniformValue(uniform, THREERef, { ...options, material })
+                };
+            });
+            injectMaterialShaderGraphGpuAttributeProgram(shader, program);
+            injectMaterialShaderGraphGpuVertexOffsetProgram(shader, program);
+            shadowMaterial.userData._compiledShaderGraphGpuShader = shader;
+            shadowMaterial.userData._shaderGraphShadowRenderer = renderer;
+        };
+        shadowMaterial.customProgramCacheKey = () => `shader_graph_${kind}_${program.signature}`;
+        shadowMaterial.needsUpdate = true;
+        return shadowMaterial;
+    };
+
+    if (typeof THREERef.MeshDepthMaterial === 'function') {
+        const depth = new THREERef.MeshDepthMaterial({
+            depthPacking: THREERef.RGBADepthPacking,
+            alphaTest: Number(material.alphaTest) || 0
+        });
+        backend.generatedDepthMaterial = configure(depth, 'depth');
+        material.customDepthMaterial = backend.generatedDepthMaterial;
+    }
+    if (typeof THREERef.MeshDistanceMaterial === 'function') {
+        const distance = new THREERef.MeshDistanceMaterial({ alphaTest: Number(material.alphaTest) || 0 });
+        backend.generatedDistanceMaterial = configure(distance, 'distance');
+        material.customDistanceMaterial = backend.generatedDistanceMaterial;
+    }
+}
+
 export function applyMaterialShaderGraphGpuBackend(material, compiledGraph, options = {}) {
     if (!material || options.enableGpuBackend === false) return false;
     if (!materialSupportsShaderGraphGpuBackend(material)) return false;
@@ -7648,13 +7876,33 @@ export function applyMaterialShaderGraphGpuBackend(material, compiledGraph, opti
         ? existing.baseCustomProgramCacheKey
         : (typeof material.customProgramCacheKey === 'function' ? material.customProgramCacheKey.bind(material) : null);
     const previousSignature = existing && existing.signature;
+    const baseCustomDepthMaterial = existing ? existing.baseCustomDepthMaterial : (material.customDepthMaterial || null);
+    const baseCustomDistanceMaterial = existing ? existing.baseCustomDistanceMaterial : (material.customDistanceMaterial || null);
+    if (existing && existing.generatedDepthMaterial) {
+        if (material.customDepthMaterial === existing.generatedDepthMaterial) {
+            if (baseCustomDepthMaterial) material.customDepthMaterial = baseCustomDepthMaterial;
+            else delete material.customDepthMaterial;
+        }
+        if (typeof existing.generatedDepthMaterial.dispose === 'function') existing.generatedDepthMaterial.dispose();
+    }
+    if (existing && existing.generatedDistanceMaterial) {
+        if (material.customDistanceMaterial === existing.generatedDistanceMaterial) {
+            if (baseCustomDistanceMaterial) material.customDistanceMaterial = baseCustomDistanceMaterial;
+            else delete material.customDistanceMaterial;
+        }
+        if (typeof existing.generatedDistanceMaterial.dispose === 'function') existing.generatedDistanceMaterial.dispose();
+    }
 
     material.userData._shaderGraphGpuBackend = {
         runtimeVersion: MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION,
         signature: graphProgram.signature,
         program: graphProgram,
         baseOnBeforeCompile,
-        baseCustomProgramCacheKey
+        baseCustomProgramCacheKey,
+        baseCustomDepthMaterial,
+        baseCustomDistanceMaterial,
+        generatedDepthMaterial: null,
+        generatedDistanceMaterial: null
     };
     material.userData._shaderGraphGpuProgram = graphProgram;
 
@@ -7672,6 +7920,13 @@ export function applyMaterialShaderGraphGpuBackend(material, compiledGraph, opti
         const baseKey = baseCustomProgramCacheKey ? String(baseCustomProgramCacheKey()) : '';
         return `${baseKey}_shader_graph_gpu_${backend ? backend.signature : graphProgram.signature}`;
     };
+
+    configureMaterialShaderGraphVertexShadowMaterials(
+        material,
+        material.userData._shaderGraphGpuBackend,
+        THREERef,
+        options
+    );
 
     updateCompiledShaderGraphGpuUniforms(material, graphProgram, THREERef, options);
     if (previousSignature !== graphProgram.signature) material.needsUpdate = true;
@@ -8072,6 +8327,17 @@ function getNodeUniformSpecs(node) {
     }
     if (type === 'rgb') return [{ key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') }];
     if (type === 'value') return [{ key: 'value', type: 'float', value: Number.isFinite(Number(node.value)) ? Number(node.value) : 0 }];
+    if (type === 'wind') {
+        return [
+            { key: 'mask', type: 'float', value: Math.min(1, Math.max(0, Number.isFinite(Number(node.mask)) ? Number(node.mask) : 1)) },
+            { key: 'direction', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.direction, 3, [1, 0, 0]) },
+            { key: 'strength', type: 'float', value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 0.2) },
+            { key: 'speed', type: 'float', value: Math.max(0, Number.isFinite(Number(node.speed)) ? Number(node.speed) : 1) },
+            { key: 'scale', type: 'float', value: Math.max(0, Number.isFinite(Number(node.scale)) ? Number(node.scale) : 0.35) },
+            { key: 'gust', type: 'float', value: Math.max(0, Number.isFinite(Number(node.gust)) ? Number(node.gust) : 0.35) },
+            { key: 'flutter', type: 'float', value: Math.max(0, Number.isFinite(Number(node.flutter)) ? Number(node.flutter) : 0.15) }
+        ];
+    }
     if (type === 'normalMap') return [{
         key: 'strength',
         type: 'float',
@@ -8302,6 +8568,11 @@ function analyzeMaterialShaderGraphInternal(source, resolveShaderToRgb = true) {
         }
     }
     const outputDependencies = cloneOutputDependencies(context.outputDependencies);
+    const vertexOffsetLink = findMaterialOutputLink(clonedGraph, 'Vertex Offset')
+        || findMaterialOutputLink(clonedGraph, 'Displacement');
+    if (vertexOffsetLink) {
+        outputDependencies.vertexOffset = collectMaterialShaderGraphLinkDependencies(clonedGraph, vertexOffsetLink);
+    }
     const topologySignature = JSON.stringify(createGraphSignatureObject(clonedGraph));
     const textureSignature = createMaterialShaderGraphTextureSignatureFromPaths(texturePaths);
     const valueSignature = JSON.stringify({

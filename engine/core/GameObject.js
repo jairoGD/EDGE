@@ -10,6 +10,7 @@ import {
 } from './BonePhysicsRuntime.js?v=1';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
+import { GPUInstancer } from './GPUInstancer.js?v=8';
 
 export class GameObject extends SceneObject {
     constructor(name = 'GameObject', uuid = null) {
@@ -77,6 +78,7 @@ export class GameObject extends SceneObject {
         this.mesh = new THREE.Group();
         this.mesh.name = name;
         this.mesh.userData.gameObject = this; // Link back
+        this.gpuInstancer = new GPUInstancer(this);
 
         // Physics Properties
         this.physicsType = 'NONE'; // NONE, STATIC, DYNAMIC, CHARACTER, TRIGGER
@@ -128,6 +130,12 @@ export class GameObject extends SceneObject {
 
         // Variable System (Blender-style)
         this.vars = []; // { name, type, value, saveEnabled, debugEnabled }
+    }
+
+    bindEngine(engine) {
+        super.bindEngine(engine);
+        this.gpuInstancer?.bindEngine(engine);
+        return this;
     }
 
     // --- TRANSFORM ACCESSORS ---
@@ -1400,6 +1408,7 @@ export class GameObject extends SceneObject {
                 ? this.meshVisibilityOverrides.map((entry) => ({ ...entry }))
                 : [],
             bonePhysics: normalizeBonePhysicsSettingsList(this.bonePhysics),
+            gpuInstancer: this.gpuInstancer ? this.gpuInstancer.toJSON() : null,
             activeMaterialSlotIndex: this.activeMaterialSlotIndex,
             parentBoneName: this.parentBoneName,
             transform: {
@@ -1506,6 +1515,7 @@ export class GameObject extends SceneObject {
             : [];
         this.bonePhysics = normalizeBonePhysicsSettingsList(data.bonePhysics);
         this.resetBonePhysicsRuntime(false);
+        if (this.gpuInstancer) this.gpuInstancer.fromJSON(data.gpuInstancer || {});
         this.activeMaterialSlotIndex = data.activeMaterialSlotIndex || 0;
         this.parentBoneName = data.parentBoneName || null;
 
@@ -1577,6 +1587,10 @@ export class GameObject extends SceneObject {
                 return { name: v.name, type: v.type, value: val, saveEnabled: !!v.saveEnabled, debugEnabled: !!v.debugEnabled };
             });
         }
+    }
+
+    onRemove() {
+        this.gpuInstancer?.dispose?.();
     }
 }
 

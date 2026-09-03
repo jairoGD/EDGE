@@ -310,7 +310,11 @@ export function bindTerrainInspectorControls(terrain, options = {}) {
     const brushToggle = byId('terrain-brush-toggle');
     if (brushToggle) brushToggle.addEventListener('click', () => {
         terrain.terrainEditEnabled = !terrain.terrainEditEnabled;
-        if (terrain.terrainEditEnabled) terrain.terrainTexturePaintEnabled = false;
+        if (terrain.terrainEditEnabled) {
+            terrain.terrainTexturePaintEnabled = false;
+            if (terrain.gpuInstancer) terrain.gpuInstancer.editorTool = 'none';
+            windowRef.__gpuInstanceViewportController?.setTool?.('none');
+        }
         brushToggle.classList.toggle('is-active', terrain.terrainEditEnabled);
         brushToggle.setAttribute('aria-pressed', String(terrain.terrainEditEnabled));
         const state = byId('terrain-brush-state');

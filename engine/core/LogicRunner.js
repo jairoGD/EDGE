@@ -4,7 +4,7 @@ import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=3';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=19';
-import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=11';
+import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=12';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=6';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=7';
@@ -16,7 +16,7 @@ import { MovementNodeExecutionService } from './services/MovementNodeExecutionSe
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
-import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=8';
+import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=9';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';

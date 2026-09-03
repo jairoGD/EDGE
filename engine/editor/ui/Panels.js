@@ -21,14 +21,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=52';
+} from '../../shared/MaterialShaderGraph.js?v=53';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=11';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=12';
 import {
     createMaterialShaderColorRampStopId,
     ensureMaterialShaderColorRampStopIds,
@@ -3166,6 +3166,7 @@ function createShaderEditorPanelContent(container, panel) {
 
     function getSocketColor(socketName, side = 'out') {
         const normalized = String(socketName || '').toLowerCase();
+        if (normalized.includes('offset') || normalized.includes('direction') || normalized.includes('vector')) return '#78c7ff';
         if (normalized.includes('normal')) return '#7bdcff';
         if (normalized.includes('rough') || normalized.includes('metal') || normalized.includes('alpha') || normalized.includes('ao') || normalized.includes('value')) return '#ffd166';
         if (normalized.includes('emissive')) return '#ff9f6e';

@@ -309,6 +309,15 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     ], { width: 280 }),
     node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B'], [
         text('attributeName', 'Color Set', 'color', { labelWidth: 82, uiWidget: 'vertexColorAttributeSelect' })
+    ], { width: 330 }),
+    node('wind', 'Game Nodes', 'Wind', 'Animate vertices with layered wind waves. Connect Offset to Material Output > Vertex Offset and drive Mask with a vertex color, texture, custom attribute, or any scalar node chain.', ['Mask', 'Direction', 'Strength', 'Speed', 'Scale', 'Gust', 'Flutter', 'Time'], ['Offset'], [
+        number('mask', 'Mask', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        vector('direction', 'Direction', [1, 0, 0]),
+        number('strength', 'Strength', 0.2, { min: 0, max: 4, step: 0.01, uiWidget: 'slider' }),
+        number('speed', 'Speed', 1, { min: 0, max: 10, step: 0.01, uiWidget: 'slider' }),
+        number('scale', 'Scale', 0.35, { min: 0, max: 10, step: 0.01, uiWidget: 'slider' }),
+        number('gust', 'Gust', 0.35, { min: 0, max: 2, step: 0.01, uiWidget: 'slider' }),
+        number('flutter', 'Flutter', 0.15, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' })
     ], { width: 330 })
 ]);
 

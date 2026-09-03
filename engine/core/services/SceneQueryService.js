@@ -188,7 +188,11 @@ export class SceneQueryService {
 
     _findGameObjectByRigidBody(body) {
         const objects = this._getGameObjects();
-        return objects.find((go) => go && go.body === body) || null;
+        const uuid = body?.userData?.uuid;
+        return objects.find((go) => go && (
+            go.body === body
+            || (uuid && String(go.uuid || '') === String(uuid))
+        )) || null;
     }
 
     _makeRaycastDefaultResult() {

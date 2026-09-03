@@ -198,7 +198,11 @@ export function bindTerrainTexturePaintInspectorControls(terrain, options = {}) 
 
     byId('terrain-texture-paint-toggle')?.addEventListener('click', () => {
         terrain.terrainTexturePaintEnabled = !terrain.terrainTexturePaintEnabled;
-        if (terrain.terrainTexturePaintEnabled) terrain.terrainEditEnabled = false;
+        if (terrain.terrainTexturePaintEnabled) {
+            terrain.terrainEditEnabled = false;
+            if (terrain.gpuInstancer) terrain.gpuInstancer.editorTool = 'none';
+            windowRef.__gpuInstanceViewportController?.setTool?.('none');
+        }
         viewportController?.setTerrain(terrain);
         rebuild();
     });

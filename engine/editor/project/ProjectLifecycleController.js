@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { createProjectAssetHotReloadController } from './ProjectAssetHotReloadController.js?v=4';
+import { createProjectAssetHotReloadController } from './ProjectAssetHotReloadController.js?v=5';
 import { createDefaultGameControllerData } from './GameControllerDefaults.js?v=1';
 
 export function createProjectLifecycleController(options = {}) {

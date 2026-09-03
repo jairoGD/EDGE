@@ -4,11 +4,16 @@ import {
     bindTerrainInspectorControls,
     buildTerrainInspectorContent,
     syncTerrainViewportEditor
-} from '../terrain/TerrainInspectorController.js?v=18';
+} from '../terrain/TerrainInspectorController.js?v=19';
 import {
     bindTerrainTexturePaintInspectorControls,
     buildTerrainTexturePaintInspectorContent
-} from '../terrain/TerrainTexturePaintInspectorController.js?v=8';
+} from '../terrain/TerrainTexturePaintInspectorController.js?v=9';
+import {
+    bindGPUInstancerInspectorControls,
+    buildGPUInstancerInspectorContent
+} from './GPUInstancerInspectorController.js?v=8';
+import { syncGPUInstanceViewportEditor } from '../instances/GPUInstanceViewportController.js?v=1';
 
 export function createInspectorRebuildController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -201,6 +206,7 @@ export function createInspectorRebuildController(options = {}) {
 
                 if (selectedCount === 0 && (!selectedFilePaths || selectedFilePaths.length === 0)) {
                     syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
+                    syncGPUInstanceViewportEditor(null, { windowRef: window, documentRef: document });
                     const html = buildInspectorTabs(false) + buildSceneInspectorContent() + `</div>`;
                     contentDiv.innerHTML = html;
                     bindSceneInspectorControls();
@@ -210,6 +216,7 @@ export function createInspectorRebuildController(options = {}) {
                 // Multi-selection display
                 if (selectedCount > 1) {
                     syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
+                    syncGPUInstanceViewportEditor(null, { windowRef: window, documentRef: document });
                     const notice = `
                         <div style="margin-top: 10px; font-size: 11px; color: var(--editor-text-soft);">
                             ${selectedCount} objects selected. Scene settings remain available below.
@@ -227,6 +234,7 @@ export function createInspectorRebuildController(options = {}) {
                     const obj = selectedObjs[0];
                     if (!obj) {
                         syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
+                        syncGPUInstanceViewportEditor(null, { windowRef: window, documentRef: document });
                         contentDiv.innerHTML = '<div style="padding: 10px; color: var(--editor-text-soft);">Object not found</div>';
                         return;
                     }
@@ -275,6 +283,7 @@ export function createInspectorRebuildController(options = {}) {
                                     editorUI: window.editorUI,
                                     createInspectorSection
                                 });
+                                html += buildGPUInstancerInspectorContent(obj, { createInspectorSection });
                             }
 
                             if (activeTerrainRenderSubTab === 'material') {
@@ -385,6 +394,7 @@ export function createInspectorRebuildController(options = {}) {
 
                             if (activeRenderSubTab === 'model') {
                                 html += modelSectionHtml;
+                                html += buildGPUInstancerInspectorContent(obj, { createInspectorSection });
                             }
 
                             if (activeRenderSubTab === 'material') {
@@ -436,6 +446,15 @@ export function createInspectorRebuildController(options = {}) {
                             : null,
                         { windowRef: window, documentRef: document }
                     );
+                    const activeGeometrySubTab = typeof window.getInspectorRenderSubTab === 'function'
+                        ? window.getInspectorRenderSubTab()
+                        : normalizeRenderSubTab(window.inspectorRenderSubTab);
+                    const gpuInstanceOwner = window.inspectorTab === 'render'
+                        && activeGeometrySubTab === 'model'
+                        && ['GameObject', 'Terrain'].includes(obj.type)
+                        ? obj
+                        : null;
+                    syncGPUInstanceViewportEditor(gpuInstanceOwner, { windowRef: window, documentRef: document });
                     if (window.inspectorTab === 'scene') {
                         bindSceneInspectorControls();
                     }
@@ -453,6 +472,15 @@ export function createInspectorRebuildController(options = {}) {
                             rebuildInspector
                         });
                     }
+                    if (gpuInstanceOwner) {
+                        bindGPUInstancerInspectorControls(obj, {
+                            windowRef: window,
+                            documentRef: document,
+                            engine,
+                            rebuildInspector,
+                            markSceneDirty: window.markSceneDirty
+                        });
+                    }
 
                     bindPhysicsInspectorControls(obj);
                     bindSpeakerAudioControls(obj);
@@ -468,6 +496,7 @@ export function createInspectorRebuildController(options = {}) {
                     }
                 } else if (selectedFilePath) {
                     syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
+                    syncGPUInstanceViewportEditor(null, { windowRef: window, documentRef: document });
                     if (renderSelectedFileInspector({ contentDiv, selectedFilePath })) {
                         return;
                     }

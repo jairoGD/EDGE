@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameObject } from './GameObject.js?v=143';
+import { GameObject } from './GameObject.js?v=150';
 import {
     TERRAIN_LOD_STEPS,
     buildTerrainChunkGeometry,
@@ -26,7 +26,7 @@ import {
     paintTerrainTextureWeights,
     resizeTerrainPaintWeights
 } from './terrain/TerrainTexturePaint.js?v=5';
-import { syncTerrainPaintMaterialGraph } from './terrain/TerrainMaterialGraph.js?v=7';
+import { syncTerrainPaintMaterialGraph } from './terrain/TerrainMaterialGraph.js?v=8';
 
 const MIN_AXIS_CELLS = 2;
 const MAX_TERRAIN_SIZE = 1000;
@@ -449,6 +449,7 @@ export class Terrain extends GameObject {
         this._createChunkRecords();
         this._terrainChunks.forEach((record) => this._replaceChunkGeometry(record, 0, false));
         this._rebuildRenderBatch();
+        this.gpuInstancer?.notifySurfaceChanged?.([...this._terrainChunks.keys()]);
         if (this.body && this.collisionEnabled) this.initPhysicsBody(this._engine);
         return this.surfaceMesh;
     }
@@ -1005,6 +1006,7 @@ export class Terrain extends GameObject {
             });
             this._syncRenderChunk(record);
         });
+        this.gpuInstancer?.notifySurfaceChanged?.(keys);
         return keys.length;
     }
 

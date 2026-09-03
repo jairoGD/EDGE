@@ -1,4 +1,4 @@
-import { getCameraCollisionService } from "./CameraCollisionService.js?v=1";
+import { getCameraCollisionService } from "./CameraCollisionService.js?v=2";
 
 export class InputNodeExecutionService {
     constructor(engine) {

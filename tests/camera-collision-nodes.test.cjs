@@ -92,6 +92,7 @@ class FakeRaycaster {
     set() {}
 
     intersectObjects(objects, _recursive, target) {
+        FakeRaycaster.lastObjects = objects;
         if (!Array.isArray(objects) || objects.length === 0) return target || [];
         const hit = { distance: 2 };
         if (Array.isArray(target)) {
@@ -103,6 +104,7 @@ class FakeRaycaster {
 }
 
 FakeRaycaster.instances = 0;
+FakeRaycaster.lastObjects = [];
 
 const FAKE_THREE = {
     Vector3: FakeVector3,
@@ -141,6 +143,67 @@ test('camera collision distance controls surface clearance and reuses runtime bu
     assert.equal(FakeRaycaster.instances, 1);
     assert.equal(objectQueries, 1);
     assert.equal(getCameraCollisionService(engine, FAKE_THREE), service);
+});
+
+test('camera collision fallback never raycasts GPU instance visuals', async () => {
+    const { getCameraCollisionService } = await loadEsmModuleFromRepo('engine/core/services/CameraCollisionService.js');
+    const solidMesh = { isMesh: true, children: [], userData: {} };
+    const gpuMesh = { isMesh: true, children: [], userData: { isGPUInstance: true } };
+    const gpuGroup = { children: [gpuMesh], userData: { isGPUInstancerRuntime: true } };
+    const root = { children: [solidMesh, gpuGroup], userData: {} };
+    const obstacle = { tags: ['wall'], mesh: root };
+    const engine = { getAllGameObjects() { return [obstacle]; } };
+    const service = getCameraCollisionService(engine, FAKE_THREE);
+
+    service.resolve({
+        originPosition: new FakeVector3(),
+        targetPosition: new FakeVector3(0, 0, -5),
+        collisionTag: 'wall',
+        collisionDistance: 0
+    });
+
+    assert.deepEqual(FakeRaycaster.lastObjects, [solidMesh]);
+    assert.equal(FakeRaycaster.lastObjects.includes(gpuMesh), false);
+});
+
+test('camera collision uses streamed Rapier colliders without visual instance raycasts', async () => {
+    const previousRapier = globalThis.RAPIER;
+    class FakeRapierRay {
+        constructor(origin, direction) {
+            this.origin = origin;
+            this.direction = direction;
+        }
+    }
+    globalThis.RAPIER = { Ray: FakeRapierRay };
+    try {
+        const { getCameraCollisionService } = await loadEsmModuleFromRepo('engine/core/services/CameraCollisionService.js');
+        const obstacle = {
+            uuid: 'tree-surface', tags: ['wall'], mesh: { children: [], userData: {} },
+            gpuInstancer: { hasActiveCollisionBodies: () => true }
+        };
+        const body = { userData: { uuid: obstacle.uuid } };
+        const collider = { parent: () => body };
+        const engine = {
+            getAllGameObjects() { return [obstacle]; },
+            physicsWorld: {
+                intersectionsWithRay(_ray, _distance, _solid, callback) {
+                    callback({ collider, toi: 2 });
+                }
+            }
+        };
+        const service = getCameraCollisionService(engine, FAKE_THREE);
+        const target = new FakeVector3(0, 0, -5);
+        FakeRaycaster.lastObjects = [];
+
+        assert.equal(service.resolve({
+            originPosition: new FakeVector3(), targetPosition: target,
+            collisionTag: 'wall', collisionDistance: 0.25
+        }), true);
+        assert.ok(Math.abs(target.z + 1.75) < 1e-8);
+        assert.deepEqual(FakeRaycaster.lastObjects, []);
+    } finally {
+        globalThis.RAPIER = previousRapier;
+    }
 });
 
 test('camera logic nodes expose collision distance and Game Camera title', async () => {

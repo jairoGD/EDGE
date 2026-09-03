@@ -13,7 +13,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=111'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=143';
+import { GameObject } from './GameObject.js?v=150';
 import { Camera } from './Camera.js?v=123';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
@@ -25,13 +25,13 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=11';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=61';
+import { LogicAPI } from './api/LogicAPI.js?v=62';
 import { PrefabActor } from './PrefabActor.js?v=104';
-import { Empty } from './Empty.js?v=104';
+import { Empty } from './Empty.js?v=110';
 import { Speaker } from './Speaker.js?v=2';
-import { Text3D } from './Text3D.js?v=8';
-import { Terrain } from './Terrain.js?v=22';
-import { LogicRunner } from './LogicRunner.js?v=266';
+import { Text3D } from './Text3D.js?v=14';
+import { Terrain } from './Terrain.js?v=30';
+import { LogicRunner } from './LogicRunner.js?v=267';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
@@ -74,7 +74,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=52';
+} from '../shared/MaterialShaderGraph.js?v=53';
 
 const GIZMO_LAYER = 1;
 
@@ -3473,6 +3473,11 @@ export class Engine {
         this.gameObjects.forEach((go) => {
             if (!go || go.enabled === false || typeof go.updateTerrainRuntime !== 'function') return;
             go.updateTerrainRuntime(this.camera, this.time.deltaTime);
+        });
+
+        this.gameObjects.forEach((go) => {
+            if (!go || !go.gpuInstancer) return;
+            go.gpuInstancer.updateVisibility(this.camera);
         });
 
         this.gameObjects.forEach(go => {
@@ -16488,6 +16493,20 @@ export class Engine {
             });
         });
 
+        if (this.scene && typeof this.scene.traverse === 'function') {
+            this.scene.traverse((node) => {
+                if (!node?.isMesh || node.userData?.isGPUInstance !== true || !node.material) return;
+                const paths = Array.isArray(node.userData.gpuInstanceMaterialPaths)
+                    ? node.userData.gpuInstanceMaterialPaths
+                    : [];
+                const materials = Array.isArray(node.material) ? node.material : [node.material];
+                materials.forEach((liveMaterial, materialIndex) => {
+                    if (!liveMaterial || !paths[materialIndex] || !matchesSlotPath(paths[materialIndex])) return;
+                    syncLiveMaterial(liveMaterial, node);
+                });
+            });
+        }
+
         if (syncedMaterials.size === 0 && this.scene && typeof this.scene.traverse === 'function') {
             this.scene.traverse((node) => {
                 if (!node || !node.isMesh || !node.material) return;
@@ -16889,6 +16908,11 @@ export class Engine {
             node.userData = node.userData || {};
             node.userData.gameObject = gameObject;
         });
+
+        if (gameObject.gpuInstancer) {
+            gameObject.gpuInstancer.attachToOwner();
+            gameObject.gpuInstancer.notifySurfaceChanged();
+        }
 
         this.applyGameObjectMeshVisibilityOverrides(gameObject);
         this.logic?._objects?.refreshMeshAccessors(gameObject);

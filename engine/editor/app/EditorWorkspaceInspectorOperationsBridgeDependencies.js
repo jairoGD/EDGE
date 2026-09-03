@@ -35,18 +35,18 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=1';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=27';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=35';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=3';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=3';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
-import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=37';
+import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=38';
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
 import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=3';
-import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=32';
+import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=33';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=2';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
-import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=12';
+import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=13';
 import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=4';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
 import { createContextMenuController } from '../ui/ContextMenuController.js?v=2';
@@ -55,18 +55,18 @@ import { createProjectWorkflowBootstrapController } from '../project/ProjectWork
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=8';
-import { createProjectImportController } from '../project/ProjectImportController.js?v=34';
+import { createProjectImportController } from '../project/ProjectImportController.js?v=35';
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=9';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=8';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
-import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=18';
+import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=19';
 import { createProjectSaveController } from '../project/ProjectSaveController.js?v=5';
 import { createProjectPlayController } from '../project/ProjectPlayController.js?v=6';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
 import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=1';
 import { createTexturePickerController } from '../inspector/TexturePickerController.js?v=3';
-import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=37';
+import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=38';
 import {
     CreateObjectCommand,
     DeleteObjectCommand,

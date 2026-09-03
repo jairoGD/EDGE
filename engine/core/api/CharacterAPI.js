@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getCameraCollisionService } from "../services/CameraCollisionService.js?v=1";
+import { getCameraCollisionService } from "../services/CameraCollisionService.js?v=2";
 
 export class CharacterAPI {
     constructor(engine) {
