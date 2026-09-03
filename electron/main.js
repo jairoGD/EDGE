@@ -131,7 +131,7 @@ const PACKAGED_RUNTIME_ITEMS = [
     path.join('Documentation', 'types'),
     path.join('Documentation', 'site', 'docs', '.vitepress', 'dist')
 ];
-const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1-embedded-python-v1';
+const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1-embedded-python-v1-windows-electron-repair-v2';
 
 function copyDirectoryRecursive(sourceDir, targetDir) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -326,6 +326,8 @@ function startServer() {
         cwd: runtimeRoot,
         env: {
             ...process.env,
+            EDGE_ELECTRON_VERSION: process.versions.electron,
+            EDGE_ELECTRON_ARCH: process.arch,
             EDGE_TRANSCRYPT_PYTHON: python.command,
             PYTHONNOUSERSITE: '1',
             PYTHONUNBUFFERED: '1',

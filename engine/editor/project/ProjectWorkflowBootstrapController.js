@@ -856,7 +856,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 source: 'server-repair'
             };
         } catch (error) {
-            throw new Error('Windows runtime is missing. Install dependencies or restart the editor after updating the engine. Details: ' + resolveErrorMessage(error));
+            throw new Error('Windows runtime repair failed. Check the connection to GitHub or restart the editor after updating the engine. Details: ' + resolveErrorMessage(error));
         }
     }
 
