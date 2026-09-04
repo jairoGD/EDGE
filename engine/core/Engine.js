@@ -14,7 +14,7 @@ import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=111'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=150';
-import { Camera } from './Camera.js?v=123';
+import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
@@ -34,7 +34,7 @@ import { Terrain } from './Terrain.js?v=30';
 import { LogicRunner } from './LogicRunner.js?v=267';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
-import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=1';
+import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
 import { GUIManager } from './GUIManager.js?v=169';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
@@ -592,6 +592,7 @@ export class Engine {
         this.fps = 0;
         this._lastFpsUpdate = 0;
         this._framesSinceUpdate = 0;
+        this._fpsMeasurementMode = null;
         this._cachedStatsPanelMainHtml = '';
         this._debugStatsPanelMinWidth = 0;
         this._debugStatsPanelMinHeight = 0;
@@ -2592,6 +2593,10 @@ export class Engine {
 
         // FPS Calculation
         if (this.showFPS) {
+            const fpsMeasurementMode = this.isPlaying ? 'playing' : 'editing';
+            if (this._fpsMeasurementMode !== fpsMeasurementMode) {
+                this._resetDebugStatsMeasurement(fpsMeasurementMode);
+            }
             this._framesSinceUpdate++;
             const now = performance.now();
             const shouldRefreshMainStats = !this._cachedStatsPanelMainHtml
@@ -2613,6 +2618,7 @@ export class Engine {
 
                 const info = this.renderer.info;
                 this._cachedStatsPanelMainHtml = `
+                    <span>State:</span><span style="color: #9fd6ff;">${this.isPlaying ? 'Playing' : 'Editing'}</span>
                     <span>Frametime:</span><span style="color: #4ec9b0;">${frameTime.toFixed(2)}ms (${this.fps} fps)</span>
                     <span>Physics:</span><span>${this.stats.physics.toFixed(2)}ms</span>
                     <span>Logic:</span><span>${this.stats.logic.toFixed(2)}ms</span>
@@ -2629,12 +2635,14 @@ export class Engine {
 
             const fpsEl = document.getElementById('fps-counter');
             if (fpsEl) {
+                fpsEl.style.display = 'block';
                 fpsEl.style.maxHeight = 'calc(100vh - 20px)';
                 fpsEl.style.maxWidth = 'calc(100vw - 20px)';
                 fpsEl.style.overflowY = 'auto';
                 fpsEl.style.overflowX = 'hidden';
                 fpsEl.style.pointerEvents = 'none';
                 fpsEl.style.boxSizing = 'border-box';
+                if (shouldRefreshMainStats) this._syncDebugStatsPanelLayout(fpsEl);
                 const debugRows = this._collectDebugStatsVariableRows();
                 if (!shouldRefreshMainStats) {
                     const valueElements = fpsEl.querySelectorAll('[data-edge-debug-value]');
@@ -2670,8 +2678,12 @@ export class Engine {
                 `;
 
                     const panelRect = fpsEl.getBoundingClientRect();
-                    const viewportWidth = Math.max(0, Number(window.innerWidth) || 0);
-                    const viewportHeight = Math.max(0, Number(window.innerHeight) || 0);
+                    const viewportWidth = this.isEditorMode && Number(this._debugStatsPanelAvailableWidth) > 0
+                        ? Number(this._debugStatsPanelAvailableWidth) + 20
+                        : Math.max(0, Number(window.innerWidth) || 0);
+                    const viewportHeight = this.isEditorMode && Number(this._debugStatsPanelAvailableHeight) > 0
+                        ? Number(this._debugStatsPanelAvailableHeight) + 20
+                        : Math.max(0, Number(window.innerHeight) || 0);
                     const measuredWidth = Math.ceil(panelRect.width);
                     const measuredHeight = Math.ceil(panelRect.height);
                     const widthLimit = viewportWidth > 20 ? viewportWidth - 20 : measuredWidth;
@@ -2684,10 +2696,13 @@ export class Engine {
                         Number(this._debugStatsPanelMinHeight) || 0,
                         Math.min(measuredHeight, heightLimit)
                     );
-                    fpsEl.style.minWidth = `${Math.max(160, this._debugStatsPanelMinWidth)}px`;
+                    fpsEl.style.minWidth = `${Math.min(Math.max(160, this._debugStatsPanelMinWidth), Math.max(1, widthLimit))}px`;
                     fpsEl.style.minHeight = `${this._debugStatsPanelMinHeight}px`;
                 }
             }
+        } else {
+            const fpsEl = typeof document !== 'undefined' ? document.getElementById('fps-counter') : null;
+            if (fpsEl) fpsEl.style.display = 'none';
         }
 
         // 1. Script Lifecycle: Load & Start (Not instrumented as it's infrequent)
@@ -17827,6 +17842,63 @@ export class Engine {
             return this.globalLogicHost.vars;
         }
         return configuredVariables;
+    }
+
+    _resetDebugStatsMeasurement(mode = null) {
+        this._fpsMeasurementMode = mode;
+        this._lastFpsUpdate = 0;
+        this._framesSinceUpdate = 0;
+        this._cachedStatsPanelMainHtml = '';
+        this.fps = 0;
+        if (mode === 'editing' && this.stats) {
+            this.stats.physics = 0;
+            this.stats.logic = 0;
+            this.stats.scripts = 0;
+            this.stats.animations = 0;
+        }
+    }
+
+    _syncDebugStatsPanelLayout(fpsEl) {
+        if (!fpsEl || !fpsEl.style) return;
+        if (!this.isEditorMode) {
+            fpsEl.style.left = 'auto';
+            fpsEl.style.right = '10px';
+            fpsEl.style.top = '10px';
+            fpsEl.style.transform = 'none';
+            this._debugStatsPanelAvailableWidth = 0;
+            this._debugStatsPanelAvailableHeight = 0;
+            return;
+        }
+
+        const canvas = this.canvas || this.renderer?.domElement || null;
+        const rect = canvas && typeof canvas.getBoundingClientRect === 'function'
+            ? canvas.getBoundingClientRect()
+            : null;
+        if (!rect || !(Number(rect.width) > 0) || !(Number(rect.height) > 0)) return;
+
+        const inset = 10;
+        const right = Number.isFinite(Number(rect.right))
+            ? Number(rect.right)
+            : (Number(rect.left) || 0) + Number(rect.width);
+        fpsEl.style.left = `${Math.ceil(right) - inset}px`;
+        fpsEl.style.right = 'auto';
+        fpsEl.style.top = `${Math.floor(Number(rect.top) || 0) + inset}px`;
+        fpsEl.style.transform = 'translateX(-100%)';
+        this._debugStatsPanelAvailableWidth = Math.max(1, Math.floor(Number(rect.width)) - inset * 2);
+        this._debugStatsPanelAvailableHeight = Math.max(1, Math.floor(Number(rect.height)) - inset * 2);
+        fpsEl.style.maxWidth = `${this._debugStatsPanelAvailableWidth}px`;
+        fpsEl.style.maxHeight = `${this._debugStatsPanelAvailableHeight}px`;
+    }
+
+    setShowDebugInfo(enabled) {
+        this.showFPS = enabled === true;
+        this._resetDebugStatsMeasurement(this.showFPS ? (this.isPlaying ? 'playing' : 'editing') : null);
+        const fpsEl = typeof document !== 'undefined' ? document.getElementById('fps-counter') : null;
+        if (fpsEl) {
+            fpsEl.style.display = this.showFPS ? 'block' : 'none';
+            if (this.showFPS) this._syncDebugStatsPanelLayout(fpsEl);
+        }
+        return this.showFPS;
     }
 
     _escapeDebugStatsHtml(value) {

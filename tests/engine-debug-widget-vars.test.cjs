@@ -154,6 +154,67 @@ test('Engine debug info overlay never captures pointer input', async () => {
     assert.doesNotMatch(source, /fpsEl\.style\.pointerEvents\s*=\s*['"]auto['"]/);
 });
 
+test('Editor debug info is visible inside the viewport and resets FPS sampling between editor and play', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const [controllerSource, engineSource] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/ui/DebugDisplayController.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8')
+    ]);
+    const previousDocument = global.document;
+    const fpsElement = { style: {} };
+    global.document = {
+        getElementById(id) {
+            return id === 'fps-counter' ? fpsElement : null;
+        }
+    };
+
+    try {
+        const engine = Object.create(Engine.prototype);
+        Object.assign(engine, {
+            showFPS: false,
+            isPlaying: false,
+            isEditorMode: true,
+            fps: 120,
+            _lastFpsUpdate: 100,
+            _framesSinceUpdate: 12,
+            _cachedStatsPanelMainHtml: 'old',
+            stats: { physics: 1, logic: 2, scripts: 3, animations: 4, render: 5 },
+            canvas: {
+                getBoundingClientRect: () => ({ left: 100, top: 50, width: 640, height: 360, right: 740, bottom: 410 })
+            }
+        });
+
+        assert.equal(engine.setShowDebugInfo(true), true);
+        assert.equal(engine._fpsMeasurementMode, 'editing');
+        assert.equal(engine._lastFpsUpdate, 0);
+        assert.equal(engine._framesSinceUpdate, 0);
+        assert.equal(engine.stats.physics, 0);
+        assert.equal(fpsElement.style.display, 'block');
+        assert.equal(fpsElement.style.left, '730px');
+        assert.equal(fpsElement.style.top, '60px');
+        assert.equal(fpsElement.style.transform, 'translateX(-100%)');
+
+        engine.isPlaying = true;
+        engine._lastFpsUpdate = 250;
+        engine._framesSinceUpdate = 8;
+        engine._resetDebugStatsMeasurement('playing');
+        assert.equal(engine._fpsMeasurementMode, 'playing');
+        assert.equal(engine._lastFpsUpdate, 0);
+        assert.equal(engine._framesSinceUpdate, 0);
+
+        assert.equal(engine.setShowDebugInfo(false), false);
+        assert.equal(fpsElement.style.display, 'none');
+        assert.match(controllerSource, /engine\.setShowDebugInfo\(nextVisible\)/);
+        assert.doesNotMatch(controllerSource, /FPS counter stays hidden in editor window/);
+        assert.match(engineSource, /const fpsMeasurementMode = this\.isPlaying \? 'playing' : 'editing'/);
+        assert.match(engineSource, /this\._fpsMeasurementMode !== fpsMeasurementMode/);
+        assert.match(engineSource, /this\.isPlaying \? 'Playing' : 'Editing'/);
+    } finally {
+        if (previousDocument === undefined) delete global.document;
+        else global.document = previousDocument;
+    }
+});
+
 test('Engine debug stats avoid normalizing variables that are not displayed', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);

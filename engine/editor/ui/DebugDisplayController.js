@@ -546,16 +546,11 @@ export function createDebugDisplayController(options = {}) {
         const engine = getEngine();
         if (!engine) return;
 
-        engine.showFPS = !engine.showFPS;
-        if (engine.showFPS) {
-            engine._lastFpsUpdate = 0;
-            engine._framesSinceUpdate = 0;
-            engine._cachedStatsPanelMainHtml = '';
-        }
-
-        // Per product decision, FPS counter stays hidden in editor window.
+        const nextVisible = !engine.showFPS;
+        if (typeof engine.setShowDebugInfo === 'function') engine.setShowDebugInfo(nextVisible);
+        else engine.showFPS = nextVisible;
         const fpsEl = documentRef.getElementById('fps-counter');
-        if (fpsEl) fpsEl.style.display = 'none';
+        if (fpsEl) fpsEl.style.display = engine.showFPS ? 'block' : 'none';
 
         refreshDebugPanel();
     }

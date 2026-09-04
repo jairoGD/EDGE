@@ -49,7 +49,7 @@ function createDomEnvironment() {
     return { document, window, elements, listeners };
 }
 
-test('Runtime loading screen covers only the engine render viewport', async () => {
+test('Runtime loading screen covers the complete canvas and rounds fractional edges outwards', async () => {
     const originalDocument = globalThis.document;
     const originalWindow = globalThis.window;
     const originalAnimationFrame = globalThis.requestAnimationFrame;
@@ -63,21 +63,32 @@ test('Runtime loading screen covers only the engine render viewport', async () =
 
     try {
         const { RuntimeLoadingScreen } = await loadEsmModuleFromRepo('engine/core/RuntimeLoadingScreen.js');
-        const viewport = { left: 45, top: 70, width: 800, height: 450 };
-        const screen = new RuntimeLoadingScreen({ getRenderViewportRect: () => viewport });
+        const canvasRect = { left: 45.25, top: 70.5, width: 800.2, height: 450.2, right: 845.45, bottom: 520.7 };
+        const canvas = {
+            parentElement: null,
+            getBoundingClientRect: () => canvasRect
+        };
+        const screen = new RuntimeLoadingScreen({
+            canvas,
+            // A fixed-aspect camera can have a smaller inner viewport. It must
+            // not leave the surrounding canvas visible while loading.
+            getRenderViewportRect: () => ({ left: 145, top: 120, width: 600, height: 338 })
+        });
 
         assert.equal(screen.show(), true);
         assert.equal(screen.element.style.background, '#000');
         assert.equal(screen.element.style.left, '45px');
         assert.equal(screen.element.style.top, '70px');
-        assert.equal(screen.element.style.width, '800px');
-        assert.equal(screen.element.style.height, '450px');
+        assert.equal(screen.element.style.width, '801px');
+        assert.equal(screen.element.style.height, '451px');
+        assert.equal(screen.element.style.boxSizing, 'border-box');
         assert.equal(screen.element.style.display, 'block');
         assert.equal(dom.listeners.has('resize'), true);
 
-        viewport.width = 640;
+        canvasRect.width = 640.1;
+        canvasRect.right = canvasRect.left + canvasRect.width;
         dom.listeners.get('resize')();
-        assert.equal(screen.element.style.width, '640px');
+        assert.equal(screen.element.style.width, '641px');
 
         await screen.waitForPaintFrames(2);
         screen.hide();

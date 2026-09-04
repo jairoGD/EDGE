@@ -28,7 +28,7 @@ export class Camera extends SceneObject {
         this._editorViewportHideDistance = 1.0;
         this._editorPilotViewSuppressed = false;
 
-        this._fixedAspect = true;
+        this._fixedAspect = false;
         this._resolutionWidth = 1920; // Fallback
         this._resolutionHeight = 1080; // Fallback
 
