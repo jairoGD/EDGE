@@ -6,8 +6,8 @@ const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
-test('Directional Pad is a supported widget and Virtual Grid Layout is removed', async () => {
-    const { createWidget, sanitizeWidget } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+test('Directional Pad is a supported widget', async () => {
+    const { createWidget } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
     const pad = createWidget('directional-pad');
 
     assert.equal(pad.type, 'directional-pad');
@@ -22,7 +22,6 @@ test('Directional Pad is a supported widget and Virtual Grid Layout is removed',
     assert.equal(pad.directionalPadKnobShadowY, 4);
     assert.equal(pad.directionalPadKnobShadowBlur, 12);
     assert.equal(pad.directionalPadActiveKnobShadowBlur, 12);
-    assert.equal(sanitizeWidget({ type: 'virtual-grid-layout' }).type, 'panel');
 });
 
 test('Directional Pad calculates a clamped normalized vector with dead zone', async () => {
@@ -350,7 +349,6 @@ test('Directional Pad editor, runtime pointer flow, icon, and script API stay wi
     ]);
 
     assert.match(panel, /'directional-pad': 'engine\/editor\/ui\/icons\/DirectionalPad\.svg'/);
-    assert.doesNotMatch(panel.match(/const WIDGET_TYPES = \[[^\n]+/)?.[0] || '', /virtual-grid-layout/);
     assert.match(manager, /content\.addEventListener\('pointerdown'.*directionalPadRuntime/s);
     assert.match(manager, /content\.addEventListener\('pointermove'/);
     assert.match(manager, /content\.addEventListener\('pointercancel'/);
@@ -391,13 +389,11 @@ test('Directional Pad guide and shipped autocomplete stubs stay complete', async
         assert.match(stub, /interface EdgeDirectionalPadState/);
         assert.match(stub, /readonly directionX\?: number/);
         assert.match(stub, /getDirectionalPadState\(ref: EdgeWidgetRef\)/);
-        assert.doesNotMatch(stub, /setVirtualGridItemCount/);
     }
 
     for (const stub of [pythonStub, fixturePythonStub]) {
         assert.match(stub, /class EdgeDirectionalPadState\(TypedDict\)/);
         assert.match(stub, /directionX: Optional\[float\]/);
         assert.match(stub, /def getDirectionalPadState\(self, ref: EdgeWidgetRef\)/);
-        assert.doesNotMatch(stub, /setVirtualGridItemCount/);
     }
 });

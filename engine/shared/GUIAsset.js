@@ -419,44 +419,6 @@ export function normalizeGridLayoutSettings(widget = {}, fallback = {}) {
     };
 }
 
-function getVirtualGridSlotCount(widget = {}, fallback = {}) {
-    const source = widget && typeof widget === 'object' ? widget : {};
-    const fallbackSource = fallback && typeof fallback === 'object' ? fallback : {};
-    return clampInteger(
-        source.virtualSlotCount ?? source.visibleSlotCount ?? source.poolSize,
-        clampInteger(fallbackSource.virtualSlotCount ?? fallbackSource.visibleSlotCount ?? fallbackSource.poolSize, 12, 1),
-        1
-    );
-}
-
-export function normalizeVirtualGridLayoutSettings(widget = {}, fallback = {}) {
-    const source = widget && typeof widget === 'object' ? widget : {};
-    const fallbackSource = fallback && typeof fallback === 'object' ? fallback : {};
-    return {
-        virtualItemCount: clampInteger(
-            source.virtualItemCount ?? source.itemCount ?? source.totalItems,
-            clampInteger(fallbackSource.virtualItemCount ?? fallbackSource.itemCount ?? fallbackSource.totalItems, 0, 0),
-            0
-        ),
-        virtualStartIndex: clampInteger(
-            source.virtualStartIndex ?? source.startIndex ?? source.scrollIndex,
-            clampInteger(fallbackSource.virtualStartIndex ?? fallbackSource.startIndex ?? fallbackSource.scrollIndex, 0, 0),
-            0
-        ),
-        virtualSlotCount: getVirtualGridSlotCount(source, fallbackSource),
-        virtualScrollStep: clampInteger(
-            source.virtualScrollStep ?? source.scrollStep,
-            clampInteger(fallbackSource.virtualScrollStep ?? fallbackSource.scrollStep, 1, 1),
-            1
-        ),
-        virtualWheelStep: clampInteger(
-            source.virtualWheelStep ?? source.wheelStep,
-            clampInteger(fallbackSource.virtualWheelStep ?? fallbackSource.wheelStep, 1, 1),
-            1
-        )
-    };
-}
-
 export function getGridLayoutChildLocalRects(layoutWidget, childWidgets, containerWidth, containerHeight) {
     const rectsById = new Map();
     const children = Array.isArray(childWidgets) ? childWidgets.filter(Boolean) : [];
@@ -2129,8 +2091,8 @@ function getWidgetDefaults(type) {
             activeAnimationIndex: -1
         };
     }
-    if (type === 'grid-layout' || type === 'virtual-grid-layout') {
-        const defaults = {
+    if (type === 'grid-layout') {
+        return {
             width: 420,
             height: 260,
             text: '',
@@ -2172,14 +2134,6 @@ function getWidgetDefaults(type) {
             panelScrollbarArrowBorderWidth: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderWidth,
             panelScrollbarArrowBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderColor
         };
-        if (type === 'virtual-grid-layout') {
-            defaults.virtualItemCount = 0;
-            defaults.virtualStartIndex = 0;
-            defaults.virtualSlotCount = 12;
-            defaults.virtualScrollStep = 1;
-            defaults.virtualWheelStep = 1;
-        }
-        return defaults;
     }
     if (type === 'directional-pad') {
         return {
@@ -2501,8 +2455,8 @@ export function sanitizeWidget(raw = {}) {
         type === 'panel'
             ? 'Panel'
             : (
-                type === 'grid-layout' || type === 'virtual-grid-layout'
-                    ? (type === 'virtual-grid-layout' ? 'Virtual Grid Layout' : 'Grid Layout')
+                type === 'grid-layout'
+                    ? 'Grid Layout'
                     : (
                         (typeof defaults.text === 'string' && defaults.text.trim())
                             ? defaults.text
@@ -2788,7 +2742,7 @@ export function sanitizeWidget(raw = {}) {
             sanitized.spriteShadowY = clampNumber(raw.spriteShadowY, defaults.spriteShadowY, -2048, 2048);
             sanitized.spriteShadowBlur = clampNumber(raw.spriteShadowBlur, defaults.spriteShadowBlur, 0, 4096);
         }
-    } else if (type === 'grid-layout' || type === 'virtual-grid-layout') {
+    } else if (type === 'grid-layout') {
         const gridSettings = normalizeGridLayoutSettings(raw, defaults);
         const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
         sanitized.gridConstraint = gridSettings.gridConstraint;
@@ -2824,14 +2778,6 @@ export function sanitizeWidget(raw = {}) {
         sanitized.panelScrollbarArrowRadius = scrollbarColors.panelScrollbarArrowRadius;
         sanitized.panelScrollbarArrowBorderWidth = scrollbarColors.panelScrollbarArrowBorderWidth;
         sanitized.panelScrollbarArrowBorderColor = scrollbarColors.panelScrollbarArrowBorderColor;
-        if (type === 'virtual-grid-layout') {
-            const virtualSettings = normalizeVirtualGridLayoutSettings(raw, defaults);
-            sanitized.virtualItemCount = virtualSettings.virtualItemCount;
-            sanitized.virtualStartIndex = Math.min(virtualSettings.virtualStartIndex, Math.max(0, virtualSettings.virtualItemCount - 1));
-            sanitized.virtualSlotCount = virtualSettings.virtualSlotCount;
-            sanitized.virtualScrollStep = virtualSettings.virtualScrollStep;
-            sanitized.virtualWheelStep = virtualSettings.virtualWheelStep;
-        }
     } else if (type === 'directional-pad') {
         sanitized.directionalPadRadius = clampNumber(
             raw.directionalPadRadius ?? raw.maxRadius ?? raw.joystickRadius,
@@ -3356,8 +3302,8 @@ export function createWidget(type = 'panel', overrides = {}) {
         normalizedType === 'panel'
             ? 'Panel'
             : (
-                normalizedType === 'grid-layout' || normalizedType === 'virtual-grid-layout'
-                    ? (normalizedType === 'virtual-grid-layout' ? 'Virtual Grid Layout' : 'Grid Layout')
+                normalizedType === 'grid-layout'
+                    ? 'Grid Layout'
                     : (
                         (typeof defaults.text === 'string' && defaults.text.trim())
                             ? defaults.text
@@ -3467,11 +3413,6 @@ export function createWidget(type = 'panel', overrides = {}) {
         gridChildAlignment: overrides.gridChildAlignment ?? defaults.gridChildAlignment,
         gridContainWidth: overrides.gridContainWidth ?? overrides.gridChildContainWidth ?? defaults.gridContainWidth,
         gridContainHeight: overrides.gridContainHeight ?? overrides.gridChildContainHeight ?? defaults.gridContainHeight,
-        virtualItemCount: overrides.virtualItemCount ?? overrides.itemCount ?? overrides.totalItems ?? defaults.virtualItemCount,
-        virtualStartIndex: overrides.virtualStartIndex ?? overrides.startIndex ?? overrides.scrollIndex ?? defaults.virtualStartIndex,
-        virtualSlotCount: overrides.virtualSlotCount ?? overrides.visibleSlotCount ?? overrides.poolSize ?? defaults.virtualSlotCount,
-        virtualScrollStep: overrides.virtualScrollStep ?? overrides.scrollStep ?? defaults.virtualScrollStep,
-        virtualWheelStep: overrides.virtualWheelStep ?? overrides.wheelStep ?? defaults.virtualWheelStep,
         panelScrollbarSide: overrides.panelScrollbarSide ?? overrides.scrollbarSide ?? defaults.panelScrollbarSide,
         panelScrollbarTrackColor: overrides.panelScrollbarTrackColor ?? overrides.scrollbarTrackColor ?? defaults.panelScrollbarTrackColor,
         panelScrollbarTrackRadius: overrides.panelScrollbarTrackRadius ?? overrides.scrollbarTrackRadius ?? defaults.panelScrollbarTrackRadius,

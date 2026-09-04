@@ -888,6 +888,24 @@ export class LogicAPI {
     _prepareWidgetVariableAccessors(widgetRef) {
         if (!widgetRef || typeof widgetRef !== 'object') return widgetRef || null;
         const widget = widgetRef._widget || this._findWidgetVariable(widgetRef).widget;
+        if (widget) {
+            // Hierarchy access through a widget property must return the same
+            // script-ready references as the explicit gui hierarchy methods.
+            // GUIManager keeps these properties configurable so this layer can
+            // add Inspector-variable accessors to parents and children too.
+            Object.defineProperties(widgetRef, {
+                parent: {
+                    configurable: true,
+                    enumerable: true,
+                    get: () => this.gui.getWidgetParent(widget)
+                },
+                children: {
+                    configurable: true,
+                    enumerable: true,
+                    get: () => this.gui.getWidgetChildList(widget)
+                }
+            });
+        }
         const variables = Array.isArray(widget?.vars) ? widget.vars : [];
         variables.forEach((entry) => {
             const variableName = String(entry?.name || '').trim();

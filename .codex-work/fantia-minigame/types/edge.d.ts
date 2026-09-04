@@ -35,7 +35,7 @@ type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 /** Widget kinds created by the GUI Editor and returned by GUI enumeration methods. */
 type EdgeWidgetType =
   | 'button' | 'label' | 'panel' | 'sprite' | 'mask'
-  | 'grid-layout' | 'virtual-grid-layout'
+  | 'grid-layout'
   | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'dropdown';
 
 /** Stable color fields accepted by `gui.setWidgetColor()`. Colors use CSS strings such as `#ff8800` or `rgba(...)`. */
@@ -797,13 +797,6 @@ interface LogicAPI {
   getWidgetSiblingIndex(ref: EdgeWidgetRef): number;
   setWidgetSiblingIndex(ref: EdgeWidgetRef, index: number): any;
   setGridLayoutSettings(ref: EdgeWidgetRef, options: EdgeGridLayoutOptions): any;
-  setVirtualGridItemCount(ref: EdgeWidgetRef, itemCount: number): any;
-  setVirtualGridStartIndex(ref: EdgeWidgetRef, startIndex: number): any;
-  setVirtualGridInteractive(ref: EdgeWidgetRef, interactive: boolean): any;
-  scrollVirtualGrid(ref: EdgeWidgetRef, delta?: number): any;
-  getVirtualGridVisibleRange(ref: EdgeWidgetRef): EdgeVirtualGridRange;
-  getVirtualGridSlotRect(ref: EdgeWidgetRef, slotIndex?: number, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
-  getVirtualGridItemRect(ref: EdgeWidgetRef, virtualIndex?: number, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   refreshWidgetLayout(ref?: EdgeWidgetRef | null): any;
   /**
    * Stores cloned runtime metadata on a widget.
@@ -940,7 +933,7 @@ type GuiAPI = Pick<LogicAPI,
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
   | 'createWidget' | 'createWidgetFromTemplate' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
-  | 'setVirtualGridItemCount' | 'setVirtualGridStartIndex' | 'setVirtualGridInteractive' | 'scrollVirtualGrid' | 'getVirtualGridVisibleRange' | 'getVirtualGridSlotRect' | 'getVirtualGridItemRect' | 'refreshWidgetLayout'
+  | 'refreshWidgetLayout'
   | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget'
   | 'getWidgetAppearance' | 'setWidgetAppearance' | 'getWidgetTextureLayers' | 'setWidgetTextureLayers' | 'getWidgetTextureLayerProperty' | 'setWidgetTextureLayerProperty' | 'addWidgetTextureLayer' | 'removeWidgetTextureLayer'
   | 'setWidgetStyleState' | 'setWidgetColor' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
@@ -1654,12 +1647,6 @@ interface EdgeWidget {
   children?: EdgeWidget[];
   parent?: EdgeWidget | null;
   data?: Record<string, any>;
-  virtualGridId?: string;
-  virtualSlotIndex?: number;
-  virtualIndex?: number;
-  virtualItemCount?: number;
-  virtualStartIndex?: number;
-  virtualSlotCount?: number;
   /** Generic access to any Inspector appearance property, including dotted button-state paths. */
   readonly appearance: EdgeWidgetAppearance;
   /** Normal/background field. Buttons resolve this to `buttonStates.normal.backgroundColor`. */
@@ -2075,26 +2062,7 @@ interface EdgeGridLayoutOptions {
   gapX?: number;
   gapY?: number;
   padding?: number;
-  itemCount?: number;
-  virtualItemCount?: number;
-  startIndex?: number;
-  virtualStartIndex?: number;
-  slotCount?: number;
-  virtualSlotCount?: number;
-  visibleSlotCount?: number;
-  scrollStep?: number;
-  virtualScrollStep?: number;
-  wheelStep?: number;
-  virtualWheelStep?: number;
   [key: string]: any;
-}
-
-interface EdgeVirtualGridRange {
-  startIndex: number;
-  endIndex: number;
-  slotCount: number;
-  itemCount: number;
-  maxStartIndex: number;
 }
 
 interface EdgeWidgetChildRect {

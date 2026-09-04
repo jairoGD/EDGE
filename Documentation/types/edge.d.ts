@@ -1722,12 +1722,15 @@ interface EdgeWidget {
   logicName?: string;
   name?: string;
   type?: EdgeWidgetType;
-  interfaceId?: string;
-  interfaceName?: string;
-  parentId?: string;
+  /** Live containing-interface identity; updates if the widget is moved between interfaces. */
+  readonly interfaceId?: string;
+  readonly interfaceName?: string;
+  /** Live direct-parent identity. */
+  readonly parentId?: string;
   /** Live pointer/focus interaction state. Assign directly. */
   interactive?: boolean;
-  childCount?: number;
+  /** Live number of direct children. */
+  readonly childCount?: number;
   /** Live Text field. Also contains the entered content of a Text Input. */
   text?: string;
   /** Text Input only: disabled, focused-only, or always listening. */

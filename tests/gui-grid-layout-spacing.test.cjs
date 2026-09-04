@@ -37,30 +37,6 @@ test('Grid Layout keeps horizontal and vertical spacing equal', async () => {
     assertNear(below.y - (first.y + first.height), 2, 'vertical gap');
 });
 
-test('Virtual Grid Layout slot geometry uses the same exact spacing', async () => {
-    const { getGridLayoutChildLocalRects, normalizeVirtualGridLayoutSettings } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
-    const virtualWidget = {
-        type: 'virtual-grid-layout',
-        gridConstraint: 'fixed-columns',
-        gridConstraintCount: 3,
-        gridStartAxis: 'horizontal',
-        gridChildSizing: 'stretch',
-        gridPadding: [1, 1, 1, 1],
-        gridSpacing: [2, 2],
-        virtualItemCount: 100,
-        virtualSlotCount: 6
-    };
-    const virtual = normalizeVirtualGridLayoutSettings(virtualWidget, virtualWidget);
-    const children = createChildren(virtual.virtualSlotCount);
-    const rects = getGridLayoutChildLocalRects(virtualWidget, children, 103, 69);
-
-    const first = rects.get('child-0');
-    const right = rects.get('child-1');
-    const below = rects.get('child-3');
-    assertNear(right.x - (first.x + first.width), 2, 'virtual horizontal gap');
-    assertNear(below.y - (first.y + first.height), 2, 'virtual vertical gap');
-});
-
 test('Grid inspector preserves the live value of the opposite axis', async () => {
     const source = await fs.readFile(
         path.join(REPO_ROOT, 'engine/editor/ui/GUIEditorPanel.js'),
@@ -68,11 +44,10 @@ test('Grid inspector preserves the live value of the opposite axis', async () =>
     );
 
     assert.match(source, /typeof patchOrFactory === 'function'/);
-    assert.match(source, /getWidgetOffsetXY,\s*normalizeGridLayoutSettings,\s*normalizeVirtualGridLayoutSettings,/);
+    assert.match(source, /getWidgetOffsetXY,\s*normalizeGridLayoutSettings,/);
     assert.match(source, /normalizeGridLayoutSettings\(liveWidget, liveWidget\)\.gridSpacing/);
     assert.match(source, /gridSpacing: \[Math\.max\(0, value\), current\[1\]\]/);
     assert.match(source, /gridSpacing: \[current\[0\], Math\.max\(0, value\)\]/);
-    assert.match(source, /normalizeVirtualGridLayoutSettings\(liveWidget, liveWidget\)/);
     assert.doesNotMatch(source, /gridSpacing: \[Math\.max\(0, value\), gridSpacing\[1\]\]/);
     assert.doesNotMatch(source, /gridSpacing: \[gridSpacing\[0\], Math\.max\(0, value\)\]/);
 });

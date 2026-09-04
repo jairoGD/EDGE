@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=74';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=75';
 
 import {
     createWidget,
@@ -14,7 +14,6 @@ import {
     getGridLayoutChildLocalRects,
     getTabsLayoutRects,
     normalizeGridLayoutSettings,
-    normalizeVirtualGridLayoutSettings,
     resolvePanelScrollbarBehavior,
     getWidgetAnchorOffsets,
     getWidgetLocalRect,
@@ -33,7 +32,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=74';
+} from '../shared/GUIAsset.js?v=75';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -527,7 +526,7 @@ const GESTURE_PAD_TRANSLATION_FULL_SCALE = 64;
 const GESTURE_PAD_ROTATION_FULL_SCALE_DEGREES = 45;
 
 function isScrollableGUIWidgetType(type) {
-    return type === 'panel' || type === 'grid-layout' || type === 'virtual-grid-layout';
+    return type === 'panel' || type === 'grid-layout';
 }
 
 function normalizeWidgetValueType(valueType) {
@@ -1901,52 +1900,6 @@ export class GUIManager {
         return clampInt(Math.floor(local / cell), 0, tabs.length - 1, 0);
     }
 
-    isVirtualGridLayoutWidget(widget) {
-        return widget?.type === 'virtual-grid-layout';
-    }
-
-    getVirtualGridState(widget, visibleChildren = null) {
-        if (!this.isVirtualGridLayoutWidget(widget)) return null;
-        const settings = normalizeVirtualGridLayoutSettings(widget, widget);
-        const slotCount = Math.max(
-            1,
-            Math.floor(Number(settings.virtualSlotCount) || (Array.isArray(visibleChildren) ? visibleChildren.length : 1) || 1)
-        );
-        const itemCount = Math.max(0, Math.floor(Number(settings.virtualItemCount) || 0));
-        const maxStartIndex = Math.max(0, itemCount - slotCount);
-        const startIndex = clampInt(settings.virtualStartIndex, 0, maxStartIndex, 0);
-        widget.virtualStartIndex = startIndex;
-        return {
-            itemCount,
-            startIndex,
-            slotCount,
-            endIndex: Math.min(itemCount, startIndex + slotCount),
-            maxStartIndex,
-            scrollStep: Math.max(1, Math.floor(Number(settings.virtualScrollStep) || 1)),
-            wheelStep: Math.max(1, Math.floor(Number(settings.virtualWheelStep) || 1))
-        };
-    }
-
-    setVirtualGridStartIndexRuntime(widget, nextStartIndex) {
-        if (!this.isVirtualGridLayoutWidget(widget)) return false;
-        const state = this.getVirtualGridState(widget);
-        if (!state) return false;
-        const next = clampInt(nextStartIndex, 0, state.maxStartIndex, 0);
-        if (next === state.startIndex) return false;
-        widget.virtualStartIndex = next;
-        this.render();
-        return true;
-    }
-
-    scrollVirtualGridRuntime(widget, delta) {
-        if (!this.isVirtualGridLayoutWidget(widget)) return false;
-        const state = this.getVirtualGridState(widget);
-        if (!state || state.maxStartIndex <= 0) return false;
-        const step = Math.abs(Number(delta)) >= 1 ? Math.floor(Math.abs(Number(delta))) : state.scrollStep;
-        const direction = Number(delta) >= 0 ? 1 : -1;
-        return this.setVirtualGridStartIndexRuntime(widget, state.startIndex + direction * Math.max(1, step));
-    }
-
     getPanelScrollbarDragMetrics(record, rect = null) {
         const viewport = record?.panelScrollViewport;
         const widget = record?.widget;
@@ -1976,48 +1929,6 @@ export class GUIManager {
         const trackStart = Number.isFinite(rawTrackStart)
             ? clamp(rawTrackStart, 0, Math.max(0, axis === 'y' ? viewportLocalHeight : viewportLocalWidth))
             : buttonStartSize;
-        if (this.isVirtualGridLayoutWidget(widget)) {
-            const state = this.getVirtualGridState(widget, record?.virtualGridVisibleChildren);
-            if (!state) return null;
-            const totalSize = axis === 'y'
-                ? viewportLocalHeight
-                : viewportLocalWidth;
-            const viewportSize = Math.max(1, state.slotCount);
-            const contentSize = Math.max(viewportSize, state.itemCount);
-            const maxScroll = Math.max(0, state.maxStartIndex);
-            const buttonSize = PANEL_SCROLLBAR_BUTTON_SIZE;
-            const thickness = PANEL_SCROLLBAR_THICKNESS;
-            const trackSize = Math.max(1, trackSlotSize || (totalSize - buttonStartSize - buttonEndSize));
-            const visibleRatio = clamp(viewportSize / contentSize, 0, 1);
-            const thumbSize = maxScroll > 0
-                ? Math.max(18, Math.min(trackSize, trackSize * visibleRatio))
-                : trackSize;
-            const thumbTravel = Math.max(0, trackSize - thumbSize);
-            const scroll = clamp(state.startIndex, 0, maxScroll);
-            const scrollRatio = maxScroll > 0 ? clamp(scroll / maxScroll, 0, 1) : 0;
-            const thumbPos = thumbTravel > 0 ? scrollRatio * thumbTravel : 0;
-            return {
-                axis,
-                behavior,
-                totalSize,
-                trackSize,
-                contentSize,
-                viewportSize,
-                maxScroll,
-                thumbSize,
-                thumbTravel,
-                thumbPos,
-                scroll,
-                buttonSize,
-                buttonStartSize,
-                buttonEndSize,
-                trackStart,
-                screenScaleX,
-                screenScaleY,
-                thickness,
-                virtual: true
-            };
-        }
         const totalSize = axis === 'y'
             ? viewportLocalHeight
             : viewportLocalWidth;
@@ -2456,11 +2367,6 @@ export class GUIManager {
         if (!viewport) return false;
         const metrics = this.getPanelScrollbarDragMetrics(record);
         if (!metrics || metrics.maxScroll <= 0) return false;
-        if (metrics.virtual) {
-            const state = this.getVirtualGridState(record.widget, record?.virtualGridVisibleChildren);
-            const step = Math.max(1, state?.scrollStep || 1);
-            return this.setVirtualGridStartIndexRuntime(record.widget, (state?.startIndex || 0) + step * (direction >= 0 ? 1 : -1));
-        }
         const safeAxis = axis === 'x' ? 'x' : metrics.axis;
         const delta = Math.max(24, Math.round(metrics.viewportSize * 0.85)) * (direction >= 0 ? 1 : -1);
         if (safeAxis === 'y') {
@@ -2492,12 +2398,6 @@ export class GUIManager {
 
         const delta = this.getWheelDeltaForScrollbar(event, metrics);
         if (Math.abs(delta) < 0.01) return false;
-
-        if (metrics.virtual) {
-            const state = this.getVirtualGridState(record.widget, record?.virtualGridVisibleChildren);
-            const direction = delta >= 0 ? 1 : -1;
-            return this.scrollVirtualGridRuntime(record.widget, direction * Math.max(1, state?.wheelStep || 1));
-        }
 
         const viewport = record.panelScrollViewport;
         if (metrics.axis === 'y') {
@@ -2555,10 +2455,6 @@ export class GUIManager {
             ? (thumbCenter / metrics.thumbTravel) * metrics.maxScroll
             : 0;
 
-        if (metrics.virtual) {
-            return this.setVirtualGridStartIndexRuntime(record.widget, Math.round(nextScroll));
-        }
-
         if (metrics.axis === 'y') {
             viewport.scrollTop = nextScroll;
         } else {
@@ -2604,13 +2500,10 @@ export class GUIManager {
             const grabOffset = Number.isFinite(rawOffset)
                 ? clamp(rawOffset, 0, metrics.thumbSize)
                 : Math.round(metrics.thumbSize / 2);
-        const nextThumbPos = clamp(pointerLocal - grabOffset, 0, metrics.thumbTravel);
-        const nextScroll = (nextThumbPos / metrics.thumbTravel) * metrics.maxScroll;
-        if (metrics.virtual) {
-            return this.setVirtualGridStartIndexRuntime(record.widget, Math.round(nextScroll));
-        }
-        viewport.scrollTop = nextScroll;
-        return true;
+            const nextThumbPos = clamp(pointerLocal - grabOffset, 0, metrics.thumbTravel);
+            const nextScroll = (nextThumbPos / metrics.thumbTravel) * metrics.maxScroll;
+            viewport.scrollTop = nextScroll;
+            return true;
         }
 
         let dragAxisClientX = Number(payload.dragAxisClient);
@@ -2629,9 +2522,6 @@ export class GUIManager {
             : Math.round(metrics.thumbSize / 2);
         const nextThumbPosX = clamp(pointerLocalX - grabOffsetX, 0, metrics.thumbTravel);
         const nextScrollX = (nextThumbPosX / metrics.thumbTravel) * metrics.maxScroll;
-        if (metrics.virtual) {
-            return this.setVirtualGridStartIndexRuntime(record.widget, Math.round(nextScrollX));
-        }
         viewport.scrollLeft = nextScrollX;
         return true;
     }
@@ -3919,19 +3809,6 @@ export class GUIManager {
 
         viewport.addEventListener('scroll', sync);
         viewport.addEventListener('wheel', (event) => {
-            const metrics = this.getPanelScrollbarDragMetrics(record);
-            if (metrics?.virtual && metrics.maxScroll > 0 && this.isWidgetPointerInteractive(record.widget)) {
-                const state = this.getVirtualGridState(record.widget, record?.virtualGridVisibleChildren);
-                const delta = metrics.axis === 'y'
-                    ? ((Number(event.deltaY) || 0) || (Number(event.deltaX) || 0))
-                    : (Math.abs(Number(event.deltaX) || 0) > Math.abs(Number(event.deltaY) || 0)
-                        ? (Number(event.deltaX) || 0)
-                        : (Number(event.deltaY) || 0));
-                this.scrollVirtualGridRuntime(record.widget, (delta >= 0 ? 1 : -1) * Math.max(1, state?.wheelStep || 1));
-                event.preventDefault();
-                event.stopPropagation();
-                return;
-            }
             event.stopPropagation();
         }, { passive: false });
 
@@ -3944,13 +3821,6 @@ export class GUIManager {
                 : (Math.abs(Number(event.deltaX) || 0) > Math.abs(Number(event.deltaY) || 0)
                     ? (Number(event.deltaX) || 0)
                     : (Number(event.deltaY) || 0));
-            if (metrics.virtual) {
-                const state = this.getVirtualGridState(record.widget, record?.virtualGridVisibleChildren);
-                this.scrollVirtualGridRuntime(record.widget, (delta >= 0 ? 1 : -1) * Math.max(1, state?.wheelStep || 1));
-                event.preventDefault();
-                event.stopPropagation();
-                return;
-            }
             if (metrics.axis === 'y') {
                 viewport.scrollTop = clamp((Number(viewport.scrollTop) || 0) + delta, 0, metrics.maxScroll);
             } else {
@@ -4034,10 +3904,6 @@ export class GUIManager {
                 : clamp(((event.clientY - rect.top) / metrics.screenScaleY) - metrics.trackStart, 0, metrics.trackSize);
             const nextThumbPos = clamp(pointerLocal - (Number(record.panelScrollbarDragOffset) || 0), 0, metrics.thumbTravel);
             const nextScroll = (nextThumbPos / metrics.thumbTravel) * metrics.maxScroll;
-            if (metrics.virtual) {
-                this.setVirtualGridStartIndexRuntime(record.widget, Math.round(nextScroll));
-                return;
-            }
             if (metrics.axis === 'y') {
                 viewport.scrollTop = nextScroll;
             } else {
@@ -8088,14 +7954,8 @@ export class GUIManager {
             });
         }
 
-        const isVirtualGridLayout = widget.type === 'virtual-grid-layout';
-        const virtualState = isVirtualGridLayout ? this.getVirtualGridState(widget, visibleDirectChildren) : null;
-        const children = isVirtualGridLayout
-            ? visibleDirectChildren.slice(0, Math.max(1, virtualState?.slotCount || visibleDirectChildren.length || 1))
-            : visibleDirectChildren;
-        record.virtualGridState = virtualState;
-        record.virtualGridVisibleChildren = children;
-        const isGridLayout = widget.type === 'grid-layout' || isVirtualGridLayout;
+        const children = visibleDirectChildren;
+        const isGridLayout = widget.type === 'grid-layout';
         const isPopup = POPUP_WIDGET_TYPES.has(widget.type);
         const childLayoutById = isGridLayout
             ? getGridLayoutChildLocalRects(widget, children, layoutRect.width, layoutRect.height)
@@ -8120,22 +7980,9 @@ export class GUIManager {
             orderedChildren = children.slice();
         }
 
-        orderedChildren.forEach((child, slotIndex) => {
-            const virtualIndex = isVirtualGridLayout ? ((virtualState?.startIndex || 0) + slotIndex) : -1;
-            if (isVirtualGridLayout && (!virtualState || virtualIndex >= virtualState.itemCount)) return;
+        orderedChildren.forEach((child) => {
             const forcedChildRect = childLayoutById ? childLayoutById.get(child.id) || null : null;
             const childElement = this.renderWidget(guiInterface, child, childContainerWidth, childContainerHeight, forcedChildRect, childPointerInteractive);
-            if (isVirtualGridLayout) {
-                childElement.dataset.virtualGridId = widget.id;
-                childElement.dataset.virtualSlotIndex = String(slotIndex);
-                childElement.dataset.virtualIndex = String(virtualIndex);
-                const childRecord = this.widgetRecordsById.get(child.id);
-                if (childRecord) {
-                    childRecord.virtualGridId = widget.id;
-                    childRecord.virtualSlotIndex = slotIndex;
-                    childRecord.virtualIndex = virtualIndex;
-                }
-            }
             childRenderContainer.appendChild(childElement);
         });
 
@@ -8751,50 +8598,11 @@ export class GUIManager {
     createWidgetRef(recordOrWidget) {
         const widget = recordOrWidget?.widget || recordOrWidget;
         if (!widget) return null;
-        const guiInterface = this.getInterfaceContainingWidget(widget);
 
         const widgetRef = {
             __EDGEGUIWidgetRef: true,
             id: widget.id,
-            logicName: widget.logicName || '',
-            type: widget.type,
-            action: widget.action || '',
-            name: widget.name || '',
-            interfaceId: guiInterface?.id || '',
-            interfaceName: guiInterface?.name || '',
-            parentId: widget.parentId || '',
-            visible: widget.visible !== false,
-            enabled: widget.enabled !== false,
-            interactive: widget.interactive !== false,
-            childCount: this.getDirectWidgetChildrenFromAsset(widget).length,
-            text: widget.text == null ? '' : String(widget.text),
-            placeholder: widget.placeholder == null ? '' : String(widget.placeholder),
-            textValue: widget.text == null ? '' : String(widget.text),
-            inputMode: normalizeTextInputMode(widget.inputMode, 'focused'),
-            autoFocus: widget.autoFocus === true,
-            consumeKeyboardInput: widget.consumeKeyboardInput !== false,
-            vars: normalizeWidgetVariables(widget.vars).map((variable) => ({
-                ...variable,
-                value: this.cloneWidgetRuntimeValue(variable.value)
-            })),
-            value: Number.isFinite(Number(widget.value)) ? Number(widget.value) : 0,
-            checked: !!widget.checked,
-            activeTabIndex: Number.isFinite(Number(widget.activeTabIndex)) ? Math.max(0, Math.floor(Number(widget.activeTabIndex))) : 0,
-            activeTabName: this.getTabsList(widget, recordOrWidget?.tabPageChildren || this.getTabPageChildrenFromAsset(widget))[
-                Number.isFinite(Number(widget.activeTabIndex)) ? Math.max(0, Math.floor(Number(widget.activeTabIndex))) : 0
-            ] || '',
-            activeOptionIndex: Number.isFinite(Number(widget.activeOptionIndex)) ? Math.max(-1, Math.floor(Number(widget.activeOptionIndex))) : -1,
-            activeOptionName: (() => {
-                const labels = this.getDropdownOptionLabels(widget, recordOrWidget?.dropdownOptionChildren || this.getTabPageChildrenFromAsset(widget));
-                const activeIndex = Number.isFinite(Number(widget.activeOptionIndex)) ? Math.max(-1, Math.floor(Number(widget.activeOptionIndex))) : -1;
-                return activeIndex >= 0 ? (labels[activeIndex] || '') : '';
-            })(),
-            virtualGridId: recordOrWidget?.virtualGridId || '',
-            virtualSlotIndex: Number.isFinite(Number(recordOrWidget?.virtualSlotIndex)) ? Math.floor(Number(recordOrWidget.virtualSlotIndex)) : -1,
-            virtualIndex: Number.isFinite(Number(recordOrWidget?.virtualIndex)) ? Math.floor(Number(recordOrWidget.virtualIndex)) : -1,
-            virtualItemCount: Number.isFinite(Number(widget.virtualItemCount)) ? Math.max(0, Math.floor(Number(widget.virtualItemCount))) : 0,
-            virtualStartIndex: Number.isFinite(Number(widget.virtualStartIndex)) ? Math.max(0, Math.floor(Number(widget.virtualStartIndex))) : 0,
-            virtualSlotCount: Number.isFinite(Number(widget.virtualSlotCount)) ? Math.max(1, Math.floor(Number(widget.virtualSlotCount))) : 1
+            type: widget.type
         };
         const defineLiveProperty = (propertyName, getter, setter = null) => {
             Object.defineProperty(widgetRef, propertyName, {
@@ -8804,6 +8612,20 @@ export class GUIManager {
                 ...(setter ? { set: setter } : {})
             });
         };
+        const initialRecord = recordOrWidget?.widget === widget ? recordOrWidget : null;
+        const getCurrentRecord = () => {
+            if (this.widgetRecordsById instanceof Map) {
+                return this.resolveWidgetRecord(widget) || null;
+            }
+            return initialRecord;
+        };
+        const getCurrentInterface = () => this.getInterfaceContainingWidget(widget);
+        const getCurrentTabPages = () => (
+            getCurrentRecord()?.tabPageChildren || this.getTabPageChildrenFromAsset(widget)
+        );
+        const getCurrentDropdownOptions = () => (
+            getCurrentRecord()?.dropdownOptionChildren || this.getTabPageChildrenFromAsset(widget)
+        );
         const createVector2Property = (xProperty, yProperty) => {
             const vector = {};
             Object.defineProperties(vector, {
@@ -8820,6 +8642,39 @@ export class GUIManager {
             });
             return vector;
         };
+        // Widget references may outlive a render or hierarchy mutation. Keep
+        // every mutable field backed by the source widget/asset instead of
+        // exposing a one-time snapshot captured by getWidget().
+        defineLiveProperty('logicName', () => widget.logicName || '');
+        defineLiveProperty('action', () => widget.action || '');
+        defineLiveProperty('name', () => widget.name || '');
+        defineLiveProperty('interfaceId', () => getCurrentInterface()?.id || '');
+        defineLiveProperty('interfaceName', () => getCurrentInterface()?.name || '');
+        defineLiveProperty('parentId', () => widget.parentId || '');
+        defineLiveProperty('parent', () => this.getWidgetParent(widget));
+        defineLiveProperty('children', () => this.getWidgetChildList(widget));
+        defineLiveProperty('childCount', () => this.getDirectWidgetChildrenFromAsset(widget).length);
+        defineLiveProperty('placeholder', () => widget.placeholder == null ? '' : String(widget.placeholder), (value) => {
+            this.setWidgetAppearance(widget, 'placeholder', value == null ? '' : String(value));
+        });
+        defineLiveProperty('vars', () => normalizeWidgetVariables(widget.vars).map((variable) => ({
+            ...variable,
+            value: this.cloneWidgetRuntimeValue(variable.value)
+        })));
+        defineLiveProperty('activeTabName', () => {
+            const tabs = this.getTabsList(widget, getCurrentTabPages());
+            const activeIndex = Number.isFinite(Number(widget.activeTabIndex))
+                ? Math.max(0, Math.floor(Number(widget.activeTabIndex)))
+                : 0;
+            return tabs[activeIndex] || '';
+        });
+        defineLiveProperty('activeOptionName', () => {
+            const labels = this.getDropdownOptionLabels(widget, getCurrentDropdownOptions());
+            const activeIndex = Number.isFinite(Number(widget.activeOptionIndex))
+                ? Math.max(-1, Math.floor(Number(widget.activeOptionIndex)))
+                : -1;
+            return activeIndex >= 0 ? (labels[activeIndex] || '') : '';
+        });
         defineLiveProperty('visible', () => widget.visible !== false, (value) => this.setWidgetVisible(widget, value));
         defineLiveProperty('enabled', () => widget.enabled !== false, (value) => this.setWidgetEnabled(widget, value));
         defineLiveProperty('interactive', () => widget.interactive !== false, (value) => this.setWidgetInteractive(widget, value));
@@ -9485,17 +9340,33 @@ export class GUIManager {
 
     createInterfaceRef(guiInterface) {
         if (!guiInterface) return null;
-        const widgets = Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [];
         return {
             __EDGEGUIInterfaceRef: true,
-            id: guiInterface.id || '',
-            name: guiInterface.name || '',
-            layer: Number.isFinite(Number(guiInterface.layer)) ? Number(guiInterface.layer) : 0,
-            visible: guiInterface.visible !== false,
-            keep: guiInterface.keep === true,
-            interactive: guiInterface.interactive !== false,
-            widgetCount: widgets.length,
-            rootWidgetCount: widgets.filter((widget) => !String(widget?.parentId || '').trim()).length
+            get id() {
+                return guiInterface.id || '';
+            },
+            get name() {
+                return guiInterface.name || '';
+            },
+            get layer() {
+                return Number.isFinite(Number(guiInterface.layer)) ? Number(guiInterface.layer) : 0;
+            },
+            get visible() {
+                return guiInterface.visible !== false;
+            },
+            get keep() {
+                return guiInterface.keep === true;
+            },
+            get interactive() {
+                return guiInterface.interactive !== false;
+            },
+            get widgetCount() {
+                return Array.isArray(guiInterface.widgets) ? guiInterface.widgets.length : 0;
+            },
+            get rootWidgetCount() {
+                const widgets = Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [];
+                return widgets.filter((widget) => !String(widget?.parentId || '').trim()).length;
+            }
         };
     }
 
@@ -9910,31 +9781,6 @@ export class GUIManager {
 
     getDropdownOptionRect(ref, childRefOrIndex = 0, relativeToRef = null) {
         return this.getWidgetChildRect(ref, childRefOrIndex, relativeToRef);
-    }
-
-    getVirtualGridSlotRecord(ref, slotOrVirtualIndex = 0, options = {}) {
-        const target = this.resolveWidgetHierarchyTarget(ref);
-        if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return null;
-        const useVirtualIndex = options.virtualIndex === true || options.by === 'virtual' || options.mode === 'virtual';
-        const wantedIndex = Math.floor(Number(slotOrVirtualIndex) || 0);
-        const records = Array.from(this.widgetRecordsById.values());
-        return records.find((record) => {
-            if (!record?.widget || record.virtualGridId !== target.widget.id) return false;
-            const recordIndex = useVirtualIndex
-                ? Math.floor(Number(record.virtualIndex) || 0)
-                : Math.floor(Number(record.virtualSlotIndex) || 0);
-            return recordIndex === wantedIndex;
-        }) || null;
-    }
-
-    getVirtualGridSlotRect(ref, slotIndex = 0, relativeToRef = null) {
-        const record = this.getVirtualGridSlotRecord(ref, slotIndex, { by: 'slot' });
-        return record ? this.getWidgetRuntimeLocalRectFromElement(record, relativeToRef) : null;
-    }
-
-    getVirtualGridItemRect(ref, virtualIndex = 0, relativeToRef = null) {
-        const record = this.getVirtualGridSlotRecord(ref, virtualIndex, { by: 'virtual' });
-        return record ? this.getWidgetRuntimeLocalRectFromElement(record, relativeToRef) : null;
     }
 
     guiScreenToLocalPoint(x = 0, y = 0) {
@@ -11156,7 +11002,7 @@ export class GUIManager {
 
     setGridLayoutSettingsRuntime(ref, options = {}) {
         const target = this.resolveWidgetHierarchyTarget(ref);
-        if (!target?.widget || (target.widget.type !== 'grid-layout' && target.widget.type !== 'virtual-grid-layout')) return false;
+        if (!target?.widget || target.widget.type !== 'grid-layout') return false;
 
         const patch = {};
         if (options.constraint != null) patch.gridConstraint = options.constraint;
@@ -11166,23 +11012,6 @@ export class GUIManager {
         if (options.childSizing != null) patch.gridChildSizing = options.childSizing;
         if (options.containWidth != null) patch.gridContainWidth = options.containWidth;
         if (options.containHeight != null) patch.gridContainHeight = options.containHeight;
-        if (target.widget.type === 'virtual-grid-layout') {
-            if (options.itemCount != null || options.virtualItemCount != null || options.totalItems != null) {
-                patch.virtualItemCount = Math.max(0, Math.floor(Number(options.virtualItemCount ?? options.itemCount ?? options.totalItems) || 0));
-            }
-            if (options.startIndex != null || options.virtualStartIndex != null || options.scrollIndex != null) {
-                patch.virtualStartIndex = Math.max(0, Math.floor(Number(options.virtualStartIndex ?? options.startIndex ?? options.scrollIndex) || 0));
-            }
-            if (options.slotCount != null || options.virtualSlotCount != null || options.visibleSlotCount != null || options.poolSize != null) {
-                patch.virtualSlotCount = Math.max(1, Math.floor(Number(options.virtualSlotCount ?? options.slotCount ?? options.visibleSlotCount ?? options.poolSize) || 1));
-            }
-            if (options.scrollStep != null || options.virtualScrollStep != null) {
-                patch.virtualScrollStep = Math.max(1, Math.floor(Number(options.virtualScrollStep ?? options.scrollStep) || 1));
-            }
-            if (options.wheelStep != null || options.virtualWheelStep != null) {
-                patch.virtualWheelStep = Math.max(1, Math.floor(Number(options.virtualWheelStep ?? options.wheelStep) || 1));
-            }
-        }
         if (options.spacingX != null || options.spacingY != null) {
             const current = Array.isArray(target.widget.gridSpacing) ? target.widget.gridSpacing : [8, 8];
             patch.gridSpacing = [
@@ -11207,59 +11036,11 @@ export class GUIManager {
 
         const settings = normalizeGridLayoutSettings({ ...target.widget, ...patch }, target.widget);
         Object.assign(target.widget, settings);
-        if (target.widget.type === 'virtual-grid-layout') {
-            const virtualSettings = normalizeVirtualGridLayoutSettings({ ...target.widget, ...patch }, target.widget);
-            Object.assign(target.widget, virtualSettings);
-            this.getVirtualGridState(target.widget);
-        }
         if (options.scrollbarSide != null) {
             target.widget.panelScrollbarSide = String(options.scrollbarSide || 'none').trim().toLowerCase();
         }
         this.render();
         return true;
-    }
-
-    setVirtualGridItemCount(ref, itemCount = 0) {
-        const target = this.resolveWidgetHierarchyTarget(ref);
-        if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return false;
-        const nextItemCount = Math.max(0, Math.floor(Number(itemCount) || 0));
-        if (Number(target.widget.virtualItemCount) === nextItemCount) return true;
-        target.widget.virtualItemCount = nextItemCount;
-        this.getVirtualGridState(target.widget);
-        this.render();
-        return true;
-    }
-
-    setVirtualGridStartIndex(ref, startIndex = 0) {
-        const target = this.resolveWidgetHierarchyTarget(ref);
-        if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return false;
-        const state = this.getVirtualGridState(target.widget);
-        const nextStartIndex = clampInt(startIndex, 0, state?.maxStartIndex || 0, 0);
-        if (Number(target.widget.virtualStartIndex) === nextStartIndex) return true;
-        target.widget.virtualStartIndex = nextStartIndex;
-        this.render();
-        return true;
-    }
-
-    scrollVirtualGrid(ref, delta = 1) {
-        const target = this.resolveWidgetHierarchyTarget(ref);
-        if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return false;
-        return this.scrollVirtualGridRuntime(target.widget, delta);
-    }
-
-    getVirtualGridVisibleRange(ref) {
-        const target = this.resolveWidgetHierarchyTarget(ref);
-        if (!target?.widget || target.widget.type !== 'virtual-grid-layout') {
-            return { startIndex: 0, endIndex: 0, slotCount: 0, itemCount: 0, maxStartIndex: 0 };
-        }
-        const state = this.getVirtualGridState(target.widget);
-        return {
-            startIndex: state?.startIndex || 0,
-            endIndex: state?.endIndex || 0,
-            slotCount: state?.slotCount || 0,
-            itemCount: state?.itemCount || 0,
-            maxStartIndex: state?.maxStartIndex || 0
-        };
     }
 
     refreshWidgetLayoutRuntime(ref = null) {
@@ -11751,12 +11532,6 @@ export class GUIManager {
             renderOnRecordChange: true,
             renderOnAssetChange: true
         });
-    }
-
-    setVirtualGridInteractive(ref, interactive) {
-        const target = this.resolveWidgetHierarchyTarget(ref);
-        if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return false;
-        return this.setWidgetInteractive(ref, interactive);
     }
 
     resolveSwitchWidgetControlTarget(ref) {

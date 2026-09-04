@@ -24,6 +24,8 @@ const GUI_API_METHODS = [
     'hasWidgetVariable',
     'getWidgetVariableNames',
     'createWidgetFromPrefab',
+    'getWidgetParent',
+    'getWidgetChildList',
     'widgetEvent',
     'widgetClicked'
 ];
@@ -526,6 +528,67 @@ test('createWidgetFromPrefab returns its root widget with live variable accessor
     assert.equal(item, widgetRef);
     item.ID = 1;
     assert.equal(widget.vars[0].value, 1);
+});
+
+test('widget parent and children properties return script-ready live references', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const parent = {
+        id: 'inventory',
+        name: 'Inventory',
+        logicName: 'inventory',
+        vars: [{ name: 'capacity', type: 'Float', value: 8 }]
+    };
+    const child = {
+        id: 'slot-0',
+        name: 'Slot',
+        logicName: 'slot_0',
+        parentId: parent.id,
+        vars: [{ name: 'item_ID', type: 'Float', value: 3 }]
+    };
+    const makeRef = (widget) => ({
+        id: widget.id,
+        name: widget.name,
+        logicName: widget.logicName,
+        _widget: widget,
+        parent: null,
+        children: []
+    });
+    const engine = {
+        input: {},
+        guiManager: {
+            getWidget(ref) {
+                return ref === parent.id ? makeRef(parent) : null;
+            },
+            getWidgetParent(ref) {
+                const widget = ref?._widget || ref;
+                return widget === child ? makeRef(parent) : null;
+            },
+            getWidgetChildList(ref) {
+                const widget = ref?._widget || ref;
+                return widget === parent ? [makeRef(child)] : [];
+            },
+            resolveWidgetHierarchyTarget(ref) {
+                const widget = ref?._widget || ref;
+                return widget === parent || widget === child ? { widget } : null;
+            }
+        },
+        logicRunner: {
+            _applyLogicVariableOperation(variable, value) {
+                variable.value = Number(value) || 0;
+                return true;
+            },
+            _registerVariableValueOwner() {}
+        }
+    };
+    const logic = new LogicAPI(engine);
+    const inventory = logic.gui.getWidget(parent.id);
+    const slot = inventory.children[0];
+
+    assert.equal(inventory.capacity, 8);
+    assert.equal(slot.item_ID, 3);
+    slot.item_ID = 5;
+    assert.equal(child.vars[0].value, 5);
+    assert.equal(slot.parent.capacity, 8);
 });
 
 test('JavaScript and Python stubs expose variable APIs', async () => {

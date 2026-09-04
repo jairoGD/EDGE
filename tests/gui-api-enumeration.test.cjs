@@ -56,6 +56,7 @@ test('GUI API lists interfaces as reusable runtime references', async () => {
 
     assert.equal(manager.setInterfaceVisible(interfaces[0], false), true);
     assert.equal(manager.isInterfaceVisible('HUD'), false);
+    assert.equal(interfaces[0].visible, false);
     assert.equal(manager.renderCount, 1);
 });
 
@@ -76,6 +77,91 @@ test('GUI API lists and filters widgets while exposing their exact type', async 
     assert.equal(manager.isWidgetType(play, 'button'), true);
     assert.equal(manager.isWidgetType(play, 'label'), false);
     assert.equal(manager.getWidgetByIndex('PauseMenu', 0).id, 'resume');
+});
+
+test('an existing widget reference keeps mutable hierarchy metadata live', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = createManager(GUIManager);
+    const inventory = manager.getWidget('panel');
+    const pauseRoot = manager.getWidget('resume');
+    const hudInterface = manager.getInterface('HUD');
+    const pauseInterface = manager.getInterface('PauseMenu');
+    manager.asset.metadata = {
+        widgetPrefabs: [{
+            id: 'item-slot',
+            name: 'Item Slot',
+            rootId: 'slot-root',
+            widgets: [{
+                id: 'slot-root',
+                parentId: null,
+                type: 'button',
+                name: 'Slot',
+                vars: []
+            }]
+        }]
+    };
+    manager.rebuildPropertyBindingIndex = () => 0;
+    manager.applyAllPropertyBindings = () => {};
+    manager.emitWidgetLifecycleEvent = () => {};
+
+    assert.equal(inventory.childCount, 2);
+    assert.equal(inventory.children.length, 2);
+    assert.equal(hudInterface.widgetCount, 3);
+    assert.equal(pauseInterface.widgetCount, 1);
+
+    const created = manager.instantiateWidgetPrefabRuntime('Item Slot', {
+        parentRef: inventory,
+        idPrefix: 'inventory-slot'
+    });
+    assert.ok(created?.root);
+    assert.equal(inventory.childCount, 3);
+    assert.equal(inventory.children.length, 3);
+    assert.equal(hudInterface.widgetCount, 4);
+    assert.equal(created.root.parentId, inventory.id);
+    assert.equal(created.root.parent?.id, inventory.id);
+    assert.equal(created.root.interfaceId, 'hud-id');
+    assert.equal(created.root.interfaceName, 'HUD');
+
+    assert.equal(manager.setWidgetParentRuntime(created.root, pauseRoot), true);
+    assert.equal(inventory.childCount, 2);
+    assert.equal(pauseRoot.childCount, 1);
+    assert.equal(created.root.parentId, pauseRoot.id);
+    assert.equal(created.root.parent?.id, pauseRoot.id);
+    assert.equal(created.root.interfaceId, 'pause-id');
+    assert.equal(created.root.interfaceName, 'PauseMenu');
+    assert.equal(hudInterface.widgetCount, 3);
+    assert.equal(pauseInterface.widgetCount, 2);
+
+    assert.equal(manager.destroyWidgetRuntime(created.root), true);
+    assert.equal(pauseRoot.childCount, 0);
+    assert.equal(pauseRoot.children.length, 0);
+    assert.equal(pauseInterface.widgetCount, 1);
+});
+
+test('an existing widget reference keeps derived tab and dropdown names live', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = createManager(GUIManager);
+    const hudWidgets = manager.asset.interfaces[0].widgets;
+    const tabs = { id: 'tabs', type: 'tabs', name: 'Tabs', activeTabIndex: 0, parentId: '' };
+    const firstTab = { id: 'tab-a', type: 'panel', name: 'Items', parentId: 'tabs' };
+    const secondTab = { id: 'tab-b', type: 'panel', name: 'Equipment', parentId: 'tabs' };
+    const dropdown = { id: 'filter', type: 'dropdown', name: 'Filter', activeOptionIndex: 0, parentId: '' };
+    const firstOption = { id: 'filter-a', type: 'button', name: 'All', parentId: 'filter' };
+    const secondOption = { id: 'filter-b', type: 'button', name: 'Weapons', parentId: 'filter' };
+    hudWidgets.push(tabs, firstTab, secondTab, dropdown, firstOption, secondOption);
+
+    const tabsRef = manager.getWidget(tabs);
+    const dropdownRef = manager.getWidget(dropdown);
+    assert.equal(tabsRef.activeTabName, 'Items');
+    assert.equal(dropdownRef.activeOptionName, 'All');
+
+    tabs.activeTabIndex = 1;
+    secondTab.name = 'Armor';
+    dropdown.activeOptionIndex = 1;
+    secondOption.name = 'Quest Items';
+
+    assert.equal(tabsRef.activeTabName, 'Armor');
+    assert.equal(dropdownRef.activeOptionName, 'Quest Items');
 });
 
 test('widget list references update the exact hidden prefab instance when logic names repeat', async () => {

@@ -38,7 +38,7 @@ test('slider cursor synchronization leaves pointer-lock virtual movement untouch
 test('runtime slider drag applies cursor synchronization before value early returns', async () => {
     const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8');
     const sliderStart = source.indexOf("        if (widget.type === 'slider') {");
-    const sliderEnd = source.indexOf('        const isVirtualGridLayout', sliderStart);
+    const sliderEnd = source.indexOf('        const children = visibleDirectChildren;', sliderStart);
     const sliderSource = source.slice(sliderStart, sliderEnd);
     const syncIndex = sliderSource.indexOf('this.syncCursorFromPointerEvent(event);');
     const unchangedValueReturnIndex = sliderSource.indexOf('return false;', syncIndex);

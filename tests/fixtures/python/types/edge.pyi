@@ -800,11 +800,11 @@ class EdgeWidget(Protocol):
     logicName: Optional[str]
     name: Optional[str]
     type: Optional[EdgeWidgetType]
-    interfaceId: Optional[str]
-    interfaceName: Optional[str]
-    parentId: Optional[str]
+    interfaceId: Optional[str]  # Live containing-interface ID.
+    interfaceName: Optional[str]  # Live containing-interface name.
+    parentId: Optional[str]  # Live direct-parent ID.
     interactive: Optional[bool]
-    childCount: Optional[int]
+    childCount: Optional[int]  # Live number of direct children.
     text: Optional[str]
     inputMode: EdgeTextInputMode
     autoFocus: bool
