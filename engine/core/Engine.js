@@ -78,6 +78,10 @@ import {
 } from '../shared/MaterialShaderGraph.js?v=53';
 
 const GIZMO_LAYER = 1;
+// Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it
+// near Rapier's default is critical: a large per-contact nudge becomes an
+// artificial upward displacement when a character pushes into a steep slope.
+const KCC_NORMAL_NUDGE_FACTOR = 0.0001;
 
 export { getRuntimeConsoleBridge };
 
@@ -3636,7 +3640,7 @@ export class Engine {
                 this.characterController.setUp({ x: 0, y: 1, z: 0 });
             }
             if (typeof this.characterController.setNormalNudgeFactor === 'function') {
-                this.characterController.setNormalNudgeFactor(0.02);
+                this.characterController.setNormalNudgeFactor(KCC_NORMAL_NUDGE_FACTOR);
             }
             if (typeof this.characterController.setSlideEnabled === 'function') {
                 this.characterController.setSlideEnabled(true);
