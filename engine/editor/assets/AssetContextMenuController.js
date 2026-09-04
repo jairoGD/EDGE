@@ -114,6 +114,18 @@ export function createAssetContextMenuController(options = {}) {
             menuItems.push({ label: 'Show in Explorer', action: () => windowRef.uiShowInExplorer && windowRef.uiShowInExplorer(normalizedPath) });
         }
 
+        const lowerName = safeName.toLowerCase();
+        const canReimport = !isDir
+            && !isMultiSelection
+            && (lowerName.endsWith('.model') || lowerName.endsWith('.action'));
+        if (canReimport) {
+            menuItems.push({ separator: true });
+            menuItems.push({
+                label: 'Reimport',
+                action: () => windowRef.uiReimportAsset && windowRef.uiReimportAsset(normalizedPath)
+            });
+        }
+
         if (!isProtectedDefaultFolder) {
             menuItems.unshift({ label: `Cut${itemLabelSuffix}`, action: () => windowRef.uiCut && windowRef.uiCut(normalizedPath) });
         }

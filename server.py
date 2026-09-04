@@ -2249,11 +2249,29 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             # Allow absolute paths now!
             full_path = os.path.abspath(file_path)
-            
-            os.makedirs(os.path.dirname(full_path), exist_ok=True)
+            target_dir = os.path.dirname(full_path)
+            os.makedirs(target_dir, exist_ok=True)
 
-            with open(full_path, 'w', encoding='utf-8') as f:
-                f.write(content)
+            # Write complete asset contents before replacing the destination. This
+            # prevents file watchers and readers from observing a half-written JSON
+            # document while an imported asset is being replaced.
+            temp_fd, temp_path = tempfile.mkstemp(prefix='.edge-save-', suffix='.tmp', dir=target_dir)
+            try:
+                with os.fdopen(temp_fd, 'w', encoding='utf-8') as f:
+                    f.write(content)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(temp_path, full_path)
+            except Exception:
+                try:
+                    os.close(temp_fd)
+                except OSError:
+                    pass
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
+                raise
 
             payload = {'status': 'success', 'path': full_path}
             if Path(full_path).suffix.lower() == '.py':

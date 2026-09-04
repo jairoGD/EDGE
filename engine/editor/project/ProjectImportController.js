@@ -19,6 +19,62 @@ export function applyImportAssetPrefix(prefix, assetName) {
         : normalizedAssetName;
 }
 
+export function getReimportAssetTarget(assetPath, projectRoot) {
+    const normalizedAssetPath = String(assetPath || '').trim().replace(/\\/g, '/').replace(/\/+$/g, '');
+    const normalizedProjectRoot = String(projectRoot || '').trim().replace(/\\/g, '/').replace(/\/+$/g, '');
+    if (!normalizedAssetPath || !normalizedProjectRoot) return null;
+
+    const rootPrefix = `${normalizedProjectRoot}/`;
+    if (!normalizedAssetPath.toLowerCase().startsWith(rootPrefix.toLowerCase())) return null;
+
+    const projectRelativePath = normalizedAssetPath.slice(rootPrefix.length).replace(/^\/+/, '');
+    const pathParts = projectRelativePath.split('/').filter(Boolean);
+    if (pathParts.length < 2) return null;
+
+    const filename = pathParts[pathParts.length - 1];
+    const lowerFilename = filename.toLowerCase();
+    const assetType = lowerFilename.endsWith('.model')
+        ? 'model'
+        : (lowerFilename.endsWith('.action') ? 'action' : '');
+    if (!assetType) return null;
+
+    const expectedCategory = assetType === 'model' ? 'models' : 'actions';
+    if (pathParts[0].toLowerCase() !== expectedCategory) return null;
+
+    const extensionLength = assetType === 'model' ? '.model'.length : '.action'.length;
+    const assetStem = filename.slice(0, -extensionLength);
+    if (!assetStem) return null;
+
+    return {
+        assetType,
+        assetStem,
+        assetPrefix: normalizeImportAssetPrefix(assetStem),
+        absolutePath: normalizedAssetPath,
+        projectRelativePath,
+        assetSubfolder: pathParts.slice(1, -1).join('/')
+    };
+}
+
+export function findReimportAnimationIndex(animationNames, targetStem) {
+    const names = Array.isArray(animationNames) ? animationNames : [];
+    if (!names.length) return -1;
+
+    const normalizedTarget = normalizeImportAssetPrefix(targetStem).toLowerCase();
+    let suffixMatch = -1;
+    for (let index = 0; index < names.length; index += 1) {
+        const normalizedName = normalizeImportAssetPrefix(names[index] || 'Unnamed_Animation').toLowerCase();
+        if (normalizedName === normalizedTarget) return index;
+        if (normalizedName && normalizedTarget.endsWith(`_${normalizedName}`)) suffixMatch = index;
+    }
+    return suffixMatch >= 0 ? suffixMatch : 0;
+}
+
+export function getReimportOutputAssetPath(reimportTarget, assetType, generatedPath) {
+    return reimportTarget?.assetType === assetType && reimportTarget.projectRelativePath
+        ? reimportTarget.projectRelativePath
+        : generatedPath;
+}
+
 export function normalizeImportedMaterialSide(value) {
     const numericSide = Number(value);
     return numericSide === 1 || numericSide === 2 ? numericSide : 0;
@@ -1833,10 +1889,19 @@ export function createProjectImportController(options = {}) {
         allowObjectSplit = false,
         objectSplitCount = 0,
         animationCount,
+        animationNames = [],
         armatureCount,
-        skinnedMeshCount
+        skinnedMeshCount,
+        reimportTarget = null
     }) {
         if (!documentRef?.body) return Promise.resolve(null);
+
+        const isReimport = !!reimportTarget;
+        const isModelReimport = reimportTarget?.assetType === 'model';
+        const isActionReimport = reimportTarget?.assetType === 'action';
+        const lockedPrefix = isReimport
+            ? String(reimportTarget.assetPrefix || reimportTarget.assetStem || '')
+            : String(baseName || '');
 
         const previous = documentRef.getElementById('model-import-overlay');
         if (previous) previous.remove();
@@ -1925,11 +1990,16 @@ export function createProjectImportController(options = {}) {
                 color: 'var(--editor-text, #f0f0f0)'
             });
             const prefixLabel = documentRef.createElement('span');
-            prefixLabel.textContent = 'Asset Prefix';
+            prefixLabel.textContent = isReimport ? 'Asset Prefix (locked)' : 'Asset Prefix';
             const prefixInput = documentRef.createElement('input');
             prefixInput.type = 'text';
-            prefixInput.value = baseName || '';
+            prefixInput.value = lockedPrefix;
             prefixInput.placeholder = 'Asset prefix';
+            prefixInput.readOnly = isReimport;
+            prefixInput.setAttribute('aria-readonly', isReimport ? 'true' : 'false');
+            if (isReimport) {
+                prefixInput.title = 'The prefix is locked so the selected asset is replaced.';
+            }
             Object.assign(prefixInput.style, {
                 width: '100%',
                 height: '34px',
@@ -1939,7 +2009,9 @@ export function createProjectImportController(options = {}) {
                 color: 'var(--editor-text, #f0f0f0)',
                 padding: '0 10px',
                 outline: 'none',
-                boxSizing: 'border-box'
+                boxSizing: 'border-box',
+                opacity: isReimport ? '0.7' : '1',
+                cursor: isReimport ? 'not-allowed' : 'text'
             });
             prefixRow.appendChild(prefixLabel);
             prefixRow.appendChild(prefixInput);
@@ -1947,34 +2019,37 @@ export function createProjectImportController(options = {}) {
 
             const importModelCheckbox = documentRef.createElement('input');
             importModelCheckbox.type = 'checkbox';
-            importModelCheckbox.checked = true;
+            importModelCheckbox.checked = !isActionReimport;
+            importModelCheckbox.disabled = isModelReimport;
 
             const splitObjectsCheckbox = documentRef.createElement('input');
             splitObjectsCheckbox.type = 'checkbox';
             splitObjectsCheckbox.checked = allowObjectSplit && objectSplitCount > 1;
-            splitObjectsCheckbox.disabled = !allowObjectSplit || objectSplitCount <= 1;
+            splitObjectsCheckbox.disabled = isReimport || !allowObjectSplit || objectSplitCount <= 1;
 
             const organizeAssetsCheckbox = documentRef.createElement('input');
             organizeAssetsCheckbox.type = 'checkbox';
             organizeAssetsCheckbox.checked = false;
+            organizeAssetsCheckbox.disabled = isReimport;
 
             const importMaterialsCheckbox = documentRef.createElement('input');
             importMaterialsCheckbox.type = 'checkbox';
-            importMaterialsCheckbox.checked = true;
+            importMaterialsCheckbox.checked = !isActionReimport;
 
             const importTexturesCheckbox = documentRef.createElement('input');
             importTexturesCheckbox.type = 'checkbox';
-            importTexturesCheckbox.checked = allowTextureImport && textureCount > 0;
+            importTexturesCheckbox.checked = !isActionReimport && allowTextureImport && textureCount > 0;
             importTexturesCheckbox.disabled = !allowTextureImport || textureCount <= 0;
 
             const importAnimationsCheckbox = documentRef.createElement('input');
             importAnimationsCheckbox.type = 'checkbox';
-            importAnimationsCheckbox.checked = animationCount > 0;
+            importAnimationsCheckbox.checked = isActionReimport || animationCount > 0;
+            importAnimationsCheckbox.disabled = isActionReimport;
 
             const importArmatureCheckbox = documentRef.createElement('input');
             importArmatureCheckbox.type = 'checkbox';
-            importArmatureCheckbox.checked = armatureCount > 0;
-            importArmatureCheckbox.disabled = armatureCount === 0;
+            importArmatureCheckbox.checked = isActionReimport || armatureCount > 0;
+            importArmatureCheckbox.disabled = isActionReimport || armatureCount === 0;
 
             const importVertexGroupsCheckbox = documentRef.createElement('input');
             importVertexGroupsCheckbox.type = 'checkbox';
@@ -2019,6 +2094,51 @@ export function createProjectImportController(options = {}) {
                 label.appendChild(text);
                 body.appendChild(label);
             });
+
+            let animationSourceSelect = null;
+            if (isActionReimport) {
+                const animationSourceRow = documentRef.createElement('label');
+                Object.assign(animationSourceRow.style, {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                    fontSize: '13px',
+                    color: 'var(--editor-text, #f0f0f0)'
+                });
+                const animationSourceLabel = documentRef.createElement('span');
+                animationSourceLabel.textContent = 'Source Animation';
+                animationSourceSelect = documentRef.createElement('select');
+                Object.assign(animationSourceSelect.style, {
+                    width: '100%',
+                    height: '34px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--editor-border, #3b3b3b)',
+                    background: 'var(--editor-surface-1, rgba(255,255,255,0.02))',
+                    color: 'var(--editor-text, #f0f0f0)',
+                    padding: '0 10px',
+                    outline: 'none',
+                    boxSizing: 'border-box'
+                });
+                const safeAnimationNames = Array.isArray(animationNames) ? animationNames : [];
+                safeAnimationNames.forEach((name, index) => {
+                    const option = documentRef.createElement('option');
+                    option.value = String(index);
+                    option.textContent = String(name || `Animation ${index + 1}`);
+                    animationSourceSelect.appendChild(option);
+                });
+                if (!safeAnimationNames.length) {
+                    const option = documentRef.createElement('option');
+                    option.value = '-1';
+                    option.textContent = 'No animations found';
+                    animationSourceSelect.appendChild(option);
+                    animationSourceSelect.disabled = true;
+                } else {
+                    animationSourceSelect.value = String(findReimportAnimationIndex(safeAnimationNames, reimportTarget.assetStem));
+                }
+                animationSourceRow.appendChild(animationSourceLabel);
+                animationSourceRow.appendChild(animationSourceSelect);
+                body.appendChild(animationSourceRow);
+            }
 
             const scaleRow = documentRef.createElement('label');
             Object.assign(scaleRow.style, {
@@ -2112,14 +2232,14 @@ export function createProjectImportController(options = {}) {
 
             const syncModelDependentState = () => {
                 const modelEnabled = !!importModelCheckbox.checked;
-                if (!modelEnabled) {
+                if (!modelEnabled && !isActionReimport) {
                     importArmatureCheckbox.checked = false;
                     importVertexGroupsCheckbox.checked = false;
-                } else if (armatureCount > 0) {
+                } else if (armatureCount > 0 || isActionReimport) {
                     importArmatureCheckbox.checked = true;
                 }
-                importArmatureCheckbox.disabled = !modelEnabled || armatureCount === 0;
-                splitObjectsCheckbox.disabled = !modelEnabled || !allowObjectSplit || objectSplitCount <= 1;
+                importArmatureCheckbox.disabled = isActionReimport || !modelEnabled || armatureCount === 0;
+                splitObjectsCheckbox.disabled = isReimport || !modelEnabled || !allowObjectSplit || objectSplitCount <= 1;
                 if (splitObjectsCheckbox.disabled) splitObjectsCheckbox.checked = false;
                 syncVertexGroupsState();
             };
@@ -2144,7 +2264,9 @@ export function createProjectImportController(options = {}) {
                 fontSize: '12px',
                 color: 'var(--editor-text-soft, #a8a8a8)'
             });
-            footerHint.textContent = 'Only the checked asset types are imported.';
+            footerHint.textContent = isReimport
+                ? `Replaces ${reimportTarget.projectRelativePath}; optional checked assets are imported too.`
+                : 'Only the checked asset types are imported.';
             footer.appendChild(footerHint);
 
             const footerButtons = documentRef.createElement('div');
@@ -2183,6 +2305,13 @@ export function createProjectImportController(options = {}) {
                     showToast('Select at least one asset type to import.', 'warning');
                     return;
                 }
+                const selectedAnimationIndex = animationSourceSelect
+                    ? Number(animationSourceSelect.value)
+                    : -1;
+                if (isActionReimport && (!Number.isInteger(selectedAnimationIndex) || selectedAnimationIndex < 0)) {
+                    showToast('The selected source does not contain an animation to reimport.', 'warning');
+                    return;
+                }
                 const parsedScale = Number(scaleInput.value);
                 if (!Number.isFinite(parsedScale) || parsedScale <= 0) {
                     showToast('Scale must be greater than 0.', 'warning');
@@ -2199,6 +2328,7 @@ export function createProjectImportController(options = {}) {
                     includeAnimations: importAnimationsCheckbox.checked,
                     includeArmature: importArmatureCheckbox.checked,
                     includeVertexGroups: importVertexGroupsCheckbox.checked,
+                    selectedAnimationIndex,
                     rotation: rotationInputs.map((input) => Number(input.value) || 0),
                     scale: parsedScale
                 });
@@ -2262,7 +2392,7 @@ export function createProjectImportController(options = {}) {
         });
     }
 
-    async function importSingleFbx(srcPath, projectRoot, progress) {
+    async function importSingleFbx(srcPath, projectRoot, progress, runtimeOptions = {}) {
         const normalizedPath = normalizePath(srcPath || '');
         if (!normalizedPath || !normalizedPath.toLowerCase().endsWith('.fbx')) {
             return { failed: true };
@@ -2270,6 +2400,7 @@ export function createProjectImportController(options = {}) {
 
         const filename = normalizedPath.split('/').pop() || normalizedPath;
         const baseName = filename.substring(0, filename.lastIndexOf('.'));
+        const reimportTarget = runtimeOptions.reimportTarget || null;
 
         const fbx = await loadFbxFromPath(normalizedPath);
 
@@ -2278,14 +2409,16 @@ export function createProjectImportController(options = {}) {
         const textureCount = countUniqueMaterialTextures(materialEntries);
 
         const importOptions = await openModelImportSettingsDialog({
-            title: 'FBX Import Settings',
+            title: reimportTarget ? `Reimport ${reimportTarget.assetStem}` : 'FBX Import Settings',
             baseName,
             materialCount: collectUniqueSceneMaterials(fbx).size,
             textureCount,
             allowTextureImport: true,
             animationCount: Array.isArray(fbx.animations) ? fbx.animations.length : 0,
+            animationNames: Array.isArray(fbx.animations) ? fbx.animations.map((clip) => clip?.name || '') : [],
             armatureCount: countArmatureNodes(fbx),
-            skinnedMeshCount: countSkinnedMeshes(fbx)
+            skinnedMeshCount: countSkinnedMeshes(fbx),
+            reimportTarget
         });
         if (!importOptions) return { cancelled: true };
 
@@ -2298,13 +2431,16 @@ export function createProjectImportController(options = {}) {
             includeAnimations = true,
             includeArmature = true,
             includeVertexGroups = true,
+            selectedAnimationIndex = -1,
             rotation = [0, 0, 0],
             scale = 1
         } = importOptions;
 
         const assetPrefix = normalizeImportAssetPrefix(requestedAssetPrefix);
         const modelAssetName = assetPrefix || sanitizeAssetName(baseName, 'ImportedAsset');
-        const assetSubfolder = getImportAssetSubfolder(baseName, organizeAssets);
+        const assetSubfolder = reimportTarget
+            ? reimportTarget.assetSubfolder
+            : getImportAssetSubfolder(baseName, organizeAssets);
         materialEntries = getMaterialExportEntries(fbx, assetPrefix, assetSubfolder);
 
         progress?.(30, 'Creating target folders...');
@@ -2316,6 +2452,11 @@ export function createProjectImportController(options = {}) {
         await ensureAssetFolders(projectRoot, foldersToEnsure);
 
         let clipsToSave = Array.isArray(fbx.animations) ? fbx.animations.slice() : [];
+        if (reimportTarget?.assetType === 'action') {
+            const selectedClip = clipsToSave[selectedAnimationIndex];
+            if (!selectedClip) throw new Error('The selected animation is unavailable in the source file.');
+            clipsToSave = [selectedClip];
+        }
         if (!includeArmature) {
             const excludedNodeNames = collectArmatureNodeNames(fbx);
             clipsToSave = filterAnimationClipsExcludingTargets(clipsToSave, excludedNodeNames);
@@ -2349,7 +2490,12 @@ export function createProjectImportController(options = {}) {
             for (const clip of clipsToSave) {
                 const actionName = clip.name || 'Unnamed_Animation';
                 const safeActionName = sanitizeAssetName(actionName, 'Animation');
-                await saveAsset(getImportAssetPath('actions', `${applyImportAssetPrefix(assetPrefix, safeActionName)}.action`, assetSubfolder), clip.toJSON());
+                const actionAssetPath = getReimportOutputAssetPath(
+                    reimportTarget,
+                    'action',
+                    getImportAssetPath('actions', `${applyImportAssetPrefix(assetPrefix, safeActionName)}.action`, assetSubfolder)
+                );
+                await saveAsset(actionAssetPath, clip.toJSON());
                 completedWorkUnits += 1;
                 advanceProgress('Saving animations...');
             }
@@ -2394,16 +2540,21 @@ export function createProjectImportController(options = {}) {
                 fbx,
                 includeMaterials ? materialEntries : []
             );
-            await saveAsset(getImportAssetPath('models', `${modelAssetName}.model`, assetSubfolder), modelData);
+            const modelAssetPath = getReimportOutputAssetPath(
+                reimportTarget,
+                'model',
+                getImportAssetPath('models', `${modelAssetName}.model`, assetSubfolder)
+            );
+            await saveAsset(modelAssetPath, modelData);
             completedWorkUnits += 1;
             advanceProgress('Saving model...');
         }
 
-        progress?.(100, 'FBX imported');
+        progress?.(100, reimportTarget ? 'FBX reimported' : 'FBX imported');
         return { failed: false };
     }
 
-    async function importSingleGltf(srcPath, projectRoot, progress) {
+    async function importSingleGltf(srcPath, projectRoot, progress, runtimeOptions = {}) {
         const normalizedPath = normalizePath(srcPath || '');
         const isGlb = normalizedPath.toLowerCase().endsWith('.glb');
         const isGltf = normalizedPath.toLowerCase().endsWith('.gltf');
@@ -2413,6 +2564,7 @@ export function createProjectImportController(options = {}) {
 
         const filename = normalizedPath.split('/').pop() || normalizedPath;
         const baseName = filename.substring(0, filename.lastIndexOf('.'));
+        const reimportTarget = runtimeOptions.reimportTarget || null;
 
         const gltf = await loadGltfFromPath(normalizedPath);
         let materialEntries = getMaterialExportEntries(gltf.scene, baseName);
@@ -2421,7 +2573,7 @@ export function createProjectImportController(options = {}) {
         const allowObjectSplit = canSafelySplitGltfModelObjects(gltfObjectRoots);
 
         const importOptions = await openModelImportSettingsDialog({
-            title: 'GLB/GLTF Import Settings',
+            title: reimportTarget ? `Reimport ${reimportTarget.assetStem}` : 'GLB/GLTF Import Settings',
             baseName,
             materialCount: collectUniqueSceneMaterials(gltf.scene).size,
             textureCount,
@@ -2429,8 +2581,10 @@ export function createProjectImportController(options = {}) {
             allowObjectSplit,
             objectSplitCount: gltfObjectRoots.length,
             animationCount: Array.isArray(gltf.animations) ? gltf.animations.length : 0,
+            animationNames: Array.isArray(gltf.animations) ? gltf.animations.map((clip) => clip?.name || '') : [],
             armatureCount: countArmatureNodes(gltf.scene),
-            skinnedMeshCount: countSkinnedMeshes(gltf.scene)
+            skinnedMeshCount: countSkinnedMeshes(gltf.scene),
+            reimportTarget
         });
         if (!importOptions) return { cancelled: true };
 
@@ -2444,12 +2598,15 @@ export function createProjectImportController(options = {}) {
             includeAnimations = true,
             includeArmature = true,
             includeVertexGroups = true,
+            selectedAnimationIndex = -1,
             rotation = [0, 0, 0],
             scale = 1
         } = importOptions;
 
         const assetPrefix = normalizeImportAssetPrefix(requestedAssetPrefix);
-        const assetSubfolder = getImportAssetSubfolder(baseName, organizeAssets);
+        const assetSubfolder = reimportTarget
+            ? reimportTarget.assetSubfolder
+            : getImportAssetSubfolder(baseName, organizeAssets);
         materialEntries = getMaterialExportEntries(gltf.scene, assetPrefix, assetSubfolder);
 
         progress?.(30, 'Creating target folders...');
@@ -2461,6 +2618,11 @@ export function createProjectImportController(options = {}) {
         await ensureAssetFolders(projectRoot, foldersToEnsure);
 
         let clipsToSave = Array.isArray(gltf.animations) ? gltf.animations.slice() : [];
+        if (reimportTarget?.assetType === 'action') {
+            const selectedClip = clipsToSave[selectedAnimationIndex];
+            if (!selectedClip) throw new Error('The selected animation is unavailable in the source file.');
+            clipsToSave = [selectedClip];
+        }
         const shouldStripArmatureData = includeModel && !includeArmature;
         if (shouldStripArmatureData) {
             const excludedNodeNames = collectArmatureNodeNames(gltf.scene);
@@ -2477,7 +2639,9 @@ export function createProjectImportController(options = {}) {
         }
 
         const modelExportEntries = includeModel
-            ? createGltfModelExportEntries(gltf, assetPrefix, splitObjects, assetSubfolder, baseName)
+            ? (reimportTarget?.assetType === 'model'
+                ? [{ root: gltf.scene, assetPath: reimportTarget.projectRelativePath }]
+                : createGltfModelExportEntries(gltf, assetPrefix, splitObjects, assetSubfolder, baseName))
             : [];
 
         const totalWorkUnits =
@@ -2499,7 +2663,12 @@ export function createProjectImportController(options = {}) {
             for (const clip of clipsToSave) {
                 const actionName = clip.name || 'Unnamed_Animation';
                 const safeActionName = sanitizeAssetName(actionName, 'Animation');
-                await saveAsset(getImportAssetPath('actions', `${applyImportAssetPrefix(assetPrefix, safeActionName)}.action`, assetSubfolder), clip.toJSON());
+                const actionAssetPath = getReimportOutputAssetPath(
+                    reimportTarget,
+                    'action',
+                    getImportAssetPath('actions', `${applyImportAssetPrefix(assetPrefix, safeActionName)}.action`, assetSubfolder)
+                );
+                await saveAsset(actionAssetPath, clip.toJSON());
                 completedWorkUnits += 1;
                 advanceProgress('Saving animations...');
             }
@@ -2555,7 +2724,7 @@ export function createProjectImportController(options = {}) {
             }
         }
 
-        progress?.(100, 'GLB/GLTF imported');
+        progress?.(100, reimportTarget ? 'GLB/GLTF reimported' : 'GLB/GLTF imported');
         return { failed: false };
     }
 
@@ -2642,8 +2811,8 @@ export function createProjectImportController(options = {}) {
             title: runtimeOptions.title || 'Model Import Queue',
             processItem: async (srcPath, ctx) => {
                 const type = getImportModelType(srcPath);
-                if (type === 'fbx') return importSingleFbx(srcPath, projectRoot, ctx.updateProgress);
-                if (type === 'gltf') return importSingleGltf(srcPath, projectRoot, ctx.updateProgress);
+                if (type === 'fbx') return importSingleFbx(srcPath, projectRoot, ctx.updateProgress, runtimeOptions);
+                if (type === 'gltf') return importSingleGltf(srcPath, projectRoot, ctx.updateProgress, runtimeOptions);
                 return { failed: true };
             }
         });
@@ -2661,6 +2830,49 @@ export function createProjectImportController(options = {}) {
             total: modelPaths.length,
             skippedUnsupported
         };
+    }
+
+    function uiReimportAsset(assetPath) {
+        const projectRoot = ensureProjectRoot();
+        if (!projectRoot) return;
+
+        const reimportTarget = getReimportAssetTarget(normalizePath(assetPath || ''), normalizePath(projectRoot));
+        if (!reimportTarget) {
+            showToast('Reimport is only available for .model assets inside models and .action assets inside actions.', 'warning');
+            return;
+        }
+
+        showPicker(
+            `Select GLB or FBX source for ${reimportTarget.assetStem}`,
+            'C:/',
+            async (selection) => {
+                const sourcePath = normalizePickerSelection(selection)
+                    .find((path) => /\.(?:glb|fbx)$/i.test(path));
+                if (!sourcePath) return;
+
+                const result = await importModelPaths([sourcePath], {
+                    title: `Reimport ${reimportTarget.assetStem}`,
+                    reimportTarget,
+                    refreshAfterImport: false
+                });
+
+                if (result.imported > 0) {
+                    if (windowRef.refreshAssetBrowser) windowRef.refreshAssetBrowser();
+                    else loadDirectory(reimportTarget.absolutePath.slice(0, reimportTarget.absolutePath.lastIndexOf('/')));
+                    await updateModelList();
+
+                    const preloader = windowRef.engineRef?.preloader || windowRef.logic?.engine?.preloader;
+                    if (preloader && typeof preloader.invalidateAsset === 'function') {
+                        preloader.invalidateAsset(reimportTarget.absolutePath, { clearPending: true });
+                    }
+                    showToast(`${reimportTarget.assetStem}.${reimportTarget.assetType} reimported successfully.`, 'success');
+                } else if (result.failed > 0) {
+                    showToast(`Could not reimport ${reimportTarget.assetStem}.${reimportTarget.assetType}.`, 'error');
+                }
+            },
+            ['.glb', '.fbx'],
+            { multiSelect: false, confirmLabel: 'Reimport' }
+        );
     }
 
     function uiImportFBX() {
@@ -2775,6 +2987,7 @@ export function createProjectImportController(options = {}) {
         windowRef.uiImportFBX = uiImportFBX;
         windowRef.uiImportGLB = uiImportGLB;
         windowRef.uiImportTexture = uiImportTexture;
+        windowRef.uiReimportAsset = uiReimportAsset;
     }
 
     const controller = {
@@ -2784,6 +2997,7 @@ export function createProjectImportController(options = {}) {
         uiImportFBX,
         uiImportGLB,
         uiImportTexture,
+        uiReimportAsset,
         installGlobals
     };
 
