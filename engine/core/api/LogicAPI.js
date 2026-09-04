@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=25';
-import { AudioAPI } from './AudioAPI.js?v=3';
-import { CameraAPI } from './CameraAPI.js?v=7';
-import { SystemAPI } from './SystemAPI.js?v=4';
-import { CharacterAPI } from './CharacterAPI.js?v=14';
-import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=14';
+import { ObjectAPI } from './ObjectAPI.js?v=28';
+import { AudioAPI } from './AudioAPI.js?v=5';
+import { CameraAPI } from './CameraAPI.js?v=9';
+import { SystemAPI } from './SystemAPI.js?v=6';
+import { CharacterAPI } from './CharacterAPI.js?v=16';
+import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=16';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=12';
+import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 
 const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);
 
@@ -1052,8 +1053,15 @@ export class LogicAPI {
         return this.engine.guiManager ? this.engine.guiManager.createWidgetRuntime(options || {}) : null;
     }
 
-    createWidgetFromPrefab(prefabRef, options) {
-        return this.engine.guiManager ? this.engine.guiManager.instantiateWidgetPrefabRuntime(prefabRef, options || {}) : null;
+    createWidgetFromPrefab(prefabRef, parentRef = null, idPrefix = '', interfaceRef = null) {
+        const created = this.engine.guiManager
+            ? this.engine.guiManager.instantiateWidgetPrefabRuntime(prefabRef, {
+                parentRef,
+                idPrefix,
+                interfaceRef
+            })
+            : null;
+        return this._prepareWidgetVariableAccessors(created?.root || null);
     }
 
     cloneWidget(ref, options) {
@@ -1743,6 +1751,17 @@ export class LogicAPI {
         return this._resolveLogicStateDisplayById(states, activeStateId);
     }
 }
+
+if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeywordArgumentSupport(LogicAPI.prototype, {
+    signatures: {
+        sendMessage: ['messageName', ['targets', 'targetReference'], 'content', 'options'],
+        receiveMessage: ['message', ['messageName', 'messageNameOrHandler'], 'handler'],
+        mouseLook: [['root', 'pivot'], 'options'],
+        setMouseLookAngle: [['root', 'pivot'], 'angle', 'controlId'],
+        setLogicState: [['target', 'targetReference'], 'stateName', 'logicPath'],
+        getLogicState: [['target', 'targetReference'], 'logicPath']
+    }
+});
 
 
 

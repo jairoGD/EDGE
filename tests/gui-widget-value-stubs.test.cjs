@@ -57,6 +57,11 @@ test('GUI Logic Node value operations and live properties are public in JavaScri
     assert.match(pythonDocs, /slider_value = slider\.value\s+# Actual Slider Value field/);
     assert.match(pythonDocs, /progress_value = progress\.value\s+# Actual Progress Bar Value field/);
     assert.match(pythonDocs, /switch_enabled = switch_widget\.checked/);
+    assert.match(pythonDocs, /Simple Inventory from a Widget Prefab/);
+    assert.match(pythonDocs, /slot\["item_ID"\] = icon_frame/);
+    assert.match(pythonDocs, /gui\.getWidgetChildByName\(slot, "item_name"\)/);
+    assert.match(dynamicDocs, /slot\.item_ID = iconFrame/);
+    assert.match(dynamicDocs, /retaining the prefab's property bindings|preserved item_ID binding/);
     assert.match(propertyDocs, /Quick Answer: Slider Value/);
     assert.match(propertyDocs, /slider_value = slider\.value\s+# Read the Inspector Value field/);
     assert.match(propertyDocs, /progress_value = progress\.value/);
@@ -66,7 +71,7 @@ test('GUI Logic Node value operations and live properties are public in JavaScri
     assert.match(propertyDocs, /placeholder = name_input\.getAppearance/);
     assert.match(propertyDocs, /Button, Label, and Text Input/);
     assert.match(propertyDocs, /Tabs, Dropdown, and Popover/);
-    assert.match(propertyDocs, /Panel, Grid Layout, and Virtual Grid Layout/);
+    assert.match(propertyDocs, /Panel and Grid Layout/);
     assert.match(propertyDocs, /Appearance Fields Specific to Each Widget/);
     assert.match(javascriptStub, /actual Inspector Value field/);
     assert.match(pythonStub, /actual Inspector Value/);

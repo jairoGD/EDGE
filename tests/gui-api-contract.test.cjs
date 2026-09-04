@@ -23,6 +23,10 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
             calls.push(['setWidgetValue', ref, valueType, value]);
             return true;
         },
+        createWidgetFromPrefab(prefabRef, parentRef, idPrefix, interfaceRef) {
+            calls.push(['createWidgetFromPrefab', prefabRef, parentRef, idPrefix, interfaceRef]);
+            return { id: idPrefix };
+        },
         System: {
             _sendWidgetMessage(widget, messageName, content, options) {
                 calls.push(['sendWidgetMessage', widget, messageName, content, options]);
@@ -37,6 +41,10 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
     assert.equal(gui.getWidgetVariable('btn_pause', 'newVar', 0), 69);
     assert.equal(gui.getWidgetValue('pause_panel', 'Position X'), 120);
     assert.equal(gui.setWidgetValue('pause_panel', 'Opacity', 0.5), true);
+    assert.deepEqual(
+        gui.createWidgetFromPrefab('Inventory Slot', 'InventoryGrid', 'slot-4', 'HUD'),
+        { id: 'slot-4' }
+    );
     assert.equal(gui.playAction, undefined);
     assert.deepEqual(gui.sendWidgetMessage('btn_pause', 'PauseChanged', { open: true }), { success: true, count: 1, payloads: [] });
     assert.deepEqual(calls, [
@@ -44,8 +52,24 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
         ['getWidgetVariable', 'btn_pause', 'newVar', 0],
         ['getWidgetValue', 'pause_panel', 'Position X'],
         ['setWidgetValue', 'pause_panel', 'Opacity', 0.5],
+        ['createWidgetFromPrefab', 'Inventory Slot', 'InventoryGrid', 'slot-4', 'HUD'],
         ['sendWidgetMessage', 'btn_pause', 'PauseChanged', { open: true }, {}]
     ]);
+});
+
+test('LogicAPI maps positional Widget Prefab parameters to the runtime manager', async () => {
+    const [source, javascriptStub, pythonStub] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/api/LogicAPI.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8')
+    ]);
+    assert.match(source, /createWidgetFromPrefab\(prefabRef, parentRef = null, idPrefix = '', interfaceRef = null\)/);
+    assert.match(source, /instantiateWidgetPrefabRuntime\(prefabRef, \{\s*parentRef,\s*idPrefix,\s*interfaceRef\s*\}\)/);
+    assert.match(source, /return this\._prepareWidgetVariableAccessors\(created\?\.root \|\| null\)/);
+    assert.match(javascriptStub, /createWidgetFromPrefab\([^\n]+\): EdgeWidget \| null/);
+    assert.match(pythonStub, /def createWidgetFromPrefab\([^\n]+\) -> Optional\[EdgeWidget\]/);
+    assert.doesNotMatch(javascriptStub, /EdgeWidgetPrefabInstance/);
+    assert.doesNotMatch(pythonStub, /EdgeWidgetPrefabInstance/);
 });
 
 test('GUI event polling is exposed to JavaScript and Python scripts', async () => {

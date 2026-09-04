@@ -1,3 +1,5 @@
+import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
+
 export class AudioAPI {
     constructor(engine) {
         this.engine = engine;
@@ -81,4 +83,8 @@ export class AudioAPI {
     stopAll() {
         return this.stop({});
     }
+}
+
+if (typeof installPythonKeywordArgumentSupport === 'function') {
+    installPythonKeywordArgumentSupport(AudioAPI.prototype);
 }

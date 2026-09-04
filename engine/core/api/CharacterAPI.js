@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 import { getCameraCollisionService } from "../services/CameraCollisionService.js?v=2";
 
 export class CharacterAPI {
@@ -331,4 +332,18 @@ export class CharacterAPI {
     }
 
 }
+
+if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeywordArgumentSupport(CharacterAPI.prototype, {
+    signatures: {
+        isGround: [['target', 'targetReference'], 'distance'],
+        jump: [['target', 'targetReference'], 'jumpForce', 'maxJumps'],
+        controller: [['target', 'targetReference'], 'options'],
+        characterController: [['target', 'targetReference'], 'options'],
+        playerCamera: [
+            ['camera', 'cameraReference'],
+            ['player', 'playerReference'],
+            'options'
+        ]
+    }
+});
 

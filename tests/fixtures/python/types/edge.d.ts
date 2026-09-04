@@ -834,7 +834,8 @@ interface LogicAPIInternal {
   setWidgetScroll(ref: EdgeWidgetRef, options: EdgeVector2 | Record<string, any>): any;
   getVisibleChildRange(ref: EdgeWidgetRef): { start: number; end: number; count: number } | null;
   createWidget(options: EdgeCreateWidgetOptions): EdgeWidget | null;
-  createWidgetFromPrefab(prefabRef: EdgeWidgetRef, options?: EdgeCreateWidgetOptions): EdgeWidgetPrefabInstance | null;
+  /** Deep-clones a saved Widget Prefab and returns the live root widget of the independent runtime copy. */
+  createWidgetFromPrefab(prefabRef: string, parentRef?: EdgeWidgetRef | null, idPrefix?: string, interfaceRef?: EdgeInterfaceRef | null): EdgeWidget | null;
   cloneWidget(ref: EdgeWidgetRef, options?: EdgeCreateWidgetOptions): EdgeWidget | null;
   destroyWidget(ref: EdgeWidgetRef): boolean;
   clearWidgetChildren(ref: EdgeWidgetRef, options?: Record<string, any>): any;
@@ -2163,11 +2164,6 @@ interface EdgeCreateWidgetOptions {
   text?: string;
   prefab?: EdgeWidgetRef;
   [key: string]: any;
-}
-
-interface EdgeWidgetPrefabInstance {
-  root: EdgeWidget;
-  widgets: EdgeWidget[];
 }
 
 interface EdgeGridLayoutOptions {

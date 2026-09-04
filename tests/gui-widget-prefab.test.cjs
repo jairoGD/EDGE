@@ -227,6 +227,79 @@ test('Widget Prefabs can be instantiated by name in standalone runtime', async (
     assert.equal(guiInterface.widgets[1].parentId, guiInterface.widgets[0].id);
 });
 
+test('Runtime Widget Prefab copies are detached and deeply independent', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const guiInterface = { id: 'runtime-interface', name: 'HUD', widgets: [] };
+    const prefabRoot = {
+        id: 'prefab-root',
+        parentId: null,
+        type: 'panel',
+        name: 'Inventory Slot',
+        logicName: 'inventory_slot',
+        text: 'Empty',
+        vars: [{ name: 'item', type: 'Object', value: { id: 'empty', amount: 0 } }],
+        runtimeData: { nested: { selected: false } },
+        // Simulate legacy or malformed saved data carrying editor linkage.
+        prefabId: 'legacy-prefab-link',
+        prefabInstanceId: 'legacy-instance-link',
+        prefabNodeId: 'legacy-node-link',
+        prefabRoot: true
+    };
+    const prefabChild = {
+        id: 'prefab-label',
+        parentId: 'prefab-root',
+        type: 'label',
+        name: 'Amount',
+        logicName: 'amount',
+        text: '0'
+    };
+    manager.asset = {
+        metadata: {
+            widgetPrefabs: [{
+                id: 'inventory-slot',
+                name: 'Inventory Slot',
+                rootId: 'prefab-root',
+                widgets: [prefabRoot, prefabChild]
+            }]
+        },
+        interfaces: [guiInterface]
+    };
+    manager.resolveWidgetHierarchyTarget = () => null;
+    manager.resolveInterface = () => null;
+    manager.getDefaultRuntimeInterface = () => guiInterface;
+    manager.resolveWidgetInAsset = (ref) => guiInterface.widgets.find((widget) => widget.id === String(ref)) || null;
+    manager.render = () => {};
+    manager.emitWidgetLifecycleEvent = () => {};
+    manager.createWidgetRuntimeRef = (widget) => ({ id: widget.id, name: widget.name, _widget: widget });
+
+    const first = manager.instantiateWidgetPrefabRuntime('Inventory Slot', { idPrefix: 'slot-0' });
+    const second = manager.instantiateWidgetPrefabRuntime('Inventory Slot', { idPrefix: 'slot-1' });
+    assert.ok(first);
+    assert.ok(second);
+
+    first.root._widget.text = 'Health Potion';
+    first.root._widget.vars[0].value.id = 'health-potion';
+    first.root._widget.runtimeData.nested.selected = true;
+    first.widgets[1]._widget.text = '3';
+
+    assert.equal(prefabRoot.text, 'Empty');
+    assert.deepEqual(prefabRoot.vars[0].value, { id: 'empty', amount: 0 });
+    assert.equal(prefabRoot.runtimeData.nested.selected, false);
+    assert.equal(prefabChild.text, '0');
+    assert.equal(second.root._widget.text, 'Empty');
+    assert.deepEqual(second.root._widget.vars[0].value, { id: 'empty', amount: 0 });
+    assert.equal(second.root._widget.runtimeData.nested.selected, false);
+    assert.equal(second.widgets[1]._widget.text, '0');
+
+    for (const widget of [...first.widgets, ...second.widgets].map((ref) => ref._widget)) {
+        assert.equal(widget.prefabId, '');
+        assert.equal(widget.prefabInstanceId, '');
+        assert.equal(widget.prefabNodeId, '');
+        assert.equal(widget.prefabRoot, false);
+    }
+});
+
 test('Deleting a Widget Prefab detaches its resolved instances for standalone use', async () => {
     const { ProjectGUIEditor } = await loadEsmModuleFromRepo('engine/editor/gui/GUIEditor.js');
     const editor = new ProjectGUIEditor();

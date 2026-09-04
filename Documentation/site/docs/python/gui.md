@@ -110,6 +110,58 @@ move = gui.getDirectionalPadState("move_pad")
 gestures = gui.getGesturePadState("camera_gestures")
 ```
 
+## Simple Inventory from a Widget Prefab
+
+Design one generic inventory slot in the GUI Editor and save it as a Widget Prefab named `item_test`. Create a Grid Layout with the Logic Name `inventory_widget`, then configure these fields on the prefab root:
+
+- A Number variable named `item_ID`, bound to **Appearance > Background > Texture Layer > Sprite Frame**.
+- A Number variable named `quantity`.
+- Optional Label children named `item_name` and `item_quantity`.
+
+The script below creates three independent widgets from that prefab and changes the variables on each new widget:
+
+```python
+from edge import gui
+
+
+# name, texture-layer frame, quantity
+ITEMS = [
+    ("Health Potion", 1, 3),
+    ("Iron Key", 4, 1),
+    ("Wood", 7, 12),
+]
+
+
+def start():
+    inventory = gui.getWidget("inventory_widget")
+    if inventory is None:
+        return
+
+    for index, (name, icon_frame, quantity) in enumerate(ITEMS):
+        slot = gui.createWidgetFromPrefab(
+            "item_test",
+            inventory,
+            "inventory_slot_" + str(index),
+        )
+        if slot is None:
+            continue
+
+        slot["item_ID"] = icon_frame
+        slot["quantity"] = quantity
+
+        name_label = gui.getWidgetChildByName(slot, "item_name")
+        if name_label is not None:
+            name_label.text = name
+
+        quantity_label = gui.getWidgetChildByName(slot, "item_quantity")
+        if quantity_label is not None:
+            quantity_label.text = str(quantity)
+```
+
+`createWidgetFromPrefab()` returns the new root widget directly. It does not return a prefab descriptor or a result dictionary. Each call creates an independent copy, while retaining the prefab's property bindings. Therefore, assigning `slot["item_ID"]` updates the bound Texture Layer frame immediately and does not affect the saved prefab or another slot.
+
+Use a unique third argument (`idPrefix`) for every copy. Child lookups use the returned root as their scope, so `gui.getWidgetChildByName(slot, "item_name")` finds the label inside that specific slot.
+
 ## Reading Inspector Fields
 
 `gui.getWidget()` returns a live widget object. Read an Inspector content/state

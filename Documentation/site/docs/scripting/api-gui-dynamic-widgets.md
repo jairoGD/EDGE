@@ -108,23 +108,126 @@ Detaches the widget from its current parent and attaches it to `parentRef`. If `
 
 For highly complex widgets (like a window with 15 buttons or an intricate HUD), design and save a Widget Prefab in the GUI Editor, then instantiate its complete hierarchy at runtime.
 
-### `logic.createWidgetFromPrefab(prefabRef, options)`
-Instantiates the complete widget hierarchy saved in the prefab. `prefabRef` accepts the prefab name or ID, and `options` can choose a parent and runtime ID prefix.
+### `gui.createWidgetFromPrefab(prefabRef, parentRef?, idPrefix?, interfaceRef?)`
+Creates a deep, standalone runtime copy of the complete hierarchy saved in a Widget Prefab and returns its live root widget. The result is not linked to the saved prefab or to other copies, so changing its text, variables, appearance, position, or children affects only that copy. Property bindings are retained, including Texture Layer bindings and bindings whose source is another widget inside the same prefab. `prefabRef` accepts the prefab name or ID. The remaining arguments are ordinary positional parameters: the optional parent widget, unique runtime ID prefix, and target interface.
 
 ```js
-// Instantiates a pre-designed item layout and places it in the inventory
-const created = logic.createWidgetFromPrefab('Inventory Item', {
-    parentRef: 'InventoryGrid_LogicName',
-    idPrefix: 'inventory-item'
-});
-const myItem = created?.root;
+// Clone a generic slot and place this independent copy in the inventory.
+const slot = gui.createWidgetFromPrefab(
+    'Inventory Slot',
+    'InventoryGrid_LogicName',
+    'inventory-slot-0'
+);
+if (slot) {
+    slot.text = 'Health Potion';
+    slot.itemId = 'health-potion';
+
+    const amountLabel = gui.getWidgetChildByName(slot, 'Amount');
+    if (amountLabel) amountLabel.text = '3';
+}
 ```
+
+The return value is the created root widget itself. Existing Inspector variables are live properties, so JavaScript can use `slot.itemId = value` and Python can use `slot["itemId"] = value`. Descendants remain part of the created hierarchy and can be accessed with `gui.getWidgetChildByName()`, `gui.getWidgetChildByIndex()`, or `gui.getWidgetChildList()`. Use a different `idPrefix` for each copy when you want predictable, unique logic names. Use `gui.cloneWidget(widgetRef, options)` instead when the source is an already-created live widget rather than a saved Widget Prefab.
 
 ---
 
-## 6. Functional Example: Interactive Inventory System
+## 6. Simple Inventory from a Widget Prefab
 
-This example generates a functional inventory grid that is 100% plug-and-play. It uses a "Loot Item" button to dynamically add items to the inventory state and visually updates the specific grid slot in real-time.
+This example reuses one slot designed in the GUI Editor. Every call creates a new, independent widget hierarchy, so each slot can hold different variables, text, and appearance without changing the saved prefab or the other slots.
+
+### GUI Editor setup
+
+1. Create a Grid Layout and set its **Logic Name** to `inventory_widget`.
+2. Design one generic item slot and save it as a Widget Prefab named `item_test`.
+3. On the prefab root, create Number variables named `item_ID` and `quantity`.
+4. Bind `item_ID` to **Appearance > Background > Texture Layer > Sprite Frame**. This makes the icon follow the variable automatically.
+5. Optionally add Label children named `item_name` and `item_quantity`.
+
+The property binding belongs to each created widget. Assigning a different `item_ID` to each clone immediately selects a different icon frame.
+
+### Python
+
+```python
+from edge import gui
+
+
+# name, texture-layer frame, quantity
+ITEMS = [
+    ("Health Potion", 1, 3),
+    ("Iron Key", 4, 1),
+    ("Wood", 7, 12),
+]
+
+
+def start():
+    inventory = gui.getWidget("inventory_widget")
+    if inventory is None:
+        return
+
+    for index, (name, icon_frame, quantity) in enumerate(ITEMS):
+        slot = gui.createWidgetFromPrefab(
+            "item_test",
+            inventory,
+            "inventory_slot_" + str(index),
+        )
+        if slot is None:
+            continue
+
+        # These variables belong only to this new widget.
+        # The preserved item_ID binding updates the Texture Layer icon.
+        slot["item_ID"] = icon_frame
+        slot["quantity"] = quantity
+
+        name_label = gui.getWidgetChildByName(slot, "item_name")
+        if name_label is not None:
+            name_label.text = name
+
+        quantity_label = gui.getWidgetChildByName(slot, "item_quantity")
+        if quantity_label is not None:
+            quantity_label.text = str(quantity)
+```
+
+### JavaScript
+
+```js
+// name, texture-layer frame, quantity
+const ITEMS = [
+    ['Health Potion', 1, 3],
+    ['Iron Key', 4, 1],
+    ['Wood', 7, 12]
+];
+
+function start() {
+    const inventory = gui.getWidget('inventory_widget');
+    if (!inventory) return;
+
+    ITEMS.forEach(([name, iconFrame, quantity], index) => {
+        const slot = gui.createWidgetFromPrefab(
+            'item_test',
+            inventory,
+            `inventory_slot_${index}`
+        );
+        if (!slot) return;
+
+        // Inspector variables are live properties in JavaScript.
+        // The preserved item_ID binding updates the Texture Layer icon.
+        slot.item_ID = iconFrame;
+        slot.quantity = quantity;
+
+        const nameLabel = gui.getWidgetChildByName(slot, 'item_name');
+        if (nameLabel) nameLabel.text = name;
+
+        const quantityLabel = gui.getWidgetChildByName(slot, 'item_quantity');
+        if (quantityLabel) quantityLabel.text = String(quantity);
+    });
+}
+```
+
+The third argument is an ID prefix. Give every instance a different prefix so the cloned root and all of its descendants receive unique runtime IDs. Passing the returned `slot` as the first argument to `getWidgetChildByName()` keeps child lookup scoped to that specific inventory slot.
+
+### Alternative: create the entire interface from script
+
+The following example generates the inventory interface itself rather than reusing a Widget Prefab. It uses a "Loot Item" button to add items to the inventory state and updates the selected grid slot in real time.
 
 ```js
 function start() {

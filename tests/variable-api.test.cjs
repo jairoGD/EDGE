@@ -23,6 +23,7 @@ const GUI_API_METHODS = [
     'setWidgetVariable',
     'hasWidgetVariable',
     'getWidgetVariableNames',
+    'createWidgetFromPrefab',
     'widgetEvent',
     'widgetClicked'
 ];
@@ -490,6 +491,41 @@ test('GUI widget references expose configured variables through direct indexed a
     assert.equal(widget.vars[0].value, 0.75);
     assert.equal(widget.vars[1].value, true);
     assert.equal(prepared.name, 'Left Bar');
+});
+
+test('createWidgetFromPrefab returns its root widget with live variable accessors', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const widget = {
+        id: 'item-0',
+        name: 'Item',
+        logicName: 'item-0',
+        vars: [{ name: 'ID', type: 'Float', value: 0 }]
+    };
+    const widgetRef = { id: widget.id, name: widget.name, logicName: widget.logicName, _widget: widget };
+    const engine = {
+        input: {},
+        guiManager: {
+            instantiateWidgetPrefabRuntime() {
+                return { root: widgetRef, widgets: [widgetRef] };
+            },
+            resolveWidgetHierarchyTarget(ref) {
+                return ref === widget || ref === widgetRef ? { widget } : null;
+            }
+        },
+        logicRunner: {
+            _applyLogicVariableOperation(variable, value) {
+                variable.value = Number(value) || 0;
+                return true;
+            },
+            _registerVariableValueOwner() {}
+        }
+    };
+    const logic = new LogicAPI(engine);
+
+    const item = logic.gui.createWidgetFromPrefab('item_test', 'inventory_widget');
+    assert.equal(item, widgetRef);
+    item.ID = 1;
+    assert.equal(widget.vars[0].value, 1);
 });
 
 test('JavaScript and Python stubs expose variable APIs', async () => {

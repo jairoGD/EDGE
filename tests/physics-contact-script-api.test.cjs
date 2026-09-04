@@ -52,6 +52,33 @@ test('physics contact state removes contacts involving destroyed objects', async
     assert.equal(contacts.query(trigger, 'trigger', 'stay'), null);
 });
 
+test('GameObject physics queries decode Python target and tag keyword arguments', async () => {
+    const { wrapPythonKeywordCallable } = await loadEsmModuleFromRepo(
+        'engine/core/PythonKeywordArguments.js'
+    );
+    const triggerEnter = wrapPythonKeywordCallable(
+        (target = null, tag = '') => ({ target, tag }),
+        ['target', 'tag'],
+        'triggerEnter'
+    );
+    const player = { uuid: 'player', tags: ['Player'] };
+
+    const tagOnly = triggerEnter({ __kwargtrans__: true, tag: 'Player' });
+    assert.equal(tagOnly.target, null);
+    assert.equal(tagOnly.tag, 'Player');
+
+    const targetAndTag = triggerEnter(player, {
+        __kwargtrans__: true,
+        tag: 'Damageable'
+    });
+    assert.equal(targetAndTag.target, player);
+    assert.equal(targetAndTag.tag, 'Damageable');
+
+    const namedTarget = triggerEnter({ __kwargtrans__: true, target: player });
+    assert.equal(namedTarget.target, player);
+    assert.equal(namedTarget.tag, '');
+});
+
 test('engine and GameObject expose collision polling from the existing physics event pass', async () => {
     const [engineSource, objectApiSource, gameObjectSource] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8'),

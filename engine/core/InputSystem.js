@@ -1,3 +1,5 @@
+import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
+
 const KEYBOARD_KEY_ALIASES = Object.freeze({
     space: ' ',
     spacebar: ' ',
@@ -664,6 +666,19 @@ export class InputSystem {
         return this.canvas.requestPointerLock();
     }
 }
+
+if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeywordArgumentSupport(InputSystem.prototype, {
+    include: [
+        'down', 'pressed', 'released', 'axis', 'axis2',
+        'keyboardDown', 'keyboardPressed', 'keyboardReleased',
+        'mouseDown', 'mousePressed', 'mouseReleased'
+    ],
+    signatures: {
+        down: [['actionName', 'name']],
+        pressed: [['actionName', 'name']],
+        released: [['actionName', 'name']]
+    }
+});
 
 
 

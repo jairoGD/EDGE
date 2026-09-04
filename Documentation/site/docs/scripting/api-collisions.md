@@ -68,6 +68,8 @@ The normal positional forms are:
 
 A string in the first parameter matches the object's name, UUID, or one of its tags. When `target` and `tag` are both supplied, both must match. These methods do not require a dictionary/options object.
 
+Python callers can also select either parameter by name. For example, `self.triggerEnter(tag="Player")` filters only by tag without supplying `target`.
+
 ## Event Callbacks
 
 For event-driven code, complete JavaScript and Python script attachments already support:

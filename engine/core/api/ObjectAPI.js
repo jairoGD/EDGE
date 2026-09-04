@@ -1,7 +1,31 @@
 import * as THREE from 'three';
 import { SceneQueryService } from '../services/SceneQueryService.js?v=3';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
-import { BoneObject } from '../BoneObject.js?v=1';
+import { BoneObject } from '../BoneObject.js?v=3';
+import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
+
+function resolvePhysicsContactArguments(target, tag) {
+    const targetIsPythonKeywords = (
+        target
+        && typeof target === 'object'
+        && Object.prototype.hasOwnProperty.call(target, '__kwargtrans__')
+    );
+    const tagIsPythonKeywords = (
+        tag
+        && typeof tag === 'object'
+        && Object.prototype.hasOwnProperty.call(tag, '__kwargtrans__')
+    );
+    const pythonKeywords = tagIsPythonKeywords ? tag : (targetIsPythonKeywords ? target : null);
+    if (!pythonKeywords) return [target, tag];
+
+    const resolvedTarget = Object.prototype.hasOwnProperty.call(pythonKeywords, 'target')
+        ? pythonKeywords.target
+        : (targetIsPythonKeywords ? null : target);
+    const resolvedTag = Object.prototype.hasOwnProperty.call(pythonKeywords, 'tag')
+        ? pythonKeywords.tag
+        : '';
+    return [resolvedTarget, resolvedTag];
+}
 
 class EdgeMeshView {
     constructor(api, target, reference) {
@@ -2015,6 +2039,7 @@ export class ObjectAPI {
     }
 
     _queryPhysicsContact(selfReference, kind, phase, target = null, tag = '') {
+        [target, tag] = resolvePhysicsContactArguments(target, tag);
         const self = this._resolveGameObject(selfReference);
         const engine = this.engine;
         if (!self || !engine || engine.isPlaying !== true || !engine.physicsContacts) return null;
@@ -2175,4 +2200,9 @@ export class ObjectAPI {
             target.syncPhysicsToMesh();
         }
     }
+}
+
+if (typeof installPythonKeywordArgumentSupport === 'function') {
+    installPythonKeywordArgumentSupport(EdgeMeshView.prototype);
+    installPythonKeywordArgumentSupport(EdgeMeshCollection.prototype);
 }

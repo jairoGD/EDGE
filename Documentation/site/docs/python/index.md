@@ -85,6 +85,8 @@ The imported file must be part of the local `scripts/` tree. Native CPython pack
 ## Python Runtime Rules
 
 - API method names stay in `camelCase`, exactly like JavaScript.
+- Documented API parameters can be passed by position, by name, or with both styles in the same call. For example, `self.triggerEnter(tag="Player")` and `gui.createWidgetFromPrefab(prefabRef="item_test", parentRef=inventoryWidget)` are valid.
+- Named parameters are checked at runtime. An unknown name or a value supplied both positionally and by name raises `TypeError`.
 - Use `True`, `False`, `None`, and Python dictionaries for API options.
 - Keep gameplay code browser-compatible.
 - Native CPython modules and packages are not available in the game runtime.

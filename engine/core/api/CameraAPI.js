@@ -1,3 +1,5 @@
+import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
+
 export class CameraAPI {
     constructor(engine) {
         this.engine = engine;
@@ -127,3 +129,9 @@ export class CameraAPI {
     }
 
 }
+
+if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeywordArgumentSupport(CameraAPI.prototype, {
+    signatures: {
+        setActive: [['target', 'targetReference'], 'source', 'controlId', 'explicit']
+    }
+});

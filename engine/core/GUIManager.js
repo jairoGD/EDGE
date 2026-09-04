@@ -39,6 +39,7 @@ import {
     getActionCurveControlPoint
 } from '../shared/ActionCurveHandles.js?v=1';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
+import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -7162,7 +7163,11 @@ export class GUIManager {
     }
 
     rebuildPropertyBindingIndex() {
-        this.propertyBindingsBySourceKey.clear();
+        if (!(this.propertyBindingsBySourceKey instanceof Map)) {
+            this.propertyBindingsBySourceKey = new Map();
+        } else {
+            this.propertyBindingsBySourceKey.clear();
+        }
         const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
         interfaces.forEach((guiInterface) => {
             const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
@@ -8618,6 +8623,9 @@ export class GUIManager {
                 return manager.getWidgetTextureLayers(ref, propertyPath)[safeIndex] || null;
             }
         };
+        if (typeof installPythonKeywordArgumentSupport === 'function') {
+            installPythonKeywordArgumentSupport(base);
+        }
         return new Proxy(base, {
             get(target, property, receiver) {
                 if (typeof property === 'symbol' || Reflect.has(target, property)) {
@@ -8681,6 +8689,9 @@ export class GUIManager {
             enumerable: false,
             value: base.clear
         });
+        if (typeof installPythonKeywordArgumentSupport === 'function') {
+            installPythonKeywordArgumentSupport(base);
+        }
         return new Proxy(base, {
             get(target, property, receiver) {
                 if (typeof property === 'symbol' || Reflect.has(target, property)) {
@@ -8716,7 +8727,7 @@ export class GUIManager {
 
     createWidgetAppearanceRef(ref) {
         const manager = this;
-        return {
+        const appearanceRef = {
             __EDGEGUIAppearanceRef: true,
             get(propertyPath, fallback = null) {
                 return manager.getWidgetAppearance(ref, propertyPath, fallback);
@@ -8731,6 +8742,10 @@ export class GUIManager {
                 return manager.createWidgetTextureLayerCollectionRef(ref, propertyPath);
             }
         };
+        if (typeof installPythonKeywordArgumentSupport === 'function') {
+            installPythonKeywordArgumentSupport(appearanceRef);
+        }
+        return appearanceRef;
     }
 
     createWidgetRef(recordOrWidget) {
@@ -8959,6 +8974,14 @@ export class GUIManager {
             configurable: true,
             enumerable: false,
             value: widgetRef.clear
+        });
+        if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeywordArgumentSupport(widgetRef, {
+            signatures: {
+                playAction: [
+                    'actionName', 'speed', 'loop', 'interruptMode',
+                    'blendIn', 'blendOut', 'influence', 'mode'
+                ]
+            }
         });
         return widgetRef;
     }
@@ -10857,11 +10880,34 @@ export class GUIManager {
             ...clone,
             id: nextId,
             parentId: options.parentId || null,
-            logicName: nextLogicName
+            logicName: nextLogicName,
+            // Runtime prefab copies are intentionally detached. They can be
+            // customized without updating the saved prefab or sibling copies.
+            prefabId: '',
+            prefabInstanceId: '',
+            prefabNodeId: '',
+            prefabRoot: false
         });
         sanitized.runtimeData = this.cloneWidgetRuntimeValue(sourceWidget.runtimeData || {});
         sanitized._runtimeCreated = true;
         return sanitized;
+    }
+
+    remapRuntimeWidgetPropertyBindings(createdWidgets, idMap) {
+        const runtimeWidgets = Array.isArray(createdWidgets) ? createdWidgets : [];
+        const runtimeIds = idMap instanceof Map ? idMap : new Map();
+        runtimeWidgets.forEach((widget) => {
+            widget.propertyBindings = normalizeWidgetPropertyBindings(widget.propertyBindings).map((binding) => {
+                if (binding.sourceScope !== 'widget') return binding;
+                const sourceWidgetId = String(binding.sourceWidgetId || '').trim();
+                if (!sourceWidgetId || !runtimeIds.has(sourceWidgetId)) return binding;
+                return {
+                    ...binding,
+                    sourceWidgetId: runtimeIds.get(sourceWidgetId)
+                };
+            });
+        });
+        return runtimeWidgets;
     }
 
     instantiateWidgetPrefabRuntime(prefabRef, options = {}) {
@@ -10921,8 +10967,11 @@ export class GUIManager {
         });
 
         if (createdWidgets.length === 0 || !rootWidget) return null;
+        this.remapRuntimeWidgetPropertyBindings(createdWidgets, idMap);
         guiInterface.widgets.push(...createdWidgets);
+        this.rebuildPropertyBindingIndex();
         this.render();
+        this.applyAllPropertyBindings();
         createdWidgets.forEach((widget) => this.emitWidgetLifecycleEvent(widget, 'widget-created'));
         return {
             root: this.createWidgetRuntimeRef(rootWidget),
@@ -10986,8 +11035,11 @@ export class GUIManager {
         });
 
         if (!rootWidget) return null;
+        this.remapRuntimeWidgetPropertyBindings(createdWidgets, idMap);
         targetInterface.widgets.push(...createdWidgets);
+        this.rebuildPropertyBindingIndex();
         this.render();
+        this.applyAllPropertyBindings();
         createdWidgets.forEach((widget) => this.emitWidgetLifecycleEvent(widget, 'widget-created'));
         return {
             root: this.createWidgetRuntimeRef(rootWidget),
@@ -11004,6 +11056,7 @@ export class GUIManager {
         const deletedWidgets = guiInterface.widgets.filter((widget) => idsToDelete.has(widget.id));
         deletedWidgets.forEach((widget) => this.emitWidgetLifecycleEvent(widget, 'widget-destroyed'));
         guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
+        this.rebuildPropertyBindingIndex();
         this.render();
         return true;
     }
@@ -11028,6 +11081,7 @@ export class GUIManager {
         const deletedWidgets = guiInterface.widgets.filter((widget) => idsToDelete.has(widget.id));
         deletedWidgets.forEach((widget) => this.emitWidgetLifecycleEvent(widget, 'widget-destroyed'));
         guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
+        this.rebuildPropertyBindingIndex();
         this.render();
         return idsToDelete.size;
     }

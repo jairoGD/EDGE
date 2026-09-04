@@ -261,6 +261,119 @@ test('GUI property bindings apply initially and react only to matching variable 
     assert.equal(applied.length, 0);
 });
 
+test('runtime Widget Prefab clones retain and remap live property bindings', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const guiInterface = { id: 'hud', name: 'HUD', widgets: [] };
+    const prefabRoot = {
+        id: 'prefab-item-root',
+        parentId: null,
+        type: 'button',
+        name: 'Item',
+        logicName: 'item',
+        vars: [{ name: 'item_ID', type: 'Int', value: 0 }],
+        colorTextureLayers: {
+            'buttonStates.normal.backgroundColor': [
+                { id: 'item-icon-layer', spriteFrame: 0 },
+                { id: 'child-icon-layer', spriteFrame: 0 }
+            ]
+        },
+        propertyBindings: [
+            {
+                targetKind: 'texture-layer',
+                targetPath: 'spriteFrame',
+                textureBindingKey: 'buttonStates.normal.backgroundColor',
+                textureLayerId: 'item-icon-layer',
+                textureLayerIndex: 0,
+                sourceScope: 'widget',
+                sourceWidgetId: '',
+                variableName: 'item_ID'
+            },
+            {
+                targetKind: 'texture-layer',
+                targetPath: 'spriteFrame',
+                textureBindingKey: 'buttonStates.normal.backgroundColor',
+                textureLayerId: 'child-icon-layer',
+                textureLayerIndex: 1,
+                sourceScope: 'widget',
+                sourceWidgetId: 'prefab-item-child',
+                variableName: 'variant'
+            }
+        ]
+    };
+    const prefabChild = {
+        id: 'prefab-item-child',
+        parentId: 'prefab-item-root',
+        type: 'label',
+        name: 'Item Data',
+        logicName: 'item_data',
+        vars: [{ name: 'variant', type: 'Int', value: 2 }]
+    };
+    manager.asset = {
+        metadata: {
+            widgetPrefabs: [{
+                id: 'item-prefab',
+                name: 'item_test',
+                rootId: prefabRoot.id,
+                widgets: [prefabRoot, prefabChild]
+            }]
+        },
+        interfaces: [guiInterface]
+    };
+    manager.engine = {};
+    manager.resolveWidgetHierarchyTarget = () => null;
+    manager.resolveInterface = () => null;
+    manager.getDefaultRuntimeInterface = () => guiInterface;
+    manager.resolveWidgetInAsset = (ref) => {
+        const id = typeof ref === 'object' ? ref?.id : ref;
+        return guiInterface.widgets.find((widget) => widget.id === String(id || '')) || null;
+    };
+    manager.render = () => {};
+    manager.emitWidgetLifecycleEvent = () => {};
+    manager.createWidgetRuntimeRef = (widget) => widget;
+    const applied = [];
+    manager.setWidgetTextureLayerProperty = (widgetId, bindingKey, layerIndex, targetPath, value) => {
+        applied.push({ widgetId, bindingKey, layerIndex, targetPath, value });
+        return true;
+    };
+
+    const created = manager.instantiateWidgetPrefabRuntime('item_test', { idPrefix: 'inventory-item' });
+    const item = created.root;
+    const child = created.widgets.find((widget) => widget !== item);
+    assert.ok(item);
+    assert.ok(child);
+    assert.equal(item.propertyBindings.length, 2);
+    assert.equal(item.propertyBindings[1].sourceWidgetId, child.id);
+
+    applied.length = 0;
+    const itemVariable = item.vars.find((variable) => variable.name === 'item_ID');
+    itemVariable.value = 1;
+    assert.equal(manager.handleVariableChanged({
+        scope: 'object',
+        target: item,
+        variable: itemVariable,
+        varName: 'item_ID',
+        value: 1
+    }), 1);
+    assert.deepEqual(applied.map((entry) => [entry.widgetId, entry.layerIndex, entry.value]), [
+        [item.id, 0, 1]
+    ]);
+
+    applied.length = 0;
+    const childVariable = child.vars.find((variable) => variable.name === 'variant');
+    childVariable.value = 6;
+    assert.equal(manager.handleVariableChanged({
+        scope: 'object',
+        target: child,
+        variable: childVariable,
+        varName: 'variant',
+        value: 6
+    }), 1);
+    assert.deepEqual(applied.map((entry) => [entry.widgetId, entry.layerIndex, entry.value]), [
+        [item.id, 1, 6]
+    ]);
+});
+
 test('GUI property binding editor and runtime use event-driven integration', async () => {
     const [logicRunner, guiManager, guiEditor, guiAsset] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/core/LogicRunner.js'), 'utf8'),

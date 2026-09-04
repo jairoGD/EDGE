@@ -246,6 +246,7 @@ test('Engine debug stats panel refresh is throttled and keeps grow-only dimensio
     assert.match(source, /element\.textContent\s*!==\s*nextValue/);
     assert.match(source, /_debugStatsPanelMinWidth\s*=\s*Math\.max/);
     assert.match(source, /_debugStatsPanelMinHeight\s*=\s*Math\.max/);
+    assert.doesNotMatch(source, /<span>State:<\/span>/);
 });
 
 test('scene unlit override is reapplied after a shader graph replaces the material pipeline', async () => {

@@ -430,6 +430,10 @@ For Python examples and the complete per-type property table, see
 
 `logic` still contains the underlying methods, but new scripts should use `gui` so UI code remains grouped and easy to discover.
 
+`gui.createWidgetFromPrefab(prefabNameOrId, parentRef?, idPrefix?, interfaceRef?)` deep-clones the saved Widget Prefab as an independent runtime hierarchy and returns the created root widget directly. It uses ordinary positional parameters rather than an options object. The returned widget and its Inspector variables can be changed immediately without modifying the prefab or any other clone; descendants are available through the widget hierarchy methods. `gui.cloneWidget(...)` performs the same kind of independent copy from an existing live widget.
+
+See [Simple Inventory from a Widget Prefab](/scripting/api-gui-dynamic-widgets#_6-simple-inventory-from-a-widget-prefab) for complete Python and JavaScript examples that create multiple slots, change variables on each clone, and drive a Texture Layer through a retained property binding.
+
 ## Widget Inspector Variables
 
 Inside a script attached to the widget itself, the script owner exposes the same variable helpers as a GameObject:

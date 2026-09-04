@@ -12,8 +12,8 @@ import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
-import { InputSystem } from './InputSystem.js?v=111'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=150';
+import { InputSystem } from './InputSystem.js?v=113'; // Mapping Input System
+import { GameObject } from './GameObject.js?v=152';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
@@ -22,22 +22,23 @@ import { DirectionalLight } from './DirectionalLight.js?v=120';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
-import { ParticleEmitter } from './ParticleEmitter.js?v=11';
+import { ParticleEmitter } from './ParticleEmitter.js?v=12';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=62';
-import { PrefabActor } from './PrefabActor.js?v=104';
-import { Empty } from './Empty.js?v=110';
-import { Speaker } from './Speaker.js?v=2';
-import { Text3D } from './Text3D.js?v=14';
-import { Terrain } from './Terrain.js?v=30';
-import { LogicRunner } from './LogicRunner.js?v=267';
+import { LogicAPI } from './api/LogicAPI.js?v=67';
+import { PrefabActor } from './PrefabActor.js?v=105';
+import { Empty } from './Empty.js?v=111';
+import { Speaker } from './Speaker.js?v=3';
+import { Text3D } from './Text3D.js?v=15';
+import { Terrain } from './Terrain.js?v=31';
+import { LogicRunner } from './LogicRunner.js?v=269';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
-import { GUIManager } from './GUIManager.js?v=169';
+import { GUIManager } from './GUIManager.js?v=173';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
+import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 import {
     SCRIPT_EXECUTION_MODES,
     normalizeScriptExecutionMode,
@@ -2618,7 +2619,6 @@ export class Engine {
 
                 const info = this.renderer.info;
                 this._cachedStatsPanelMainHtml = `
-                    <span>State:</span><span style="color: #9fd6ff;">${this.isPlaying ? 'Playing' : 'Editing'}</span>
                     <span>Frametime:</span><span style="color: #4ec9b0;">${frameTime.toFixed(2)}ms (${this.fps} fps)</span>
                     <span>Physics:</span><span>${this.stats.physics.toFixed(2)}ms</span>
                     <span>Logic:</span><span>${this.stats.logic.toFixed(2)}ms</span>
@@ -19502,6 +19502,9 @@ export class Engine {
             frames: { enumerable: true, get: () => runtime.frames }
         });
 
+        if (typeof installPythonKeywordArgumentSupport === 'function') {
+            installPythonKeywordArgumentSupport(api);
+        }
         return api;
     }
 
@@ -19515,7 +19518,7 @@ export class Engine {
     }
 
     _createScriptScopeHelpers(gameObject, script) {
-        return {
+        const helpers = {
             self: gameObject,
             state: this._getScriptStateMachineApi(gameObject, script),
             lerp: (start, end, amount) => this._scriptLerp(start, end, amount),
@@ -19535,6 +19538,10 @@ export class Engine {
             setGlobalLogicState: (stateName) => this.logic.setGlobalLogicState(stateName),
             getGlobalLogicState: () => this.logic.getGlobalLogicState()
         };
+        if (typeof installPythonKeywordArgumentSupport === 'function') {
+            installPythonKeywordArgumentSupport(helpers);
+        }
+        return helpers;
     }
 
     _normalizeLogicGroupLibrary(rawLibrary) {

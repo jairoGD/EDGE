@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 
 const EPSILON = 1e-10;
 
@@ -686,4 +687,8 @@ export class BoneObject {
         }
         return point;
     }
+}
+
+if (typeof installPythonKeywordArgumentSupport === 'function') {
+    installPythonKeywordArgumentSupport(BoneObject.prototype);
 }

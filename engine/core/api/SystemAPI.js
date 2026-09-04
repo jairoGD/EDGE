@@ -1,3 +1,5 @@
+import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
+
 export class SystemAPI {
     constructor(engine) {
         this.engine = engine;
@@ -305,4 +307,8 @@ export class SystemAPI {
         }
         return engine.setDisplayMode(mode);
     }
+}
+
+if (typeof installPythonKeywordArgumentSupport === 'function') {
+    installPythonKeywordArgumentSupport(SystemAPI.prototype);
 }

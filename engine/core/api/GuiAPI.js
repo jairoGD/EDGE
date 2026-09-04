@@ -1,3 +1,5 @@
+import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
+
 export const GUI_API_METHODS = Object.freeze([
     'getInterface', 'getInterfaceList', 'getInterfaceCount', 'isInterfaceVisible', 'setInterfaceVisible',
     'getWidget', 'getWidgetList', 'getWidgetCount', 'getWidgetByIndex', 'getWidgetByName', 'getWidgetsByType', 'getWidgetType', 'isWidgetType',
@@ -44,4 +46,8 @@ export class GuiAPI {
             ? system._sendWidgetMessage(widget, messageName, content, options)
             : { success: false, count: 0, payloads: [] };
     }
+}
+
+if (typeof installPythonKeywordArgumentSupport === 'function') {
+    installPythonKeywordArgumentSupport(GuiAPI.prototype);
 }

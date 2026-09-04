@@ -402,17 +402,33 @@ export class GuiNodeExecutionService {
     }
 
     _handleCreateWidgetFromPrefab(node, runtime) {
-        const edge = this._getEdgeApi();
+        const gui = this._getGuiApi('createWidgetFromPrefab');
         const parentRef = this._resolveExplicitWidgetRef(node, runtime, 'parent', 'parentId');
         const data = this._ensureNodeData(node);
-        const created = edge && typeof edge.createWidgetFromPrefab === 'function'
-            ? edge.createWidgetFromPrefab(runtime.resolveData(node, 'prefab'), {
+        const created = gui && typeof gui.createWidgetFromPrefab === 'function'
+            ? gui.createWidgetFromPrefab(
+                runtime.resolveData(node, 'prefab'),
                 parentRef,
-                idPrefix: runtime.resolveData(node, 'idPrefix') || 'runtime-prefab'
-            })
+                runtime.resolveData(node, 'idPrefix') || 'runtime-prefab'
+            )
             : null;
-        data.widget = created?.root || null;
-        data.widgets = Array.isArray(created?.widgets) ? created.widgets : [];
+        data.widget = created || null;
+        data.widgets = [];
+        if (created) {
+            const pending = [created];
+            const visited = new Set();
+            while (pending.length > 0) {
+                const widget = pending.shift();
+                const key = String(widget?.id || widget?.logicName || widget?.name || '');
+                if (!widget || (key && visited.has(key))) continue;
+                if (key) visited.add(key);
+                data.widgets.push(widget);
+                const children = typeof gui.getWidgetChildList === 'function'
+                    ? gui.getWidgetChildList(widget)
+                    : [];
+                if (Array.isArray(children)) pending.push(...children);
+            }
+        }
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }

@@ -11,6 +11,7 @@ import {
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';
+import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 
 export class GameObject extends SceneObject {
     constructor(name = 'GameObject', uuid = null) {
@@ -1593,5 +1594,34 @@ export class GameObject extends SceneObject {
         this.gpuInstancer?.dispose?.();
     }
 }
+
+if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeywordArgumentSupport(GameObject.prototype, {
+    includeInherited: true,
+    include: [
+        'collisionEnter', 'collisionStay', 'checkCollision', 'collisionExit',
+        'triggerEnter', 'triggerStay', 'triggerExit',
+        'applyMovement', 'rotate', 'setPosition', 'setRotation', 'setScale', 'moveTo',
+        'getAxisVector', 'motionSensor', 'raycast', 'isOnScreen', 'getDistance', 'getAngleBy',
+        'setVisibility', 'setActive', 'destroy', 'setDynamics', 'setValue',
+        'getVariable', 'setVariable', 'hasVariable', 'setParent', 'clearParent',
+        'lookAt', 'lookAt2D', 'setColor', 'setMaterialColor',
+        'getMesh', 'hasMesh', 'getMeshView', 'getMeshVertices', 'getMeshVertex',
+        'getMeshIndices', 'getMeshPolygon', 'setMeshVertex', 'setMeshVertices', 'replaceMesh',
+        'playAction', 'stopAction', 'setActionSpeed', 'setActionLoop', 'setActionPlayback',
+        'characterController', 'applyImpulse', 'applyForce', 'jump', 'setVelocity',
+        'setAngularVelocity', 'getBone', 'getBoneByIndex', 'getBones', 'hasBone'
+    ],
+    signatures: {
+        playAction: [
+            ['actionName', 'name'], 'speed', 'loop', 'interruptMode',
+            'blendIn', 'blendOut', 'influence', ['mode', 'playbackMode']
+        ],
+        stopAction: [['actionName', 'name'], 'fadeTime'],
+        setActionSpeed: [['actionName', 'name'], 'speed'],
+        setActionLoop: [['actionName', 'name'], 'loop'],
+        setActionPlayback: [['actionName', 'name'], 'isPlaying'],
+        setParent: [['parent', 'newParent'], 'options']
+    }
+});
 
 
