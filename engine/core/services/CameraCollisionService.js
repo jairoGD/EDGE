@@ -5,6 +5,14 @@ const CAMERA_COLLISION_SAMPLE_OFFSETS = [
     [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]
 ];
 
+const readRayHitDistance = (hitInfo) => {
+    const currentDistance = Number(hitInfo?.timeOfImpact);
+    if (Number.isFinite(currentDistance)) return currentDistance;
+    const legacyValue = typeof hitInfo?.toi === 'function' ? hitInfo.toi() : hitInfo?.toi;
+    const legacyDistance = Number(legacyValue);
+    return Number.isFinite(legacyDistance) ? legacyDistance : Infinity;
+};
+
 export class CameraCollisionService {
     constructor(engine, THREERef) {
         this.engine = engine;
@@ -105,7 +113,7 @@ export class CameraCollisionService {
                 || targets.taggedObjects.find((gameObject) => gameObject?.body === body)
                 || null;
             if (!hitObject || !targets.tagged.has(hitObject) || targets.excluded.has(hitObject)) return true;
-            const distance = Number(hitInfo.toi);
+            const distance = readRayHitDistance(hitInfo);
             if (Number.isFinite(distance) && distance >= 0) closest = Math.min(closest, distance);
             return true;
         });

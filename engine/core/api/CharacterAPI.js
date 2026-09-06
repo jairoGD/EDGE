@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
-import { getCameraCollisionService } from "../services/CameraCollisionService.js?v=2";
+import { getCameraCollisionService } from "../services/CameraCollisionService.js?v=3";
 
 export class CharacterAPI {
     constructor(engine) {

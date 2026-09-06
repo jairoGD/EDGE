@@ -21,6 +21,8 @@ export class DirectionalLight extends SceneObject {
         this.mesh = new THREE.Group();
         this.mesh.userData.gameObject = this;
 
+        this._baseIntensity = 1.0;
+        this._atmosphericIntensityMultiplier = 1.0;
         this.sunComponent = new THREE.DirectionalLight(0xffffff, 1.0);
         this.sunComponent.position.set(0, 0, 0);
         this.sunComponent.castShadow = false;
@@ -129,8 +131,21 @@ export class DirectionalLight extends SceneObject {
         }
     }
 
-    get intensity() { return this.sunComponent.intensity; }
-    set intensity(v) { this.sunComponent.intensity = v; }
+    get intensity() { return this._baseIntensity; }
+    set intensity(v) {
+        const numeric = Number(v);
+        this._baseIntensity = Number.isFinite(numeric) ? numeric : 0;
+        this.sunComponent.intensity = this._baseIntensity * this._atmosphericIntensityMultiplier;
+    }
+    setAtmosphericIntensityMultiplier(value) {
+        const numeric = Number(value);
+        this._atmosphericIntensityMultiplier = Number.isFinite(numeric) ? Math.max(0, numeric) : 1;
+        this.sunComponent.intensity = this._baseIntensity * this._atmosphericIntensityMultiplier;
+    }
+    clearAtmosphericIntensityMultiplier() {
+        this._atmosphericIntensityMultiplier = 1;
+        this.sunComponent.intensity = this._baseIntensity;
+    }
     get color() { return this.sunComponent.color.getHex(); }
     set color(hex) { this.sunComponent.color.setHex(hex); }
     get enabled() { return this.sunComponent.visible; }
@@ -172,6 +187,9 @@ export class DirectionalLight extends SceneObject {
     }
 
     toJSON() {
+        const serializedRotation = this._atmosphericBaseQuaternion
+            ? new THREE.Euler().setFromQuaternion(this._atmosphericBaseQuaternion, this.rotation.order)
+            : this.rotation;
         return {
             uuid: this.uuid,
             name: this.name,
@@ -205,7 +223,7 @@ export class DirectionalLight extends SceneObject {
             })),
             transform: {
                 position: { x: this.position.x, y: this.position.y, z: this.position.z },
-                rotation: { x: this.rotation.x, y: this.rotation.y, z: this.rotation.z },
+                rotation: { x: serializedRotation.x, y: serializedRotation.y, z: serializedRotation.z },
                 scale: { x: this.scale.x, y: this.scale.y, z: this.scale.z }
             }
         };

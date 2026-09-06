@@ -16,27 +16,35 @@ import {
     createDefaultSceneCloudSettings,
     normalizeSceneCloudSettings,
     SceneCloudLayer
-} from './SceneCloudLayer.js?v=3';
+} from './SceneCloudLayer.js?v=6';
+import {
+    computeAtmosphericAmbient,
+    computeAtmosphericCloudAppearance,
+    createDefaultSceneLightingSettings,
+    normalizeSceneLightingSettings,
+    SceneAtmosphericSkyLayer,
+    SceneCelestialLayer
+} from './SceneAtmosphericLighting.js?v=7';
 import { InputSystem } from './InputSystem.js?v=113'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=152';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
-import { DirectionalLight } from './DirectionalLight.js?v=120';
+import { DirectionalLight } from './DirectionalLight.js?v=121';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=12';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=68';
+import { LogicAPI } from './api/LogicAPI.js?v=69';
 import { PrefabActor } from './PrefabActor.js?v=105';
 import { Empty } from './Empty.js?v=111';
 import { Speaker } from './Speaker.js?v=3';
 import { Text3D } from './Text3D.js?v=15';
 import { Terrain } from './Terrain.js?v=31';
-import { LogicRunner } from './LogicRunner.js?v=269';
+import { LogicRunner } from './LogicRunner.js?v=270';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
@@ -527,6 +535,18 @@ export class Engine {
         this.ambientColor = 0xffffff;
         this.ambientLight = new THREE.AmbientLight(this.ambientColor, this.ambientIntensity);
         this.scene.add(this.ambientLight);
+        this.sceneLighting = createDefaultSceneLightingSettings();
+        this._atmosphericAmbient = computeAtmosphericAmbient(this.sceneLighting);
+        this._sceneCelestialLayer = new SceneCelestialLayer(THREE, {
+            resolveTextureUrl: (path) => {
+                let absolutePath = path;
+                try {
+                    absolutePath = this.absolutizePath(path) || path;
+                } catch (_error) {}
+                return `/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`;
+            }
+        });
+        this.applySceneLightingSettings();
         this.isLit = true;
         this.sceneMist = {
             enabled: false,
@@ -4489,6 +4509,7 @@ export class Engine {
         const normalized = String(mode || '').trim().toLowerCase();
         if (normalized === 'gradient') return 'gradient';
         if (normalized === 'panorama' || normalized === 'panoramic') return 'panorama';
+        if (normalized === 'atmospheric' || normalized === 'atmosphere') return 'atmospheric';
         return 'solid';
     }
 
@@ -5183,6 +5204,9 @@ export class Engine {
         sceneBackground.gradientMode = this._normalizeSceneBackgroundGradientMode(sceneBackground.gradientMode, 'dynamic');
         sceneBackground.gradientSharpness = this._normalizeSceneBackgroundSharpness(sceneBackground.gradientSharpness, 0.35);
         sceneBackground.panoramicTexturePath = String(sceneBackground.panoramicTexturePath || '').trim().replace(/\\/g, '/');
+        if (sceneBackground.mode !== 'atmospheric' && this._sceneAtmosphericSkyLayer) {
+            this._sceneAtmosphericSkyLayer.dispose();
+        }
 
         if (sceneBackground.mode === 'solid') {
             this._sceneBackgroundLoadToken += 1;
@@ -5221,6 +5245,21 @@ export class Engine {
             } else {
                 this.scene.background = new THREE.Color(sceneBackground.solidColor);
             }
+            this._syncLayerEnvironmentUniforms();
+            return;
+        }
+
+        if (sceneBackground.mode === 'atmospheric') {
+            this._sceneBackgroundLoadToken += 1;
+            this._disposeSceneBackgroundTexture();
+            this.scene.background = new THREE.Color(0x000000);
+            if (!this._sceneAtmosphericSkyLayer) {
+                this._sceneAtmosphericSkyLayer = new SceneAtmosphericSkyLayer(THREE);
+            }
+            this._sceneAtmosphericSkyLayer.apply(
+                this.scene,
+                this.sceneLighting || createDefaultSceneLightingSettings()
+            );
             this._syncLayerEnvironmentUniforms();
             return;
         }
@@ -5452,6 +5491,67 @@ export class Engine {
         }
     }
 
+    _getEffectiveAmbientLighting() {
+        if (this.sceneLighting && this.sceneLighting.method === 'atmospheric') {
+            const atmospheric = this._atmosphericAmbient || computeAtmosphericAmbient(this.sceneLighting);
+            return {
+                color: atmospheric.color,
+                intensity: atmospheric.intensity
+            };
+        }
+        return {
+            color: this.ambientColor !== undefined ? this.ambientColor : 0xffffff,
+            intensity: this.ambientIntensity !== undefined ? this.ambientIntensity : 0.5
+        };
+    }
+
+    applySceneLightingSettings() {
+        this.sceneLighting = normalizeSceneLightingSettings(this.sceneLighting || {});
+        this._atmosphericAmbient = computeAtmosphericAmbient(this.sceneLighting);
+        if (!this._sceneCelestialLayer) {
+            this._sceneCelestialLayer = new SceneCelestialLayer(THREE, {
+                resolveTextureUrl: (path) => {
+                    let absolutePath = path;
+                    try {
+                        absolutePath = this.absolutizePath(path) || path;
+                    } catch (_error) {}
+                    return `/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`;
+                }
+            });
+        }
+        this._sceneCelestialLayer.apply(this.scene, this.sceneLighting);
+        if (this.sceneBackground && this._normalizeSceneBackgroundMode(this.sceneBackground.mode) === 'atmospheric') {
+            if (!this._sceneAtmosphericSkyLayer) {
+                this._sceneAtmosphericSkyLayer = new SceneAtmosphericSkyLayer(THREE);
+            }
+            this._sceneAtmosphericSkyLayer.apply(this.scene, this.sceneLighting);
+        }
+
+        if (this.ambientLight) {
+            const effective = this._getEffectiveAmbientLighting();
+            if (Array.isArray(effective.color)) {
+                this.ambientLight.color.setRGB(effective.color[0], effective.color[1], effective.color[2]);
+            } else {
+                this.ambientLight.color.set(effective.color);
+            }
+            this.ambientLight.intensity = this.isLit === false ? 0 : effective.intensity;
+        }
+        if (this.sceneClouds?.colorProfile === 'atmospheric') {
+            this.applySceneCloudSettings();
+        }
+        return { ...this.sceneLighting };
+    }
+
+    setSceneLightingSettings(settings = {}) {
+        this.sceneLighting = normalizeSceneLightingSettings({
+            ...(this.sceneLighting || createDefaultSceneLightingSettings()),
+            ...(settings && typeof settings === 'object' ? settings : {})
+        });
+        this.applySceneLightingSettings();
+        this.updateLighting();
+        return { ...this.sceneLighting };
+    }
+
     applySceneCloudSettings() {
         this.sceneClouds = normalizeSceneCloudSettings(this.sceneClouds || {});
         if (!this._sceneCloudLayer) {
@@ -5459,7 +5559,13 @@ export class Engine {
                 getElapsedTime: () => this.time && this.time.elapsedTime
             });
         }
-        this._sceneCloudLayer.apply(this.scene, this.sceneClouds);
+        const atmosphericAppearance = this.sceneClouds.colorProfile === 'atmospheric'
+            ? computeAtmosphericCloudAppearance(
+                this.sceneLighting || createDefaultSceneLightingSettings(),
+                this.sceneClouds
+            )
+            : null;
+        this._sceneCloudLayer.apply(this.scene, this.sceneClouds, atmosphericAppearance);
     }
 
     setSceneCloudSettings(settings = {}) {
@@ -5742,16 +5848,84 @@ export class Engine {
         return true;
     }
 
+    _releaseAtmosphericDirectionalLight() {
+        const light = this._atmosphericControlledDirectionalLight;
+        if (!light) return;
+        light.clearAtmosphericIntensityMultiplier?.();
+        if (light._atmosphericBaseQuaternion && light.mesh?.quaternion) {
+            light.mesh.quaternion.copy(light._atmosphericBaseQuaternion);
+            light.mesh.updateMatrixWorld?.(true);
+        }
+        delete light._atmosphericBaseQuaternion;
+        light.editorHelper?.update?.();
+        this._atmosphericControlledDirectionalLight = null;
+    }
+
+    _applyAtmosphericDirectionalLightControl() {
+        const settings = this.sceneLighting;
+        const selectedUUID = settings?.method === 'atmospheric'
+            ? String(settings.directionalLightUUID || '').trim()
+            : '';
+        const selected = selectedUUID
+            ? this.getGameObjectByUUID(selectedUUID, { refreshOnMiss: true })
+            : null;
+        const light = selected?.type === 'DirectionalLight' && selected.mesh ? selected : null;
+
+        if (this._atmosphericControlledDirectionalLight !== light) {
+            this._releaseAtmosphericDirectionalLight();
+            if (light) {
+                light._atmosphericBaseQuaternion = light.mesh.quaternion.clone();
+                this._atmosphericControlledDirectionalLight = light;
+            }
+        }
+        if (!light) return;
+
+        const atmospheric = this._atmosphericAmbient || computeAtmosphericAmbient(settings);
+        light.setAtmosphericIntensityMultiplier?.(atmospheric.directionalLightFactor);
+
+        const direction = atmospheric.sunDirection;
+        if (!direction || !light.mesh?.quaternion) return;
+        if (!this._atmosphericLightDownAxis) {
+            this._atmosphericLightDownAxis = new THREE.Vector3(0, -1, 0);
+            this._atmosphericLightRayDirection = new THREE.Vector3();
+            this._atmosphericLightParentQuaternion = new THREE.Quaternion();
+        }
+
+        const rayDirection = this._atmosphericLightRayDirection
+            .set(-direction.x, -direction.y, -direction.z)
+            .normalize();
+        const parent = light.mesh.parent;
+        if (parent?.getWorldQuaternion) {
+            parent.updateWorldMatrix?.(true, false);
+            parent.getWorldQuaternion(this._atmosphericLightParentQuaternion);
+            this._atmosphericLightParentQuaternion.invert();
+            rayDirection.applyQuaternion(this._atmosphericLightParentQuaternion).normalize();
+        }
+        light.mesh.quaternion.setFromUnitVectors(this._atmosphericLightDownAxis, rayDirection);
+        light.mesh.updateMatrixWorld?.(true);
+        light.editorHelper?.update?.();
+    }
+
     updateLighting() {
         this.migrateLegacyDirectionalLightsInScene();
 
         const isLitValue = (this.isLit !== false);
         if (this.ambientLight) {
-            this.ambientLight.color.set(this.ambientColor !== undefined ? this.ambientColor : 0xffffff);
-            this.ambientLight.intensity = isLitValue ? (this.ambientIntensity !== undefined ? this.ambientIntensity : 0.5) : 0;
+            const effectiveAmbient = this._getEffectiveAmbientLighting();
+            if (Array.isArray(effectiveAmbient.color)) {
+                this.ambientLight.color.setRGB(
+                    effectiveAmbient.color[0],
+                    effectiveAmbient.color[1],
+                    effectiveAmbient.color[2]
+                );
+            } else {
+                this.ambientLight.color.set(effectiveAmbient.color);
+            }
+            this.ambientLight.intensity = isLitValue ? effectiveAmbient.intensity : 0;
             this.ambientLight.visible = isLitValue;
         }
         this.applySceneMistSettings();
+        this._applyAtmosphericDirectionalLightControl();
         this.applySceneDirectionalLightSettings();
 
         // Update the global uniform so all already-patched materials react immediately
@@ -11163,6 +11337,7 @@ export class Engine {
             ambientIntensity: this.ambientIntensity,
             ambientColor: this.ambientColor,
             isLit: this.isLit,
+            sceneLighting: this.sceneLighting ? { ...this.sceneLighting } : createDefaultSceneLightingSettings(),
             sceneBackground: this.sceneBackground ? {
                 mode: this.sceneBackground.mode,
                 solidColor: this.sceneBackground.solidColor,
@@ -11224,6 +11399,7 @@ export class Engine {
             panoramicTexturePath: ''
         });
         this.setSceneCloudSettings(createDefaultSceneCloudSettings());
+        this.setSceneLightingSettings(createDefaultSceneLightingSettings());
         this.setScenePostProcessStack([]);
         this.currentSceneInitialCamera = String(json && json.initialCamera || '').trim();
 
@@ -11236,6 +11412,7 @@ export class Engine {
         if (json.isLit !== undefined) this.isLit = json.isLit;
         if (json.sceneBackground) this.setSceneBackgroundSettings(json.sceneBackground);
         if (json.sceneClouds) this.setSceneCloudSettings(json.sceneClouds);
+        if (json.sceneLighting) this.setSceneLightingSettings(json.sceneLighting);
         if (json.sceneMist) this.setSceneMistSettings(json.sceneMist);
         if (json.scenePostProcessStack) this.setScenePostProcessStack(json.scenePostProcessStack);
 
@@ -11369,6 +11546,7 @@ export class Engine {
             console.warn(`[EDGE] Pruned ${prunedStaleNodes} detached scene node(s) after fromJSON.`);
         }
         this.enforceSceneGraphConsistency();
+        this.updateLighting();
     }
 
     _createMeshLoadToken(gameObject) {

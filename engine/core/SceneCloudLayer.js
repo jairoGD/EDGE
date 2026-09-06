@@ -1,5 +1,14 @@
 export const DEFAULT_SCENE_CLOUD_SETTINGS = Object.freeze({
     enabled: false,
+    colorProfile: 'custom',
+    atmosphericSunriseColor: 0xffd2ad,
+    atmosphericSunsetColor: 0xff9a78,
+    atmosphericDayColor: 0xffffff,
+    atmosphericNightColor: 0x263653,
+    atmosphericSunriseShadowColor: 0x9c7168,
+    atmosphericSunsetShadowColor: 0x874f53,
+    atmosphericDayShadowColor: 0x9aa9bf,
+    atmosphericNightShadowColor: 0x10182a,
     coverage: 0.5,
     opacity: 0.8,
     color: 0xffffff,
@@ -42,11 +51,23 @@ export function createDefaultSceneCloudSettings() {
 
 export function normalizeSceneCloudSettings(source = {}) {
     const defaults = DEFAULT_SCENE_CLOUD_SETTINGS;
+    const colorProfile = String(source.colorProfile || defaults.colorProfile).trim().toLowerCase() === 'atmospheric'
+        ? 'atmospheric'
+        : 'custom';
     const noiseMode = String(source.noiseMode || defaults.noiseMode).trim().toLowerCase() === '3d'
         ? '3d'
         : '2d';
     return {
         enabled: source.enabled === true,
+        colorProfile,
+        atmosphericSunriseColor: normalizeColor(source.atmosphericSunriseColor, defaults.atmosphericSunriseColor),
+        atmosphericSunsetColor: normalizeColor(source.atmosphericSunsetColor, defaults.atmosphericSunsetColor),
+        atmosphericDayColor: normalizeColor(source.atmosphericDayColor, defaults.atmosphericDayColor),
+        atmosphericNightColor: normalizeColor(source.atmosphericNightColor, defaults.atmosphericNightColor),
+        atmosphericSunriseShadowColor: normalizeColor(source.atmosphericSunriseShadowColor, defaults.atmosphericSunriseShadowColor),
+        atmosphericSunsetShadowColor: normalizeColor(source.atmosphericSunsetShadowColor, defaults.atmosphericSunsetShadowColor),
+        atmosphericDayShadowColor: normalizeColor(source.atmosphericDayShadowColor, defaults.atmosphericDayShadowColor),
+        atmosphericNightShadowColor: normalizeColor(source.atmosphericNightShadowColor, defaults.atmosphericNightShadowColor),
         coverage: clampNumber(source.coverage, defaults.coverage, 0, 1),
         opacity: clampNumber(source.opacity, defaults.opacity, 0, 1),
         color: normalizeColor(source.color, defaults.color),
@@ -277,7 +298,7 @@ export class SceneCloudLayer {
         return mesh;
     }
 
-    apply(scene, source = {}) {
+    apply(scene, source = {}, atmosphericAppearance = null) {
         this.settings = normalizeSceneCloudSettings(source);
         if (!this.settings.enabled) {
             this.dispose();
@@ -289,10 +310,29 @@ export class SceneCloudLayer {
         if (scene && mesh.parent !== scene && typeof scene.add === 'function') scene.add(mesh);
 
         const uniforms = mesh.material.uniforms;
+        const useAtmosphericAppearance = this.settings.colorProfile === 'atmospheric'
+            && atmosphericAppearance
+            && Array.isArray(atmosphericAppearance.color)
+            && Array.isArray(atmosphericAppearance.shadowColor);
         uniforms.uCoverage.value = this.settings.coverage;
-        uniforms.uOpacity.value = this.settings.opacity;
-        uniforms.uCloudColor.value.setHex(this.settings.color);
-        uniforms.uShadowColor.value.setHex(this.settings.shadowColor);
+        uniforms.uOpacity.value = useAtmosphericAppearance
+            ? Math.max(0, Math.min(1, Number(atmosphericAppearance.opacity) || 0))
+            : this.settings.opacity;
+        if (useAtmosphericAppearance) {
+            uniforms.uCloudColor.value.setRGB(
+                atmosphericAppearance.color[0],
+                atmosphericAppearance.color[1],
+                atmosphericAppearance.color[2]
+            );
+            uniforms.uShadowColor.value.setRGB(
+                atmosphericAppearance.shadowColor[0],
+                atmosphericAppearance.shadowColor[1],
+                atmosphericAppearance.shadowColor[2]
+            );
+        } else {
+            uniforms.uCloudColor.value.setHex(this.settings.color);
+            uniforms.uShadowColor.value.setHex(this.settings.shadowColor);
+        }
         uniforms.uHeight.value = this.settings.height;
         uniforms.uScale.value = this.settings.scale;
         uniforms.uSoftness.value = this.settings.softness;

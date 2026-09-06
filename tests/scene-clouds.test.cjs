@@ -14,6 +14,11 @@ test('scene cloud settings normalize unsafe values and preserve supported colors
         opacity: -2,
         color: '#abcdef',
         shadowColor: '0x102030',
+        colorProfile: 'Atmospheric',
+        atmosphericSunriseColor: '#fedcba',
+        atmosphericNightColor: '#102244',
+        atmosphericSunsetShadowColor: '#123456',
+        atmosphericDayShadowColor: '#654321',
         noiseMode: '3D',
         evolutionSpeed: 99,
         scale: 0,
@@ -26,6 +31,11 @@ test('scene cloud settings normalize unsafe values and preserve supported colors
     assert.equal(settings.opacity, 0);
     assert.equal(settings.color, 0xabcdef);
     assert.equal(settings.shadowColor, 0x102030);
+    assert.equal(settings.colorProfile, 'atmospheric');
+    assert.equal(settings.atmosphericSunriseColor, 0xfedcba);
+    assert.equal(settings.atmosphericNightColor, 0x102244);
+    assert.equal(settings.atmosphericSunsetShadowColor, 0x123456);
+    assert.equal(settings.atmosphericDayShadowColor, 0x654321);
     assert.equal(settings.noiseMode, '3d');
     assert.equal(settings.evolutionSpeed, 10);
     assert.equal(settings.scale, 1);
@@ -83,6 +93,20 @@ test('procedural scene clouds reuse one mesh, update uniforms, and dispose when 
     assert.deepEqual(secondMesh.position.toArray(), [11, 22, 33]);
     assert.equal(secondMesh.layers.mask, 0xffffffff | 0);
 
+    const atmosphericMesh = layer.apply(scene, {
+        enabled: true,
+        colorProfile: 'atmospheric',
+        opacity: 0.95
+    }, {
+        color: [0.12, 0.24, 0.36],
+        shadowColor: [0.03, 0.06, 0.09],
+        opacity: 0.28
+    });
+    assert.equal(atmosphericMesh, secondMesh);
+    assert.equal(atmosphericMesh.material.uniforms.uOpacity.value, 0.28);
+    assert.equal(atmosphericMesh.material.uniforms.uCloudColor.value.r, 0.12);
+    assert.equal(atmosphericMesh.material.uniforms.uShadowColor.value.b, 0.09);
+
     layer.apply(scene, { enabled: false });
     assert.equal(layer.mesh, null);
     assert.equal(scene.children.filter((child) => child.userData._sceneCloudLayer).length, 0);
@@ -101,11 +125,21 @@ test('scene clouds are exposed in the inspector, retained in play, and serialize
     assert.match(inspectorSource, /scene-clouds-wind-speed/);
     assert.match(inspectorSource, /scene-clouds-noise-mode/);
     assert.match(inspectorSource, /scene-clouds-evolution-speed/);
+    assert.match(inspectorSource, /scene-clouds-color-profile/);
+    assert.doesNotMatch(inspectorSource, /scene-clouds-atmospheric-profile-note/);
+    assert.match(inspectorSource, /scene-clouds-atmospheric-sunrise-color/);
+    assert.match(inspectorSource, /scene-clouds-atmospheric-sunset-color/);
+    assert.match(inspectorSource, /scene-clouds-atmospheric-day-color/);
+    assert.match(inspectorSource, /scene-clouds-atmospheric-night-color/);
+    assert.match(inspectorSource, /scene-clouds-atmospheric-sunrise-shadow-color/);
+    assert.match(inspectorSource, /scene-clouds-atmospheric-sunset-shadow-color/);
+    assert.match(inspectorSource, /scene-clouds-atmospheric-day-shadow-color/);
+    assert.match(inspectorSource, /scene-clouds-atmospheric-night-shadow-color/);
     assert.match(engineSource, /sceneClouds: this\.sceneClouds \? \{ \.\.\.this\.sceneClouds \}/);
     assert.match(engineSource, /if \(json\.sceneClouds\) this\.setSceneCloudSettings\(json\.sceneClouds\)/);
     assert.match(engineSource, /node\.userData\._sceneSystemVisual === true/);
     assert.doesNotMatch(cloudSource, /mesh\.userData\.isHelper\s*=/);
-    assert.match(cloudSource, /float innerDetail = cloudNoise/);
+    assert.match(cloudSource, /float innerDetail = uNoiseMode/);
     assert.match(cloudSource, /vec3 color = mix\(uShadowColor, uCloudColor, lightMix\)/);
     assert.match(cloudSource, /float cloudNoise3D\(vec3 p\)/);
     assert.match(cloudSource, /cloudFbm3D\(vec3\(noisePosition, evolution\)\)/);

@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
 
 class FakeVector3 {
     constructor(x = 0, y = 0, z = 0) {
@@ -187,7 +191,7 @@ test('camera collision uses streamed Rapier colliders without visual instance ra
             getAllGameObjects() { return [obstacle]; },
             physicsWorld: {
                 intersectionsWithRay(_ray, _distance, _solid, callback) {
-                    callback({ collider, toi: 2 });
+                    callback({ collider, timeOfImpact: 2 });
                 }
             }
         };
@@ -202,6 +206,47 @@ test('camera collision uses streamed Rapier colliders without visual instance ra
         assert.ok(Math.abs(target.z + 1.75) < 1e-8);
         assert.deepEqual(FakeRaycaster.lastObjects, []);
     } finally {
+        globalThis.RAPIER = previousRapier;
+    }
+});
+
+test('camera collision reads timeOfImpact from the bundled Rapier runtime', async () => {
+    const previousRapier = globalThis.RAPIER;
+    const rapier = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/libs/rapier.js')).href);
+    await rapier.init();
+    globalThis.RAPIER = rapier;
+
+    const world = new rapier.World({ x: 0, y: 0, z: 0 });
+    try {
+        const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+        const { CameraCollisionService } = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/core/services/CameraCollisionService.js')).href);
+        const body = world.createRigidBody(rapier.RigidBodyDesc.fixed().setTranslation(0, 0, -2));
+        body.userData = { uuid: 'rapier-wall' };
+        world.createCollider(rapier.ColliderDesc.cuboid(1, 1, 0.2), body);
+        world.step();
+
+        const wall = {
+            uuid: 'rapier-wall',
+            tags: ['wall'],
+            body,
+            mesh: { children: [], userData: {} }
+        };
+        const engine = {
+            physicsWorld: world,
+            getAllGameObjects() { return [wall]; }
+        };
+        const target = new THREE.Vector3(0, 0, -5);
+        const collided = new CameraCollisionService(engine, THREE).resolve({
+            originPosition: new THREE.Vector3(),
+            targetPosition: target,
+            collisionTag: 'wall',
+            collisionDistance: 0.3
+        });
+
+        assert.equal(collided, true);
+        assert.ok(Math.abs(target.z + 1.5) < 1e-5, `expected Rapier clearance at z=-1.5, got z=${target.z}`);
+    } finally {
+        world.free();
         globalThis.RAPIER = previousRapier;
     }
 });

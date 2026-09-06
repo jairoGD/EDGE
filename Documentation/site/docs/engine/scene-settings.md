@@ -22,12 +22,23 @@ You usually set this once, then fine-tune while testing gameplay cameras.
 - Sets scene gravity used by physics.
 - Default gameplay gravity is usually negative Y (for example `-9.8`).
 
-### Ambient Color and Ambient Intensity
+### Ambient Method
 
-- `Ambient Color`: base fill color for the whole scene.
-- `Ambient Intensity`: strength of that fill light.
+- `Default`: uses the existing `Ambient Color` and `Ambient Intensity` controls.
+- `Atmospheric`: derives ambient color and brightness from the time of day with the analytic Preetham daylight model used by the official Three.js sky shader.
 
-Use low-to-medium ambient first, then shape contrast with scene lights.
+Atmospheric controls:
+
+- `Time of Day` and `Azimuth`: position the sun along a lightweight day/night path; the moon stays opposite it.
+- `Horizon Height`: raises or lowers the visual world horizon and the point where sun and moon are clipped.
+- `Intensity`, `Haze`, and `Rayleigh`: control the analytical atmosphere. `Subtle Tint` is a limited 20% global color correction, so it no longer overpowers the explicit sunrise, sunset, day, and night palettes.
+- `Sunrise`, `Sunset`, `Day Sky`, and `Night Sky`: provide artistic palette control on top of the analytical atmosphere.
+- `Directional Light`: optionally assigns a scene Directional Light to follow the sun. Its authored `Intensity` remains the base value and the atmosphere applies a daylight multiplier from `0` to `1`.
+- `Sun` and `Moon`: independently show or hide each procedural sky disc and customize its color and angular size. `Moon Glow` adds a soft visual halo without creating a real light.
+- Sun and moon use a size-aware fade plus a softly feathered world-horizon clip. The same alpha transition applies to procedural discs and custom textures, and antipodal rejection prevents an astro from being mirrored onto the opposite side of the sky.
+- Optional sun and moon textures replace the procedural disc artwork. Texture files must be inside the project `textures` folder.
+
+Atmospheric lighting still uses one `AmbientLight` and does not create lights automatically, ray march, or precompute lookup textures. The CPU evaluates the analytical ambient only when a setting changes; the sun and moon share one inexpensive sky-layer draw call. If a Directional Light is assigned, its normal shadow settings continue to apply.
 
 ### Enable Lighting
 
@@ -62,6 +73,7 @@ Background mode options:
 - `Solid`
 - `Gradient`
 - `Panorama`
+- `Atmospheric`
 
 ### Solid
 
@@ -81,12 +93,22 @@ Background mode options:
 
 Use panorama when you need fast sky mood and reflection context.
 
+### Atmospheric
+
+- Renders the analytical Preetham sky color behind the scene.
+- Uses `Time of Day`, `Azimuth`, `Haze`, `Rayleigh`, the four sky palette colors, `Tint`, sun, and moon settings from `Ambient Method: Atmospheric` in General.
+- Selecting this background mode also selects the Atmospheric ambient method.
+- Clouds remain an independent layer and render in front of the atmospheric sky.
+
+This mode adds one analytical full-screen sky pass. Solid, Gradient, and Panorama remain the cheaper choices when atmospheric color changes are unnecessary.
+
 ## Procedural Clouds
 
 `Clouds` adds an animated procedural-noise layer independently of the selected background mode. It is a visual sky effect and does not light the scene, cast shadows, or use volumetric ray marching.
 
 Controls:
 
+- `Appearance Profile`: `Custom` uses the authored cloud colors and opacity. `Atmospheric` exposes compact `Rise / Set / Day / Night` rows for both the primary cloud colors and their shadows; the atmosphere blends between those palettes and controls opacity. Night clouds become less opaque and slightly more visible while the moon is above the horizon.
 - `Cloud Color` and `Detail / Shadow`: define the bright and shaded internal noise details without casting scene shadows.
 - `Height`: world-space height of the cloud plane.
 - `Cloud Scale`: size of the noise formations.

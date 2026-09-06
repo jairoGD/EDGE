@@ -3,9 +3,9 @@ import { ObjectAPI } from './ObjectAPI.js?v=28';
 import { AudioAPI } from './AudioAPI.js?v=5';
 import { CameraAPI } from './CameraAPI.js?v=9';
 import { SystemAPI } from './SystemAPI.js?v=6';
-import { CharacterAPI } from './CharacterAPI.js?v=16';
+import { CharacterAPI } from './CharacterAPI.js?v=17';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=16';
-import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=12';
+import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=13';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 
 const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);
