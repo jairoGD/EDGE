@@ -81,6 +81,24 @@ Background mode options:
 
 Use panorama when you need fast sky mood and reflection context.
 
+## Procedural Clouds
+
+`Clouds` adds an animated procedural-noise layer independently of the selected background mode. It is a visual sky effect and does not light the scene, cast shadows, or use volumetric ray marching.
+
+Controls:
+
+- `Cloud Color` and `Detail / Shadow`: define the bright and shaded internal noise details without casting scene shadows.
+- `Height`: world-space height of the cloud plane.
+- `Cloud Scale`: size of the noise formations.
+- `Coverage`, `Opacity`, `Softness`, and `Detail`: shape the cloud field.
+- `Noise Mode`: chooses faster 2D noise or evolving 3D noise. Both render as a flat distant cloud layer; 3D describes the procedural field sampled internally, not volumetric rendering.
+- `Evolution Speed`: controls how quickly 3D noise changes shape over time. It is available only in 3D mode.
+- `Wind Direction` and `Wind Speed`: animate the procedural pattern.
+- `Horizon Fade`: hides stretching close to the horizon.
+- `Seed`: produces a different deterministic pattern.
+
+Simple clouds are intended as a distant visual layer. They do not have volume or physical collision.
+
 ## Post-Process Filter Stack
 
 Filters are applied top to bottom in stack order.

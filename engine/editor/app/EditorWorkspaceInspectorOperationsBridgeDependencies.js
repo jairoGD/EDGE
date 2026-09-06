@@ -18,7 +18,7 @@ import { createMarqueeSelectionController } from '../assets/MarqueeSelectionCont
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
 import { createOutlinerController } from '../outliner/OutlinerController.js?v=29';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=11';
-import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=14';
+import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=15';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=5';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=3';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=2';

@@ -236,7 +236,7 @@ export function createPrefabViewportDropController(options = {}) {
             const hit = intersections[index];
             const meshNode = hit && hit.object && hit.object.isMesh ? hit.object : null;
             if (!meshNode || !meshNode.material) continue;
-            if (meshNode.userData && meshNode.userData.isHelper) continue;
+            if (meshNode.userData && (meshNode.userData.isHelper || meshNode.userData._sceneSystemVisual === true)) continue;
 
             const gameObject = resolveGameObjectFromNode(meshNode);
             if (!gameObject || !gameObject.mesh) continue;

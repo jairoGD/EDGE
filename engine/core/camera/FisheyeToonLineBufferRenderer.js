@@ -504,7 +504,7 @@ export class FisheyeToonLineBufferRenderer {
 
         scene.traverse((node) => {
             if (!node || node.visible !== true) return;
-            if (node.userData && node.userData.isHelper) {
+            if (node.userData && (node.userData.isHelper || node.userData._sceneSystemVisual === true)) {
                 hiddenNodes.push(node);
                 node.visible = false;
                 return;

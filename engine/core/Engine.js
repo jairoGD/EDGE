@@ -12,6 +12,11 @@ import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
+import {
+    createDefaultSceneCloudSettings,
+    normalizeSceneCloudSettings,
+    SceneCloudLayer
+} from './SceneCloudLayer.js?v=3';
 import { InputSystem } from './InputSystem.js?v=113'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=152';
 import { Camera } from './Camera.js?v=124';
@@ -510,6 +515,11 @@ export class Engine {
         this._sceneBackgroundVideo = null;
         this._sceneBackgroundLoadToken = 0;
         this.applySceneBackgroundSettings();
+        this.sceneClouds = createDefaultSceneCloudSettings();
+        this._sceneCloudLayer = new SceneCloudLayer(THREE, {
+            getElapsedTime: () => this.time && this.time.elapsedTime
+        });
+        this.applySceneCloudSettings();
         this.gizmoScene = new THREE.Scene(); // Dedicated scene for gizmos (always on top)
 
         // Lighting System
@@ -5442,6 +5452,25 @@ export class Engine {
         }
     }
 
+    applySceneCloudSettings() {
+        this.sceneClouds = normalizeSceneCloudSettings(this.sceneClouds || {});
+        if (!this._sceneCloudLayer) {
+            this._sceneCloudLayer = new SceneCloudLayer(THREE, {
+                getElapsedTime: () => this.time && this.time.elapsedTime
+            });
+        }
+        this._sceneCloudLayer.apply(this.scene, this.sceneClouds);
+    }
+
+    setSceneCloudSettings(settings = {}) {
+        this.sceneClouds = normalizeSceneCloudSettings({
+            ...(this.sceneClouds || createDefaultSceneCloudSettings()),
+            ...(settings && typeof settings === 'object' ? settings : {})
+        });
+        this.applySceneCloudSettings();
+        return { ...this.sceneClouds };
+    }
+
     _markSceneFogMaterialsDirty() {
         if (!this.scene) return;
         const seen = new Set();
@@ -6174,7 +6203,10 @@ export class Engine {
 
         this.scene.traverse((node) => {
             if (!node || node.visible !== true) return;
-            const isHelperNode = !!(node.userData && node.userData.isHelper);
+            const isHelperNode = !!(node.userData && (
+                node.userData.isHelper
+                || node.userData._sceneSystemVisual === true
+            ));
             if (excludeHelpers && isHelperNode) {
                 hiddenNodes.push(node);
                 node.visible = false;
@@ -9804,6 +9836,7 @@ export class Engine {
             if (node.type === 'GridHelper') return true;
             if (node.isCamera && node.type === 'CubeCamera') return true;
             if (node.userData && node.userData.isHelper) return true;
+            if (node.userData && node.userData._sceneSystemVisual === true) return true;
             return false;
         };
         const isDescendantOf = (node, ancestor) => {
@@ -9911,6 +9944,7 @@ export class Engine {
             if (node.type === 'GridHelper') allowedRoots.add(node);
             if (node.isCamera && node.type === 'CubeCamera') allowedRoots.add(node);
             if (node.userData && node.userData.isHelper) allowedRoots.add(node);
+            if (node.userData && node.userData._sceneSystemVisual === true) allowedRoots.add(node);
         });
 
         gameObjects.forEach((go) => {
@@ -11138,6 +11172,7 @@ export class Engine {
                 gradientSharpness: this.sceneBackground.gradientSharpness,
                 panoramicTexturePath: this.sceneBackground.panoramicTexturePath || ''
             } : null,
+            sceneClouds: this.sceneClouds ? { ...this.sceneClouds } : createDefaultSceneCloudSettings(),
             sceneMist: this.sceneMist ? {
                 enabled: this.sceneMist.enabled,
                 falloff: this.sceneMist.falloff,
@@ -11188,6 +11223,7 @@ export class Engine {
             gradientSharpness: 0.35,
             panoramicTexturePath: ''
         });
+        this.setSceneCloudSettings(createDefaultSceneCloudSettings());
         this.setScenePostProcessStack([]);
         this.currentSceneInitialCamera = String(json && json.initialCamera || '').trim();
 
@@ -11199,6 +11235,7 @@ export class Engine {
         if (json.ambientColor !== undefined) this.ambientColor = json.ambientColor;
         if (json.isLit !== undefined) this.isLit = json.isLit;
         if (json.sceneBackground) this.setSceneBackgroundSettings(json.sceneBackground);
+        if (json.sceneClouds) this.setSceneCloudSettings(json.sceneClouds);
         if (json.sceneMist) this.setSceneMistSettings(json.sceneMist);
         if (json.scenePostProcessStack) this.setScenePostProcessStack(json.scenePostProcessStack);
 
@@ -15951,7 +15988,7 @@ export class Engine {
     _isShrinkwrapRaycastCandidate(node, skipNode) {
         if (!node || !node.isMesh) return false;
         if (skipNode && (node === skipNode || (typeof skipNode.getObjectById === 'function' && skipNode.getObjectById(node.id)))) return false;
-        if (node.userData && node.userData.isHelper) return false;
+        if (node.userData && (node.userData.isHelper || node.userData._sceneSystemVisual === true)) return false;
         if (node.visible === false) return false;
         if (!node.geometry || typeof node.raycast !== 'function') return false;
         if (node.material) {

@@ -1,0 +1,113 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { test } = require('./harness.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+test('scene cloud settings normalize unsafe values and preserve supported colors', async () => {
+    const cloudModule = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/core/SceneCloudLayer.js')).href);
+    const settings = cloudModule.normalizeSceneCloudSettings({
+        enabled: true,
+        coverage: 9,
+        opacity: -2,
+        color: '#abcdef',
+        shadowColor: '0x102030',
+        noiseMode: '3D',
+        evolutionSpeed: 99,
+        scale: 0,
+        horizonFade: 3,
+        detail: Number.NaN
+    });
+
+    assert.equal(settings.enabled, true);
+    assert.equal(settings.coverage, 1);
+    assert.equal(settings.opacity, 0);
+    assert.equal(settings.color, 0xabcdef);
+    assert.equal(settings.shadowColor, 0x102030);
+    assert.equal(settings.noiseMode, '3d');
+    assert.equal(settings.evolutionSpeed, 10);
+    assert.equal(settings.scale, 1);
+    assert.equal(settings.horizonFade, 0.5);
+    assert.equal(settings.detail, cloudModule.DEFAULT_SCENE_CLOUD_SETTINGS.detail);
+});
+
+test('procedural scene clouds reuse one mesh, update uniforms, and dispose when disabled', async () => {
+    const [THREE, cloudModule] = await Promise.all([
+        import(pathToFileURL(path.join(REPO_ROOT, 'engine/Core.js')).href),
+        import(pathToFileURL(path.join(REPO_ROOT, 'engine/core/SceneCloudLayer.js')).href)
+    ]);
+    const scene = new THREE.Scene();
+    const layer = new cloudModule.SceneCloudLayer(THREE, { getElapsedTime: () => 12.5 });
+
+    const firstMesh = layer.apply(scene, {
+        enabled: true,
+        coverage: 0.25,
+        windDirection: 90,
+        windSpeed: 7,
+        height: 300
+    });
+    const secondMesh = layer.apply(scene, {
+        enabled: true,
+        coverage: 0.75,
+        windDirection: 180,
+        windSpeed: 2,
+        height: 450,
+        color: '#f0f4ff',
+        shadowColor: '#243040',
+        noiseMode: '3d',
+        evolutionSpeed: 0.15
+    });
+
+    assert.equal(firstMesh, secondMesh);
+    assert.equal(scene.children.filter((child) => child.userData._sceneCloudLayer).length, 1);
+    assert.equal(secondMesh.userData.isHelper, undefined);
+    assert.equal(secondMesh.userData._sceneSystemVisual, true);
+    assert.equal(secondMesh.material.uniforms.uCoverage.value, 0.75);
+    assert.equal(secondMesh.material.uniforms.uHeight.value, 450);
+    assert.equal(secondMesh.material.uniforms.uCloudColor.value.getHex(), 0xf0f4ff);
+    assert.equal(secondMesh.material.uniforms.uShadowColor.value.getHex(), 0x243040);
+    assert.equal(secondMesh.material.uniforms.uNoiseMode.value, 1);
+    assert.equal(secondMesh.material.uniforms.uEvolutionSpeed.value, 0.15);
+    assert.ok(Math.abs(secondMesh.material.uniforms.uWindDirection.value.x + 1) < 1e-6);
+    const cameraParent = new THREE.Group();
+    cameraParent.position.set(10, 20, 30);
+    const runtimeCamera = new THREE.PerspectiveCamera();
+    runtimeCamera.position.set(1, 2, 3);
+    cameraParent.add(runtimeCamera);
+    scene.add(cameraParent);
+    scene.updateMatrixWorld(true);
+    secondMesh.onBeforeRender(null, scene, runtimeCamera);
+    assert.equal(secondMesh.material.uniforms.uTime.value, 12.5);
+    assert.deepEqual(secondMesh.position.toArray(), [11, 22, 33]);
+    assert.equal(secondMesh.layers.mask, 0xffffffff | 0);
+
+    layer.apply(scene, { enabled: false });
+    assert.equal(layer.mesh, null);
+    assert.equal(scene.children.filter((child) => child.userData._sceneCloudLayer).length, 0);
+});
+
+test('scene clouds are exposed in the inspector, retained in play, and serialized by the engine', async () => {
+    const [inspectorSource, engineSource, cloudSource] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/inspector/SceneInspectorController.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/SceneCloudLayer.js'), 'utf8')
+    ]);
+
+    assert.match(inspectorSource, /createInspectorSection\('Clouds', cloudsContent, 'sceneClouds'\)/);
+    assert.match(inspectorSource, /engine\.setSceneCloudSettings\(patch\)/);
+    assert.match(inspectorSource, /scene-clouds-coverage/);
+    assert.match(inspectorSource, /scene-clouds-wind-speed/);
+    assert.match(inspectorSource, /scene-clouds-noise-mode/);
+    assert.match(inspectorSource, /scene-clouds-evolution-speed/);
+    assert.match(engineSource, /sceneClouds: this\.sceneClouds \? \{ \.\.\.this\.sceneClouds \}/);
+    assert.match(engineSource, /if \(json\.sceneClouds\) this\.setSceneCloudSettings\(json\.sceneClouds\)/);
+    assert.match(engineSource, /node\.userData\._sceneSystemVisual === true/);
+    assert.doesNotMatch(cloudSource, /mesh\.userData\.isHelper\s*=/);
+    assert.match(cloudSource, /float innerDetail = cloudNoise/);
+    assert.match(cloudSource, /vec3 color = mix\(uShadowColor, uCloudColor, lightMix\)/);
+    assert.match(cloudSource, /float cloudNoise3D\(vec3 p\)/);
+    assert.match(cloudSource, /cloudFbm3D\(vec3\(noisePosition, evolution\)\)/);
+    assert.match(cloudSource, /camera\.getWorldPosition\(this\._cameraWorldPosition\)/);
+});

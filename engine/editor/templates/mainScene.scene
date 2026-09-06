@@ -16,6 +16,23 @@
     "gradientSharpness": 0,
     "panoramicTexturePath": ""
   },
+  "sceneClouds": {
+    "enabled": false,
+    "coverage": 0.5,
+    "opacity": 0.8,
+    "color": 16777215,
+    "shadowColor": 10003640,
+    "height": 150,
+    "scale": 220,
+    "softness": 0.2,
+    "detail": 0.55,
+    "noiseMode": "2d",
+    "evolutionSpeed": 0.08,
+    "windDirection": 20,
+    "windSpeed": 4,
+    "horizonFade": 0.08,
+    "seed": 1
+  },
   "sceneMist": {
     "enabled": false,
     "falloff": "quadratic",

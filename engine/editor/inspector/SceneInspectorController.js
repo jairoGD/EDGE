@@ -99,6 +99,23 @@ export function createSceneInspectorController(options = {}) {
         const backgroundMode = ['solid', 'gradient', 'panorama'].includes(String(background.mode || '').toLowerCase())
             ? String(background.mode || '').toLowerCase()
             : 'solid';
+        const clouds = engine && engine.sceneClouds ? engine.sceneClouds : {
+            enabled: false,
+            coverage: 0.5,
+            opacity: 0.8,
+            color: 0xffffff,
+            shadowColor: 0x98a4b8,
+            height: 150,
+            scale: 220,
+            softness: 0.2,
+            detail: 0.55,
+            noiseMode: '2d',
+            evolutionSpeed: 0.08,
+            windDirection: 20,
+            windSpeed: 4,
+            horizonFade: 0.08,
+            seed: 1
+        };
         const toColorHex = (value, fallback) => {
             try {
                 const color = new THREERef.Color(value !== undefined ? value : fallback);
@@ -365,8 +382,92 @@ export function createSceneInspectorController(options = {}) {
                 </div>
             </div>
         `;
+        const cloudsContent = `
+            <div style="padding: 0;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                    <div>
+                        <div style="font-weight: bold; color: #dcb67a; font-size: 12px;">Clouds</div>
+                    </div>
+                    <input type="checkbox" id="scene-clouds-enabled" ${clouds.enabled ? 'checked' : ''}>
+                </div>
+                <div id="scene-clouds-options" style="display: ${clouds.enabled ? 'block' : 'none'};">
+                    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px;">
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Cloud Color:</label>
+                            <input type="color" id="scene-clouds-color" value="${toColorHex(clouds.color, 0xffffff)}" style="width: 100%; height: 24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
+                        </div>
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Detail / Shadow:</label>
+                            <input type="color" id="scene-clouds-shadow-color" value="${toColorHex(clouds.shadowColor, 0x98a4b8)}" style="width: 100%; height: 24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px;">
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Height:</label>
+                            <input type="number" id="scene-clouds-height" value="${Number(clouds.height ?? 150).toFixed(1)}" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Cloud Scale:</label>
+                            <input type="number" id="scene-clouds-scale" value="${Number(clouds.scale ?? 220).toFixed(1)}" min="1" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                        <label style="color: var(--editor-text-soft); font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 4px;"><span>Coverage</span><span id="scene-clouds-coverage-value">${Math.round(Number(clouds.coverage ?? 0.5) * 100)}%</span></label>
+                        <input type="range" id="scene-clouds-coverage" min="0" max="1" step="0.01" value="${Number(clouds.coverage ?? 0.5)}" style="width: 100%;">
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                        <label style="color: var(--editor-text-soft); font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 4px;"><span>Opacity</span><span id="scene-clouds-opacity-value">${Math.round(Number(clouds.opacity ?? 0.8) * 100)}%</span></label>
+                        <input type="range" id="scene-clouds-opacity" min="0" max="1" step="0.01" value="${Number(clouds.opacity ?? 0.8)}" style="width: 100%;">
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px;">
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Softness:</label>
+                            <input type="range" id="scene-clouds-softness" min="0" max="1" step="0.01" value="${Number(clouds.softness ?? 0.2)}" style="width: 100%;">
+                        </div>
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Detail:</label>
+                            <input type="range" id="scene-clouds-detail" min="0" max="1" step="0.01" value="${Number(clouds.detail ?? 0.55)}" style="width: 100%;">
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px;">
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Noise Mode:</label>
+                            <select id="scene-clouds-noise-mode" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                                <option value="2d" ${clouds.noiseMode !== '3d' ? 'selected' : ''}>2D</option>
+                                <option value="3d" ${clouds.noiseMode === '3d' ? 'selected' : ''}>3D</option>
+                            </select>
+                        </div>
+                        <div id="scene-clouds-evolution-options" style="display: ${clouds.noiseMode === '3d' ? 'block' : 'none'};">
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Evolution Speed:</label>
+                            <input type="number" id="scene-clouds-evolution-speed" value="${Number(clouds.evolutionSpeed ?? 0.08).toFixed(2)}" min="0" max="10" step="0.01" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px;">
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Wind Direction:</label>
+                            <input type="number" id="scene-clouds-wind-direction" value="${Number(clouds.windDirection ?? 20).toFixed(1)}" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Wind Speed:</label>
+                            <input type="number" id="scene-clouds-wind-speed" value="${Number(clouds.windSpeed ?? 4).toFixed(1)}" step="0.5" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Horizon Fade:</label>
+                            <input type="range" id="scene-clouds-horizon-fade" min="0" max="0.5" step="0.01" value="${Number(clouds.horizonFade ?? 0.08)}" style="width: 100%;">
+                        </div>
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Seed:</label>
+                            <input type="number" id="scene-clouds-seed" value="${Number(clouds.seed ?? 1).toFixed(0)}" min="0" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
         return createInspectorSection('General', generalContent, 'sceneGeneral')
             + createInspectorSection('3D View Background', backgroundContent, 'sceneViewBackground')
+            + createInspectorSection('Clouds', cloudsContent, 'sceneClouds')
             + createInspectorSection('Pos Process', postProcessContent, 'scenePostProcess');
     }
 
@@ -561,6 +662,67 @@ export function createSceneInspectorController(options = {}) {
                 applyPanoramaPath('', false);
             };
         }
+
+        const applySceneCloudSettings = (patch) => {
+            if (!engine || typeof engine.setSceneCloudSettings !== 'function') return;
+            engine.setSceneCloudSettings(patch);
+            if (patch.enabled !== undefined) {
+                const cloudOptions = document.getElementById('scene-clouds-options');
+                if (cloudOptions) cloudOptions.style.display = patch.enabled ? 'block' : 'none';
+            }
+            markSceneDirty();
+        };
+
+        const sceneCloudsEnabledInput = document.getElementById('scene-clouds-enabled');
+        if (sceneCloudsEnabledInput) {
+            sceneCloudsEnabledInput.onchange = (event) => applySceneCloudSettings({ enabled: event.target.checked });
+        }
+
+        const sceneCloudsColorInput = document.getElementById('scene-clouds-color');
+        if (sceneCloudsColorInput) {
+            sceneCloudsColorInput.oninput = (event) => applySceneCloudSettings({ color: event.target.value });
+        }
+
+        const sceneCloudsShadowColorInput = document.getElementById('scene-clouds-shadow-color');
+        if (sceneCloudsShadowColorInput) {
+            sceneCloudsShadowColorInput.oninput = (event) => applySceneCloudSettings({ shadowColor: event.target.value });
+        }
+
+        const sceneCloudsNoiseModeInput = document.getElementById('scene-clouds-noise-mode');
+        if (sceneCloudsNoiseModeInput) {
+            sceneCloudsNoiseModeInput.onchange = (event) => {
+                const noiseMode = event.target.value === '3d' ? '3d' : '2d';
+                const evolutionOptions = document.getElementById('scene-clouds-evolution-options');
+                if (evolutionOptions) evolutionOptions.style.display = noiseMode === '3d' ? 'block' : 'none';
+                applySceneCloudSettings({ noiseMode });
+            };
+        }
+
+        const bindCloudNumberInput = (id, key, labelId = '') => {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.oninput = (event) => {
+                const value = Number.parseFloat(event.target.value);
+                if (!Number.isFinite(value)) return;
+                if (labelId) {
+                    const label = document.getElementById(labelId);
+                    if (label) label.textContent = `${Math.round(value * 100)}%`;
+                }
+                applySceneCloudSettings({ [key]: value });
+            };
+        };
+
+        bindCloudNumberInput('scene-clouds-height', 'height');
+        bindCloudNumberInput('scene-clouds-scale', 'scale');
+        bindCloudNumberInput('scene-clouds-coverage', 'coverage', 'scene-clouds-coverage-value');
+        bindCloudNumberInput('scene-clouds-opacity', 'opacity', 'scene-clouds-opacity-value');
+        bindCloudNumberInput('scene-clouds-softness', 'softness');
+        bindCloudNumberInput('scene-clouds-detail', 'detail');
+        bindCloudNumberInput('scene-clouds-evolution-speed', 'evolutionSpeed');
+        bindCloudNumberInput('scene-clouds-wind-direction', 'windDirection');
+        bindCloudNumberInput('scene-clouds-wind-speed', 'windSpeed');
+        bindCloudNumberInput('scene-clouds-horizon-fade', 'horizonFade');
+        bindCloudNumberInput('scene-clouds-seed', 'seed');
 
         const gravInput = document.getElementById('scene-gravity');
         if (gravInput) {
@@ -864,7 +1026,7 @@ export function createSceneInspectorController(options = {}) {
                     const hit = hits[i];
                     const meshNode = hit && hit.object && hit.object.isMesh ? hit.object : null;
                     if (!meshNode || !meshNode.material) continue;
-                    if (meshNode.userData && meshNode.userData.isHelper) continue;
+                    if (meshNode.userData && (meshNode.userData.isHelper || meshNode.userData._sceneSystemVisual === true)) continue;
                     const materialSelector = resolveMaterialSelectorFromHit(hit);
                     if (!materialSelector) continue;
                     cleanup();
