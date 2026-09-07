@@ -38,7 +38,7 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=12';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=70';
+import { LogicAPI } from './api/LogicAPI.js?v=72';
 import { PrefabActor } from './PrefabActor.js?v=105';
 import { Empty } from './Empty.js?v=111';
 import { Speaker } from './Speaker.js?v=3';
@@ -99,6 +99,24 @@ const KCC_NORMAL_NUDGE_FACTOR = 0.0001;
 export { getRuntimeConsoleBridge };
 
 const DEFAULT_POST_PROCESS_CONFIG = createDefaultPostProcessConfig();
+const MANAGED_DATA_TEXTURE_ROLES = new Set([
+    'alphamap',
+    'aomap',
+    'bumpmap',
+    'clearcoatmap',
+    'clearcoatnormalmap',
+    'clearcoatroughnessmap',
+    'displacementmap',
+    'gradientmap',
+    'lightmap',
+    'metalnessmap',
+    'normalmap',
+    'roughnessmap',
+    'sheenroughnessmap',
+    'specularintensitymap',
+    'thicknessmap',
+    'transmissionmap'
+]);
 const MATERIAL_SERIALIZED_RUNTIME_USERDATA_KEYS = [
     'layerUniforms',
     '_compiledLayerShader',
@@ -730,6 +748,42 @@ export class Engine {
         return `${normalizedAbsolutePath}|v=${version}|flipY=${flipY}|repeat=${repeatWrapping}|mip=${mipmaps}|role=${role}|media=${mediaType}|autoplay=${autoplay}|loop=${loop}|scope=${mediaScope}`;
     }
 
+    _getManagedTextureColorSpaceForRole(options = {}) {
+        if (options.colorSpace !== undefined) return options.colorSpace;
+        if (options.isColorTexture === false) return THREE.NoColorSpace;
+        if (options.isColorTexture === true) return THREE.SRGBColorSpace;
+
+        const role = String(options.textureRole || options.role || options.mapProp || '')
+            .trim()
+            .toLowerCase();
+
+        // Imported images are color textures unless their material role explicitly
+        // identifies numeric data. This also covers GPU shader-graph samplers, which
+        // use `map` (or no role) for visible color.
+        return MANAGED_DATA_TEXTURE_ROLES.has(role) ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    }
+
+    _configureManagedTextureColorSpace(texture, options = {}) {
+        if (!texture) return texture;
+        const colorSpace = this._getManagedTextureColorSpaceForRole(options);
+        const supportsColorSpace = 'colorSpace' in texture;
+        if (supportsColorSpace && colorSpace !== undefined && texture.colorSpace !== colorSpace) {
+            texture.colorSpace = colorSpace;
+            texture.needsUpdate = true;
+        }
+
+        // Compatibility for older Three.js builds. Current builds use colorSpace.
+        if (!supportsColorSpace && 'encoding' in texture) {
+            const isColorTexture = colorSpace === THREE.SRGBColorSpace;
+            const encoding = isColorTexture ? THREE.sRGBEncoding : THREE.LinearEncoding;
+            if (encoding !== undefined && texture.encoding !== encoding) {
+                texture.encoding = encoding;
+                texture.needsUpdate = true;
+            }
+        }
+        return texture;
+    }
+
     _invalidateManagedTextureAssetCacheForAbsolutePath(absolutePath) {
         if (!this.managedTextureAssetCache || this.managedTextureAssetCache.size === 0) return 0;
         const normalizedAbsolutePath = String(absolutePath || '').replace(/\\/g, '/').trim();
@@ -841,8 +895,7 @@ export class Engine {
         tex.generateMipmaps = false;
         tex.minFilter = THREE.LinearFilter;
         tex.magFilter = THREE.LinearFilter;
-        if ('colorSpace' in tex && THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
-        if ('encoding' in tex && THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+        this._configureManagedTextureColorSpace(tex, options);
 
         if (options.repeatWrapping === true) {
             tex.wrapS = THREE.RepeatWrapping;
@@ -949,6 +1002,7 @@ export class Engine {
         };
         if (cacheKey && this.managedTextureAssetCache && this.managedTextureAssetCache.has(cacheKey)) {
             const cachedTexture = this.managedTextureAssetCache.get(cacheKey);
+            this._configureManagedTextureColorSpace(cachedTexture, options);
             if (typeof options.onLoad === 'function') {
                 this._notifyWhenManagedTextureReady(cachedTexture, notifyTextureLoaded);
             }
@@ -972,6 +1026,7 @@ export class Engine {
 
         tex.name = normalizedPath.split('/').pop();
         tex.flipY = options.flipY === true;
+        this._configureManagedTextureColorSpace(tex, options);
 
         if (options.repeatWrapping === true) {
             tex.wrapS = THREE.RepeatWrapping;

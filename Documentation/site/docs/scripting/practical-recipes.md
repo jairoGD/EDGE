@@ -25,7 +25,7 @@ function update() {
     axisY: 'mouseY',
     sensX: 1.0,
     sensY: 1.0,
-    yOffset: 1.6,
+    height: 1.6,
     baseDist: 4.5,
     minDist: 2.0,
     maxDist: 8.0,

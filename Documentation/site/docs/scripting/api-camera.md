@@ -151,7 +151,8 @@ Main options:
 - `sensY`: vertical sensitivity (default `1.0`)
 - `invX`: invert horizontal input
 - `invY`: invert vertical input
-- `yOffset`: player focus height offset (default `1.0`)
+- `height`: player-relative follow/focus height in world units (default `1.0`)
+- `yOffset`: alias used by the visual Game Camera node; `height` takes priority when both are provided
 - `baseDist`: desired camera distance (default `5.0`)
 - `minDist`: minimum clamp distance (default `2.0`)
 - `maxDist`: maximum clamp distance (default `10.0`)
@@ -172,7 +173,7 @@ function update() {
   logic.playerCamera('Main Camera', 'Player', {
     sensX: 1.1,
     sensY: 0.9,
-    yOffset: 1.6,
+    height: 1.6,
     baseDist: 4.5,
     minDist: 2.0,
     maxDist: 7.5,

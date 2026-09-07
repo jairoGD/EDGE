@@ -207,15 +207,18 @@ export class CharacterAPI {
             }
         }
 
+        const heightRaw = Number(opts.height);
         const yOffsetRaw = Number(opts.yOffset);
-        const yOffset = Number.isFinite(yOffsetRaw) ? yOffsetRaw : 1.0;
+        const height = Number.isFinite(heightRaw)
+            ? heightRaw
+            : (Number.isFinite(yOffsetRaw) ? yOffsetRaw : 1.0);
 
         const camOffset = opts.camOffset && typeof opts.camOffset === 'object' ? opts.camOffset : { x: 0, y: 0 };
         const camOffsetH = Number(camOffset.x) || 0;
         const camOffsetV = Number(camOffset.y) || 0;
 
         const rawPos = playerGo.mesh.position;
-        const pPos = new THREE.Vector3(rawPos.x, rawPos.y + yOffset, rawPos.z);
+        const pPos = new THREE.Vector3(rawPos.x, rawPos.y + height, rawPos.z);
         const startAngle = opts.startAngle && typeof opts.startAngle === 'object' ? opts.startAngle : null;
         const startAngleIsSequence = Array.isArray(startAngle);
         const startAngleValues = startAngle

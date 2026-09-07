@@ -84,6 +84,9 @@ type EdgeAxisName =
   | '+X Axis' | '-X Axis' | '+Y Axis' | '-Y Axis' | '+Z Axis' | '-Z Axis'
   | '+X' | '-X' | '+Y' | '-Y' | '+Z' | '-Z';
 
+/** World-space velocity component tested by `isMoving()`. */
+type EdgeMovementAxis = 'All' | 'All Axis' | 'X' | 'Y' | 'Z' | EdgeAxisName;
+
 /** Axes that a look-at operation can rotate. */
 type EdgeLookAtRotationAxis = 'All Axis' | 'X Axis' | 'Y Axis' | 'Z Axis';
 
@@ -506,8 +509,16 @@ interface LogicAPIInternal {
   /** Casts a ray and returns hit information. */
   raycast(targetOrOptions: EdgeTargetRef | EdgeRaycastOptions, options?: EdgeRaycastOptions): EdgeRaycastResult | null;
 
-  /** Detects whether a target moved more than the configured threshold. */
-  motionSensor(targetOrOptions: EdgeTargetRef | EdgeMotionSensorOptions, options?: EdgeMotionSensorOptions): boolean;
+  /**
+   * Checks physics velocity or transform movement.
+   * @param target Object reference, such as `logic.getObject('Player')`.
+   * @param threshold Minimum speed in world units/second. Default: `0.1`.
+   * @param axis World-space axis/direction. Default: `'All'`. Examples: `'X'`, `'+X'`, `'-Z'`.
+   * @example
+   * const player = logic.getObject('Player');
+   * if (logic.isMoving(player, 0.5, '+X')) console.log('Moving right');
+   */
+  isMoving(target: EdgeTargetRef, threshold?: number, axis?: EdgeMovementAxis): boolean;
 
   /** Returns the screen position of an object. */
   getScreenPosition(target: EdgeTargetRef): EdgeVector2 | null;
@@ -1099,7 +1110,8 @@ interface EdgeObjectAPI {
   setPosition(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   setRotation(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   moveTo(target: EdgeTargetRef, destination: Partial<EdgeVector3>, options?: EdgeMoveToOptions): any;
-  motionSensor(targetOrOptions: EdgeTargetRef | EdgeMotionSensorOptions, options?: EdgeMotionSensorOptions): boolean;
+  /** Example: `api.isMoving(player, 0.5, '+X')`. Threshold is measured in world units/second. */
+  isMoving(target: EdgeTargetRef, threshold?: number, axis?: EdgeMovementAxis): boolean;
   raycast(targetOrOptions: EdgeTargetRef | EdgeRaycastOptions, options?: EdgeRaycastOptions): EdgeRaycastResult | null;
   getScreenPosition(target: EdgeTargetRef): EdgeVector2 | null;
   isOnScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
@@ -1369,7 +1381,15 @@ interface EdgeGameObject {
   moveTo(destination: Partial<EdgeVector3>, options?: EdgeMoveToOptions): any;
   /** Returns one of this object's axes in world space. */
   getAxisVector(axisName?: EdgeAxisName): EdgeVector3;
-  motionSensor(options?: EdgeMotionSensorOptions): boolean;
+  /**
+   * Checks this object's physics velocity or transform movement.
+   * @param threshold Minimum speed in world units/second. Default: `0.1`.
+   * @param axis World-space axis/direction. Default: `'All'`. Examples: `'X'`, `'+X'`, `'-Z'`.
+   * @example
+   * if (self.isMoving()) console.log('Object is moving');
+   * const movingRight = self.isMoving(0.5, '+X');
+   */
+  isMoving(threshold?: number, axis?: EdgeMovementAxis): boolean;
   raycast(options?: EdgeRaycastOptions): EdgeRaycastResult | null;
   getScreenPosition(): EdgeVector2 | null;
   isOnScreen(options?: EdgeOnScreenOptions): boolean;
@@ -2058,13 +2078,6 @@ interface EdgeRaycastResult {
   [key: string]: any;
 }
 
-interface EdgeMotionSensorOptions {
-  target?: EdgeTargetRef;
-  threshold?: number;
-  reset?: boolean;
-  [key: string]: any;
-}
-
 interface EdgeOnScreenOptions {
   target?: EdgeTargetRef;
   margin?: number;
@@ -2094,6 +2107,7 @@ interface EdgeCharacterControllerOptions {
 interface EdgePlayerCameraOptions {
   target?: EdgeTargetRef;
   distance?: number;
+  /** Player-relative follow/focus height in world units. Default: `1.0`. */
   height?: number;
   sensitivity?: number;
   smooth?: number;
@@ -2104,6 +2118,7 @@ interface EdgePlayerCameraOptions {
   baseDist?: number;
   sensX?: number;
   sensY?: number;
+  /** Alias of `height`, kept for Game Camera nodes. `height` takes priority when both are present. */
   yOffset?: number;
   camOffset?: EdgeVec2;
   invX?: boolean;

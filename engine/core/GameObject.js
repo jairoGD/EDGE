@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=16';
+import { SceneObject } from './SceneObject.js?v=17';
 import {
     BonePhysicsRuntime,
     findBonePhysicsSettings,
@@ -1601,7 +1601,7 @@ if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeyw
         'collisionEnter', 'collisionStay', 'checkCollision', 'collisionExit',
         'triggerEnter', 'triggerStay', 'triggerExit',
         'applyMovement', 'rotate', 'setPosition', 'setRotation', 'setScale', 'moveTo',
-        'getAxisVector', 'motionSensor', 'raycast', 'isOnScreen', 'getDistance', 'getAngleBy',
+        'getAxisVector', 'isMoving', 'raycast', 'isOnScreen', 'getDistance', 'getAngleBy',
         'setVisibility', 'setActive', 'destroy', 'setDynamics', 'setValue',
         'getVariable', 'setVariable', 'hasVariable', 'setParent', 'clearParent',
         'lookAt', 'lookAt2D', 'setColor', 'setMaterialColor',

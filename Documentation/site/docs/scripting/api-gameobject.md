@@ -610,18 +610,31 @@ Return structure:
 }
 ```
 
-### `logic.motionSensor(targetOrOptions, options = {})`
+### `logic.isMoving(target, threshold = 0.1, axis = 'All')`
 
-Checks if body velocity matches threshold/direction filter.
+Returns `true` when the object's physics velocity or transform movement reaches
+the velocity threshold. Its parameters are regular positional arguments; no
+options dictionary is needed.
 
-Main options:
+```py
+player = logic.getObject("Player")
 
-- `target`
-- `axis`: `All axis`, `+X axis`, `-X axis`, `+Y axis`, `-Y axis`, `+Z axis`, `-Z axis`
-- Direction booleans: `dirAny`, `dirPosX`, `dirNegX`, `dirPosY`, `dirNegY`, `dirPosZ`, `dirNegZ`
-- `threshold` (default `0.1`)
+moving = logic.isMoving(player)
+moving_fast = logic.isMoving(player, 2.0)
+moving_right = logic.isMoving(player, 0.1, "+X")
+```
 
-Returns `true`/`false`.
+`axis` is measured in world space and accepts `All`, `X`, `Y`, `Z`, `+X`, `-X`,
+`+Y`, `-Y`, `+Z`, or `-Z`. `All` measures total speed. The first call for an
+object without a physics body records its position and returns `false`; following
+calls detect its displacement between frames.
+
+The same query is available directly on an object:
+
+```py
+if self.isMoving(0.1, "Z"):
+    print("Moving on the Z axis")
+```
 
 ### `logic.getScreenPosition(target)`
 

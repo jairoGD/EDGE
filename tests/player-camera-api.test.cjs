@@ -78,3 +78,39 @@ test('playerCamera preserves the camera up direction across lateral orbit angles
     });
     assert.doesNotMatch(characterApiSource, /lookAt\(lookTarget[\s\S]{0,240}?camGo\.mesh\.rotation\.z\s*=/);
 });
+
+test('playerCamera height changes the camera follow pivot height', async () => {
+    const characterApiPath = path.join(REPO_ROOT, 'engine/core/api/CharacterAPI.js');
+    const runtimeUrl = pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href;
+    const characterApiSource = await fs.readFile(characterApiPath, 'utf8');
+    const sourceWithoutImports = characterApiSource.replace(/^import[\s\S]*?;\s*/gm, '');
+    const moduleSource = `
+        import * as THREE from '${runtimeUrl}';
+        const getCameraCollisionService = () => ({ resolve() {} });
+        ${sourceWithoutImports}
+    `;
+    const { CharacterAPI } = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`);
+    const THREE = await import(runtimeUrl);
+    const player = { mesh: new THREE.Object3D() };
+    const camera = { mesh: new THREE.Object3D() };
+    const engine = {
+        input: { axis: () => 0 },
+        time: { deltaTime: 1 / 60 },
+        resolveCameraGameObject: (reference) => reference
+    };
+    const api = new CharacterAPI(engine);
+    const options = {
+        startAngle: [0, 0, 0],
+        baseDist: 5,
+        minDist: 2,
+        maxDist: 10,
+        height: 1
+    };
+
+    assert.equal(api.playerCamera(camera, player, options), true);
+    assert.ok(Math.abs(camera.mesh.position.y - 1) < 1e-8);
+
+    options.height = 3.5;
+    assert.equal(api.playerCamera(camera, player, options), true);
+    assert.ok(Math.abs(camera.mesh.position.y - 3.5) < 1e-8);
+});

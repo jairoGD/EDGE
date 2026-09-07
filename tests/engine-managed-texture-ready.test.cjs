@@ -14,6 +14,8 @@ const THREE = {
     RepeatWrapping: 1000,
     NearestFilter: 1001,
     SRGBColorSpace: 'srgb',
+    NoColorSpace: '',
+    LinearEncoding: 'linear-encoding',
     sRGBEncoding: 'srgb-encoding',
     MeshBasicMaterial: class {
         constructor() {
@@ -36,6 +38,7 @@ const THREE = {
                 isTexture: true,
                 image: createFakeManagedTextureImage(),
                 userData: {},
+                colorSpace: '',
                 url
             };
             if (typeof onLoad === 'function') texture._loaderOnLoad = onLoad;
@@ -223,6 +226,31 @@ test('Engine reuses managed texture cache for matching path and role', async () 
     assert.equal(second, first);
     assert.notEqual(roughness, first);
     assert.equal(engine.managedTextureAssetCache.size, 2);
+});
+
+test('Engine assigns sRGB to visible color textures and keeps data maps linear', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    engine.useMipmaps = true;
+    engine.managedTextureVersionByPath = new Map();
+    engine.managedTextureAssetCache = new Map();
+    engine.absolutizePath = (value) => `C:/project/${String(value).replace(/^\/+/, '')}`;
+
+    const colorTexture = engine.loadManagedTextureAsset('textures/albedo.png', {
+        textureRole: 'map'
+    });
+    const shaderGraphColorTexture = engine.loadManagedTextureAsset('textures/graph-color.png');
+    const roughnessTexture = engine.loadManagedTextureAsset('textures/roughness.png', {
+        textureRole: 'roughnessMap'
+    });
+    const normalTexture = engine.loadManagedTextureAsset('textures/normal.png', {
+        textureRole: 'normalMap'
+    });
+
+    assert.equal(colorTexture.colorSpace, 'srgb');
+    assert.equal(shaderGraphColorTexture.colorSpace, 'srgb');
+    assert.equal(roughnessTexture.colorSpace, '');
+    assert.equal(normalTexture.colorSpace, '');
 });
 
 test('Engine primes managed texture on GPU before notifying load callback', async () => {

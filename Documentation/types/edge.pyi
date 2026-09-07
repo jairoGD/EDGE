@@ -190,6 +190,11 @@ EdgeAxisName = Literal[
     "+X Axis", "-X Axis", "+Y Axis", "-Y Axis", "+Z Axis", "-Z Axis",
     "+X", "-X", "+Y", "-Y", "+Z", "-Z",
 ]
+EdgeMovementAxis = Literal[
+    "All", "All Axis", "X", "Y", "Z",
+    "+X Axis", "-X Axis", "+Y Axis", "-Y Axis", "+Z Axis", "-Z Axis",
+    "+X", "-X", "+Y", "-Y", "+Z", "-Z",
+]
 EdgeLookAtRotationAxis = Literal["All Axis", "X Axis", "Y Axis", "Z Axis"]
 EdgeLookAtMode = Literal["3D", "2D"]
 EdgeLookAt2DFrontAxis = Literal["+X Axis", "-X Axis", "+Z Axis", "-Z Axis", "+X", "-X", "+Z", "-Z"]
@@ -573,7 +578,26 @@ class EdgeGameObject(Protocol):
     def getAxisVector(self, axisName: EdgeAxisName = ...) -> EdgeVector3:
         """Return one of this object's axes in world space."""
         ...
-    def motionSensor(self, options: Optional[EdgeMotionSensorOptions] = ...) -> bool: ...
+    def isMoving(self, threshold: float = 0.1, axis: EdgeMovementAxis = "All") -> bool:
+        """Check whether this object is moving.
+
+        Args:
+            threshold: Minimum speed in world units per second. Defaults to ``0.1``.
+            axis: World-space direction to test. Defaults to ``"All"``. Use
+                ``"X"``, ``"Y"``, or ``"Z"`` for either direction, and
+                ``"+X"``, ``"-X"``, etc. for one direction only.
+
+        Examples::
+
+            if self.isMoving():
+                print("Object is moving")
+
+            moving_right = self.isMoving(0.5, "+X")
+
+        Works with Rapier velocity and transform movement. For an object without
+        physics, the first call records its position and returns ``False``.
+        """
+        ...
     def raycast(self, options: Optional[EdgeRaycastOptions] = ...) -> Optional[EdgeRaycastResult]: ...
     def getScreenPosition(self) -> Optional[EdgeVector2]: ...
     def isOnScreen(self, options: Optional[EdgeOnScreenOptions] = ...) -> bool: ...
@@ -1032,12 +1056,6 @@ class EdgeRaycastResult(TypedDict, total=False):
     distance: float
 
 
-class EdgeMotionSensorOptions(TypedDict, total=False):
-    target: EdgeTargetRef
-    threshold: float
-    reset: bool
-
-
 class EdgeOnScreenOptions(TypedDict, total=False):
     target: EdgeTargetRef
     margin: float
@@ -1064,6 +1082,7 @@ class EdgeCharacterControllerOptions(TypedDict, total=False):
 class EdgePlayerCameraOptions(TypedDict, total=False):
     target: EdgeTargetRef
     distance: float
+    # Player-relative follow/focus height in world units. Default: 1.0.
     height: float
     sensitivity: float
     smooth: float
@@ -1074,6 +1093,7 @@ class EdgePlayerCameraOptions(TypedDict, total=False):
     baseDist: float
     sensX: float
     sensY: float
+    # Alias of height used by Game Camera nodes. height takes priority.
     yOffset: float
     camOffset: EdgeVec2
     invX: bool
@@ -1325,7 +1345,16 @@ class EdgeObjectAPI(Protocol):
     def setPosition(self, target: EdgeTargetRef, value: Dict[str, float], options: Optional[EdgeSetTransformOptions] = ...) -> Any: ...
     def setRotation(self, target: EdgeTargetRef, value: Dict[str, float], options: Optional[EdgeSetTransformOptions] = ...) -> Any: ...
     def moveTo(self, target: EdgeTargetRef, destination: Dict[str, float], options: Optional[EdgeMoveToOptions] = ...) -> Any: ...
-    def motionSensor(self, targetOrOptions: Union[EdgeTargetRef, EdgeMotionSensorOptions], options: Optional[EdgeMotionSensorOptions] = ...) -> bool: ...
+    def isMoving(self, target: EdgeTargetRef, threshold: float = 0.1, axis: EdgeMovementAxis = "All") -> bool:
+        """Check movement using positional arguments: ``isMoving(target, threshold, axis)``.
+
+        ``threshold`` defaults to ``0.1`` world units/second. ``axis`` defaults
+        to ``"All"`` and also accepts ``"X"``, ``"Y"``, ``"Z"``, ``"+X"``,
+        ``"-X"``, ``"+Y"``, ``"-Y"``, ``"+Z"``, and ``"-Z"``.
+
+        Example: ``moving_right = api.isMoving(player, 0.5, "+X")``
+        """
+        ...
     def raycast(self, targetOrOptions: Union[EdgeTargetRef, EdgeRaycastOptions], options: Optional[EdgeRaycastOptions] = ...) -> Optional[EdgeRaycastResult]: ...
     def getScreenPosition(self, target: EdgeTargetRef) -> Optional[EdgeVector2]: ...
     def isOnScreen(self, targetOrOptions: Union[EdgeTargetRef, EdgeOnScreenOptions], options: Optional[EdgeOnScreenOptions] = ...) -> bool: ...
@@ -1420,7 +1449,28 @@ class _LogicAPIInternal(Protocol):
     def getScale(self, obj: Union[EdgeGameObject, str]) -> EdgeVector3: ...
     def getAxisVector(self, targetOrAxis: Union[EdgeTargetRef, str], axisName: EdgeAxisName = ...) -> EdgeVector3: ...
     def raycast(self, targetOrOptions: Union[EdgeTargetRef, EdgeRaycastOptions], options: Optional[EdgeRaycastOptions] = ...) -> Optional[EdgeRaycastResult]: ...
-    def motionSensor(self, targetOrOptions: Union[EdgeTargetRef, EdgeMotionSensorOptions], options: Optional[EdgeMotionSensorOptions] = ...) -> bool: ...
+    def isMoving(self, target: EdgeTargetRef, threshold: float = 0.1, axis: EdgeMovementAxis = "All") -> bool:
+        """Check whether a target object is moving.
+
+        Args:
+            target: Object reference, such as the result of ``logic.getObject()``.
+            threshold: Minimum speed in world units per second. Defaults to ``0.1``.
+            axis: World-space direction to test. Defaults to ``"All"``. Use
+                ``"X"``, ``"Y"``, or ``"Z"`` for either direction, and
+                ``"+X"``, ``"-X"``, etc. for one direction only.
+
+        Examples::
+
+            player = logic.getObject("Player")
+            if logic.isMoving(player):
+                print("Player is moving")
+
+            moving_right = logic.isMoving(player, 0.5, "+X")
+
+        Works with Rapier velocity and transform movement. For an object without
+        physics, the first call records its position and returns ``False``.
+        """
+        ...
     def getScreenPosition(self, target: EdgeTargetRef) -> Optional[EdgeVector2]: ...
     def isOnScreen(self, targetOrOptions: Union[EdgeTargetRef, EdgeOnScreenOptions], options: Optional[EdgeOnScreenOptions] = ...) -> bool: ...
     def getActiveCamera(self) -> Optional[EdgeCamera]: ...
@@ -1749,7 +1799,12 @@ class LogicAPI(Protocol):
     def loadGame(self, fileName: str = ..., slot: int = ..., location: EdgeSaveLocation = ..., directory: str = ...) -> EdgeLoadGameResult: ...
     def getDistance(self, a: Union[EdgeTargetRef, EdgeVector3], b: Union[EdgeTargetRef, EdgeVector3], is2D: bool = ...) -> float: ...
     def raycast(self, targetOrOptions: Union[EdgeTargetRef, EdgeRaycastOptions], options: Optional[EdgeRaycastOptions] = ...) -> Optional[EdgeRaycastResult]: ...
-    def motionSensor(self, targetOrOptions: Union[EdgeTargetRef, EdgeMotionSensorOptions], options: Optional[EdgeMotionSensorOptions] = ...) -> bool: ...
+    def isMoving(self, target: EdgeTargetRef, threshold: float = 0.1, axis: EdgeMovementAxis = "All") -> bool:
+        """Check movement with ``isMoving(target, threshold=0.1, axis="All")``.
+
+        Example: ``moving = logic.isMoving(player, 0.5, "+X")``
+        """
+        ...
     def isGround(self, target: EdgeTargetRef, distance: float = ...) -> bool: ...
     def playerCamera(self, camera: EdgeTargetRef, player: EdgeTargetRef, options: Optional[EdgePlayerCameraOptions] = ...) -> Any: ...
     def mouseLook(self, root: EdgeTargetRef, options: Optional[EdgeMouseLookOptions] = ...) -> Optional[EdgeMouseLookResult]: ...

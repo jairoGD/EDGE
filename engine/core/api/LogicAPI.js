@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=28';
+import { ObjectAPI } from './ObjectAPI.js?v=29';
 import { AudioAPI } from './AudioAPI.js?v=5';
 import { CameraAPI } from './CameraAPI.js?v=9';
 import { SystemAPI } from './SystemAPI.js?v=6';
-import { CharacterAPI } from './CharacterAPI.js?v=17';
+import { CharacterAPI } from './CharacterAPI.js?v=18';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=16';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=13';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
@@ -602,8 +602,13 @@ export class LogicAPI {
         return this._objects.raycast(targetOrOptions, options);
     }
 
-    motionSensor(targetOrOptions, options = {}) {
-        return this._objects.motionSensor(targetOrOptions, options);
+    isMoving(target, threshold = 0.1, axis = 'All') {
+        [target, threshold, axis] = resolveOrderedCallArguments(
+            arguments,
+            ['target', 'threshold', 'axis'],
+            [null, 0.1, 'All']
+        );
+        return this._objects.isMoving(target, threshold, axis);
     }
 
     getScreenPosition(targetReference) {
@@ -1797,7 +1802,8 @@ if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeyw
         mouseLook: [['root', 'pivot'], 'options'],
         setMouseLookAngle: [['root', 'pivot'], 'angle', 'controlId'],
         setLogicState: [['target', 'targetReference'], 'stateName', 'logicPath'],
-        getLogicState: [['target', 'targetReference'], 'logicPath']
+        getLogicState: [['target', 'targetReference'], 'logicPath'],
+        isMoving: ['target', 'threshold', 'axis']
     }
 });
 

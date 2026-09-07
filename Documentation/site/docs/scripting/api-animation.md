@@ -171,7 +171,7 @@ Return: `true` on success, otherwise `false`.
 const player = logic.getObject('Player');
 if (!player) return;
 
-const moving = logic.motionSensor(player, { threshold: 0.1 });
+const moving = logic.isMoving(player, 0.1);
 if (moving) {
   player.playAction('player_run', 1.0, true, 'Responsive', 0.1, 0.12, 1.0, 'Replace');
 } else {

@@ -207,6 +207,10 @@ test('SceneObject exposes spatial queries directly on object instances', async (
             calls.push({ method: 'isOnScreen', target, options });
             return true;
         },
+        isMoving(target, threshold, axis) {
+            calls.push({ method: 'isMoving', target, threshold, axis });
+            return true;
+        },
         getDistance(target, other, is2D) {
             calls.push({ method: 'getDistance', target, other, is2D });
             return 4.25;
@@ -222,12 +226,14 @@ test('SceneObject exposes spatial queries directly on object instances', async (
     assert.deepEqual(sceneObject.getAxisVector('+Z Axis'), { x: 0, y: 0, z: 1 });
     assert.deepEqual(sceneObject.getScreenPosition(), { x: 320, y: 180 });
     assert.equal(sceneObject.isOnScreen({ margin: 12 }), true);
+    assert.equal(sceneObject.isMoving(0.25, '+X'), true);
     assert.equal(sceneObject.getDistance(target, true), 4.25);
     assert.equal(sceneObject.getAngleBy('Enemy', { front: '+X Axis' }), 90);
     assert.deepEqual(calls, [
         { method: 'getAxisVector', target: sceneObject, axisName: '+Z Axis' },
         { method: 'getScreenPosition', target: sceneObject },
         { method: 'isOnScreen', target: sceneObject, options: { margin: 12 } },
+        { method: 'isMoving', target: sceneObject, threshold: 0.25, axis: '+X' },
         { method: 'getDistance', target: sceneObject, other: target, is2D: true },
         { method: 'getAngleBy', target: sceneObject, other: 'Enemy', options: { front: '+X Axis' } }
     ]);

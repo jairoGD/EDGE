@@ -16,7 +16,7 @@ function update() {
     baseDist: 4.5,
     minDist: 2.0,
     maxDist: 7.0,
-    yOffset: 1.6
+    height: 1.6
   });
 }
 ```
@@ -139,7 +139,8 @@ Options:
 - `baseDist`: desired camera distance (default `5.0`)
 - `minDist`: minimum distance (default `2.0`)
 - `maxDist`: maximum distance (default `10.0`)
-- `yOffset`: player focus height offset (default `1.0`)
+- `height`: player-relative follow/focus height in world units (default `1.0`)
+- `yOffset`: alias used by the visual Game Camera node; `height` takes priority when both are provided
 - `camOffset`: look framing offset `{ x, y }`
 - `colTag`: collision tag for camera obstruction handling
 - `collisionDistance`: collision clearance/radius in world units (default `0.3`)
@@ -158,7 +159,7 @@ function update() {
     sensX: 1.2,
     sensY: 0.9,
     invY: true,
-    yOffset: 1.7,
+    height: 1.7,
     baseDist: 4.8,
     minDist: 2.0,
     maxDist: 8.0,

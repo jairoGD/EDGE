@@ -4,6 +4,7 @@ export class SceneQueryService {
     constructor(engine, adapters = {}) {
         this.engine = engine;
         this.adapters = adapters;
+        this._movementSamples = new WeakMap();
     }
 
     _getGameObjects() {
@@ -506,41 +507,85 @@ export class SceneQueryService {
         };
     }
 
-    motionSensor(targetOrOptions, maybeOptions = {}) {
-        const args = this._resolveRaycastArguments(targetOrOptions, maybeOptions);
-        const target = this._resolveGameObject(args.targetReference);
-        const options = args.options || {};
-        const axis = String(options.axis || 'All axis').trim();
-        const boolOrFallback = (value, fallback) => (value === undefined || value === null) ? !!fallback : !!value;
-        const dirAny = boolOrFallback(options.dirAny, axis === 'All axis');
-        const dirPosX = boolOrFallback(options.dirPosX, axis === '+X axis');
-        const dirNegX = boolOrFallback(options.dirNegX, axis === '-X axis');
-        const dirPosY = boolOrFallback(options.dirPosY, axis === '+Y axis');
-        const dirNegY = boolOrFallback(options.dirNegY, axis === '-Y axis');
-        const dirPosZ = boolOrFallback(options.dirPosZ, axis === '+Z axis');
-        const dirNegZ = boolOrFallback(options.dirNegZ, axis === '-Z axis');
-        const threshold = Math.max(0, Number(options.threshold) || 0.1);
-        if (!target || !target.body || typeof target.body.linvel !== 'function') return false;
+    _matchesMovementAxis(velocity, threshold, axisName) {
+        const x = Number(velocity && velocity.x) || 0;
+        const y = Number(velocity && velocity.y) || 0;
+        const z = Number(velocity && velocity.z) || 0;
+        const axis = String(axisName || 'All')
+            .trim()
+            .toLowerCase()
+            .replace(/\s*axis$/, '')
+            .replace(/\s+/g, '');
 
-        const vel = target.body.linvel();
-        const v = new THREE.Vector3(Number(vel.x) || 0, Number(vel.y) || 0, Number(vel.z) || 0);
-        const selectedCount =
-            (dirAny ? 1 : 0) +
-            (dirPosX ? 1 : 0) +
-            (dirNegX ? 1 : 0) +
-            (dirPosY ? 1 : 0) +
-            (dirNegY ? 1 : 0) +
-            (dirPosZ ? 1 : 0) +
-            (dirNegZ ? 1 : 0);
-        const useAny = dirAny || selectedCount === 0;
-        const speed = v.length();
-        return (useAny && speed >= threshold)
-            || (dirPosX && v.x >= threshold)
-            || (dirNegX && v.x <= -threshold)
-            || (dirPosY && v.y >= threshold)
-            || (dirNegY && v.y <= -threshold)
-            || (dirPosZ && v.z >= threshold)
-            || (dirNegZ && v.z <= -threshold);
+        if (axis === '+x') return x >= threshold;
+        if (axis === '-x') return x <= -threshold;
+        if (axis === 'x') return Math.abs(x) >= threshold;
+        if (axis === '+y') return y >= threshold;
+        if (axis === '-y') return y <= -threshold;
+        if (axis === 'y') return Math.abs(y) >= threshold;
+        if (axis === '+z') return z >= threshold;
+        if (axis === '-z') return z <= -threshold;
+        if (axis === 'z') return Math.abs(z) >= threshold;
+        return Math.hypot(x, y, z) >= threshold;
+    }
+
+    _getTransformMovementVelocity(target) {
+        if (!target || (typeof target !== 'object' && typeof target !== 'function')) return null;
+        const object3d = this._getObject3D(target);
+        const hasPosition = !!(
+            (object3d && typeof object3d.getWorldPosition === 'function')
+            || (target.position && typeof target.position === 'object')
+        );
+        if (!hasPosition) return null;
+
+        const current = this._getWorldPositionVector(target);
+        const elapsedTime = Number(this.engine && this.engine.time && this.engine.time.elapsedTime);
+        const frameMarker = Number.isFinite(elapsedTime) ? elapsedTime : null;
+        const previous = this._movementSamples.get(target) || null;
+
+        if (previous && frameMarker !== null && previous.frameMarker === frameMarker) {
+            return previous.velocity;
+        }
+
+        let velocity = { x: 0, y: 0, z: 0 };
+        if (previous) {
+            const elapsedDelta = frameMarker !== null && previous.frameMarker !== null
+                ? frameMarker - previous.frameMarker
+                : 0;
+            const engineDelta = Number(this.engine && this.engine.time && this.engine.time.deltaTime);
+            const deltaTime = elapsedDelta > 0
+                ? elapsedDelta
+                : (Number.isFinite(engineDelta) && engineDelta > 0 ? engineDelta : (1 / 60));
+            velocity = {
+                x: ((Number(current && current.x) || 0) - previous.x) / deltaTime,
+                y: ((Number(current && current.y) || 0) - previous.y) / deltaTime,
+                z: ((Number(current && current.z) || 0) - previous.z) / deltaTime
+            };
+        }
+
+        this._movementSamples.set(target, {
+            x: Number(current && current.x) || 0,
+            y: Number(current && current.y) || 0,
+            z: Number(current && current.z) || 0,
+            frameMarker,
+            velocity
+        });
+        return velocity;
+    }
+
+    isMoving(targetReference, threshold = 0.1, axis = 'All') {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const numericThreshold = Number(threshold);
+        const safeThreshold = Number.isFinite(numericThreshold) ? Math.max(0, numericThreshold) : 0.1;
+        const physicsVelocity = target.body && typeof target.body.linvel === 'function'
+            ? target.body.linvel()
+            : null;
+        const transformVelocity = this._getTransformMovementVelocity(target);
+
+        return this._matchesMovementAxis(physicsVelocity, safeThreshold, axis)
+            || this._matchesMovementAxis(transformVelocity, safeThreshold, axis);
     }
 
     raycast(targetOrOptions, maybeOptions = {}) {

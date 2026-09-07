@@ -124,8 +124,13 @@ export class SceneObject {
         return this._getObjectAPI()?.getAxisVector(this, axisName) ?? { x: 0, y: 0, z: 0 };
     }
 
-    motionSensor(options = {}) {
-        return this._getObjectAPI()?.motionSensor(this, options) ?? false;
+    isMoving(threshold = 0.1, axis = 'All') {
+        [threshold, axis] = resolveOrderedCallArguments(
+            arguments,
+            ['threshold', 'axis'],
+            [0.1, 'All']
+        );
+        return this._getObjectAPI()?.isMoving(this, threshold, axis) ?? false;
     }
 
     raycast(options = {}) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SceneQueryService } from '../services/SceneQueryService.js?v=3';
+import { SceneQueryService } from '../services/SceneQueryService.js?v=4';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
 import { BoneObject } from '../BoneObject.js?v=3';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
@@ -1356,8 +1356,8 @@ export class ObjectAPI {
         return true;
     }
 
-    motionSensor(targetOrOptions, maybeOptions = {}) {
-        return this.sceneQuery.motionSensor(targetOrOptions, maybeOptions);
+    isMoving(targetReference, threshold = 0.1, axis = 'All') {
+        return this.sceneQuery.isMoving(targetReference, threshold, axis);
     }
 
     raycast(targetOrOptions, maybeOptions = {}) {
