@@ -6,6 +6,73 @@ const { test } = require('./harness.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+async function loadLogicAPIForTimeOfDayTest() {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/LogicAPI.js'), 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+    const moduleSource = `
+        class FakeVector3 {}
+        class FakeQuaternion {}
+        const THREE = { Vector3: FakeVector3, Quaternion: FakeQuaternion };
+        class ObjectAPI { constructor() {} }
+        class AudioAPI { constructor() {} }
+        class CameraAPI { constructor() {} }
+        class SystemAPI { constructor() {} }
+        class CharacterAPI { constructor() {} }
+        class InputNodeExecutionService { constructor() {} }
+        class GuiAPI { constructor() {} }
+        const GUI_API_METHODS = [];
+        function installPythonKeywordArgumentSupport() {}
+        ${sourceWithoutImports}
+    `;
+    return import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`);
+}
+
+test('logic.TimeOfDay reads and updates the atmospheric clock directly', async () => {
+    const { LogicAPI } = await loadLogicAPIForTimeOfDayTest();
+    const appliedPatches = [];
+    const engine = {
+        input: {},
+        sceneLighting: { method: 'atmospheric', timeOfDay: 12 },
+        setSceneLightingSettings(patch) {
+            appliedPatches.push({ ...patch });
+            this.sceneLighting = { ...this.sceneLighting, ...patch };
+            return { ...this.sceneLighting };
+        }
+    };
+    const logic = new LogicAPI(engine);
+
+    assert.equal(logic.TimeOfDay, 12);
+    logic.TimeOfDay = 18.5;
+    assert.equal(logic.TimeOfDay, 18.5);
+    assert.deepEqual(appliedPatches.at(-1), { timeOfDay: 18.5 });
+    assert.equal(engine.sceneLighting.method, 'atmospheric');
+
+    logic.TimeOfDay = 30;
+    assert.equal(logic.TimeOfDay, 24);
+    assert.deepEqual(appliedPatches.at(-1), { timeOfDay: 24 });
+
+    logic.TimeOfDay = Number.NaN;
+    assert.equal(appliedPatches.length, 2);
+});
+
+test('TimeOfDay is documented in JavaScript and Python stubs', async () => {
+    const [javascriptStub, pythonStub, fixtureJavaScriptStub, fixturePythonStub, logicDocs, timeDocs] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'tests/fixtures/python/types/edge.d.ts'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'tests/fixtures/python/types/edge.pyi'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/logic-api.md'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-input-time-context.md'), 'utf8')
+    ]);
+
+    assert.match(javascriptStub, /TimeOfDay: number/);
+    assert.match(pythonStub, /class LogicAPI\(Protocol\):[\s\S]*?TimeOfDay: float/);
+    assert.match(fixtureJavaScriptStub, /TimeOfDay: number/);
+    assert.match(fixturePythonStub, /class LogicAPI\(Protocol\):[\s\S]*?TimeOfDay: float/);
+    assert.match(logicDocs, /logic\.TimeOfDay = 18\.5/);
+    assert.match(timeDocs, /logic\.TimeOfDay = 6\.5/);
+});
+
 test('atmospheric scene lighting normalizes settings and follows a day-night path', async () => {
     const atmosphere = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/core/SceneAtmosphericLighting.js')).href);
     const settings = atmosphere.normalizeSceneLightingSettings({
@@ -19,7 +86,15 @@ test('atmospheric scene lighting normalizes settings and follows a day-night pat
         sunriseColor: '#ffbb77',
         daySkyColor: '#5599ff',
         directionalLightUUID: '  light-uuid  ',
-        moonTexturePath: 'textures\\moon.png'
+        moonTexturePath: 'textures\\moon.png',
+        starsEnabled: false,
+        starsColor: '#ccddee',
+        starsSeed: 100001,
+        starsAmount: 2,
+        starsBrightness: -1,
+        starsSize: 12,
+        starsSizeVariation: -2,
+        starsDistributionVariation: 3
     });
 
     assert.equal(settings.method, 'atmospheric');
@@ -33,6 +108,14 @@ test('atmospheric scene lighting normalizes settings and follows a day-night pat
     assert.equal(settings.daySkyColor, 0x5599ff);
     assert.equal(settings.directionalLightUUID, 'light-uuid');
     assert.equal(settings.moonTexturePath, 'textures/moon.png');
+    assert.equal(settings.starsEnabled, false);
+    assert.equal(settings.starsColor, 0xccddee);
+    assert.equal(settings.starsSeed, 100000);
+    assert.equal(settings.starsAmount, 1);
+    assert.equal(settings.starsBrightness, 0);
+    assert.equal(settings.starsSize, 3);
+    assert.equal(settings.starsSizeVariation, 0);
+    assert.equal(settings.starsDistributionVariation, 1);
 
     const noon = atmosphere.computeAtmosphericAmbient({ method: 'atmospheric', timeOfDay: 12 });
     const sunset = atmosphere.computeAtmosphericAmbient({ method: 'atmospheric', timeOfDay: 18 });
@@ -167,7 +250,15 @@ test('atmospheric sky reuses the Preetham settings on one camera-centered backgr
         sunriseColor: '#ffaa77',
         sunsetColor: '#ff5533',
         daySkyColor: '#66aaff',
-        nightSkyColor: '#030918'
+        nightSkyColor: '#030918',
+        starsEnabled: true,
+        starsColor: '#abcdef',
+        starsSeed: 23,
+        starsAmount: 0.7,
+        starsBrightness: 1.8,
+        starsSize: 1.4,
+        starsSizeVariation: 0.3,
+        starsDistributionVariation: 0.8
     });
 
     assert.ok(mesh);
@@ -180,6 +271,14 @@ test('atmospheric sky reuses the Preetham settings on one camera-centered backgr
     assert.equal(mesh.material.uniforms.uSunsetColor.value.getHex(), 0xff5533);
     assert.equal(mesh.material.uniforms.uDaySkyColor.value.getHex(), 0x66aaff);
     assert.equal(mesh.material.uniforms.uNightSkyColor.value.getHex(), 0x030918);
+    assert.equal(mesh.material.uniforms.uStarsEnabled.value, 1);
+    assert.equal(mesh.material.uniforms.uStarsColor.value.getHex(), 0xabcdef);
+    assert.equal(mesh.material.uniforms.uStarsSeed.value, 23);
+    assert.equal(mesh.material.uniforms.uStarsAmount.value, 0.7);
+    assert.equal(mesh.material.uniforms.uStarsBrightness.value, 1.8);
+    assert.equal(mesh.material.uniforms.uStarsSize.value, 1.4);
+    assert.equal(mesh.material.uniforms.uStarsSizeVariation.value, 0.3);
+    assert.equal(mesh.material.uniforms.uStarsDistributionVariation.value, 0.8);
     assert.ok(Math.abs(mesh.material.uniforms.uHorizonHeight.value - Math.sin(12 * Math.PI / 180)) < 1e-8);
     assert.ok(Math.abs(mesh.material.uniforms.uSunDirection.value.y) < 1e-6);
 
@@ -219,6 +318,14 @@ test('scene inspector exposes atmospheric lighting and the engine serializes it'
     assert.match(inspectorSource, /scene-atmosphere-sunset-color/);
     assert.match(inspectorSource, /scene-atmosphere-day-sky-color/);
     assert.match(inspectorSource, /scene-atmosphere-night-sky-color/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-enabled/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-color/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-seed/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-amount/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-brightness/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-size-variation/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-distribution-variation/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-options[^\n]+grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
     assert.match(inspectorSource, /id="scene-atmosphere-sky-colors" style="display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
     assert.match(inspectorSource, /engine\.setSceneLightingSettings\(patch\)/);
     assert.match(engineSource, /sceneLighting: this\.sceneLighting \? \{ \.\.\.this\.sceneLighting \}/);
@@ -233,10 +340,19 @@ test('scene inspector exposes atmospheric lighting and the engine serializes it'
     assert.equal([...atmosphereSource.matchAll(/source\.a \*= bodyVisibility/g)].length, 2);
     assert.match(atmosphereSource, /float halo = .*uMoonGlow/);
     assert.match(atmosphereSource, /mix\(vec3\(1\.0\), uTint, 0\.20\)/);
+    assert.match(atmosphereSource, /float proceduralStars\(vec3 direction\)/);
+    assert.match(atmosphereSource, /float starDistributionNoise\(vec3 cubeFace\)/);
+    assert.match(atmosphereSource, /mix\(1\.0, clusteredWeight, uStarsDistributionVariation\)/);
+    assert.match(atmosphereSource, /float starNight = 1\.0 - smoothstep\(-0\.18, -0\.02, effectiveSunHeight\)/);
+    assert.match(atmosphereSource, /skyColor \+= uStarsColor \* stars \* uStarsBrightness/);
     assert.doesNotMatch(atmosphereSource, /> -0\.03/);
     assert.match(engineSource, /normalized === 'atmospheric'/);
     assert.match(templateSource, /"method": "default"/);
     assert.match(templateSource, /"sunTexturePath": ""/);
     assert.match(templateSource, /"moonTexturePath": ""/);
+    assert.match(templateSource, /"starsEnabled": true/);
+    assert.match(templateSource, /"starsAmount": 0\.45/);
+    assert.match(templateSource, /"starsSizeVariation": 0\.65/);
+    assert.match(templateSource, /"starsDistributionVariation": 0\.55/);
     assert.match(templateSource, /"directionalLightUUID": ""/);
 });

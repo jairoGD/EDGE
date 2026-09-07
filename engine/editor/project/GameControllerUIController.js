@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=1';
+import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=2';
 import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
 
 export function createGameControllerUIController(options = {}) {

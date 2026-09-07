@@ -1,4 +1,11 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import {
+    applySceneAppearanceSettings,
+    captureSceneAppearanceSettings,
+    createSceneAppearanceProfileId,
+    normalizeSceneAppearanceProfiles,
+    sceneAppearanceSettingsEqual
+} from '../project/SceneAppearanceProfiles.js?v=1';
 
 export function createSceneInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -65,6 +72,42 @@ export function createSceneInspectorController(options = {}) {
         if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
     }
 
+    function getSceneAppearanceProfiles() {
+        const profiles = normalizeSceneAppearanceProfiles(windowRef.gcData?.sceneAppearanceProfiles);
+        if (!windowRef.gcData || typeof windowRef.gcData !== 'object') windowRef.gcData = {};
+        windowRef.gcData.sceneAppearanceProfiles = profiles;
+        return profiles;
+    }
+
+    function getSceneAppearanceProfileSelectionKey() {
+        const projectKey = normalizePath(getProjectRoot() || '__project__').toLowerCase();
+        const sceneKey = normalizePath(getCurrentScenePath() || getCurrentSceneName() || '__scene__').toLowerCase();
+        return `${projectKey}::${sceneKey}`;
+    }
+
+    function getSelectedSceneAppearanceProfileId() {
+        const selections = windowRef.__sceneAppearanceProfileSelections;
+        if (!selections || typeof selections !== 'object') return '';
+        return String(selections[getSceneAppearanceProfileSelectionKey()] || '');
+    }
+
+    function setSelectedSceneAppearanceProfileId(profileId) {
+        if (!windowRef.__sceneAppearanceProfileSelections || typeof windowRef.__sceneAppearanceProfileSelections !== 'object') {
+            windowRef.__sceneAppearanceProfileSelections = {};
+        }
+        windowRef.__sceneAppearanceProfileSelections[getSceneAppearanceProfileSelectionKey()] = String(profileId || '');
+    }
+
+    async function persistSceneAppearanceProfiles(profiles) {
+        const normalized = normalizeSceneAppearanceProfiles(profiles);
+        if (!windowRef.gcData || typeof windowRef.gcData !== 'object') windowRef.gcData = {};
+        windowRef.gcData.sceneAppearanceProfiles = normalized;
+        if (getProjectRoot() && typeof windowRef.saveGameControllerData === 'function') {
+            await windowRef.saveGameControllerData({ silentToast: true });
+        }
+        return normalized;
+    }
+
     async function updateSceneInitialCamera(scenePath, cameraName) {
         if (typeof options.updateSceneInitialCamera === 'function') {
             return options.updateSceneInitialCamera(scenePath, cameraName);
@@ -121,7 +164,15 @@ export function createSceneInspectorController(options = {}) {
             moonColor: 0xc8d8ff,
             moonSize: 2.5,
             moonGlow: 0.35,
-            moonTexturePath: ''
+            moonTexturePath: '',
+            starsEnabled: true,
+            starsColor: 0xdde8ff,
+            starsSeed: 1,
+            starsAmount: 0.45,
+            starsBrightness: 1,
+            starsSize: 1,
+            starsSizeVariation: 0.65,
+            starsDistributionVariation: 0.55
         };
         const lightingMethod = lighting.method === 'atmospheric' ? 'atmospheric' : 'default';
         const clouds = engine && engine.sceneClouds ? engine.sceneClouds : {
@@ -315,9 +366,42 @@ export function createSceneInspectorController(options = {}) {
             </div>
         `;
 
+        const appearanceProfiles = getSceneAppearanceProfiles();
+        const currentAppearance = captureSceneAppearanceSettings(engine);
+        const selectedHint = getSelectedSceneAppearanceProfileId();
+        const selectedHintProfile = appearanceProfiles.find((profile) => profile.id === selectedHint) || null;
+        const matchingProfile = selectedHintProfile || appearanceProfiles.find((profile) => (
+            sceneAppearanceSettingsEqual(profile.settings, currentAppearance)
+        )) || null;
+        const selectedProfileId = matchingProfile ? matchingProfile.id : '';
+        const selectedProfileIsModified = !!matchingProfile
+            && !sceneAppearanceSettingsEqual(matchingProfile.settings, currentAppearance);
+        const appearanceProfileOptions = appearanceProfiles.map((profile) => {
+            const modifiedSuffix = profile.id === selectedProfileId && selectedProfileIsModified ? ' *' : '';
+            return `<option value="${escapeInspectorHtml(profile.id)}" ${profile.id === selectedProfileId ? 'selected' : ''}>${escapeInspectorHtml(profile.name)}${modifiedSuffix}</option>`;
+        }).join('');
+        const appearanceProfileControls = `
+            <div id="scene-appearance-profile-controls" style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--editor-border-strong);">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
+                    <span style="font-size:11px;color:var(--editor-text-soft);">Profile:</span>
+                    <span style="font-size:9px;color:var(--editor-text-muted);">Project</span>
+                </div>
+                <div style="display:flex;gap:5px;align-items:center;">
+                    <select id="scene-appearance-profile-select" title="Apply a project appearance profile" style="flex:1;min-width:0;padding:5px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:11px;">
+                        <option value="" ${selectedProfileId ? '' : 'selected'}>Custom (Scene)</option>
+                        ${appearanceProfileOptions}
+                    </select>
+                    <button type="button" id="scene-appearance-profile-create" class="gc-btn-small" title="Save the current scene appearance as a new project profile" style="width:25px;height:25px;padding:0;font-size:15px;">+</button>
+                    <button type="button" id="scene-appearance-profile-update" class="gc-btn-small" title="Update the selected profile from the current scene" style="width:25px;height:25px;padding:0;font-size:13px;" ${selectedProfileId ? '' : 'disabled'}>&#x21BB;</button>
+                    <button type="button" id="scene-appearance-profile-delete" class="gc-btn-small" title="Delete the selected project profile" style="width:25px;height:25px;padding:0;font-size:14px;" ${selectedProfileId ? '' : 'disabled'}>&times;</button>
+                </div>
+            </div>
+        `;
+
         const generalContent = `
             <div style="padding: 0;">
                 ${extraNotice || ''}
+                ${appearanceProfileControls}
                 <div style="margin-bottom: 8px;">
                     <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Initial Camera:</label>
                     <select id="scene-initial-camera-select" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
@@ -415,6 +499,23 @@ export function createSceneInspectorController(options = {}) {
                             </div>
                             <label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Texture (Optional):</label>
                             <div style="display:flex;gap:5px;"><input type="text" id="scene-atmosphere-moon-texture" value="${escapeInspectorHtml(lighting.moonTexturePath || '')}" placeholder="Procedural" style="flex:1;min-width:0;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"><button type="button" id="scene-atmosphere-moon-browse" class="gc-btn-small">Browse...</button><button type="button" id="scene-atmosphere-moon-clear" class="gc-btn-small">Clear</button></div>
+                        </div>
+                    </div>
+                    <div style="border-top:1px solid var(--editor-border-strong);padding-top:7px;margin-bottom:8px;">
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                            <span style="font-weight:bold;color:#dcb67a;font-size:12px;">Stars</span>
+                            <div style="display:flex;align-items:center;gap:7px;">
+                                <input aria-label="Star color" title="Star color" type="color" id="scene-atmosphere-stars-color" value="${toColorHex(lighting.starsColor, 0xdde8ff)}" style="width:42px;height:20px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;">
+                                <input type="checkbox" id="scene-atmosphere-stars-enabled" ${lighting.starsEnabled !== false ? 'checked' : ''}>
+                            </div>
+                        </div>
+                        <div id="scene-atmosphere-stars-options" style="display:${lighting.starsEnabled !== false ? 'grid' : 'none'};grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;">
+                            <label title="Pattern seed" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Seed<input type="number" id="scene-atmosphere-stars-seed" value="${Math.round(Number(lighting.starsSeed ?? 1))}" min="0" max="100000" step="1" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
+                            <label title="Star amount" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Amount<input type="number" id="scene-atmosphere-stars-amount" value="${Number(lighting.starsAmount ?? 0.45).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
+                            <label title="Star brightness" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Bright<input type="number" id="scene-atmosphere-stars-brightness" value="${Number(lighting.starsBrightness ?? 1).toFixed(2)}" min="0" max="5" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
+                            <label title="Average star size" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Size<input type="number" id="scene-atmosphere-stars-size" value="${Number(lighting.starsSize ?? 1).toFixed(2)}" min="0.25" max="3" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
+                            <label title="Random size variation" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Var<input type="number" id="scene-atmosphere-stars-size-variation" value="${Number(lighting.starsSizeVariation ?? 0.65).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
+                            <label title="Distribution variation" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Distrib.<input type="number" id="scene-atmosphere-stars-distribution-variation" value="${Number(lighting.starsDistributionVariation ?? 0.55).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
                         </div>
                     </div>
                 </div>
@@ -631,6 +732,105 @@ export function createSceneInspectorController(options = {}) {
         const postProcessDefinitions = (engine && typeof engine.getPostProcessEffectDefinitions === 'function')
             ? engine.getPostProcessEffectDefinitions()
             : [];
+        const appearanceProfileSelect = document.getElementById('scene-appearance-profile-select');
+        const appearanceProfileCreateButton = document.getElementById('scene-appearance-profile-create');
+        const appearanceProfileUpdateButton = document.getElementById('scene-appearance-profile-update');
+        const appearanceProfileDeleteButton = document.getElementById('scene-appearance-profile-delete');
+        const showProfileToast = (message, type = 'success') => windowRef.showToast?.(message, type);
+
+        if (appearanceProfileSelect) {
+            appearanceProfileSelect.onchange = (event) => {
+                const profileId = String(event.target.value || '');
+                if (!profileId) {
+                    setSelectedSceneAppearanceProfileId('');
+                    if (appearanceProfileUpdateButton) appearanceProfileUpdateButton.disabled = true;
+                    if (appearanceProfileDeleteButton) appearanceProfileDeleteButton.disabled = true;
+                    return;
+                }
+                const profile = getSceneAppearanceProfiles().find((entry) => entry.id === profileId);
+                if (!profile) return;
+                applySceneAppearanceSettings(engine, profile.settings);
+                setSelectedSceneAppearanceProfileId(profile.id);
+                markSceneDirty();
+                showProfileToast(`Appearance profile "${profile.name}" applied.`);
+                refreshInspector();
+            };
+        }
+
+        if (appearanceProfileCreateButton) {
+            appearanceProfileCreateButton.onclick = async () => {
+                const modal = windowRef.EditorModal;
+                if (!modal || typeof modal.prompt !== 'function') {
+                    showProfileToast('Modal dialog is not available.', 'error');
+                    return;
+                }
+                const defaultName = `${getCurrentSceneName() || 'Scene'} Look`;
+                const rawName = await modal.prompt('Create Appearance Profile', defaultName);
+                if (rawName == null) return;
+                const name = String(rawName || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+                if (!name) {
+                    showProfileToast('Enter a profile name.', 'warning');
+                    return;
+                }
+                const profiles = getSceneAppearanceProfiles();
+                if (profiles.some((profile) => profile.name.toLowerCase() === name.toLowerCase())) {
+                    showProfileToast(`A profile named "${name}" already exists.`, 'warning');
+                    return;
+                }
+                const profile = {
+                    id: createSceneAppearanceProfileId(name, profiles),
+                    name,
+                    settings: captureSceneAppearanceSettings(engine)
+                };
+                profiles.push(profile);
+                await persistSceneAppearanceProfiles(profiles);
+                setSelectedSceneAppearanceProfileId(profile.id);
+                showProfileToast(`Appearance profile "${name}" created.`);
+                refreshInspector();
+            };
+        }
+
+        if (appearanceProfileUpdateButton) {
+            appearanceProfileUpdateButton.onclick = async () => {
+                const profileId = String(appearanceProfileSelect?.value || '');
+                if (!profileId) return;
+                const profiles = getSceneAppearanceProfiles();
+                const index = profiles.findIndex((profile) => profile.id === profileId);
+                if (index < 0) return;
+                profiles[index] = {
+                    ...profiles[index],
+                    settings: captureSceneAppearanceSettings(engine)
+                };
+                await persistSceneAppearanceProfiles(profiles);
+                setSelectedSceneAppearanceProfileId(profileId);
+                showProfileToast(`Appearance profile "${profiles[index].name}" updated.`);
+                refreshInspector();
+            };
+        }
+
+        if (appearanceProfileDeleteButton) {
+            appearanceProfileDeleteButton.onclick = async () => {
+                const profileId = String(appearanceProfileSelect?.value || '');
+                if (!profileId) return;
+                const profiles = getSceneAppearanceProfiles();
+                const profile = profiles.find((entry) => entry.id === profileId);
+                if (!profile) return;
+                const modal = windowRef.EditorModal;
+                const confirmed = modal && typeof modal.confirm === 'function'
+                    ? await modal.confirm('Delete Appearance Profile', `Delete profile "${profile.name}" from this project?`, true)
+                    : false;
+                if (!confirmed) return;
+                await persistSceneAppearanceProfiles(profiles.filter((entry) => entry.id !== profileId));
+                const selections = windowRef.__sceneAppearanceProfileSelections;
+                if (selections && typeof selections === 'object') {
+                    Object.keys(selections).forEach((key) => {
+                        if (selections[key] === profileId) selections[key] = '';
+                    });
+                }
+                showProfileToast(`Appearance profile "${profile.name}" deleted.`);
+                refreshInspector();
+            };
+        }
         const dropdown = document.getElementById('scene-initial-camera-select');
 
         if (dropdown) {
@@ -975,6 +1175,12 @@ export function createSceneInspectorController(options = {}) {
         bindAtmosphereNumberInput('scene-atmosphere-sun-size', 'sunSize');
         bindAtmosphereNumberInput('scene-atmosphere-moon-size', 'moonSize');
         bindAtmosphereNumberInput('scene-atmosphere-moon-glow', 'moonGlow');
+        bindAtmosphereNumberInput('scene-atmosphere-stars-seed', 'starsSeed');
+        bindAtmosphereNumberInput('scene-atmosphere-stars-amount', 'starsAmount');
+        bindAtmosphereNumberInput('scene-atmosphere-stars-brightness', 'starsBrightness');
+        bindAtmosphereNumberInput('scene-atmosphere-stars-size', 'starsSize');
+        bindAtmosphereNumberInput('scene-atmosphere-stars-size-variation', 'starsSizeVariation');
+        bindAtmosphereNumberInput('scene-atmosphere-stars-distribution-variation', 'starsDistributionVariation');
 
         const bindAtmosphereColor = (id, key) => {
             const input = document.getElementById(id);
@@ -987,6 +1193,7 @@ export function createSceneInspectorController(options = {}) {
         bindAtmosphereColor('scene-atmosphere-night-sky-color', 'nightSkyColor');
         bindAtmosphereColor('scene-atmosphere-sun-color', 'sunColor');
         bindAtmosphereColor('scene-atmosphere-moon-color', 'moonColor');
+        bindAtmosphereColor('scene-atmosphere-stars-color', 'starsColor');
 
         const atmosphericDirectionalLightInput = document.getElementById('scene-atmosphere-directional-light');
         if (atmosphericDirectionalLightInput) {
@@ -995,18 +1202,19 @@ export function createSceneInspectorController(options = {}) {
             };
         }
 
-        const bindAtmosphereToggle = (id, key, optionsId) => {
+        const bindAtmosphereToggle = (id, key, optionsId, enabledDisplay = 'block') => {
             const input = document.getElementById(id);
             if (!input) return;
             input.onchange = (event) => {
                 const enabled = event.target.checked;
                 const targetOptions = document.getElementById(optionsId);
-                if (targetOptions) targetOptions.style.display = enabled ? 'block' : 'none';
+                if (targetOptions) targetOptions.style.display = enabled ? enabledDisplay : 'none';
                 applySceneLightingSettings({ [key]: enabled });
             };
         };
         bindAtmosphereToggle('scene-atmosphere-sun-enabled', 'sunEnabled', 'scene-atmosphere-sun-options');
         bindAtmosphereToggle('scene-atmosphere-moon-enabled', 'moonEnabled', 'scene-atmosphere-moon-options');
+        bindAtmosphereToggle('scene-atmosphere-stars-enabled', 'starsEnabled', 'scene-atmosphere-stars-options', 'grid');
 
         const applyCelestialTexturePath = (kind, rawPath) => {
             const normalized = normalizePath(rawPath).trim();

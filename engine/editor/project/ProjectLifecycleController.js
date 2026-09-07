@@ -1,6 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { createProjectAssetHotReloadController } from './ProjectAssetHotReloadController.js?v=5';
-import { createDefaultGameControllerData } from './GameControllerDefaults.js?v=1';
+import { createDefaultGameControllerData } from './GameControllerDefaults.js?v=2';
 
 export function createProjectLifecycleController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

@@ -49,6 +49,7 @@ When a `.js` script is attached directly to a GUI widget:
 | --- | --- |
 | Current script owner | `self` |
 | Active camera | `logic.getActiveCamera()` |
+| Atmospheric time | `logic.TimeOfDay` |
 | 3D and planar aiming | `self.lookAt(...)`, `self.lookAt2D(...)` |
 | Global/object variables | `logic.globalvar[name]`, `logic.getGlobalVariable(...)`, `self.getVariable(...)` and setters |
 | Model mesh inspection | `self.getMeshes()`, `self.getMeshNames()`, `self.getMeshVertices()` |
@@ -57,6 +58,30 @@ When a `.js` script is attached directly to a GUI widget:
 | Animation interruption | fourth `playAction()` argument: `Smooth`, `Responsive`, or `Instant` |
 
 The JavaScript and Python stubs include accepted string literals, option shapes, return types, and hover descriptions.
+
+## Atmospheric Time
+
+`logic.TimeOfDay` reads or changes the current atmospheric scene time in hours. Values are clamped to the `0`–`24` range, and decimal values provide minute-level control. The scene's **Ambient Method** must be set to **Atmospheric** for the change to affect the rendered sky and lighting.
+
+```js
+function start() {
+  logic.TimeOfDay = 18.5; // 18:30
+}
+
+function update() {
+  logic.TimeOfDay = (logic.TimeOfDay + Time.deltaTime * 0.1) % 24;
+}
+```
+
+```python
+from edge import Time, logic
+
+def start():
+    logic.TimeOfDay = 18.5  # 18:30
+
+def update():
+    logic.TimeOfDay = (logic.TimeOfDay + Time.deltaTime * 0.1) % 24
+```
 
 ## API Pages
 

@@ -4,6 +4,20 @@ Scene Settings control the global look and behavior of the current scene.
 
 You usually set this once, then fine-tune while testing gameplay cameras.
 
+## Appearance Profiles
+
+The compact `Profile` control at the top of the `General` section stores reusable visual presets in the project's `gameController.json` file.
+
+- `+` creates a project profile from the current scene.
+- Selecting a profile copies it into the current scene immediately.
+- The update button replaces the selected profile with the current scene appearance.
+- The delete button removes the selected profile from the project without changing scenes that already received it.
+- `Custom (Scene)` means the scene is not currently using a selected preset. An asterisk marks a selected profile whose scene values were modified.
+
+Profiles include ambient lighting, atmospheric sky, background, clouds, mist, lighting enabled state, and the post-process stack. They do not include gameplay-specific settings such as gravity or the initial camera. The Atmospheric Directional Light assignment remains local to each scene because object UUIDs differ between scenes.
+
+Applying a profile copies the settings into the scene instead of creating a runtime dependency. Save the scene normally after applying it; exported games keep the resulting appearance even if the project profile is later changed or deleted.
+
 ## Where to Edit
 
 - Select the scene root.
@@ -35,10 +49,11 @@ Atmospheric controls:
 - `Sunrise`, `Sunset`, `Day Sky`, and `Night Sky`: provide artistic palette control on top of the analytical atmosphere.
 - `Directional Light`: optionally assigns a scene Directional Light to follow the sun. Its authored `Intensity` remains the base value and the atmosphere applies a daylight multiplier from `0` to `1`.
 - `Sun` and `Moon`: independently show or hide each procedural sky disc and customize its color and angular size. `Moon Glow` adds a soft visual halo without creating a real light.
+- `Stars`: enables deterministic procedural stars and compact controls for color, pattern seed, amount, brightness, average size, size variation, and distribution variation. `Distrib.` ranges from an even field at `0` to pronounced dense and sparse regions at `1`. Stars fade in after twilight and fade near the configured horizon.
 - Sun and moon use a size-aware fade plus a softly feathered world-horizon clip. The same alpha transition applies to procedural discs and custom textures, and antipodal rejection prevents an astro from being mirrored onto the opposite side of the sky.
 - Optional sun and moon textures replace the procedural disc artwork. Texture files must be inside the project `textures` folder.
 
-Atmospheric lighting still uses one `AmbientLight` and does not create lights automatically, ray march, or precompute lookup textures. The CPU evaluates the analytical ambient only when a setting changes; the sun and moon share one inexpensive sky-layer draw call. If a Directional Light is assigned, its normal shadow settings continue to apply.
+Atmospheric lighting still uses one `AmbientLight` and does not create lights automatically, ray march, or precompute lookup textures. The CPU evaluates the analytical ambient only when a setting changes; the sun and moon share one inexpensive sky-layer draw call, while procedural stars are evaluated inside the existing atmospheric background pass without meshes or extra draw calls. If a Directional Light is assigned, its normal shadow settings continue to apply.
 
 ### Enable Lighting
 
@@ -96,7 +111,7 @@ Use panorama when you need fast sky mood and reflection context.
 ### Atmospheric
 
 - Renders the analytical Preetham sky color behind the scene.
-- Uses `Time of Day`, `Azimuth`, `Haze`, `Rayleigh`, the four sky palette colors, `Tint`, sun, and moon settings from `Ambient Method: Atmospheric` in General.
+- Uses `Time of Day`, `Azimuth`, `Haze`, `Rayleigh`, the four sky palette colors, `Tint`, sun, moon, and procedural star settings from `Ambient Method: Atmospheric` in General.
 - Selecting this background mode also selects the Atmospheric ambient method.
 - Clouds remain an independent layer and render in front of the atmospheric sky.
 

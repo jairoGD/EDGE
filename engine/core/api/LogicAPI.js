@@ -73,6 +73,26 @@ export class LogicAPI {
         this._tmpOffsetVec = new THREE.Vector3();
     }
 
+    get TimeOfDay() {
+        const value = Number(this.engine?.sceneLighting?.timeOfDay);
+        return Number.isFinite(value) ? Math.max(0, Math.min(24, value)) : 12;
+    }
+
+    set TimeOfDay(value) {
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric) || !this.engine) return;
+        const timeOfDay = Math.max(0, Math.min(24, numeric));
+        if (typeof this.engine.setSceneLightingSettings === 'function') {
+            this.engine.setSceneLightingSettings({ timeOfDay });
+            return;
+        }
+        this.engine.sceneLighting = {
+            ...(this.engine.sceneLighting || {}),
+            timeOfDay
+        };
+        this.engine.applySceneLightingSettings?.();
+    }
+
     getPosition(obj) {
         if (!obj) return { x: 0, y: 0, z: 0 };
         const mesh = obj.mesh || obj;

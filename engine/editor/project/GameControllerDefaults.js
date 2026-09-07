@@ -62,6 +62,7 @@ export function createDefaultGameControllerData(overrides = {}) {
         globalScripts: [],
         ...DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS,
         projectTags: ['Untagged', 'Player', 'Enemy', 'Projectile', 'Obstacle'],
+        sceneAppearanceProfiles: [],
         globalVars: [],
         actions: DEFAULT_GAME_CONTROLLER_ACTIONS.map((action) => ({
             name: action.name,

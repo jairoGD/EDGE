@@ -3,8 +3,9 @@
 import {
     createDefaultGameControllerData,
     DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS
-} from './GameControllerDefaults.js?v=1';
+} from './GameControllerDefaults.js?v=2';
 import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
+import { normalizeSceneAppearanceProfiles } from './SceneAppearanceProfiles.js?v=1';
 
 function buildDefaultGCData() {
     return createDefaultGameControllerData();
@@ -188,6 +189,7 @@ export function createGameControllerDataController(options = {}) {
             ...buildDefaultGCData(),
             ...(data || {}),
             projectTags: normalizeProjectTags(data && data.projectTags),
+            sceneAppearanceProfiles: normalizeSceneAppearanceProfiles(data && data.sceneAppearanceProfiles),
             globalScripts: normalizeGlobalScripts(data && data.globalScripts),
             globalVars: normalizedGlobalVars
         };
@@ -230,6 +232,9 @@ export function createGameControllerDataController(options = {}) {
         };
         if (Array.isArray(windowRef.projectTags) && windowRef.projectTags.length > 0) {
             mergedData.projectTags = normalizeProjectTags(windowRef.projectTags);
+        }
+        if (Array.isArray(windowRef.gcData?.sceneAppearanceProfiles)) {
+            mergedData.sceneAppearanceProfiles = normalizeSceneAppearanceProfiles(windowRef.gcData.sceneAppearanceProfiles);
         }
         const data = ensureGCDataShape(mergedData);
         setGCData(data);

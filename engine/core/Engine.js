@@ -24,7 +24,7 @@ import {
     normalizeSceneLightingSettings,
     SceneAtmosphericSkyLayer,
     SceneCelestialLayer
-} from './SceneAtmosphericLighting.js?v=7';
+} from './SceneAtmosphericLighting.js?v=9';
 import { InputSystem } from './InputSystem.js?v=113'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=152';
 import { Camera } from './Camera.js?v=124';
@@ -38,7 +38,7 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=12';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=69';
+import { LogicAPI } from './api/LogicAPI.js?v=70';
 import { PrefabActor } from './PrefabActor.js?v=105';
 import { Empty } from './Empty.js?v=111';
 import { Speaker } from './Speaker.js?v=3';
@@ -88,7 +88,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=53';
+} from '../shared/MaterialShaderGraph.js?v=57';
 
 const GIZMO_LAYER = 1;
 // Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it

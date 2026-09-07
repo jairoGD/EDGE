@@ -33,7 +33,7 @@ export const MATERIAL_OUTPUT_DEFAULTS = Object.freeze({
 
 const MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS = 8;
 const MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES = 6;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 10;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 14;
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
@@ -3029,15 +3029,15 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
 
         if (!result && type === 'bump' && socket === 'Normal') {
             const height = getLinkedInputValue(context, node, 'Height', null);
-            const strength = getLinkedInputValue(context, node, 'Strength', makeFloatResult(node.strength, 0.1));
-            const distance = getLinkedInputValue(context, node, 'Distance', makeFloatResult(node.distance, 0.1));
+            const strength = getLinkedInputValue(context, node, 'Strength', makeFloatResult(node.strength, 1));
+            const distance = getLinkedInputValue(context, node, 'Distance', makeFloatResult(node.distance, 1));
             if (height && height.kind === 'texture') {
                 result = {
                     kind: 'bumpTexture',
                     value: height.value,
                     channel: height.channel || 'Color',
-                    strength: Math.max(0, getFloatResultValue(strength, 0.1)),
-                    distance: Math.max(0, getFloatResultValue(distance, 0.1)),
+                    strength: Math.max(0, getFloatResultValue(strength, 1)),
+                    distance: Math.max(0, getFloatResultValue(distance, 1)),
                     sourceNodeId: height.nodeId || '',
                     sourceMapProp: height.mapProp || ''
                 };
@@ -3379,6 +3379,15 @@ function normalizeSignatureNode(node) {
         signature.convertTo = String(node.convertTo || 'World');
     }
     if (type === 'gradientTexture') signature.gradientType = String(node.gradientType || 'Linear');
+    if (type === 'noiseTexture' || type === 'voronoiTexture') {
+        signature.dimensions = String(node.dimensions || '2D').toUpperCase() === '3D' ? '3D' : '2D';
+    }
+    if (type === 'bump') {
+        signature.heightChannel = ['Luminance', 'Red', 'Green', 'Blue'].includes(String(node.heightChannel || 'Red'))
+            ? String(node.heightChannel || 'Red')
+            : 'Red';
+        signature.invert = node.invert === true;
+    }
     if (type === 'colorRamp') {
         const ramp = normalizeColorRampData(node.colorRamp);
         signature.colorRamp = {
@@ -3953,6 +3962,34 @@ vec3 shaderGraphTangentSpaceNormal( vec3 mapColor, float strength, vec3 eyePosit
 }`.trim();
 }
 
+function createShaderGraphBumpHelperDeclaration() {
+    return `
+vec3 shaderGraphBumpNormal(
+    float height,
+    float strength,
+    float distance,
+    float invertAmount,
+    vec3 eyePosition,
+    vec3 surfaceNormal
+) {
+    float heightScale = max( strength, 0.0 ) * max( distance, 0.0 );
+    float heightDirection = mix( 1.0, -1.0, step( 0.5, invertAmount ) );
+    float scaledHeight = height * heightScale * heightDirection;
+    vec2 heightGradient = vec2( dFdx( scaledHeight ), dFdy( scaledHeight ) );
+
+    vec3 positionDx = dFdx( eyePosition );
+    vec3 positionDy = dFdy( eyePosition );
+    vec3 crossYNormal = cross( positionDy, surfaceNormal );
+    vec3 crossNormalX = cross( surfaceNormal, positionDx );
+    float determinant = dot( positionDx, crossYNormal );
+    if ( abs( determinant ) <= 0.0000001 || heightScale <= 0.0000001 ) return normalize( surfaceNormal );
+    vec3 surfaceGradient = sign( determinant )
+        * ( heightGradient.x * crossYNormal + heightGradient.y * crossNormalX );
+    float faceDirection = gl_FrontFacing ? 1.0 : -1.0;
+    return normalize( abs( determinant ) * surfaceNormal - faceDirection * surfaceGradient );
+}`.trim();
+}
+
 function createShaderGraphWindHelperDeclaration() {
     return `
 vec3 shaderGraphWindOffset(
@@ -4285,6 +4322,34 @@ function getShaderGraphGpuVectorInputExpression(context, node, inputSocket) {
     return createShaderGraphUvExpression();
 }
 
+function getShaderGraphGpuBumpHeightExpression(context, node) {
+    const link = getShaderGraphInputLink(context, node, 'Height');
+    if (!link) return null;
+    const linkedExpression = createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket);
+    if (!linkedExpression) return null;
+    if (linkedExpression.glslType === 'float') return linkedExpression;
+    if (linkedExpression.glslType !== 'vec3') return null;
+
+    const channel = String(node && node.heightChannel || 'Red');
+    if (channel === 'Luminance') return coerceShaderGraphGpuExpression(linkedExpression, 'float');
+    const component = channel === 'Green' ? 'g' : channel === 'Blue' ? 'b' : 'r';
+    return {
+        ...linkedExpression,
+        glslType: 'float',
+        code: `( ${linkedExpression.code} ).${component}`
+    };
+}
+
+function getShaderGraphGpuProceduralVectorInputExpression(context, node, inputSocket, use3D = false) {
+    if (!use3D) return getShaderGraphGpuVectorInputExpression(context, node, inputSocket);
+    return getShaderGraphGpuVector3InputExpression(
+        context,
+        node,
+        inputSocket,
+        createShaderGraphGeometryDataExpression('vec3', 'vShaderGraphLocalPosition')
+    );
+}
+
 function getShaderGraphGpuVector3InputExpression(context, node, inputSocket, fallbackExpression = null) {
     const link = getShaderGraphInputLink(context, node, inputSocket);
     if (link) {
@@ -4460,11 +4525,17 @@ function createShaderGraphCheckerFactorCode(vector, scale) {
     return `mod( floor( ${vector.code}.x * ${safeScale} ) + floor( ${vector.code}.y * ${safeScale} ), 2.0 )`;
 }
 
-function createShaderGraphNoiseFactorCode(vector, scale, detail, roughness, distortion) {
+function createShaderGraphNoiseFactorCode(vector, scale, detail, roughness, distortion, use3D = false) {
+    if (use3D) {
+        return `shaderGraphFbmNoise3D( ${vector.code} * max( ${scale.code}, 0.000001 ) + vec3( ${distortion.code} * 0.137, ${distortion.code} * 0.271, ${distortion.code} * 0.193 ), ${detail.code}, ${roughness.code} )`;
+    }
     return `shaderGraphFbmNoise( ${vector.code} * max( ${scale.code}, 0.000001 ) + vec2( ${distortion.code} * 0.137, ${distortion.code} * 0.271 ), ${detail.code}, ${roughness.code} )`;
 }
 
-function createShaderGraphVoronoiDistanceCode(vector, scale, randomness, smoothness) {
+function createShaderGraphVoronoiDistanceCode(vector, scale, randomness, smoothness, use3D = false) {
+    if (use3D) {
+        return `shaderGraphVoronoiDistance3D( ${vector.code} * max( ${scale.code}, 0.000001 ), clamp( ${randomness.code}, 0.0, 1.0 ), max( ${smoothness.code}, 0.0 ) )`;
+    }
     return `shaderGraphVoronoiDistance( ${vector.code} * max( ${scale.code}, 0.000001 ), clamp( ${randomness.code}, 0.0, 1.0 ), max( ${smoothness.code}, 0.0 ) )`;
 }
 
@@ -5773,6 +5844,35 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     normalSpace: 'view'
                 };
             }
+        } else if (type === 'bump' && socket === 'Normal') {
+            const height = getShaderGraphGpuBumpHeightExpression(context, node);
+            const strength = getShaderGraphGpuInputExpression(context, node, 'Strength', 'strength', 'float');
+            const distance = getShaderGraphGpuInputExpression(context, node, 'Distance', 'distance', 'float');
+            const invert = createShaderGraphUniformExpression(context, node, 'invert', 'float');
+            const baseNormal = getShaderGraphGpuVector3InputExpression(context, node, 'Normal', {
+                glslType: 'vec3',
+                code: 'normal',
+                uniforms: [],
+                normalSpace: 'view'
+            });
+            if (height && strength && distance && invert && baseNormal) {
+                expression = {
+                    glslType: 'vec3',
+                    code: `shaderGraphBumpNormal( ${height.code}, ${strength.code}, ${distance.code}, ${invert.code}, -vViewPosition, normalize( ${baseNormal.code} ) )`,
+                    uniforms: mergeShaderGraphGpuUniforms(height, strength, distance, invert, baseNormal),
+                    helpers: mergeShaderGraphGpuHelpers(height, strength, distance, invert, baseNormal, { helpers: ['bump'] }),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        height,
+                        strength,
+                        distance,
+                        invert,
+                        baseNormal,
+                        { helperDeclarations: [createShaderGraphBumpHelperDeclaration()] }
+                    ),
+                    usesUv: mergeShaderGraphGpuUsesUv(height, strength, distance, invert, baseNormal),
+                    normalSpace: 'view'
+                };
+            }
         } else if (type === 'flipbook' && (socket === 'Color' || socket === 'Alpha' || socket === 'UV')) {
             const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
             const uv = getShaderGraphGpuVectorInputExpression(context, node, 'UV');
@@ -5870,34 +5970,42 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 }
             }
         } else if (type === 'noiseTexture' && (socket === 'Factor' || socket === 'Color')) {
-            const vector = getShaderGraphGpuVectorInputExpression(context, node, 'Vector');
+            const use3D = String(node.dimensions || '2D').toUpperCase() === '3D';
+            const vector = getShaderGraphGpuProceduralVectorInputExpression(context, node, 'Vector', use3D);
             const scale = getShaderGraphGpuInputExpression(context, node, 'Scale', 'scale', 'float');
             const detail = getShaderGraphGpuInputExpression(context, node, 'Detail', 'detail', 'float');
             const roughness = getShaderGraphGpuInputExpression(context, node, 'Roughness', 'roughness', 'float');
             const distortion = getShaderGraphGpuInputExpression(context, node, 'Distortion', 'distortion', 'float');
             if (scale && detail && roughness && distortion) {
-                const factorCode = createShaderGraphNoiseFactorCode(vector, scale, detail, roughness, distortion);
+                const factorCode = createShaderGraphNoiseFactorCode(vector, scale, detail, roughness, distortion, use3D);
                 expression = {
                     glslType: socket === 'Factor' ? 'float' : 'vec3',
                     code: socket === 'Factor' ? factorCode : `vec3( ${factorCode} )`,
                     uniforms: mergeShaderGraphGpuUniforms(vector, scale, detail, roughness, distortion),
-                    helpers: mergeShaderGraphGpuHelpers(vector, scale, detail, roughness, distortion, { helpers: ['proceduralNoise'] }),
+                    helpers: mergeShaderGraphGpuHelpers(vector, scale, detail, roughness, distortion, {
+                        helpers: [use3D ? 'proceduralNoise3D' : 'proceduralNoise']
+                    }),
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(vector, scale, detail, roughness, distortion),
                     usesUv: mergeShaderGraphGpuUsesUv(vector, scale, detail, roughness, distortion)
                 };
             }
         } else if (type === 'voronoiTexture' && (socket === 'Distance' || socket === 'Color')) {
-            const vector = getShaderGraphGpuVectorInputExpression(context, node, 'Vector');
+            const use3D = String(node.dimensions || '2D').toUpperCase() === '3D';
+            const vector = getShaderGraphGpuProceduralVectorInputExpression(context, node, 'Vector', use3D);
             const scale = getShaderGraphGpuInputExpression(context, node, 'Scale', 'scale', 'float');
             const randomness = getShaderGraphGpuInputExpression(context, node, 'Randomness', 'randomness', 'float');
             const smoothness = getShaderGraphGpuInputExpression(context, node, 'Smoothness', 'smoothness', 'float');
             if (scale && randomness && smoothness) {
-                const distanceCode = createShaderGraphVoronoiDistanceCode(vector, scale, randomness, smoothness);
+                const distanceCode = createShaderGraphVoronoiDistanceCode(vector, scale, randomness, smoothness, use3D);
                 expression = {
                     glslType: socket === 'Distance' ? 'float' : 'vec3',
                     code: socket === 'Distance' ? distanceCode : `vec3( clamp( 1.0 - ${distanceCode}, 0.0, 1.0 ) )`,
                     uniforms: mergeShaderGraphGpuUniforms(vector, scale, randomness, smoothness),
-                    helpers: mergeShaderGraphGpuHelpers(vector, scale, randomness, smoothness, { helpers: ['proceduralNoise', 'proceduralVoronoi'] }),
+                    helpers: mergeShaderGraphGpuHelpers(vector, scale, randomness, smoothness, {
+                        helpers: use3D
+                            ? ['proceduralNoise3D', 'proceduralVoronoi3D']
+                            : ['proceduralNoise', 'proceduralVoronoi']
+                    }),
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(vector, scale, randomness, smoothness),
                     usesUv: mergeShaderGraphGpuUsesUv(vector, scale, randomness, smoothness)
                 };
@@ -6494,17 +6602,38 @@ function isMaterialShaderGraphNormalOutputNativelyRepresented(compiledGraph) {
     const graph = compiledGraph && compiledGraph.graph;
     if (!graph) return false;
     const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, 'normal');
-    const normalMapNode = getShaderGraphLinkSourceNode(graph, sourceLink);
-    if (!normalMapNode || normalizeShaderNodeType(normalMapNode.type) !== 'normalMap') return false;
-    if (String(normalMapNode.space || 'Tangent') !== 'Tangent') return false;
-    if (isShaderGraphNodeInputLinked(graph, normalMapNode.id, 'Strength')) return false;
+    const normalNode = getShaderGraphLinkSourceNode(graph, sourceLink);
+    const normalType = normalizeShaderNodeType(normalNode && normalNode.type);
+    if (!normalNode) return false;
 
-    const colorLink = findShaderGraphInputLinkInGraph(graph, normalMapNode.id, 'Color');
-    const imageTextureNode = getShaderGraphLinkSourceNode(graph, colorLink);
-    return !!(
-        imageTextureNode
-        && isShaderGraphImageTextureNodeNativeCompatible(graph, imageTextureNode)
-    );
+    if (normalType === 'normalMap') {
+        if (String(normalNode.space || 'Tangent') !== 'Tangent') return false;
+        if (isShaderGraphNodeInputLinked(graph, normalNode.id, 'Strength')) return false;
+        const colorLink = findShaderGraphInputLinkInGraph(graph, normalNode.id, 'Color');
+        const imageTextureNode = getShaderGraphLinkSourceNode(graph, colorLink);
+        return !!(
+            imageTextureNode
+            && isShaderGraphImageTextureNodeNativeCompatible(graph, imageTextureNode)
+        );
+    }
+
+    if (normalType === 'bump') {
+        if (normalNode.invert === true) return false;
+        if (String(normalNode.heightChannel || 'Red') !== 'Red') return false;
+        if (isShaderGraphNodeInputLinked(graph, normalNode.id, 'Strength')) return false;
+        if (isShaderGraphNodeInputLinked(graph, normalNode.id, 'Distance')) return false;
+        if (isShaderGraphNodeInputLinked(graph, normalNode.id, 'Normal')) return false;
+        const heightLink = findShaderGraphInputLinkInGraph(graph, normalNode.id, 'Height');
+        const imageTextureNode = getShaderGraphLinkSourceNode(graph, heightLink);
+        return !!(
+            heightLink
+            && heightLink.fromSocket === 'Color'
+            && imageTextureNode
+            && isShaderGraphImageTextureNodeNativeCompatible(graph, imageTextureNode)
+        );
+    }
+
+    return false;
 }
 
 function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey) {
@@ -6870,6 +6999,126 @@ float shaderGraphFbmNoise( vec2 p, float detail, float roughness ) {
     return total <= 0.000001 ? 0.0 : clamp( value / total, 0.0, 1.0 );
 }`);
     }
+    if (helpers.has('proceduralNoise3D')) {
+        chunks.push(`
+float shaderGraphHash13( vec3 p ) {
+    p = fract( p * vec3( 443.8975, 397.2973, 491.1871 ) );
+    p += dot( p, p.yzx + 19.19 );
+    return fract( ( p.x + p.y ) * p.z );
+}
+
+vec3 shaderGraphHash33( vec3 p ) {
+    return vec3(
+        shaderGraphHash13( p ),
+        shaderGraphHash13( p + vec3( 37.17, 11.31, 23.53 ) ),
+        shaderGraphHash13( p + vec3( 17.83, 47.77, 13.91 ) )
+    );
+}
+
+vec3 shaderGraphMod289( vec3 x ) {
+    return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0;
+}
+
+vec4 shaderGraphMod289( vec4 x ) {
+    return x - floor( x * ( 1.0 / 289.0 ) ) * 289.0;
+}
+
+vec4 shaderGraphPermute( vec4 x ) {
+    return shaderGraphMod289( ( ( x * 34.0 ) + 10.0 ) * x );
+}
+
+vec4 shaderGraphTaylorInvSqrt( vec4 r ) {
+    return 1.79284291400159 - 0.85373472095314 * r;
+}
+
+float shaderGraphSimplexNoise3D( vec3 position ) {
+    const vec2 skew = vec2( 1.0 / 6.0, 1.0 / 3.0 );
+    const vec4 basis = vec4( 0.0, 0.5, 1.0, 2.0 );
+    vec3 cell = floor( position + dot( position, skew.yyy ) );
+    vec3 corner0 = position - cell + dot( cell, skew.xxx );
+    vec3 rank = step( corner0.yzx, corner0.xyz );
+    vec3 inverseRank = 1.0 - rank;
+    vec3 cornerOffset1 = min( rank.xyz, inverseRank.zxy );
+    vec3 cornerOffset2 = max( rank.xyz, inverseRank.zxy );
+    vec3 corner1 = corner0 - cornerOffset1 + skew.xxx;
+    vec3 corner2 = corner0 - cornerOffset2 + skew.yyy;
+    vec3 corner3 = corner0 - basis.yyy;
+
+    cell = shaderGraphMod289( cell );
+    vec4 permutation = shaderGraphPermute(
+        shaderGraphPermute(
+            shaderGraphPermute( cell.z + vec4( 0.0, cornerOffset1.z, cornerOffset2.z, 1.0 ) )
+            + cell.y + vec4( 0.0, cornerOffset1.y, cornerOffset2.y, 1.0 )
+        ) + cell.x + vec4( 0.0, cornerOffset1.x, cornerOffset2.x, 1.0 )
+    );
+
+    float gradientScale = 1.0 / 7.0;
+    vec3 gradientBasis = gradientScale * basis.wyz - basis.xzx;
+    vec4 gradientIndex = permutation - 49.0 * floor( permutation * gradientBasis.z * gradientBasis.z );
+    vec4 gradientXIndex = floor( gradientIndex * gradientBasis.z );
+    vec4 gradientYIndex = floor( gradientIndex - 7.0 * gradientXIndex );
+    vec4 gradientX = gradientXIndex * gradientBasis.x + gradientBasis.yyyy;
+    vec4 gradientY = gradientYIndex * gradientBasis.x + gradientBasis.yyyy;
+    vec4 gradientHeight = 1.0 - abs( gradientX ) - abs( gradientY );
+    vec4 gradientPair0 = vec4( gradientX.xy, gradientY.xy );
+    vec4 gradientPair1 = vec4( gradientX.zw, gradientY.zw );
+    vec4 gradientSign0 = floor( gradientPair0 ) * 2.0 + 1.0;
+    vec4 gradientSign1 = floor( gradientPair1 ) * 2.0 + 1.0;
+    vec4 gradientMask = -step( gradientHeight, vec4( 0.0 ) );
+    vec4 gradientAdjusted0 = gradientPair0.xzyw + gradientSign0.xzyw * gradientMask.xxyy;
+    vec4 gradientAdjusted1 = gradientPair1.xzyw + gradientSign1.xzyw * gradientMask.zzww;
+    vec3 gradient0 = vec3( gradientAdjusted0.xy, gradientHeight.x );
+    vec3 gradient1 = vec3( gradientAdjusted0.zw, gradientHeight.y );
+    vec3 gradient2 = vec3( gradientAdjusted1.xy, gradientHeight.z );
+    vec3 gradient3 = vec3( gradientAdjusted1.zw, gradientHeight.w );
+    vec4 normalization = shaderGraphTaylorInvSqrt( vec4(
+        dot( gradient0, gradient0 ),
+        dot( gradient1, gradient1 ),
+        dot( gradient2, gradient2 ),
+        dot( gradient3, gradient3 )
+    ) );
+    gradient0 *= normalization.x;
+    gradient1 *= normalization.y;
+    gradient2 *= normalization.z;
+    gradient3 *= normalization.w;
+
+    vec4 influence = max( 0.6 - vec4(
+        dot( corner0, corner0 ),
+        dot( corner1, corner1 ),
+        dot( corner2, corner2 ),
+        dot( corner3, corner3 )
+    ), 0.0 );
+    influence *= influence;
+    return 42.0 * dot( influence * influence, vec4(
+        dot( gradient0, corner0 ),
+        dot( gradient1, corner1 ),
+        dot( gradient2, corner2 ),
+        dot( gradient3, corner3 )
+    ) );
+}
+
+float shaderGraphFbmNoise3D( vec3 p, float detail, float roughness ) {
+    float value = 0.0;
+    float amplitude = 0.5;
+    float total = 0.0;
+    float safeRoughness = clamp( roughness, 0.0, 1.0 );
+    const mat3 octaveRotation = mat3(
+         0.00,  0.80,  0.60,
+        -0.80,  0.36, -0.48,
+        -0.60, -0.48,  0.64
+    );
+    for ( int i = 0; i < ${MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES}; i++ ) {
+        if ( float( i ) >= clamp( detail, 1.0, ${formatGlslFloat(MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES)} ) ) break;
+        float octaveNoise = shaderGraphSimplexNoise3D( p ) * 0.5 + 0.5;
+        value += clamp( octaveNoise, 0.0, 1.0 ) * amplitude;
+        total += amplitude;
+        p = octaveRotation * p * 2.03 + vec3( 17.13, 9.71, 13.57 );
+        amplitude *= safeRoughness;
+        if ( amplitude < 0.001 ) break;
+    }
+    return total <= 0.000001 ? 0.0 : clamp( value / total, 0.0, 1.0 );
+}`);
+    }
     if (helpers.has('proceduralVoronoi')) {
         chunks.push(`
 float shaderGraphVoronoiDistance( vec2 p, float randomness, float smoothness ) {
@@ -6886,6 +7135,31 @@ float shaderGraphVoronoiDistance( vec2 p, float randomness, float smoothness ) {
                 minDistance = mix( minDistance, distanceToPoint, h ) - smoothness * h * ( 1.0 - h );
             } else {
                 minDistance = min( minDistance, distanceToPoint );
+            }
+        }
+    }
+    return clamp( minDistance, 0.0, 1.0 );
+}
+`);
+    }
+    if (helpers.has('proceduralVoronoi3D')) {
+        chunks.push(`
+float shaderGraphVoronoiDistance3D( vec3 p, float randomness, float smoothness ) {
+    vec3 cell = floor( p );
+    vec3 local = fract( p );
+    float minDistance = 8.0;
+    for ( int z = -1; z <= 1; z++ ) {
+        for ( int y = -1; y <= 1; y++ ) {
+            for ( int x = -1; x <= 1; x++ ) {
+                vec3 neighbor = vec3( float( x ), float( y ), float( z ) );
+                vec3 point = neighbor + mix( vec3( 0.5 ), shaderGraphHash33( cell + neighbor ), randomness ) - local;
+                float distanceToPoint = length( point );
+                if ( smoothness > 0.000001 ) {
+                    float h = clamp( 0.5 + 0.5 * ( minDistance - distanceToPoint ) / smoothness, 0.0, 1.0 );
+                    minDistance = mix( minDistance, distanceToPoint, h ) - smoothness * h * ( 1.0 - h );
+                } else {
+                    minDistance = min( minDistance, distanceToPoint );
+                }
             }
         }
     }
@@ -7972,6 +8246,7 @@ function getMaterialShaderGraphGpuHandledMapProps(graphProgram) {
     const mapProps = new Set();
     if (outputs.has('baseColor')) mapProps.add('map');
     if (outputs.has('normal')) mapProps.add('normalMap');
+    if (outputs.has('normal')) mapProps.add('bumpMap');
     if (outputs.has('roughness')) mapProps.add('roughnessMap');
     if (outputs.has('metalness')) mapProps.add('metalnessMap');
     if (outputs.has('emissive')) mapProps.add('emissiveMap');
@@ -8207,8 +8482,8 @@ function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
         patch.vectors.normalScale = [strength, strength];
     }
     if (values.normal && values.normal.kind === 'bumpTexture') {
-        const strength = Math.max(0, Number.isFinite(Number(values.normal.strength)) ? Number(values.normal.strength) : 0.1);
-        const distance = Math.max(0, Number.isFinite(Number(values.normal.distance)) ? Number(values.normal.distance) : 0.1);
+        const strength = Math.max(0, Number.isFinite(Number(values.normal.strength)) ? Number(values.normal.strength) : 1);
+        const distance = Math.max(0, Number.isFinite(Number(values.normal.distance)) ? Number(values.normal.distance) : 1);
         patch.scalars.bumpScale = strength * distance;
     }
     return patch;
@@ -8343,6 +8618,13 @@ function getNodeUniformSpecs(node) {
         type: 'float',
         value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1)
     }];
+    if (type === 'bump') {
+        return [
+            { key: 'strength', type: 'float', value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1) },
+            { key: 'distance', type: 'float', value: Math.max(0, Number.isFinite(Number(node.distance)) ? Number(node.distance) : 1) },
+            { key: 'invert', type: 'float', value: node.invert === true ? 1 : 0 }
+        ];
+    }
     if (isShaderGraphTextureSampleNodeType(type)) {
         const isVideo = type === 'playVideo';
         return [
@@ -8617,6 +8899,9 @@ function isMaterialShaderGraphStructuralNodeKey(key) {
         'attributeName',
         'mappingType',
         'triplanarAxis',
+        'dimensions',
+        'heightChannel',
+        'invert',
         'shadingModel',
         'specular',
         'shininess',

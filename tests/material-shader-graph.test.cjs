@@ -3437,23 +3437,172 @@ test('MaterialShaderGraph compiles Noise, Voronoi, and Brick Texture nodes to GP
     };
 
     const noise = buildProgram({ id: 'noise', type: 'noiseTexture', scale: 6, detail: 5, roughness: 0.55, distortion: 1.2, outputs: ['Factor', 'Color'] });
+    const noise3D = buildProgram({ id: 'noise-3d', type: 'noiseTexture', dimensions: '3D', scale: 6, detail: 5, roughness: 0.55, distortion: 1.2, outputs: ['Factor', 'Color'] });
     const voronoi = buildProgram({ id: 'voronoi', type: 'voronoiTexture', scale: 7, randomness: 0.8, smoothness: 0.1, outputs: ['Distance', 'Color', 'Position'] });
+    const voronoi3D = buildProgram({ id: 'voronoi-3d', type: 'voronoiTexture', dimensions: '3D', scale: 7, randomness: 0.8, smoothness: 0.1, outputs: ['Distance', 'Color', 'Position'] });
     const brick = buildProgram({ id: 'brick', type: 'brickTexture', colorA: '#8d4b32', colorB: '#5c3024', mortarColor: '#2a2a2a', scale: 5, mortarSize: 0.05, outputs: ['Color', 'Factor'] });
 
     assert.equal(noise.supported, true);
     assert.equal(noise.helpers.includes('proceduralNoise'), true);
     assert.match(noise.expressions.baseColor.code, /shaderGraphFbmNoise/);
+    assert.doesNotMatch(noise.expressions.baseColor.code, /shaderGraphFbmNoise3D/);
     assert.equal(noise.uniforms.some((uniform) => uniform.nodeId === 'noise' && uniform.key === 'detail'), true);
+
+    assert.equal(noise3D.supported, true);
+    assert.equal(noise3D.helpers.includes('geometryData'), true);
+    assert.equal(noise3D.helpers.includes('proceduralNoise3D'), true);
+    assert.equal(noise3D.helpers.includes('proceduralNoise'), false);
+    assert.equal(noise3D.usesUv, false);
+    assert.match(noise3D.expressions.baseColor.code, /shaderGraphFbmNoise3D\( vShaderGraphLocalPosition/);
 
     assert.equal(voronoi.supported, true);
     assert.equal(voronoi.helpers.includes('proceduralVoronoi'), true);
     assert.match(voronoi.expressions.baseColor.code, /shaderGraphVoronoiDistance/);
+    assert.doesNotMatch(voronoi.expressions.baseColor.code, /shaderGraphVoronoiDistance3D/);
     assert.equal(voronoi.uniforms.some((uniform) => uniform.nodeId === 'voronoi' && uniform.key === 'randomness'), true);
+
+    assert.equal(voronoi3D.supported, true);
+    assert.equal(voronoi3D.helpers.includes('geometryData'), true);
+    assert.equal(voronoi3D.helpers.includes('proceduralNoise3D'), true);
+    assert.equal(voronoi3D.helpers.includes('proceduralVoronoi3D'), true);
+    assert.equal(voronoi3D.helpers.includes('proceduralVoronoi'), false);
+    assert.equal(voronoi3D.usesUv, false);
+    assert.match(voronoi3D.expressions.baseColor.code, /shaderGraphVoronoiDistance3D\( vShaderGraphLocalPosition/);
 
     assert.equal(brick.supported, true);
     assert.equal(brick.helpers.includes('proceduralBrick'), true);
     assert.match(brick.expressions.baseColor.code, /shaderGraphBrickFactor/);
     assert.equal(brick.uniforms.some((uniform) => uniform.nodeId === 'brick' && uniform.key === 'mortarColor'), true);
+});
+
+test('MaterialGraphRuntime recompiles procedural textures when 3D is toggled', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    for (const type of ['noiseTexture', 'voronoiTexture']) {
+        const node = type === 'noiseTexture'
+            ? { id: 'texture', type, dimensions: '2D', scale: 5, detail: 4, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] }
+            : { id: 'texture', type, dimensions: '2D', scale: 5, randomness: 1, smoothness: 0, outputs: ['Distance', 'Color', 'Position'] };
+        const material = {
+            uuid: `mat-${type}-3d-toggle`,
+            type: 'MeshStandardMaterial',
+            isMeshStandardMaterial: true,
+            userData: {
+                shaderGraph: {
+                    version: 1,
+                    nodes: [
+                        { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                        node
+                    ],
+                    links: [
+                        { from: node.id, fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                    ]
+                }
+            },
+            color: makeTestColor(),
+            roughness: 1,
+            metalness: 0,
+            opacity: 1,
+            transparent: false,
+            defines: {},
+            map: null
+        };
+        const runtime = new mod.MaterialGraphRuntime(material);
+        runtime.apply();
+        const firstSignature = material.userData._shaderGraphGpuProgram.signature;
+
+        const flags = runtime.patchNodeValue(node.id, 'dimensions', '3D');
+        runtime.apply();
+        const program = material.userData._shaderGraphGpuProgram;
+
+        assert.equal(flags.topologyDirty, true);
+        assert.notEqual(program.signature, firstSignature);
+        assert.match(program.expressions.baseColor.code, type === 'noiseTexture'
+            ? /shaderGraphFbmNoise3D/
+            : /shaderGraphVoronoiDistance3D/);
+    }
+});
+
+test('MaterialShaderGraph injects balanced GLSL for 2D Voronoi', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'voronoi', type: 'voronoiTexture', dimensions: '2D', scale: 5, randomness: 1, smoothness: 0, outputs: ['Distance', 'Color', 'Position'] }
+        ],
+        links: [
+            { from: 'voronoi', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-voronoi-2d-glsl',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n}'
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    const declarations = shader.fragmentShader.split('void main()')[0];
+    const openingBraces = (declarations.match(/\{/g) || []).length;
+    const closingBraces = (declarations.match(/\}/g) || []).length;
+    assert.match(declarations, /float shaderGraphVoronoiDistance\( vec2 p/);
+    assert.equal(openingBraces, closingBraces);
+});
+
+test('MaterialShaderGraph injects domain-rotated Simplex GLSL for 3D Noise', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'noise', type: 'noiseTexture', dimensions: '3D', scale: 5, detail: 4, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] }
+        ],
+        links: [
+            { from: 'noise', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-noise-3d-simplex',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n}'
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    const declarations = shader.fragmentShader.split('void main()')[0];
+    const openingBraces = (declarations.match(/\{/g) || []).length;
+    const closingBraces = (declarations.match(/\}/g) || []).length;
+    assert.match(declarations, /float shaderGraphSimplexNoise3D\( vec3 position \)/);
+    assert.match(declarations, /p = octaveRotation \* p \* 2\.03/);
+    assert.doesNotMatch(declarations, /shaderGraphValueNoise3D/);
+    assert.equal(openingBraces, closingBraces);
 });
 
 test('MaterialShaderGraph composes procedural Texture nodes through ColorRamp on GPU', async () => {
@@ -4795,6 +4944,38 @@ test('MaterialShaderNodeRegistry exposes Directional Matcap direction controls',
     assert.deepEqual(direction.visibleWhen, { key: 'mappingType', value: 'Directional Matcap' });
     assert.deepEqual(node.direction, [0, 0, 1]);
     assert.equal(node.inputs.includes('Direction'), true);
+});
+
+test('MaterialShaderNodeRegistry exposes 2D and 3D dropdowns for procedural textures', async () => {
+    const registry = await loadEsmModuleFromRepo('engine/shared/MaterialShaderNodeRegistry.js');
+    for (const type of ['noiseTexture', 'voronoiTexture']) {
+        const definition = registry.getMaterialShaderNodeDefinition(type);
+        const control = definition.controls.find((entry) => entry.key === 'dimensions');
+        const node = registry.createMaterialShaderNodeFromDefinition(type, { id: `${type}-3d-control` });
+
+        assert.equal(control.kind, 'select');
+        assert.equal(control.label, 'Dimensions');
+        assert.deepEqual(control.options, ['2D', '3D']);
+        assert.equal(control.renderOnChange, true);
+        assert.equal(node.dimensions, '2D');
+    }
+});
+
+test('MaterialShaderNodeRegistry exposes improved Bump controls', async () => {
+    const registry = await loadEsmModuleFromRepo('engine/shared/MaterialShaderNodeRegistry.js');
+    const definition = registry.getMaterialShaderNodeDefinition('bump');
+    const node = registry.createMaterialShaderNodeFromDefinition('bump', { id: 'bump-controls' });
+    const channel = definition.controls.find((entry) => entry.key === 'heightChannel');
+    const invert = definition.controls.find((entry) => entry.key === 'invert');
+
+    assert.equal(channel.kind, 'select');
+    assert.deepEqual(channel.options, ['Luminance', 'Red', 'Green', 'Blue']);
+    assert.equal(channel.renderOnChange, true);
+    assert.equal(invert.kind, 'checkbox');
+    assert.equal(node.heightChannel, 'Red');
+    assert.equal(node.invert, false);
+    assert.equal(node.strength, 1);
+    assert.equal(node.distance, 1);
 });
 
 test('MaterialShaderGraph compiles Float Curve as unlit GPU preview', async () => {
@@ -6446,6 +6627,131 @@ test('MaterialShaderGraph routes Bump node to native bumpMap and bumpScale', asy
     assert.equal(material.bumpMap, texture);
     assert.deepEqual(loaded, [['textures/height.png', 'bumpMap']]);
     assert.equal(material.bumpScale, 0.5);
+});
+
+test('MaterialShaderGraph compiles procedural Bump height for Principled and Optics surfaces', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+
+    for (const surfaceType of ['principledBsdf', 'opticsBsdf']) {
+        const graph = {
+            version: 1,
+            nodes: [
+                { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                { id: 'noise', type: 'noiseTexture', dimensions: '3D', scale: 10, detail: 5, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] },
+                { id: 'bump', type: 'bump', heightChannel: 'Red', strength: 0.7, distance: 0.25, invert: false, inputs: ['Height', 'Strength', 'Distance', 'Normal'], outputs: ['Normal'] },
+                { id: 'surface', type: surfaceType, inputs: ['Normal'], outputs: ['BSDF'] }
+            ],
+            links: [
+                { from: 'noise', fromSocket: 'Factor', to: 'bump', toSocket: 'Height' },
+                { from: 'bump', fromSocket: 'Normal', to: 'surface', toSocket: 'Normal' },
+                { from: 'surface', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+            ]
+        };
+
+        const compiled = mod.compileMaterialShaderGraph(graph);
+        const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+        assert.equal(program.supported, true, surfaceType);
+        assert.ok(program.expressions.normal, surfaceType);
+        assert.match(program.expressions.normal.code, /shaderGraphBumpNormal\(/);
+        assert.match(program.expressions.normal.code, /shaderGraphFbmNoise3D\(/);
+        assert.equal(program.helpers.includes('bump'), true);
+        assert.equal(program.helpers.includes('proceduralNoise3D'), true);
+        assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'bump' && uniform.key === 'strength'), true);
+        assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'bump' && uniform.key === 'distance'), true);
+        assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'bump' && uniform.key === 'invert'), true);
+        assert.match(program.helperDeclarations.join('\n'), /vec3 shaderGraphBumpNormal/);
+        assert.match(program.helperDeclarations.join('\n'), /dFdx\( scaledHeight \)/);
+    }
+});
+
+test('MaterialShaderGraph injects procedural Bump and suppresses competing native bump maps', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'noise', type: 'noiseTexture', dimensions: '2D', scale: 8, detail: 4, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] },
+            { id: 'bump', type: 'bump', heightChannel: 'Red', strength: 1, distance: 0.2, invert: true, inputs: ['Height', 'Strength', 'Distance', 'Normal'], outputs: ['Normal'] }
+        ],
+        links: [
+            { from: 'noise', fromSocket: 'Factor', to: 'bump', toSocket: 'Height' },
+            { from: 'bump', fromSocket: 'Normal', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Normal' }
+        ]
+    };
+    const staleBumpTexture = { isTexture: true };
+    const material = {
+        uuid: 'mat-procedural-bump',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        normalMap: null,
+        bumpMap: staleBumpTexture,
+        bumpScale: 1
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <normal_fragment_begin>\n#include <normal_fragment_maps>\n}'
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.equal(material.bumpMap, null);
+    assert.match(shader.fragmentShader, /vec3 shaderGraphBumpNormal/);
+    assert.match(shader.fragmentShader, /normal = shaderGraphBumpNormal/);
+    assert.match(shader.fragmentShader, /gl_FrontFacing \? 1\.0 : -1\.0/);
+});
+
+test('MaterialGraphRuntime switches Bump from native texture mode to inverted GPU mode', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = { isTexture: true };
+    const material = {
+        uuid: 'mat-bump-invert-toggle',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'height', type: 'imageTexture', path: 'textures/height.png', outputs: ['Color', 'Alpha'] },
+                    { id: 'bump', type: 'bump', heightChannel: 'Red', strength: 1, distance: 1, invert: false, inputs: ['Height', 'Strength', 'Distance', 'Normal'], outputs: ['Normal'] }
+                ],
+                links: [
+                    { from: 'height', fromSocket: 'Color', to: 'bump', toSocket: 'Height' },
+                    { from: 'bump', fromSocket: 'Normal', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Normal' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        normalMap: null,
+        bumpMap: null,
+        bumpScale: 1
+    };
+    const runtime = new mod.MaterialGraphRuntime(material, { loadTexture: () => texture });
+    runtime.apply();
+    assert.equal(material.bumpMap, texture);
+    assert.equal(material.userData._shaderGraphGpuProgram?.expressions?.normal, undefined);
+
+    const flags = runtime.patchNodeValue('bump', 'invert', true);
+    runtime.apply();
+
+    assert.equal(flags.topologyDirty, true);
+    assert.equal(material.bumpMap, null);
+    assert.match(material.userData._shaderGraphGpuProgram.expressions.normal.code, /shaderGraphBumpNormal/);
 });
 
 test('MaterialShaderGraph texture picker bump output does not create competing normalMap', async () => {

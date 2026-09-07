@@ -28,7 +28,15 @@
     "moonColor": 13162751,
     "moonSize": 2.5,
     "moonGlow": 0.35,
-    "moonTexturePath": ""
+    "moonTexturePath": "",
+    "starsEnabled": true,
+    "starsColor": 14543103,
+    "starsSeed": 1,
+    "starsAmount": 0.45,
+    "starsBrightness": 1,
+    "starsSize": 1,
+    "starsSizeVariation": 0.65,
+    "starsDistributionVariation": 0.55
   },
   "isLit": true,
   "sceneBackground": {

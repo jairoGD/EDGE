@@ -131,12 +131,14 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         vector2('offset', 'Offset', [0, 0])
     ]),
     node('noiseTexture', 'Texture', 'Noise Texture', 'Generate procedural noise.', ['Vector', 'Scale', 'Detail', 'Roughness', 'Distortion'], ['Factor', 'Color'], [
+        select('dimensions', 'Dimensions', '2D', ['2D', '3D'], { renderOnChange: true }),
         number('scale', 'Scale', 5, { min: 0, step: 0.1 }),
         number('detail', 'Detail', 8, { min: 0, max: 16, step: 1 }),
         number('roughness', 'Roughness', 0.5, { min: 0, max: 1, step: 0.01 }),
         number('distortion', 'Distortion', 0, { min: 0, step: 0.1 })
     ]),
     node('voronoiTexture', 'Texture', 'Voronoi Texture', 'Generate cellular procedural patterns.', ['Vector', 'Scale', 'Randomness', 'Smoothness'], ['Distance', 'Color', 'Position'], [
+        select('dimensions', 'Dimensions', '2D', ['2D', '3D'], { renderOnChange: true }),
         number('scale', 'Scale', 5, { min: 0, step: 0.1 }),
         number('randomness', 'Randomness', 1, { min: 0, max: 1, step: 0.01 }),
         number('smoothness', 'Smoothness', 0, { min: 0, max: 1, step: 0.01 })
@@ -258,9 +260,11 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('strength', 'Strength', 1, { min: 0, step: 0.01 }),
         select('space', 'Space', 'Tangent', ['Tangent', 'Object', 'World'])
     ]),
-    node('bump', 'Vector', 'Bump', 'Create fake surface relief from a grayscale height.', ['Height', 'Strength', 'Distance', 'Normal'], ['Normal'], [
-        number('strength', 'Strength', 0.1, { min: 0, step: 0.01 }),
-        number('distance', 'Distance', 0.1, { min: 0, step: 0.01 })
+    node('bump', 'Vector', 'Bump', 'Convert image or procedural height values into surface relief.', ['Height', 'Strength', 'Distance', 'Normal'], ['Normal'], [
+        select('heightChannel', 'Channel', 'Red', ['Luminance', 'Red', 'Green', 'Blue'], { renderOnChange: true }),
+        checkbox('invert', 'Invert', false),
+        number('strength', 'Strength', 1, { min: 0, step: 0.01 }),
+        number('distance', 'Distance', 1, { min: 0, step: 0.01 })
     ]),
 
     node('time', 'Game Nodes', 'Time', 'Provide time values for animated shaders.', [], ['Time', 'Sine Time', 'Cos Time', 'Delta Time']),

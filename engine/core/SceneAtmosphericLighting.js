@@ -24,7 +24,15 @@ export const DEFAULT_SCENE_LIGHTING_SETTINGS = Object.freeze({
     moonColor: 0xc8d8ff,
     moonSize: 2.5,
     moonGlow: 0.35,
-    moonTexturePath: ''
+    moonTexturePath: '',
+    starsEnabled: true,
+    starsColor: 0xdde8ff,
+    starsSeed: 1,
+    starsAmount: 0.45,
+    starsBrightness: 1,
+    starsSize: 1,
+    starsSizeVariation: 0.65,
+    starsDistributionVariation: 0.55
 });
 
 function clampNumber(value, fallback, min, max) {
@@ -79,7 +87,15 @@ export function normalizeSceneLightingSettings(source = {}) {
         moonColor: normalizeColor(source.moonColor, defaults.moonColor),
         moonSize: clampNumber(source.moonSize, defaults.moonSize, 0.1, 20),
         moonGlow: clampNumber(source.moonGlow, defaults.moonGlow, 0, 2),
-        moonTexturePath: normalizeTexturePath(source.moonTexturePath)
+        moonTexturePath: normalizeTexturePath(source.moonTexturePath),
+        starsEnabled: source.starsEnabled !== false,
+        starsColor: normalizeColor(source.starsColor, defaults.starsColor),
+        starsSeed: clampNumber(source.starsSeed, defaults.starsSeed, 0, 100000),
+        starsAmount: clampNumber(source.starsAmount, defaults.starsAmount, 0, 1),
+        starsBrightness: clampNumber(source.starsBrightness, defaults.starsBrightness, 0, 5),
+        starsSize: clampNumber(source.starsSize, defaults.starsSize, 0.25, 3),
+        starsSizeVariation: clampNumber(source.starsSizeVariation, defaults.starsSizeVariation, 0, 1),
+        starsDistributionVariation: clampNumber(source.starsDistributionVariation, defaults.starsDistributionVariation, 0, 1)
     };
 }
 
@@ -404,8 +420,16 @@ uniform vec3 uSunriseColor;
 uniform vec3 uSunsetColor;
 uniform vec3 uDaySkyColor;
 uniform vec3 uNightSkyColor;
+uniform vec3 uStarsColor;
 uniform float uMorning;
 uniform float uHorizonHeight;
+uniform float uStarsEnabled;
+uniform float uStarsSeed;
+uniform float uStarsAmount;
+uniform float uStarsBrightness;
+uniform float uStarsSize;
+uniform float uStarsSizeVariation;
+uniform float uStarsDistributionVariation;
 
 varying vec3 vSkyDirection;
 varying vec3 vSunDirection;
@@ -428,6 +452,70 @@ float skyHenyeyGreensteinPhase(float cosTheta, float g) {
     float g2 = g * g;
     float inverse = 1.0 / pow(max(0.000001, 1.0 - 2.0 * g * cosTheta + g2), 1.5);
     return SKY_ONE_OVER_FOUR_PI * ((1.0 - g2) * inverse);
+}
+
+float starHash(vec3 value) {
+    value = fract(value * 0.1031);
+    value += dot(value, value.yzx + 33.33);
+    return fract((value.x + value.y) * value.z);
+}
+
+vec3 starCubeFace(vec3 direction) {
+    vec3 axis = abs(direction);
+    vec2 faceUv;
+    float faceIndex;
+    if (axis.x >= axis.y && axis.x >= axis.z) {
+        faceUv = direction.x > 0.0 ? vec2(-direction.z, direction.y) / axis.x : vec2(direction.z, direction.y) / axis.x;
+        faceIndex = direction.x > 0.0 ? 0.0 : 1.0;
+    } else if (axis.y >= axis.z) {
+        faceUv = direction.y > 0.0 ? vec2(direction.x, -direction.z) / axis.y : vec2(direction.x, direction.z) / axis.y;
+        faceIndex = direction.y > 0.0 ? 2.0 : 3.0;
+    } else {
+        faceUv = direction.z > 0.0 ? vec2(direction.x, direction.y) / axis.z : vec2(-direction.x, direction.y) / axis.z;
+        faceIndex = direction.z > 0.0 ? 4.0 : 5.0;
+    }
+    return vec3(faceUv * 0.5 + 0.5, faceIndex);
+}
+
+float starDistributionNoise(vec3 cubeFace) {
+    vec2 position = cubeFace.xy * 7.0;
+    vec2 cell = floor(position);
+    vec2 blend = fract(position);
+    blend = blend * blend * (3.0 - 2.0 * blend);
+    float faceSeed = cubeFace.z * 53.0 + uStarsSeed * 0.71;
+    float bottomLeft = starHash(vec3(cell, faceSeed));
+    float bottomRight = starHash(vec3(cell + vec2(1.0, 0.0), faceSeed));
+    float topLeft = starHash(vec3(cell + vec2(0.0, 1.0), faceSeed));
+    float topRight = starHash(vec3(cell + vec2(1.0), faceSeed));
+    return mix(mix(bottomLeft, bottomRight, blend.x), mix(topLeft, topRight, blend.x), blend.y);
+}
+
+float proceduralStars(vec3 direction) {
+    const float STAR_GRID_SIZE = 96.0;
+    vec3 cubeFace = starCubeFace(direction);
+    vec2 gridPosition = cubeFace.xy * STAR_GRID_SIZE;
+    vec2 cell = floor(gridPosition);
+    vec2 localPosition = fract(gridPosition) - 0.5;
+    vec3 seededCell = vec3(
+        cell + vec2(uStarsSeed * 13.17, uStarsSeed * 7.91),
+        cubeFace.z + uStarsSeed * 0.37
+    );
+    float distribution = starDistributionNoise(cubeFace);
+    float clusteredWeight = 0.12 + 3.1 * distribution * distribution;
+    float distributionWeight = mix(1.0, clusteredWeight, uStarsDistributionVariation);
+    float starProbability = min(0.48, 0.12 * uStarsAmount * distributionWeight);
+    float existence = step(1.0 - starProbability, starHash(seededCell));
+    vec2 offset = vec2(
+        starHash(seededCell + vec3(17.0, 3.0, 11.0)),
+        starHash(seededCell + vec3(5.0, 19.0, 23.0))
+    ) - 0.5;
+    offset *= 0.62;
+    float sizeRandom = starHash(seededCell + vec3(29.0, 31.0, 37.0));
+    float sizeMultiplier = mix(1.0 - 0.78 * uStarsSizeVariation, 1.0 + 1.35 * uStarsSizeVariation, sizeRandom);
+    float radius = max(0.018, 0.075 * uStarsSize * sizeMultiplier);
+    float star = 1.0 - smoothstep(radius * 0.28, radius, length(localPosition - offset));
+    float intensityVariation = mix(0.45, 1.35, starHash(seededCell + vec3(41.0, 43.0, 47.0)));
+    return existence * star * intensityVariation;
 }
 
 void main() {
@@ -474,6 +562,14 @@ void main() {
     vec3 subtleTint = mix(vec3(1.0), uTint, 0.20);
     skyColor = mix(nightBase, skyColor, daylight) * subtleTint;
 
+    float starNight = 1.0 - smoothstep(-0.18, -0.02, effectiveSunHeight);
+    float starHorizon = smoothstep(uHorizonHeight + 0.015, uHorizonHeight + 0.09, normalize(vSkyDirection).y);
+    float stars = 0.0;
+    if (uStarsEnabled > 0.5 && starNight > 0.001) {
+        stars = proceduralStars(normalize(vSkyDirection)) * starNight * starHorizon;
+    }
+    skyColor += uStarsColor * stars * uStarsBrightness;
+
     gl_FragColor = vec4(skyColor, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -503,8 +599,16 @@ export class SceneAtmosphericSkyLayer {
                 uSunsetColor: { value: new THREERef.Color(defaults.sunsetColor) },
                 uDaySkyColor: { value: new THREERef.Color(defaults.daySkyColor) },
                 uNightSkyColor: { value: new THREERef.Color(defaults.nightSkyColor) },
+                uStarsColor: { value: new THREERef.Color(defaults.starsColor) },
                 uMorning: { value: 1 },
-                uHorizonHeight: { value: 0 }
+                uHorizonHeight: { value: 0 },
+                uStarsEnabled: { value: defaults.starsEnabled ? 1 : 0 },
+                uStarsSeed: { value: defaults.starsSeed },
+                uStarsAmount: { value: defaults.starsAmount },
+                uStarsBrightness: { value: defaults.starsBrightness },
+                uStarsSize: { value: defaults.starsSize },
+                uStarsSizeVariation: { value: defaults.starsSizeVariation },
+                uStarsDistributionVariation: { value: defaults.starsDistributionVariation }
             },
             vertexShader: ATMOSPHERIC_SKY_VERTEX_SHADER,
             fragmentShader: ATMOSPHERIC_SKY_FRAGMENT_SHADER,
@@ -552,8 +656,16 @@ export class SceneAtmosphericSkyLayer {
         uniforms.uSunsetColor.value.setHex(settings.sunsetColor);
         uniforms.uDaySkyColor.value.setHex(settings.daySkyColor);
         uniforms.uNightSkyColor.value.setHex(settings.nightSkyColor);
+        uniforms.uStarsColor.value.setHex(settings.starsColor);
         uniforms.uMorning.value = settings.timeOfDay < 12 ? 1 : 0;
         uniforms.uHorizonHeight.value = Math.sin(settings.horizonHeight * Math.PI / 180);
+        uniforms.uStarsEnabled.value = settings.starsEnabled ? 1 : 0;
+        uniforms.uStarsSeed.value = settings.starsSeed;
+        uniforms.uStarsAmount.value = settings.starsAmount;
+        uniforms.uStarsBrightness.value = settings.starsBrightness;
+        uniforms.uStarsSize.value = settings.starsSize;
+        uniforms.uStarsSizeVariation.value = settings.starsSizeVariation;
+        uniforms.uStarsDistributionVariation.value = settings.starsDistributionVariation;
         if (mesh.layers && typeof mesh.layers.enableAll === 'function') mesh.layers.enableAll();
         mesh.visible = true;
         return mesh;

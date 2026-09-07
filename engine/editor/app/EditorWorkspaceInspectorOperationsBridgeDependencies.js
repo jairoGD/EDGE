@@ -18,7 +18,7 @@ import { createMarqueeSelectionController } from '../assets/MarqueeSelectionCont
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
 import { createOutlinerController } from '../outliner/OutlinerController.js?v=29';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=11';
-import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=22';
+import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=26';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=5';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=3';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=2';
@@ -56,10 +56,10 @@ import { createInspectorToolsBootstrapController } from '../inspector/InspectorT
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=8';
 import { createProjectImportController } from '../project/ProjectImportController.js?v=36';
-import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=9';
-import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=8';
+import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=10';
+import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=9';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
-import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=19';
+import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=20';
 import { createProjectSaveController } from '../project/ProjectSaveController.js?v=5';
 import { createProjectPlayController } from '../project/ProjectPlayController.js?v=6';
 import { createTagController } from '../inspector/TagController.js?v=2';

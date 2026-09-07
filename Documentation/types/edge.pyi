@@ -1409,6 +1409,7 @@ class EdgeCharacterAPI(Protocol):
 class _LogicAPIInternal(Protocol):
     gui: GuiAPI
     input: EdgeInputAPI
+    TimeOfDay: float
     globalvar: EdgeGlobalVariableMap
     Audio: EdgeAudioAPI
     Camera: EdgeCameraAPI
@@ -1716,6 +1717,7 @@ class _LogicAPIInternal(Protocol):
 
 class LogicAPI(Protocol):
     input: EdgeInputAPI
+    TimeOfDay: float
     globalvar: EdgeGlobalVariableMap
     Audio: EdgeAudioAPI
     Camera: EdgeCameraAPI

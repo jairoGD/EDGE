@@ -208,6 +208,14 @@ def update():
 
 `Time` gives frame timing and global time scaling.
 
+Atmospheric clock time is separate from runtime elapsed time. Read or assign `logic.TimeOfDay` to control the Atmospheric scene system directly:
+
+```python
+logic.TimeOfDay = 6.5  # 06:30
+```
+
+The value is expressed in hours and clamped to `0`–`24`. It affects the scene visually when **Ambient Method** is set to **Atmospheric**.
+
 ### `Time.deltaTime`
 
 Frame delta in seconds (already scaled by `Time.scale`).

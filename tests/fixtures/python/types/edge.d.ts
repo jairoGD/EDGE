@@ -473,6 +473,8 @@ interface LogicAPIInternal {
   readonly gui: GuiAPI;
   /** Input API. Same object as the global `input`. */
   readonly input: EdgeInputAPI;
+  /** Atmospheric scene time in hours, clamped to 0-24. Requires the Atmospheric scene method for visible changes. */
+  TimeOfDay: number;
   /**
    * Fast indexed access to Game Controller global variables. Assignments preserve existing types;
    * assigning a missing name creates an Auto-typed runtime variable.
