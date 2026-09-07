@@ -489,7 +489,11 @@ export function getGridLayoutChildLocalRects(layoutWidget, childWidgets, contain
     const alignX = clampUnit(settings.gridChildAlignment[0], 0.5);
     const alignY = clampUnit(settings.gridChildAlignment[1], 0.5);
     const reverseX = settings.gridStartCorner.endsWith('right');
-    const reverseY = settings.gridStartCorner.startsWith('bottom');
+    const anchorBottom = settings.gridStartCorner.startsWith('bottom');
+    const occupiedHeight = rows * cellHeight + spacingY * Math.max(0, rows - 1);
+    const contentOriginY = paddingTop + (anchorBottom
+        ? Math.max(0, innerHeight - occupiedHeight)
+        : 0);
 
     for (let index = 0; index < childCount; index += 1) {
         const child = children[index];
@@ -505,10 +509,8 @@ export function getGridLayoutChildLocalRects(layoutWidget, childWidgets, contain
         }
 
         if (reverseX) colIndex = Math.max(0, columns - 1 - colIndex);
-        if (reverseY) rowIndex = Math.max(0, rows - 1 - rowIndex);
-
         const cellX = paddingLeft + colIndex * (cellWidth + spacingX);
-        const cellY = paddingTop + rowIndex * (cellHeight + spacingY);
+        const cellY = contentOriginY + rowIndex * (cellHeight + spacingY);
         const baseWidth = Math.max(1, Number(child.width) || 1);
         const baseHeight = Math.max(1, Number(child.height) || 1);
 

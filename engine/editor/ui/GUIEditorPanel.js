@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=70';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=72';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -32,7 +32,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=75';
+} from '../../shared/GUIAsset.js?v=77';
 import { SnapshotCommand } from '../history/Commands.js?v=18';
 import {
     extractScriptFunctionNames,
@@ -78,15 +78,9 @@ const GUI_VIEWPORT_SCALE_MODE_OPTIONS = [
     { value: 'constant-pixel-size', label: 'Constant Pixel Size' },
     { value: 'scale-with-screen', label: 'Scale With Screen' }
 ];
-const GRID_LAYOUT_AXIS_OPTIONS = [
-    { value: 'horizontal', label: 'Horizontal' },
-    { value: 'vertical', label: 'Vertical' }
-];
-const GRID_LAYOUT_CORNER_OPTIONS = [
-    { value: 'top-left', label: 'Top Left' },
-    { value: 'top-right', label: 'Top Right' },
-    { value: 'bottom-left', label: 'Bottom Left' },
-    { value: 'bottom-right', label: 'Bottom Right' }
+const GRID_LAYOUT_DIRECTION_OPTIONS = [
+    { value: 'top-to-bottom', label: 'Top to Bottom' },
+    { value: 'bottom-to-top', label: 'Bottom to Top' }
 ];
 const GRID_LAYOUT_SIZING_OPTIONS = [
     { value: 'stretch', label: 'Stretch' },
@@ -7848,17 +7842,17 @@ class GUIEditorPanelController {
             Number(widget.gridConstraintCount) || 4,
             (value) => updateGridLayout('GUI: Update Grid Constraint Count', { gridConstraintCount: Math.max(1, Math.floor(value || 1)) })
         ).wrapper, { marginBottom: '6px' }));
+        const gridDirection = String(widget.gridStartCorner || 'top-left').startsWith('bottom')
+            ? 'bottom-to-top'
+            : 'top-to-bottom';
         flowBlock.body.appendChild(this.compactifyField(this.createSelectField(
-            'Start Axis',
-            widget.gridStartAxis || 'horizontal',
-            GRID_LAYOUT_AXIS_OPTIONS,
-            (value) => updateGridLayout('GUI: Update Grid Start Axis', { gridStartAxis: value }, true)
-        ), { marginBottom: '6px' }));
-        flowBlock.body.appendChild(this.compactifyField(this.createSelectField(
-            'Start Corner',
-            widget.gridStartCorner || 'top-left',
-            GRID_LAYOUT_CORNER_OPTIONS,
-            (value) => updateGridLayout('GUI: Update Grid Start Corner', { gridStartCorner: value }, true)
+            'Direction',
+            gridDirection,
+            GRID_LAYOUT_DIRECTION_OPTIONS,
+            (value) => updateGridLayout('GUI: Update Grid Direction', {
+                gridStartAxis: 'horizontal',
+                gridStartCorner: value === 'bottom-to-top' ? 'bottom-left' : 'top-left'
+            }, true)
         ), { marginBottom: '6px' }));
         flowBlock.body.appendChild(this.compactifyField(this.createSelectField(
             'Child Sizing',

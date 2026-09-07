@@ -51,3 +51,53 @@ test('Grid inspector preserves the live value of the opposite axis', async () =>
     assert.doesNotMatch(source, /gridSpacing: \[Math\.max\(0, value\), gridSpacing\[1\]\]/);
     assert.doesNotMatch(source, /gridSpacing: \[gridSpacing\[0\], Math\.max\(0, value\)\]/);
 });
+
+test('Grid Layout can anchor contained children at the bottom without reversing their order', async () => {
+    const { getGridLayoutChildLocalRects } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const children = createChildren(3);
+    const commonSettings = {
+        gridConstraint: 'fixed-columns',
+        gridConstraintCount: 1,
+        gridStartAxis: 'horizontal',
+        gridChildSizing: 'contain',
+        gridContainWidth: 80,
+        gridContainHeight: 20,
+        gridPadding: [10, 10, 10, 10],
+        gridSpacing: [0, 5]
+    };
+    const topRects = getGridLayoutChildLocalRects({
+        ...commonSettings,
+        gridStartCorner: 'top-left'
+    }, children, 100, 100);
+    const bottomRects = getGridLayoutChildLocalRects({
+        ...commonSettings,
+        gridStartCorner: 'bottom-left'
+    }, children, 100, 100);
+
+    assert.deepEqual(
+        children.map((child) => topRects.get(child.id).y),
+        [10, 35, 60],
+        'top-to-bottom should begin at the top padding'
+    );
+    assert.deepEqual(
+        children.map((child) => bottomRects.get(child.id).y),
+        [20, 45, 70],
+        'bottom-to-top should preserve child order inside the bottom-aligned block'
+    );
+    assertNear(bottomRects.get('child-2').y + bottomRects.get('child-2').height, 90, 'bottom edge');
+});
+
+test('Grid inspector exposes only top-to-bottom and bottom-to-top', async () => {
+    const source = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/ui/GUIEditorPanel.js'),
+        'utf8'
+    );
+
+    assert.match(source, /const GRID_LAYOUT_DIRECTION_OPTIONS = \[/);
+    assert.match(source, /value: 'top-to-bottom', label: 'Top to Bottom'/);
+    assert.match(source, /value: 'bottom-to-top', label: 'Bottom to Top'/);
+    assert.match(source, /'Direction',\s*gridDirection,\s*GRID_LAYOUT_DIRECTION_OPTIONS/);
+    assert.match(source, /gridStartAxis: 'horizontal'/);
+    assert.match(source, /value === 'bottom-to-top' \? 'bottom-left' : 'top-left'/);
+    assert.doesNotMatch(source, /Top Right:|Bottom Right:|then Right|then Left/);
+});

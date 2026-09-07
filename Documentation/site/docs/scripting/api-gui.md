@@ -308,7 +308,9 @@ gui.animateWidget('pause_panel', {
 - Tabs: selection is the zero-based `gui.getWidget(ref).activeTabIndex`.
 - Dropdown: selection is the zero-based `activeOptionIndex`; `-1` means none.
 - Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.
-- Grid Layout: child helpers and `gui.setGridLayoutSettings(...)`.
+- Grid Layout: child helpers and `gui.setGridLayoutSettings(...)`. The Inspector
+  **Direction** field keeps the original child order and anchors the resulting
+  block either to the top or to the bottom.
 - Directional Pad: read `widget.directionX`, `widget.directionY`, `widget.direction`, or `gui.getDirectionalPadState(widget)`. Values are normalized from `-1` to `1`; upward movement is negative Y. See the [complete Directional Pad guide](/editor/directional-pad) for activation-area setup, events, multitouch, and Android usage.
 - Gesture Pad: one finger drives `widget.dragX`/`dragY`; two or more fingers drive `panX`/`panY`, `zoom`, and `rotation`. Every output is a current-frame `-1..1` input where `0` is neutral. See the [complete Gesture Pad guide](/editor/gesture-pad).
 
