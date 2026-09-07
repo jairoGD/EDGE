@@ -16,6 +16,8 @@ function start() {
 Main namespace:
 
 - `logic.sendMessage(...)`
+- `logic.loadDialogue(...)`
+- `logic.callScriptFunction(...)`
 - `logic.System.getCurrentScenePath()`
 - `logic.System.setScene(...)`
 - `logic.System.reloadScene(...)`
@@ -346,7 +348,48 @@ await logic.saveGame("profile", 0, "custom", r"D:\My Game Saves")
 await logic.loadGame("profile", 0, "custom", r"D:\My Game Saves")
 ```
 
-## 7. Practical Tips
+## 7. Dialogue and Script Functions
+
+### `logic.loadDialogue(dialoguePath)`
+
+Loads and validates an EDGE `.dialogue` asset. The path is always relative to
+the project's `others` folder, including its subfolders. In Python, the result
+is already converted to normal dictionaries and lists; scripts do not need to
+read files, parse JSON, or access browser internals.
+
+```python
+async def open_intro():
+    dialogue = await logic.loadDialogue("intro.dialogue")
+    first_sheet = dialogue["sheets"][0]
+```
+
+For `others/npcs/merchant.dialogue`, use `"npcs/merchant.dialogue"`.
+
+### `logic.callScriptFunction(scriptPath, functionName, target=None, *arguments)`
+
+Calls a top-level function from a project JavaScript or Python script. Parameters
+are positional. Pass `None` as the target for a global script, or pass an object
+when calling a script in that object's context.
+
+```python
+# quests.py: def start_quest(quest_id, reward): ...
+await logic.callScriptFunction(
+    "scripts/quests.py",
+    "start_quest",
+    None,
+    "intro",
+    100,
+)
+```
+
+```js
+await logic.callScriptFunction('scripts/quests.js', 'startQuest', null, 'intro', 100);
+```
+
+The engine reuses a loaded script instance. If the script is not attached or
+global, it is initialized once and cached for subsequent calls.
+
+## 8. Practical Tips
 
 - Use `try/catch` around `setScene`, `reloadScene`, `saveGame`, and `loadGame`.
 - Use `broadcast` messages for global events (alarm, pause, mission phase).

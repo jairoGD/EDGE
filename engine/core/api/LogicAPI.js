@@ -594,6 +594,30 @@ export class LogicAPI {
         return this._runFirstLogicFromObject(target, safeOptions);
     }
 
+    /**
+     * Loads and validates an EDGE .dialogue asset from the project others
+     * folder. The path is relative to others, including its subfolders.
+     * Python receives native dictionaries/lists.
+     */
+    loadDialogue(dialoguePath) {
+        if (typeof this.engine?.loadDialogueAsset !== 'function') {
+            return Promise.reject(new Error('Dialogue loading is unavailable.'));
+        }
+        return Promise.resolve(this.engine.loadDialogueAsset(dialoguePath))
+            .then((data) => this._preparePythonVariableValue(data, 'JSON'));
+    }
+
+    /**
+     * Calls a public function from a JavaScript or Python project script.
+     * Arguments after target are forwarded positionally to the function.
+     */
+    callScriptFunction(scriptPath, functionName, target = null, ...args) {
+        if (typeof this.engine?.callProjectScriptFunction !== 'function') {
+            return Promise.reject(new Error('Script function calls are unavailable.'));
+        }
+        return this.engine.callProjectScriptFunction(scriptPath, functionName, target, ...args);
+    }
+
     getAxisVector(targetOrAxis, axisName = '+X Axis') {
         return this._objects.getAxisVector(targetOrAxis, axisName);
     }

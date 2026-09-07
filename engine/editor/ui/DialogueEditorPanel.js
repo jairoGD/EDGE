@@ -1,3 +1,5 @@
+import { extractScriptFunctionNames } from '../../shared/ScriptAttachment.js?v=1';
+
 const DEFAULT_SHEET_ID = 'sheet_1';
 const ROW_COLOR_A = 'var(--editor-surface-1)';
 const ROW_COLOR_B = 'var(--editor-surface-2)';
@@ -5,10 +7,11 @@ const ROW_SELECTED_COLOR = 'rgba(52, 152, 219, 0.22)';
 const COMMAND_COLOR = 'var(--editor-accent)';
 const VALUE_COLOR = 'var(--editor-text)';
 const MUTED_COLOR = 'var(--editor-text-soft)';
+export const DIALOGUE_SCRIPT_EXTENSIONS = Object.freeze(['.js', '.mjs', '.cjs', '.py']);
 const COMMAND_ICON_PATHS = Object.freeze({
     text: 'engine/editor/ui/icons/dialogue.svg',
     choice: 'engine/editor/ui/icons/question.svg',
-    function: 'engine/editor/ui/icons/Javascript.svg',
+    function: 'engine/editor/ui/icons/scripteditor.svg',
     setSheet: 'engine/editor/ui/icons/branch.svg',
     message: 'engine/editor/ui/icons/letter.svg'
 });
@@ -394,34 +397,13 @@ function createSelectOption(value, label, options = {}) {
     return option;
 }
 
-function extractScriptFunctionNames(source) {
-    const code = String(source || '');
-    const names = [];
-    const seen = new Set();
-    const reserved = new Set([
-        'if', 'for', 'while', 'switch', 'catch', 'function', 'return',
-        'class', 'constructor', 'do', 'else', 'try', 'finally'
-    ]);
-    const push = (name) => {
-        const safe = String(name || '').trim();
-        if (!safe || reserved.has(safe)) return;
-        const key = safe.toLowerCase();
-        if (seen.has(key)) return;
-        seen.add(key);
-        names.push(safe);
-    };
+export function isSupportedDialogueScriptPath(scriptPath) {
+    const normalized = normalizePath(scriptPath).trim().toLowerCase();
+    return DIALOGUE_SCRIPT_EXTENSIONS.some((extension) => normalized.endsWith(extension));
+}
 
-    [
-        /\b(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g,
-        /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g,
-        /\bthis\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g,
-        /^\s*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/gm
-    ].forEach((pattern) => {
-        let match = null;
-        while ((match = pattern.exec(code)) !== null) push(match[1]);
-    });
-
-    return names.sort((a, b) => a.localeCompare(b));
+export function extractDialogueScriptFunctionNames(source, scriptPath = '') {
+    return extractScriptFunctionNames(source, scriptPath).sort((a, b) => a.localeCompare(b));
 }
 
 function resolveProjectFileReadPath(scriptPath) {
@@ -439,7 +421,7 @@ async function loadScriptFunctionNames(scriptPath) {
         const response = await fetch('/fs/read?path=' + encodeURIComponent(readPath) + '&t=' + Date.now());
         if (!response.ok) return [];
         const source = await response.text();
-        return extractScriptFunctionNames(source);
+        return extractDialogueScriptFunctionNames(source, scriptPath);
     } catch (_error) {
         return [];
     }
@@ -984,7 +966,7 @@ function renderDialogueEditorPanel(panel) {
 
             const script = applyInputStyle(document.createElement('input'));
             script.value = command.script || '';
-            script.placeholder = 'scripts/npc.js';
+            script.placeholder = 'scripts/dialogue.py';
             script.readOnly = true;
             script.style.minWidth = '180px';
             script.oninput = () => {
@@ -1003,23 +985,22 @@ function renderDialogueEditorPanel(panel) {
                 }
                 const projectRoot = getProjectRootPath();
                 const scriptsRoot = projectRoot ? `${projectRoot}/scripts` : 'C:/';
-                windowRef.showPicker('Select Script (.js)', scriptsRoot, (pickedPath) => {
+                windowRef.showPicker('Select Script (.js or .py)', scriptsRoot, (pickedPath) => {
                     if (!pickedPath) return;
                     const normalizedPickedPath = normalizePath(pickedPath);
                     if (projectRoot && !isPathInsideRoot(normalizedPickedPath, scriptsRoot)) {
                         showToast('Select a script inside the project scripts folder.', 'warning');
                         return;
                     }
-                    const lowerPath = normalizedPickedPath.toLowerCase();
-                    if (!lowerPath.endsWith('.js') && !lowerPath.endsWith('.mjs') && !lowerPath.endsWith('.cjs')) {
-                        showToast('Select a JavaScript file.', 'warning');
+                    if (!isSupportedDialogueScriptPath(normalizedPickedPath)) {
+                        showToast('Select a JavaScript or Python file.', 'warning');
                         return;
                     }
                     command.script = toProjectRelativePath(normalizedPickedPath);
                     command.functionName = '';
                     markDirty();
                     renderAll();
-                }, ['.js', '.mjs', '.cjs'], { rootPath: scriptsRoot });
+                }, DIALOGUE_SCRIPT_EXTENSIONS, { rootPath: scriptsRoot });
             };
             row.appendChild(pickScriptBtn);
 

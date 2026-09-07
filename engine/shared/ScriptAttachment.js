@@ -133,7 +133,7 @@ function extractJavaScriptFunctionNames(source) {
 export function extractScriptFunctionNames(source, scriptPath = '') {
     const normalizedPath = String(scriptPath || '').trim().toLowerCase();
     if (normalizedPath.endsWith('.py')) return extractPythonFunctionNames(String(source || ''));
-    if (normalizedPath.endsWith('.js') || normalizedPath.endsWith('.mjs') || !normalizedPath) {
+    if (normalizedPath.endsWith('.js') || normalizedPath.endsWith('.mjs') || normalizedPath.endsWith('.cjs') || !normalizedPath) {
         return extractJavaScriptFunctionNames(String(source || ''));
     }
     return [];

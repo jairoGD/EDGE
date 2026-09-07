@@ -35,6 +35,24 @@ const SCRIPT_EXECUTION_MODES = { START: 'Start', UPDATE: 'Update', ON_CLICK: 'On
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
 }
 
+async function loadLogicAPIForScriptAttachmentTest() {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/LogicAPI.js'), 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+    const stubs = `
+const THREE = {};
+class ObjectAPI { constructor() {} }
+class AudioAPI { constructor() {} }
+class CameraAPI { constructor() {} }
+class SystemAPI { constructor() {} }
+class CharacterAPI { constructor() {} }
+class GuiAPI { constructor() {} }
+class InputNodeExecutionService { constructor() {} }
+const GUI_API_METHODS = [];
+function installPythonKeywordArgumentSupport() {}
+`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
+}
+
 test('script attachment extracts top-level JavaScript and Python functions', async () => {
     const { extractScriptFunctionNames } = await loadEsmModuleFromRepo('engine/shared/ScriptAttachment.js');
 
@@ -46,6 +64,10 @@ function outer() {
     function nested() {}
 }
 `, 'scripts/game.js'), ['start', 'update', 'loadLevel', 'outer']);
+
+    assert.deepEqual(extractScriptFunctionNames(`
+function openShop() {}
+`, 'scripts/dialogue.cjs'), ['openShop']);
 
     assert.deepEqual(extractScriptFunctionNames(`
 def start():
@@ -395,4 +417,130 @@ test('object and widget inspectors expose function and execution pickers for Jav
     assert.match(guiAsset, /extension !== 'py'/);
     assert.match(guiAsset, /functionName:/);
     assert.match(guiAsset, /executionMode:/);
+});
+
+test('LogicAPI exposes dialogue loading and positional script function calls', async () => {
+    const { LogicAPI } = await loadLogicAPIForScriptAttachmentTest();
+    const dialogue = { format: 'EDGE_DIALOGUE', sheets: [{ name: 'Start' }] };
+    const calls = [];
+    const logic = Object.create(LogicAPI.prototype);
+    logic.engine = {
+        async loadDialogueAsset(path) {
+            calls.push(['load', path]);
+            return dialogue;
+        },
+        async callProjectScriptFunction(path, name, target, ...args) {
+            calls.push(['call', path, name, target, ...args]);
+            return 'called';
+        }
+    };
+    logic._preparePythonVariableValue = (value, type) => {
+        calls.push(['convert', type]);
+        return value;
+    };
+
+    assert.equal(await logic.loadDialogue('intro.dialogue'), dialogue);
+    assert.equal(
+        await logic.callScriptFunction('scripts/quests.py', 'start_quest', null, 'intro', 100),
+        'called'
+    );
+    assert.deepEqual(calls, [
+        ['load', 'intro.dialogue'],
+        ['convert', 'JSON'],
+        ['call', 'scripts/quests.py', 'start_quest', null, 'intro', 100]
+    ]);
+});
+
+test('Engine calls a loaded Python script function with positional arguments and its host context', async () => {
+    const { Engine } = await loadEngineForScriptAttachmentTest();
+    const engine = Object.create(Engine.prototype);
+    const host = { name: 'Global Scripts' };
+    const calls = [];
+    const script = {
+        path: 'scripts/quests.py',
+        enabled: true,
+        instance: {
+            start_quest(questId, reward) {
+                calls.push([this, questId, reward]);
+                return `${questId}:${reward}`;
+            }
+        }
+    };
+    engine.absolutizePath = (value) => `C:/Project/${String(value).replace(/^C:\/Project\//i, '')}`;
+    engine.globalScriptHost = host;
+    engine.globalScriptRuntimes = [script];
+    engine.logic = { _activeScriptOwner: null };
+
+    const result = await engine.callProjectScriptFunction(
+        'scripts/quests.py',
+        'start_quest',
+        null,
+        'intro',
+        100
+    );
+
+    assert.equal(result, 'intro:100');
+    assert.deepEqual(calls, [[host, 'intro', 100]]);
+    assert.equal(engine.logic._activeScriptOwner, null);
+});
+
+test('Engine restores script context while an API-called async function is pending', async () => {
+    const { Engine } = await loadEngineForScriptAttachmentTest();
+    const engine = Object.create(Engine.prototype);
+    const host = { name: 'Global Scripts' };
+    let finish;
+    engine.absolutizePath = (value) => `C:/Project/${value}`;
+    engine.globalScriptHost = host;
+    engine.globalScriptRuntimes = [{
+        path: 'scripts/async.py',
+        enabled: true,
+        instance: {
+            wait() {
+                return new Promise((resolve) => { finish = resolve; });
+            }
+        }
+    }];
+    engine.logic = { _activeScriptOwner: null };
+
+    const pending = engine.callProjectScriptFunction('scripts/async.py', 'wait');
+    assert.equal(engine.logic._activeScriptOwner, null);
+    finish('done');
+    assert.equal(await pending, 'done');
+});
+
+test('Engine loads and validates .dialogue assets', async () => {
+    const { Engine } = await loadEngineForScriptAttachmentTest();
+    const engine = Object.create(Engine.prototype);
+    const originalFetch = global.fetch;
+    engine.absolutizePath = (value) => `C:/Project/${value}`;
+    let requestedUrl = '';
+    global.fetch = async (url) => {
+        requestedUrl = String(url);
+        return ({
+        ok: true,
+        async text() {
+            return JSON.stringify({ format: 'EDGE_DIALOGUE', sheets: [{ name: 'Start' }] });
+        }
+        });
+    };
+
+    try {
+        const dialogue = await engine.loadDialogueAsset('intro.dialogue');
+        assert.equal(dialogue.format, 'EDGE_DIALOGUE');
+        assert.equal(dialogue.sheets[0].name, 'Start');
+        assert.equal(
+            decodeURIComponent(requestedUrl.split('path=')[1]),
+            'C:/Project/others/intro.dialogue'
+        );
+
+        await engine.loadDialogueAsset('npcs/merchant.dialogue');
+        assert.equal(
+            decodeURIComponent(requestedUrl.split('path=')[1]),
+            'C:/Project/others/npcs/merchant.dialogue'
+        );
+        await assert.rejects(() => engine.loadDialogueAsset('intro.json'), /\.dialogue extension/);
+        await assert.rejects(() => engine.loadDialogueAsset('../intro.dialogue'), /stay inside/);
+    } finally {
+        global.fetch = originalFetch;
+    }
 });

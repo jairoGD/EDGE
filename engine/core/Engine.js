@@ -38,7 +38,7 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=12';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=72';
+import { LogicAPI } from './api/LogicAPI.js?v=73';
 import { PrefabActor } from './PrefabActor.js?v=105';
 import { Empty } from './Empty.js?v=111';
 import { Speaker } from './Speaker.js?v=3';
@@ -1765,6 +1765,7 @@ export class Engine {
         this.runtimeLoadingScreen?.hide();
         this._editorGamePointerCaptureActive = false;
         this.isPlaying = false;
+        this._runtimeScriptFunctionCache = new WeakMap();
         this.physicsContacts?.clear();
         this.logic?._resetCameraControllerStates?.();
         this._resetRuntimeGlobalScopeForPlay();
@@ -17526,6 +17527,7 @@ export class Engine {
         }
         this.globalScriptRuntimes = [];
         this._globalScriptPaths = [];
+        this._runtimeScriptFunctionCache = new WeakMap();
     }
 
     _clearWidgetLogicRuntime() {
@@ -20006,6 +20008,148 @@ export class Engine {
 
         this.pendingProjectScriptLoads.set(absolutePath, loadPromise);
         return loadPromise;
+    }
+
+    _normalizeDialogueAssetPath(dialoguePath) {
+        const rawPath = String(dialoguePath == null ? '' : dialoguePath).trim().replace(/\\/g, '/');
+        if (!rawPath) throw new Error('Dialogue path is required.');
+        if (/^[a-z]:\//i.test(rawPath) || rawPath.startsWith('/')) {
+            throw new Error('Dialogue paths must be relative to the project others folder.');
+        }
+
+        const segments = rawPath.split('/').filter((segment) => segment && segment !== '.');
+        if (segments[0]?.toLowerCase() === 'others') segments.shift();
+        if (segments.length === 0 || segments.includes('..')) {
+            throw new Error(`Dialogue path must stay inside the project others folder: ${rawPath}`);
+        }
+
+        const relativePath = segments.join('/');
+        if (!relativePath.toLowerCase().endsWith('.dialogue')) {
+            throw new Error(`Dialogue asset must use the .dialogue extension: ${relativePath}`);
+        }
+        return `others/${relativePath}`;
+    }
+
+    async loadDialogueAsset(dialoguePath) {
+        const assetPath = this._normalizeDialogueAssetPath(dialoguePath);
+        const absolutePath = this.absolutizePath(assetPath);
+        if (!absolutePath) throw new Error(`Dialogue path could not be resolved: ${assetPath}`);
+
+        const response = await fetch('/fs/read?path=' + encodeURIComponent(absolutePath));
+        if (!response.ok) throw new Error(`Dialogue asset could not be read: ${assetPath}`);
+
+        let data = null;
+        try {
+            data = JSON.parse(await response.text());
+        } catch (error) {
+            throw new Error(`Dialogue asset contains invalid JSON: ${assetPath}. ${error.message || error}`);
+        }
+        if (!data || typeof data !== 'object' || Array.isArray(data) || data.format !== 'EDGE_DIALOGUE') {
+            throw new Error(`Unsupported dialogue asset format: ${assetPath}`);
+        }
+        if (!Array.isArray(data.sheets) || data.sheets.length === 0) {
+            throw new Error(`Dialogue asset has no sheets: ${assetPath}`);
+        }
+        return data;
+    }
+
+    _normalizeRuntimeScriptFunctionPath(scriptPath) {
+        const normalizedPath = String(scriptPath == null ? '' : scriptPath).trim().replace(/\\/g, '/');
+        if (!normalizedPath) return '';
+        const absolutePath = this.absolutizePath(normalizedPath);
+        return String(absolutePath || normalizedPath).replace(/\\/g, '/').toLowerCase();
+    }
+
+    _findLoadedScriptForFunction(scriptPath, target) {
+        const requestedPath = this._normalizeRuntimeScriptFunctionPath(scriptPath);
+        if (!requestedPath) return null;
+        const matches = (entry) => (
+            entry
+            && entry.enabled !== false
+            && entry.instance
+            && this._normalizeRuntimeScriptFunctionPath(entry.path) === requestedPath
+        );
+
+        const targetScripts = Array.isArray(target && target.scripts) ? target.scripts : [];
+        const attached = targetScripts.find(matches);
+        if (attached) return attached;
+
+        const globalScripts = Array.isArray(this.globalScriptRuntimes) ? this.globalScriptRuntimes : [];
+        return globalScripts.find(matches) || null;
+    }
+
+    async callProjectScriptFunction(scriptPath, functionName, target = null, ...args) {
+        const normalizedPath = String(scriptPath == null ? '' : scriptPath).trim().replace(/\\/g, '/');
+        const safeFunctionName = normalizeScriptFunctionName(functionName);
+        if (!normalizedPath) throw new Error('Script path is required.');
+        if (!safeFunctionName) throw new Error(`Invalid script function name: ${functionName}`);
+
+        let host = target;
+        if (typeof host === 'string') {
+            host = this.getGameObjectByUUID(host) || this.getGameObjectByName(host);
+            if (!host) throw new Error(`Script function target was not found: ${target}`);
+        }
+        host = host || this.globalScriptHost || this.globalLogicHost;
+        if (!host) throw new Error('A script function host is unavailable.');
+
+        if (!(this._runtimeScriptFunctionCache instanceof WeakMap)) {
+            this._runtimeScriptFunctionCache = new WeakMap();
+        }
+
+        let script = this._findLoadedScriptForFunction(normalizedPath, host);
+        if (!script) {
+            let hostCache = this._runtimeScriptFunctionCache.get(host);
+            if (!hostCache) {
+                hostCache = new Map();
+                this._runtimeScriptFunctionCache.set(host, hostCache);
+            }
+            const cacheKey = this._normalizeRuntimeScriptFunctionPath(normalizedPath);
+            script = hostCache.get(cacheKey) || null;
+            if (!script) {
+                const asset = await this.loadProjectScriptAsset(normalizedPath);
+                if (!asset || !['script', 'python'].includes(asset.kind)) {
+                    throw new Error(`Unsupported script asset: ${normalizedPath}`);
+                }
+                script = {
+                    path: normalizedPath,
+                    enabled: true,
+                    state: {},
+                    instance: null,
+                    _started: true,
+                    _runtimeCallable: true
+                };
+                this._applyLoadedProjectScript(host, script, asset);
+                if (!script.instance) throw new Error(`Script could not be initialized: ${normalizedPath}`);
+                hostCache.set(cacheKey, script);
+            }
+        }
+
+        const handler = script.instance && typeof script.instance[safeFunctionName] === 'function'
+            ? script.instance[safeFunctionName]
+            : (script._scope && typeof script._scope[safeFunctionName] === 'function'
+                ? script._scope[safeFunctionName]
+                : null);
+        if (!handler) throw new Error(`Function "${safeFunctionName}" was not found in ${normalizedPath}.`);
+
+        const previousScriptOwner = this.logic ? this.logic._activeScriptOwner : null;
+        const previousExecutionContext = script._activeExecutionContext;
+        script._activeExecutionContext = {
+            gameObject: host,
+            methodName: safeFunctionName,
+            resolvedMethodName: safeFunctionName,
+            extraContext: { invokedByApi: 'logic.callScriptFunction' },
+            continuous: false
+        };
+        if (this.logic) this.logic._activeScriptOwner = host;
+        let result;
+        try {
+            result = handler.call(host, ...args);
+        } finally {
+            if (this.logic) this.logic._activeScriptOwner = previousScriptOwner;
+            if (previousExecutionContext === undefined) delete script._activeExecutionContext;
+            else script._activeExecutionContext = previousExecutionContext;
+        }
+        return await result;
     }
 
     _collectPrefabDefinitionScriptPaths(prefabNode, result = new Set()) {

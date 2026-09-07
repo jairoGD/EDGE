@@ -681,6 +681,12 @@ interface LogicAPIInternal {
    */
   runLogic(targetOrScope?: 'global' | EdgeTargetRef | null, logicName?: string, options?: Record<string, any>): boolean;
 
+  /** Loads a .dialogue asset using a path relative to the project others folder. */
+  loadDialogue(dialoguePath: string): Promise<Record<string, any>>;
+
+  /** Calls a JavaScript or Python script function; trailing arguments are forwarded positionally. */
+  callScriptFunction(scriptPath: string, functionName: string, target?: EdgeTargetRef | null, ...args: any[]): Promise<any>;
+
   /** Changes the active state of a .logic attached to a target object. */
   setLogicState(target: EdgeTargetRef | 'global' | null, stateName: string, logicPath?: string): boolean;
 
