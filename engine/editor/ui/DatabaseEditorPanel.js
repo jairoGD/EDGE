@@ -1,4 +1,17 @@
 import { DATABASE_FIELD_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
+import { extractScriptFunctionNames } from '../../shared/ScriptAttachment.js?v=1';
+
+export const DATABASE_FUNCTION_SCRIPT_EXTENSIONS = Object.freeze(['.js', '.mjs', '.cjs', '.py']);
+
+export function isSupportedDatabaseFunctionScriptPath(scriptPath) {
+    const normalizedPath = String(scriptPath || '').trim().toLowerCase();
+    return DATABASE_FUNCTION_SCRIPT_EXTENSIONS.some((extension) => normalizedPath.endsWith(extension));
+}
+
+export function extractDatabaseScriptFunctionNames(source, scriptPath = '') {
+    return extractScriptFunctionNames(source, scriptPath)
+        .sort((left, right) => left.localeCompare(right));
+}
 
 const DATABASE_ASSET_FIELD_CONFIGS = Object.freeze({
     Texture: Object.freeze({
@@ -653,36 +666,6 @@ function createSelectOption(value, label, options = {}) {
     return option;
 }
 
-function extractScriptFunctionNames(source) {
-    const code = String(source || '');
-    const names = [];
-    const seen = new Set();
-    const reserved = new Set([
-        'if', 'for', 'while', 'switch', 'catch', 'function', 'return',
-        'class', 'constructor', 'do', 'else', 'try', 'finally'
-    ]);
-    const push = (name) => {
-        const safe = String(name || '').trim();
-        if (!safe || reserved.has(safe)) return;
-        const key = safe.toLowerCase();
-        if (seen.has(key)) return;
-        seen.add(key);
-        names.push(safe);
-    };
-
-    [
-        /\b(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g,
-        /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g,
-        /\bthis\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g,
-        /^\s*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/gm
-    ].forEach((pattern) => {
-        let match = null;
-        while ((match = pattern.exec(code)) !== null) push(match[1]);
-    });
-
-    return names.sort((a, b) => a.localeCompare(b));
-}
-
 function resolveProjectFileReadPath(scriptPath) {
     const normalized = normalizePath(scriptPath).replace(/^\/+/, '');
     if (!normalized) return '';
@@ -698,7 +681,7 @@ async function loadScriptFunctionNames(scriptPath) {
         const response = await fetch('/fs/read?path=' + encodeURIComponent(readPath) + '&t=' + Date.now());
         if (!response.ok) return [];
         const source = await response.text();
-        return extractScriptFunctionNames(source);
+        return extractDatabaseScriptFunctionNames(source, scriptPath);
     } catch (_error) {
         return [];
     }
@@ -1135,7 +1118,7 @@ function renderDatabaseEditorPanel(panel) {
             const scriptInput = document.createElement('input');
             scriptInput.type = 'text';
             scriptInput.value = funcValue.script;
-            scriptInput.placeholder = 'scripts/itemActions.js';
+            scriptInput.placeholder = 'scripts/item_actions.py';
             scriptInput.readOnly = true;
             Object.assign(scriptInput.style, {
                 width: '100%',
@@ -1160,16 +1143,15 @@ function renderDatabaseEditorPanel(panel) {
 
                 const projectRoot = getProjectRootPath();
                 const scriptsRoot = projectRoot ? `${projectRoot}/scripts` : 'C:/';
-                windowRef.showPicker('Select Script (.js)', scriptsRoot, (pickedPath) => {
+                windowRef.showPicker('Select Function Script (.js or .py)', scriptsRoot, (pickedPath) => {
                     if (!pickedPath) return;
                     const normalizedPickedPath = normalizePath(pickedPath);
                     if (projectRoot && !isPathInsideRoot(normalizedPickedPath, scriptsRoot)) {
                         showToast('Select a script inside the project scripts folder.', 'warning');
                         return;
                     }
-                    const lowerPath = normalizedPickedPath.toLowerCase();
-                    if (!lowerPath.endsWith('.js') && !lowerPath.endsWith('.mjs') && !lowerPath.endsWith('.cjs')) {
-                        showToast('Select a JavaScript file.', 'warning');
+                    if (!isSupportedDatabaseFunctionScriptPath(normalizedPickedPath)) {
+                        showToast('Select a JavaScript or Python file.', 'warning');
                         return;
                     }
                     commitFieldValue({
@@ -1177,7 +1159,7 @@ function renderDatabaseEditorPanel(panel) {
                         functionName: ''
                     });
                     renderAll();
-                }, ['.js', '.mjs', '.cjs'], { rootPath: scriptsRoot });
+                }, [...DATABASE_FUNCTION_SCRIPT_EXTENSIONS], { rootPath: scriptsRoot });
             };
             funcWrap.appendChild(browseBtn);
 

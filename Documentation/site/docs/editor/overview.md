@@ -104,6 +104,17 @@ Project-wide variables accessible across systems.
 Supported types include `Float`, `Int`, `String`, `Boolean`, `Array`, `Object`, `Vector2`, `Vector3`, and `Prefab`.
 You can also mark variables for save/load and debug visibility.
 
+## Database Editor: Function Fields
+
+The `Func` field type stores a project script path together with one top-level
+function name. Its picker supports JavaScript (`.js`, `.mjs`, `.cjs`) and Python
+(`.py`) files from the project's `scripts` folder. For Python, both `def` and
+`async def` functions appear in the function list; class methods are not listed.
+
+At runtime, the stored `script` and `functionName` values can be passed directly
+to `logic.callScriptFunction(...)`, which executes either language through the
+same API.
+
 ### Apply Settings
 
 Use **Apply Settings** to persist changes to `gameController.json` and sync runtime config.
