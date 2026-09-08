@@ -38,53 +38,20 @@ export class SystemAPI {
         return false;
     }
 
-    _normalizeSendMessageArgs(firstArg, secondArg, thirdArg, fourthArg, argCount = 0) {
-        const oldStyle = (
-            argCount >= 2
-            && typeof secondArg === 'string'
-            && (
-                firstArg === null
-                || firstArg === undefined
-                || typeof firstArg !== 'string'
-            )
-        );
-
-        if (oldStyle) {
-            return {
-                messageName: secondArg,
-                targetReference: firstArg,
-                content: thirdArg,
-                options: this._normalizeMessageOptions(fourthArg)
-            };
-        }
-
-        return {
-            messageName: firstArg,
-            targetReference: secondArg,
-            content: thirdArg,
-            options: this._normalizeMessageOptions(fourthArg)
-        };
-    }
-
-    _sendMessage(firstArg, secondArg = undefined, thirdArg = undefined, fourthArg = undefined) {
+    _sendMessage(messageName, content = undefined, targetReference = undefined, options = {}) {
         const engine = this.engine;
         if (!engine || typeof engine.sendLogicMessage !== 'function') {
             return { success: false, count: 0, payloads: [], broadcast: false };
         }
 
-        const { messageName, targetReference, content, options } = this._normalizeSendMessageArgs(
-            firstArg,
-            secondArg,
-            thirdArg,
-            fourthArg,
-            arguments.length
-        );
         const opts = this._normalizeMessageOptions(options);
         const broadcast = this._isBroadcastTarget(targetReference, opts);
+        const sender = opts.sender || engine.logic?._activeScriptOwner || null;
 
         if (broadcast) {
             const payload = engine.sendLogicMessage(null, messageName, content, {
                 ...opts,
+                sender,
                 broadcast: true
             });
             return {
@@ -101,6 +68,7 @@ export class SystemAPI {
             .filter(Boolean)
             .map((target) => engine.sendLogicMessage(target, messageName, content, {
                 ...opts,
+                sender,
                 broadcast: false
             }))
             .filter(Boolean);
@@ -113,24 +81,63 @@ export class SystemAPI {
         };
     }
 
-    _receiveMessage(message, messageNameOrHandler = '', handler = null) {
-        if (!message || typeof message !== 'object') return false;
+    _getActiveScriptRuntime() {
+        const direct = this.engine?.logic?._activeScriptRuntime;
+        if (direct) return direct;
 
-        let messageName = '';
-        let callback = null;
-        if (typeof messageNameOrHandler === 'function') {
-            callback = messageNameOrHandler;
-        } else {
-            messageName = String(messageNameOrHandler == null ? '' : messageNameOrHandler).trim();
-            if (typeof handler === 'function') callback = handler;
+        const owner = this.engine?.logic?._activeScriptOwner;
+        if (!owner || !Array.isArray(owner.scripts)) return null;
+        return owner.scripts.find((script) => script?._activeExecutionContext) || null;
+    }
+
+    _messageContentMatches(actual, expected) {
+        if (Object.is(actual, expected)) return true;
+        if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object') return false;
+        try {
+            return JSON.stringify(actual) === JSON.stringify(expected);
+        } catch (_error) {
+            return false;
         }
+    }
 
-        if (messageName) {
-            const incoming = String(message.name == null ? '' : message.name).trim().toLowerCase();
-            if (incoming !== messageName.toLowerCase()) return false;
-        }
+    _messageSenderMatches(message, senderReference) {
+        if (senderReference === undefined || senderReference === null) return true;
 
-        if (callback) callback(message.content, message);
+        const sender = message?.sender || null;
+        const resolved = this._resolveTarget(senderReference) || senderReference;
+        if (sender && resolved === sender) return true;
+
+        const expectedValues = [
+            typeof senderReference === 'string' ? senderReference : '',
+            resolved && typeof resolved === 'object' ? resolved.uuid : '',
+            resolved && typeof resolved === 'object' ? resolved.name : ''
+        ].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
+        if (expectedValues.length === 0) return false;
+
+        const senderValues = [message?.senderUuid, message?.senderName, sender?.uuid, sender?.name]
+            .map((value) => String(value || '').trim().toLowerCase())
+            .filter(Boolean);
+        return expectedValues.some((value) => senderValues.includes(value));
+    }
+
+    _receiveMessage(messageName, content = undefined, senderReference = undefined) {
+        const expectedName = String(messageName == null ? '' : messageName).trim().toLowerCase();
+        if (!expectedName) return false;
+
+        const script = this._getActiveScriptRuntime();
+        const queue = script?._pendingLogicMessages;
+        if (!Array.isArray(queue) || queue.length === 0) return false;
+
+        const matchContent = content !== undefined;
+        const index = queue.findIndex((message) => {
+            const incomingName = String(message?.name == null ? '' : message.name).trim().toLowerCase();
+            if (incomingName !== expectedName) return false;
+            if (matchContent && !this._messageContentMatches(message?.content, content)) return false;
+            return this._messageSenderMatches(message, senderReference);
+        });
+        if (index < 0) return false;
+
+        queue.splice(index, 1);
         return true;
     }
 

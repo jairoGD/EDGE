@@ -38,13 +38,13 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=12';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=73';
+import { LogicAPI } from './api/LogicAPI.js?v=74';
 import { PrefabActor } from './PrefabActor.js?v=105';
 import { Empty } from './Empty.js?v=111';
 import { Speaker } from './Speaker.js?v=3';
 import { Text3D } from './Text3D.js?v=15';
 import { Terrain } from './Terrain.js?v=31';
-import { LogicRunner } from './LogicRunner.js?v=270';
+import { LogicRunner } from './LogicRunner.js?v=271';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
@@ -95,6 +95,7 @@ const GIZMO_LAYER = 1;
 // near Rapier's default is critical: a large per-contact nudge becomes an
 // artificial upward displacement when a character pushes into a steep slope.
 const KCC_NORMAL_NUDGE_FACTOR = 0.0001;
+const MAX_PENDING_LOGIC_MESSAGES_PER_SCRIPT = 256;
 
 export { getRuntimeConsoleBridge };
 
@@ -1827,6 +1828,9 @@ export class Engine {
     _enqueueLogicMessageForScript(script, message) {
         if (!script) return;
         if (!Array.isArray(script._pendingLogicMessages)) script._pendingLogicMessages = [];
+        if (script._pendingLogicMessages.length >= MAX_PENDING_LOGIC_MESSAGES_PER_SCRIPT) {
+            script._pendingLogicMessages.shift();
+        }
         script._pendingLogicMessages.push(message);
     }
 
@@ -1878,11 +1882,9 @@ export class Engine {
                 if (!script || !script.enabled || !script.instance) return;
                 this._enqueueLogicMessageForScript(script, payload);
                 if (!this._hasSelectedScriptFunction(script) && typeof script.instance.onMessage === 'function') {
-                    try {
-                        script.instance.onMessage(payload);
-                    } catch (error) {
-                        console.error(`Error in onMessage for ${script.path}:`, error);
-                    }
+                    this.executeScript(gameObject, script, 'onMessage', { message: payload });
+                    const pendingIndex = script._pendingLogicMessages.findIndex((message) => message?.id === payload.id);
+                    if (pendingIndex >= 0) script._pendingLogicMessages.splice(pendingIndex, 1);
                 }
             });
         });
@@ -3683,6 +3685,7 @@ export class Engine {
 
         // BGE Style: call with gameObject as 'this'
         const previousScriptOwner = this.logic ? this.logic._activeScriptOwner : null;
+        const previousScriptRuntime = this.logic ? this.logic._activeScriptRuntime : null;
         const previousExecutionContext = script._activeExecutionContext;
         script._activeExecutionContext = {
             gameObject,
@@ -3691,19 +3694,27 @@ export class Engine {
             extraContext,
             continuous: methodName === 'update' || methodName === 'fixedUpdate'
         };
-        if (this.logic) this.logic._activeScriptOwner = gameObject;
+        if (this.logic) {
+            this.logic._activeScriptOwner = gameObject;
+            this.logic._activeScriptRuntime = script;
+        }
         try {
             // Provide some basics still as arguments if they want them, 
             // but the goal is to use 'this' or globals injected in runScriptSource
             if (selectedFunctionName) {
                 handler.call(gameObject);
+            } else if (resolvedMethodName === 'onMessage') {
+                handler.call(gameObject, extraContext.message);
             } else {
                 handler.call(gameObject, gameObject, extraContext);
             }
         } catch (e) {
             console.error(`[EDGE Error] script: ${script.path} [${resolvedMethodName}]\nObject: ${gameObject.name}\nError:`, e);
         } finally {
-            if (this.logic) this.logic._activeScriptOwner = previousScriptOwner;
+            if (this.logic) {
+                this.logic._activeScriptOwner = previousScriptOwner;
+                this.logic._activeScriptRuntime = previousScriptRuntime;
+            }
             if (previousExecutionContext === undefined) delete script._activeExecutionContext;
             else script._activeExecutionContext = previousExecutionContext;
         }
@@ -19488,18 +19499,25 @@ export class Engine {
                     : null;
                 if (typeof resumeHandler === 'function') {
                     const previousScriptOwner = this.logic ? this.logic._activeScriptOwner : null;
+                    const previousScriptRuntime = this.logic ? this.logic._activeScriptRuntime : null;
                     const previousExecutionContext = script._activeExecutionContext;
                     script._activeExecutionContext = {
                         ...executionContext,
                         resolvedMethodName: resumeFunctionName
                     };
-                    if (this.logic) this.logic._activeScriptOwner = executionContext.gameObject;
+                    if (this.logic) {
+                        this.logic._activeScriptOwner = executionContext.gameObject;
+                        this.logic._activeScriptRuntime = script;
+                    }
                     try {
                         resumeHandler.call(executionContext.gameObject);
                     } catch (error) {
                         console.error(`[EDGE Error] script: ${script.path} [${resumeFunctionName}]\nObject: ${executionContext.gameObject.name}\nError:`, error);
                     } finally {
-                        if (this.logic) this.logic._activeScriptOwner = previousScriptOwner;
+                        if (this.logic) {
+                            this.logic._activeScriptOwner = previousScriptOwner;
+                            this.logic._activeScriptRuntime = previousScriptRuntime;
+                        }
                         if (previousExecutionContext === undefined) delete script._activeExecutionContext;
                         else script._activeExecutionContext = previousExecutionContext;
                     }
@@ -20132,6 +20150,7 @@ export class Engine {
         if (!handler) throw new Error(`Function "${safeFunctionName}" was not found in ${normalizedPath}.`);
 
         const previousScriptOwner = this.logic ? this.logic._activeScriptOwner : null;
+        const previousScriptRuntime = this.logic ? this.logic._activeScriptRuntime : null;
         const previousExecutionContext = script._activeExecutionContext;
         script._activeExecutionContext = {
             gameObject: host,
@@ -20140,12 +20159,18 @@ export class Engine {
             extraContext: { invokedByApi: 'logic.callScriptFunction' },
             continuous: false
         };
-        if (this.logic) this.logic._activeScriptOwner = host;
+        if (this.logic) {
+            this.logic._activeScriptOwner = host;
+            this.logic._activeScriptRuntime = script;
+        }
         let result;
         try {
             result = handler.call(host, ...args);
         } finally {
-            if (this.logic) this.logic._activeScriptOwner = previousScriptOwner;
+            if (this.logic) {
+                this.logic._activeScriptOwner = previousScriptOwner;
+                this.logic._activeScriptRuntime = previousScriptRuntime;
+            }
             if (previousExecutionContext === undefined) delete script._activeExecutionContext;
             else script._activeExecutionContext = previousExecutionContext;
         }

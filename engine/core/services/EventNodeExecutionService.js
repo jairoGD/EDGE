@@ -214,11 +214,11 @@ export class EventNodeExecutionService {
         const content = runtime.resolveData(node, 'content');
         const logicApi = this._getEdgeApi();
 
-        if (logicApi && typeof logicApi.sendMessage === 'function') {
-            logicApi.sendMessage(
+        if (logicApi?.System && typeof logicApi.System._sendMessage === 'function') {
+            logicApi.System._sendMessage(
                 messageName,
-                targetMode === 'all objects' ? null : target,
                 content,
+                targetMode === 'all objects' ? null : target,
                 {
                     broadcast: targetMode === 'all objects',
                     sender: runtime.gameObject || null

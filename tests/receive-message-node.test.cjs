@@ -105,3 +105,56 @@ test('Receive Message does not pulse when the converted filter does not match', 
 
     assert.deepEqual(followed, []);
 });
+
+test('Send Message node uses the same positional bus as scripts', async () => {
+    const { EventNodeExecutionService } = await loadEsmModuleFromRepo(
+        'engine/core/services/EventNodeExecutionService.js'
+    );
+    const calls = [];
+    const service = new EventNodeExecutionService({
+        logic: {
+            System: {
+                _sendMessage(...args) {
+                    calls.push(args);
+                }
+            }
+        }
+    });
+    const target = { uuid: 'door-id', name: 'Door' };
+    const sender = { uuid: 'player-id', name: 'Player' };
+    const node = {
+        type: 'EDGE-send-message',
+        data: {
+            targetMode: 'Specific Object',
+            target,
+            messageName: 'open',
+            content: { key: 2 }
+        }
+    };
+    const followed = [];
+    const runtime = {
+        gameObject: sender,
+        resolveData(targetNode, portId) {
+            return targetNode.data[portId];
+        },
+        resolveTargetFromInput(_targetNode, _portId, value) {
+            return value;
+        },
+        followExec(portId) {
+            followed.push(portId);
+        },
+        describeNode() {
+            return 'Send Message';
+        },
+        emitLogicDiagnostic() {}
+    };
+
+    service.handleNode(node, runtime);
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], 'open');
+    assert.deepEqual(calls[0][1], { key: 2 });
+    assert.equal(calls[0][2], target);
+    assert.equal(calls[0][3].sender, sender);
+    assert.deepEqual(followed, ['execOut']);
+});

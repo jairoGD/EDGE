@@ -32,35 +32,62 @@ Main namespace:
 
 ## 1. Runtime Messaging
 
-### `logic.sendMessage(messageName, targetReference, content, options = {})`
+### `logic.sendMessage(messageName, content?, target?)`
 
-Sends a logic message to scripts (`onMessage`) on target object or broadcast recipients.
+Sends a message through the shared script and Logic Node bus.
 
 Parameters:
 
-- `targetReference`: target object reference (name, UUID, or object). Ignored when broadcasting.
 - `messageName`: message identifier string.
-- `content`: payload data (any type).
-- `options`:
-  - `broadcast`: when `true`, sends to all objects with scripts (and global logic host).
-  - `sender`: optional sender object metadata for receivers.
-
+- `content`: optional payload data (any type).
+- `target`: optional target object reference, name, UUID, or list. Omit it to broadcast.
 Return:
 
-- message payload object when API is available.
-- `null` if messaging API is unavailable.
+- `success`: whether the message entered the bus.
+- `count` and `payloads`: delivery information.
+- `broadcast`: whether the target was omitted.
 
 Example:
 
 ```js
-logic.sendMessage('open', 'Door_A', { source: 'switch_01' });
+logic.sendMessage('open', { source: 'switch_01' }, 'Door_A');
 ```
 
 Broadcast example:
 
 ```js
-logic.sendMessage('alarm', null, { level: 2 }, { broadcast: true });
+logic.sendMessage('alarm', { level: 2 });
 ```
+
+### `logic.receiveMessage(messageName, content?, sender?)`
+
+Polls the message queue of the currently running Python or JavaScript script.
+It consumes one matching message and returns `true`; otherwise it returns `false`.
+The content and sender filters are optional, so omitting the sender accepts the
+message regardless of which object sent it.
+
+```python
+def update():
+    if logic.receiveMessage("startDialog"):
+        state.change("WAIT")
+
+    if logic.receiveMessage("damage", 10, "Enemy"):
+        print("Enemy dealt exactly 10 damage")
+```
+
+JavaScript uses the same positional call:
+
+```js
+function update() {
+  if (logic.receiveMessage('startDialog')) {
+    state.change('WAIT');
+  }
+}
+```
+
+Send Message and Receive Message Logic Nodes use this same bus. A message sent
+by either scripting language can activate a Logic Node, and a message sent by a
+Logic Node can be polled from Python or JavaScript.
 
 ## 2. Scene Control
 

@@ -612,26 +612,24 @@ interface LogicAPIInternal {
   /**
    * Sends a logic message.
    *
-   * By default this broadcasts to every object/global logic that can receive messages.
+   * Parameters are message name, optional content, then optional target.
+   * Omitting the target broadcasts across scripts and Logic Nodes.
    */
   sendMessage(
     messageName: string,
-    targets?: EdgeTargetRef | EdgeTargetRef[] | null,
     content?: any,
-    options?: EdgeMessageOptions
+    target?: EdgeTargetRef | EdgeTargetRef[] | null
   ): EdgeMessageResult;
 
-  /** Helper for filtering messages inside onMessage(). */
+  /**
+   * Consume one matching message queued for the currently running script.
+   * Content and sender are optional filters.
+   * @example if (logic.receiveMessage('startDialog')) { state.change('WAIT'); }
+   */
   receiveMessage(
-    message: EdgeLogicMessage,
-    messageName?: string,
-    handler?: (content: any, message: EdgeLogicMessage) => void
-  ): boolean;
-
-  /** Receives any message and calls the handler. */
-  receiveMessage(
-    message: EdgeLogicMessage,
-    handler: (content: any, message: EdgeLogicMessage) => void
+    messageName: string,
+    content?: any,
+    sender?: EdgeTargetRef | null
   ): boolean;
 
   /** Returns whether an object reference is still valid. */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ObjectAPI } from './ObjectAPI.js?v=29';
 import { AudioAPI } from './AudioAPI.js?v=5';
 import { CameraAPI } from './CameraAPI.js?v=9';
-import { SystemAPI } from './SystemAPI.js?v=6';
+import { SystemAPI } from './SystemAPI.js?v=7';
 import { CharacterAPI } from './CharacterAPI.js?v=18';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=16';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=13';
@@ -41,6 +41,8 @@ export class LogicAPI {
         this._widgetVariableIndexes = new WeakMap();
         this._pythonRuntime = null;
         this._pythonPreparedValues = new WeakSet();
+        this._activeScriptOwner = null;
+        this._activeScriptRuntime = null;
         this.globalvar = this._createGlobalVariableProxy();
         this._objects = new ObjectAPI(engine);
         this.Audio = new AudioAPI(engine);
@@ -557,12 +559,12 @@ export class LogicAPI {
         return this._objects.getMeshPolygon(target, meshReference, polygonIndex);
     }
 
-    sendMessage(messageName, targetReference = undefined, content = undefined, options = {}) {
-        return this.System._sendMessage(messageName, targetReference, content, options);
+    sendMessage(messageName, content = undefined, targetReference = undefined) {
+        return this.System._sendMessage(messageName, content, targetReference);
     }
 
-    receiveMessage(message, messageNameOrHandler = '', handler = null) {
-        return this.System._receiveMessage(message, messageNameOrHandler, handler);
+    receiveMessage(messageName, content = undefined, senderReference = undefined) {
+        return this.System._receiveMessage(messageName, content, senderReference);
     }
 
     runLogic(targetOrScope = 'global', logicName = '', options = {}) {
@@ -1821,8 +1823,8 @@ export class LogicAPI {
 
 if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeywordArgumentSupport(LogicAPI.prototype, {
     signatures: {
-        sendMessage: ['messageName', ['targets', 'targetReference'], 'content', 'options'],
-        receiveMessage: ['message', ['messageName', 'messageNameOrHandler'], 'handler'],
+        sendMessage: ['messageName', 'content', ['target', 'targets', 'targetReference']],
+        receiveMessage: ['messageName', 'content', ['sender', 'object', 'senderReference']],
         mouseLook: [['root', 'pivot'], 'options'],
         setMouseLookAngle: [['root', 'pivot'], 'angle', 'controlId'],
         setLogicState: [['target', 'targetReference'], 'stateName', 'logicPath'],
