@@ -33,7 +33,7 @@ const DATABASE_ASSET_FIELD_CONFIGS = Object.freeze({
     Prefab: Object.freeze({
         label: 'Prefab',
         folder: 'prefabs',
-        placeholder: 'prefabs/item.prefab',
+        placeholder: 'item.prefab',
         title: 'Select Prefab',
         extensions: Object.freeze(['.prefab'])
     }),
@@ -637,6 +637,14 @@ function toProjectRelativePath(path) {
     return normalized;
 }
 
+export function toCategoryRelativePath(path, folderName) {
+    const relativePath = String(toProjectRelativePath(path) || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const segments = relativePath.split('/').filter(Boolean);
+    const category = String(folderName || '').trim().replace(/^\/+|\/+$/g, '').toLowerCase();
+    if (category && segments[0]?.toLowerCase() === category) segments.shift();
+    return segments.join('/');
+}
+
 function createSmallButton(label) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -666,12 +674,15 @@ function createSelectOption(value, label, options = {}) {
     return option;
 }
 
-function resolveProjectFileReadPath(scriptPath) {
+export function resolveProjectFileReadPath(scriptPath) {
     const normalized = normalizePath(scriptPath).replace(/^\/+/, '');
     if (!normalized) return '';
     if (/^[A-Za-z]:\//.test(normalized) || normalized.startsWith('/')) return normalizePath(scriptPath);
     const projectRoot = getProjectRootPath();
-    return projectRoot ? `${projectRoot}/${normalized}` : normalized;
+    const relativePath = normalized.toLowerCase().startsWith('scripts/')
+        ? normalized
+        : `scripts/${normalized}`;
+    return projectRoot ? `${projectRoot}/${relativePath}` : relativePath;
 }
 
 async function loadScriptFunctionNames(scriptPath) {
@@ -1118,7 +1129,7 @@ function renderDatabaseEditorPanel(panel) {
             const scriptInput = document.createElement('input');
             scriptInput.type = 'text';
             scriptInput.value = funcValue.script;
-            scriptInput.placeholder = 'scripts/item_actions.py';
+            scriptInput.placeholder = 'item_actions.py';
             scriptInput.readOnly = true;
             Object.assign(scriptInput.style, {
                 width: '100%',
@@ -1155,7 +1166,7 @@ function renderDatabaseEditorPanel(panel) {
                         return;
                     }
                     commitFieldValue({
-                        script: toProjectRelativePath(normalizedPickedPath),
+                        script: toCategoryRelativePath(normalizedPickedPath, 'scripts'),
                         functionName: ''
                     });
                     renderAll();
@@ -1326,7 +1337,9 @@ function renderDatabaseEditorPanel(panel) {
                             return;
                         }
                     }
-                    const finalPath = toProjectRelativePath(normalizedPickedPath);
+                    const finalPath = fieldType === 'Prefab'
+                        ? toCategoryRelativePath(normalizedPickedPath, config.folder)
+                        : toProjectRelativePath(normalizedPickedPath);
                     commitFieldValue(finalPath);
                     renderAll();
                 }, config.extensions || null, { rootPath });

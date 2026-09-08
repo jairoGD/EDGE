@@ -17,6 +17,8 @@ Main namespace:
 
 - `logic.sendMessage(...)`
 - `logic.loadDialogue(...)`
+- `logic.loadDatabase(...)`
+- `logic.loadPrefab(...)`
 - `logic.callScriptFunction(...)`
 - `logic.System.getCurrentScenePath()`
 - `logic.System.setScene(...)`
@@ -375,7 +377,22 @@ await logic.saveGame("profile", 0, "custom", r"D:\My Game Saves")
 await logic.loadGame("profile", 0, "custom", r"D:\My Game Saves")
 ```
 
-## 7. Dialogue and Script Functions
+## 7. Database, Dialogue and Script Functions
+
+### `logic.loadDatabase(databasePath, forceReload=False)`
+
+Loads an EDGE `.db` asset and returns its rows as normal dictionaries and lists.
+The path is relative to the project's `others` folder, so neither `others/` nor
+the `.db` extension is required. Subfolders are supported. The optional second
+positional argument bypasses the asset cache when set to `True`.
+
+```python
+async def load_items():
+    items = await logic.loadDatabase("item_db")
+    first_item = items[0]
+
+    fresh_items = await logic.loadDatabase("databases/item_db", True)
+```
 
 ### `logic.loadDialogue(dialoguePath)`
 
@@ -392,6 +409,18 @@ async def open_intro():
 
 For `others/npcs/merchant.dialogue`, use `"npcs/merchant.dialogue"`.
 
+### `logic.loadPrefab(prefabPath, forceReload=False)`
+
+Preloads a `.prefab` and its runtime dependencies before it is spawned. The
+path is relative to the project's `prefabs` folder, so both the folder prefix
+and `.prefab` extension are optional. It returns `True` when loading succeeds.
+
+```python
+async def drop_item():
+    if await logic.loadPrefab("physical_item"):
+        item = logic.spawnPrefab("physical_item", {"atObject": self})
+```
+
 ### `logic.callScriptFunction(scriptPath, functionName, target=None, *arguments)`
 
 Calls a top-level function from a project JavaScript or Python script. Parameters
@@ -401,7 +430,7 @@ when calling a script in that object's context.
 ```python
 # quests.py: def start_quest(quest_id, reward): ...
 await logic.callScriptFunction(
-    "scripts/quests.py",
+    "quests.py",
     "start_quest",
     None,
     "intro",
@@ -410,7 +439,7 @@ await logic.callScriptFunction(
 ```
 
 ```js
-await logic.callScriptFunction('scripts/quests.js', 'startQuest', null, 'intro', 100);
+await logic.callScriptFunction('quests.js', 'startQuest', null, 'intro', 100);
 ```
 
 The engine reuses a loaded script instance. If the script is not attached or

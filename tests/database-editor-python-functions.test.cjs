@@ -46,3 +46,25 @@ class Internal {
 }
 `, 'scripts/itemActions.js'), ['consumeItem', 'equipItem']);
 });
+
+test('Database Func and Prefab paths omit their fixed category folders', async () => {
+    const previousWindow = global.window;
+    global.window = {
+        projectRoot: 'C:/Project',
+        normalizePath: (value) => String(value).replace(/\\/g, '/'),
+        relativizePath: (value) => String(value).replace(/^C:\/Project\//i, '')
+    };
+    try {
+        const {
+            resolveProjectFileReadPath,
+            toCategoryRelativePath
+        } = await loadEsmModuleFromRepo('engine/editor/ui/DatabaseEditorPanel.js');
+
+        assert.equal(toCategoryRelativePath('C:/Project/scripts/global.py', 'scripts'), 'global.py');
+        assert.equal(toCategoryRelativePath('C:/Project/prefabs/items/drop.prefab', 'prefabs'), 'items/drop.prefab');
+        assert.equal(resolveProjectFileReadPath('global.py'), 'C:/Project/scripts/global.py');
+        assert.equal(resolveProjectFileReadPath('scripts/global.py'), 'C:/Project/scripts/global.py');
+    } finally {
+        global.window = previousWindow;
+    }
+});

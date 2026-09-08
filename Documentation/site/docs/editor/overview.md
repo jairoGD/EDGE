@@ -115,6 +115,10 @@ At runtime, the stored `script` and `functionName` values can be passed directly
 to `logic.callScriptFunction(...)`, which executes either language through the
 same API.
 
+`Func` and `Prefab` fields store paths relative to their fixed categories. For
+example, a Func stores `item_actions.py` and a Prefab stores
+`drops/potion.prefab`; the engine resolves `scripts` and `prefabs` internally.
+
 ### Apply Settings
 
 Use **Apply Settings** to persist changes to `gameController.json` and sync runtime config.

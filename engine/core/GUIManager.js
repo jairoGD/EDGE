@@ -521,7 +521,7 @@ const GUI_TEXTURE_LAYER_PROPERTY_ALIASES = Object.freeze({
 });
 
 const POPUP_WIDGET_TYPES = new Set(['popover', 'dropdown']);
-const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'directional-pad', 'gesture-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
+const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'sprite', 'directional-pad', 'gesture-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
 const GESTURE_PAD_TRANSLATION_FULL_SCALE = 64;
 const GESTURE_PAD_ROTATION_FULL_SCALE_DEGREES = 45;
 
@@ -1548,9 +1548,10 @@ export class GUIManager {
         // Resolve and dismiss an expanded popup before the Xray early return.
         // On Android a fullscreen Xray pad commonly owns the touch point; if
         // dismissal happens later, that valid touch never reaches this logic.
-        const hitRecord = this.isPointerLockedToCanvas()
+        const directHitRecord = this.isPointerLockedToCanvas()
             ? this.getWidgetRecordAtCursor()
             : this.getWidgetRecordFromTarget(target);
+        const hitRecord = this.getPointerInteractionRecord(directHitRecord) || directHitRecord;
         const expandedPopupId = String(this.expandedPopupWidgetId || '').trim();
         if (expandedPopupId) {
             const hitWidgetId = String(hitRecord?.widget?.id || '').trim();
@@ -1749,6 +1750,28 @@ export class GUIManager {
             : candidate.getAttribute('data-widget-id');
         if (!widgetId) return null;
         return this.widgetRecordsById.get(widgetId) || null;
+    }
+
+    getPointerInteractionRecord(record) {
+        let current = record || null;
+        const visited = new Set();
+        while (current?.widget) {
+            const widgetId = String(current.widget.id || '').trim();
+            if (!widgetId || visited.has(widgetId)) break;
+            visited.add(widgetId);
+            if (this.isWidgetPointerInteractive(current.widget)) {
+                if (INTERACTIVE_WIDGET_TYPES.has(current.widget.type)) return current;
+                if (
+                    isScrollableGUIWidgetType(current.widget.type)
+                    && resolvePanelScrollbarBehavior(current.widget.panelScrollbarSide, 'none').enabled
+                ) {
+                    return current;
+                }
+            }
+            const parentId = String(current.widget.parentId || '').trim();
+            current = parentId ? (this.widgetRecordsById.get(parentId) || null) : null;
+        }
+        return null;
     }
 
     getWidgetRecordAtCursor() {
@@ -2528,7 +2551,7 @@ export class GUIManager {
 
     handleLockedCanvasPointerDown(event) {
         if (!this.isPointerLockedToCanvas()) return;
-        const record = this.getWidgetRecordAtCursor();
+        const record = this.getPointerInteractionRecord(this.getWidgetRecordAtCursor());
         if (!record || !record.widget || !this.isWidgetPointerInteractive(record.widget)) return;
         if (
             isScrollableGUIWidgetType(record.widget.type)
@@ -2603,6 +2626,20 @@ export class GUIManager {
             return;
         }
 
+        if (record.widget.type === 'sprite') {
+            this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
+                kind: 'sprite',
+                interfaceId: record.interfaceId,
+                widget: record.widget,
+                record
+            });
+            if (record.buttonPointersPressed) {
+                record.buttonPointersPressed.add(this.lockedPointerHoldKey);
+            }
+            this.startHoldEventLoop();
+            return;
+        }
+
         if (record.widget.type === 'slider') {
             const point = this.getLockedCursorClientPoint();
             this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
@@ -2673,6 +2710,15 @@ export class GUIManager {
             return;
         }
 
+        if (payload.kind === 'sprite') {
+            if (payload.record?.buttonPointersPressed) {
+                payload.record.buttonPointersPressed.delete(this.lockedPointerHoldKey);
+            }
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'click');
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+            return;
+        }
+
         if (payload.kind === 'directional-pad') {
             const changed = this.resetDirectionalPad(payload.record);
             if (changed) this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'change');
@@ -2705,6 +2751,14 @@ export class GUIManager {
         }
 
         if (payload.kind === 'slider') {
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+            return;
+        }
+
+        if (payload.kind === 'sprite') {
+            if (payload.record?.buttonPointersPressed) {
+                payload.record.buttonPointersPressed.delete(this.lockedPointerHoldKey);
+            }
             this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
             return;
         }
@@ -6766,12 +6820,24 @@ export class GUIManager {
         if (!this.isPointerLockedToCanvas()) return;
 
         const hoveredRecord = this.getWidgetRecordAtCursor();
-        const hoveredWidgetId = hoveredRecord && hoveredRecord.widget ? hoveredRecord.widget.id : null;
+        const hoveredWidgetIds = new Set();
+        let current = hoveredRecord;
+        while (current?.widget) {
+            const widgetId = String(current.widget.id || '').trim();
+            if (!widgetId || hoveredWidgetIds.has(widgetId)) break;
+            hoveredWidgetIds.add(widgetId);
+            const parentId = String(current.widget.parentId || '').trim();
+            current = parentId ? (this.widgetRecordsById.get(parentId) || null) : null;
+        }
 
         this.widgetRecordsById.forEach((record) => {
-            if (!record || !record.widget || record.widget.type !== 'button') return;
-            const nextHovered = !!(record.widget.enabled && hoveredWidgetId && record.widget.id === hoveredWidgetId);
-            if (record.buttonHovered !== nextHovered) {
+            if (!record?.widget) return;
+            const nextHovered = !!(
+                this.isWidgetPointerInteractive(record.widget)
+                && hoveredWidgetIds.has(String(record.widget.id || '').trim())
+            );
+            record.pointerHovered = nextHovered;
+            if (record.widget.type === 'button' && record.buttonHovered !== nextHovered) {
                 record.buttonHovered = nextHovered;
                 this.applyWidgetStyles(record);
             }
@@ -6880,11 +6946,14 @@ export class GUIManager {
 
     isWidgetHovered(ref) {
         const record = this.resolveWidgetRecord(ref);
-        if (!record?.widget?.enabled) return false;
-        // Buttons already maintain this state through pointerenter/pointerleave.
-        // Avoid querying the CSS `:hover` state from every Update script because
-        // that can repeatedly enter the browser's style-resolution path.
-        if (record.widget.type === 'button' || Object.prototype.hasOwnProperty.call(record, 'buttonHovered')) {
+        if (!record?.widget?.enabled || !this.isWidgetPointerInteractive(record.widget)) return false;
+        // Runtime records maintain hover through pointerenter/pointerleave on the
+        // widget wrapper. This also covers child widgets layered over its content.
+        if (Object.prototype.hasOwnProperty.call(record, 'pointerHovered')) {
+            return !!record.pointerHovered;
+        }
+        // Compatibility for lightweight records used by isolated scripts/tests.
+        if (Object.prototype.hasOwnProperty.call(record, 'buttonHovered')) {
             return !!record.buttonHovered;
         }
         return !!(record.contentElement && typeof record.contentElement.matches === 'function' && record.contentElement.matches(':hover'));
@@ -7524,6 +7593,7 @@ export class GUIManager {
             containerWidth: Math.max(1, Number(containerWidth) || 1),
             containerHeight: Math.max(1, Number(containerHeight) || 1),
             layoutOverride: forcedLocalRect || null,
+            pointerHovered: false,
             buttonHovered: false,
             buttonPointersPressed: new Set(),
             defaultScaleRuntime: {
@@ -7614,6 +7684,29 @@ export class GUIManager {
         record.dropdownOptionChildren = widget.type === 'dropdown' ? allDirectChildren.slice() : null;
 
         this.applyWidgetStyles(record);
+
+        // Hover belongs to every pointer-interactive widget, not only buttons.
+        // Listen on the wrapper so children rendered above the widget content
+        // (for example labels inside an inventory Sprite) still count as hover.
+        wrapper.addEventListener('pointerenter', () => {
+            record.pointerHovered = this.isWidgetPointerInteractive(widget);
+        });
+        wrapper.addEventListener('pointerleave', () => {
+            record.pointerHovered = false;
+        });
+
+        // Sprites are commonly used as visual slots/cards. They do not have the
+        // button appearance state machine, but an interactive Sprite must still
+        // expose the same one-frame click event through gui.widgetClicked().
+        if (widget.type === 'sprite') {
+            wrapper.addEventListener('click', (event) => {
+                if (!this.isWidgetPointerInteractive(widget)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+        }
 
         if (widget.type === 'button') {
             const holdKeyForPointer = (pointerId) => `${widget.id}:${pointerId}`;
@@ -8036,6 +8129,7 @@ export class GUIManager {
             record.layoutRect = layoutRect;
             if (!widget.enabled) {
                 if (record.buttonPointersPressed) record.buttonPointersPressed.clear();
+                record.pointerHovered = false;
                 record.buttonHovered = false;
                 if (record.spriteRuntime) {
                     record.spriteRuntime.holdClickUntilEnd = false;

@@ -682,6 +682,12 @@ interface LogicAPIInternal {
   /** Loads a .dialogue asset using a path relative to the project others folder. */
   loadDialogue(dialoguePath: string): Promise<Record<string, any>>;
 
+  /** Loads an EDGE .db asset. The path is relative to others and .db is optional. */
+  loadDatabase(databasePath: string, forceReload?: boolean): Promise<Record<string, any>[]>;
+
+  /** Preloads a prefab and its runtime assets. The path is relative to prefabs and .prefab is optional. */
+  loadPrefab(prefabPath: string, forceReload?: boolean): Promise<boolean>;
+
   /** Calls a JavaScript or Python script function; trailing arguments are forwarded positionally. */
   callScriptFunction(scriptPath: string, functionName: string, target?: EdgeTargetRef | null, ...args: any[]): Promise<any>;
 

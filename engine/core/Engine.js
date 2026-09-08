@@ -38,7 +38,7 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=12';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=74';
+import { LogicAPI } from './api/LogicAPI.js?v=76';
 import { PrefabActor } from './PrefabActor.js?v=105';
 import { Empty } from './Empty.js?v=111';
 import { Speaker } from './Speaker.js?v=3';
@@ -48,7 +48,7 @@ import { LogicRunner } from './LogicRunner.js?v=271';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
-import { GUIManager } from './GUIManager.js?v=177';
+import { GUIManager } from './GUIManager.js?v=179';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -9006,26 +9006,45 @@ export class Engine {
         return instances;
     }
 
-    normalizePrefabAssetPath(prefabRef) {
-        if (typeof prefabRef !== 'string') return '';
+    _normalizeCategoryAssetPath(assetRef, folderName, extension = '') {
+        if (typeof assetRef !== 'string') return '';
 
-        let normalized = prefabRef.trim().replace(/\\/g, '/');
+        let normalized = assetRef.trim().replace(/\\/g, '/');
         if (!normalized) return '';
-        if (/^[a-zA-Z]:/.test(normalized) || normalized.startsWith('//')) return normalized;
-        if (!normalized.toLowerCase().endsWith('.prefab')) normalized += '.prefab';
-        if (!normalized.includes('/')) normalized = 'prefabs/' + normalized;
-        return normalized;
+        const normalizedExtension = String(extension || '').trim().toLowerCase();
+        if (/^[a-zA-Z]:\//.test(normalized) || normalized.startsWith('//')) {
+            if (normalizedExtension && !normalized.toLowerCase().endsWith(normalizedExtension)) {
+                normalized += normalizedExtension;
+            }
+            return normalized;
+        }
+        if (/^[a-z][a-z0-9+.-]*:/i.test(normalized)) return normalized;
+
+        normalized = normalized.replace(/^\/+/, '');
+        const segments = normalized.split('/').filter((segment) => segment && segment !== '.');
+        if (segments.includes('..')) return '';
+
+        const safeFolder = String(folderName || '').trim().replace(/^\/+|\/+$/g, '');
+        if (segments[0]?.toLowerCase() === safeFolder.toLowerCase()) segments.shift();
+        if (segments.length === 0) return '';
+
+        let relativePath = segments.join('/');
+        if (normalizedExtension && !relativePath.toLowerCase().endsWith(normalizedExtension)) {
+            relativePath += normalizedExtension;
+        }
+        return safeFolder ? `${safeFolder}/${relativePath}` : relativePath;
+    }
+
+    normalizePrefabAssetPath(prefabRef) {
+        return this._normalizeCategoryAssetPath(prefabRef, 'prefabs', '.prefab');
     }
 
     normalizeDatabaseAssetPath(databaseRef) {
-        if (typeof databaseRef !== 'string') return '';
+        return this._normalizeCategoryAssetPath(databaseRef, 'others', '.db');
+    }
 
-        let normalized = databaseRef.trim().replace(/\\/g, '/');
-        if (!normalized) return '';
-        if (/^[a-zA-Z]:/.test(normalized) || normalized.startsWith('//')) return normalized;
-        if (!normalized.toLowerCase().endsWith('.db')) normalized += '.db';
-        if (!normalized.includes('/')) normalized = 'others/' + normalized;
-        return normalized;
+    normalizeTextureAssetPath(textureRef) {
+        return this._normalizeCategoryAssetPath(textureRef, 'textures');
     }
 
     getCachedPrefabDefinition(prefabRef) {
@@ -20072,10 +20091,14 @@ export class Engine {
     }
 
     _normalizeRuntimeScriptFunctionPath(scriptPath) {
-        const normalizedPath = String(scriptPath == null ? '' : scriptPath).trim().replace(/\\/g, '/');
+        const normalizedPath = this.normalizeProjectScriptAssetPath(scriptPath);
         if (!normalizedPath) return '';
         const absolutePath = this.absolutizePath(normalizedPath);
         return String(absolutePath || normalizedPath).replace(/\\/g, '/').toLowerCase();
+    }
+
+    normalizeProjectScriptAssetPath(scriptPath) {
+        return this._normalizeCategoryAssetPath(scriptPath, 'scripts');
     }
 
     _findLoadedScriptForFunction(scriptPath, target) {
@@ -20097,7 +20120,7 @@ export class Engine {
     }
 
     async callProjectScriptFunction(scriptPath, functionName, target = null, ...args) {
-        const normalizedPath = String(scriptPath == null ? '' : scriptPath).trim().replace(/\\/g, '/');
+        const normalizedPath = this.normalizeProjectScriptAssetPath(scriptPath);
         const safeFunctionName = normalizeScriptFunctionName(functionName);
         if (!normalizedPath) throw new Error('Script path is required.');
         if (!safeFunctionName) throw new Error(`Invalid script function name: ${functionName}`);

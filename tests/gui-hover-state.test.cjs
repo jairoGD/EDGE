@@ -54,6 +54,60 @@ test('GUI button hover polling uses event-backed state without querying CSS', as
     assert.equal(cssHoverQueries, 0);
 });
 
+test('GUI Sprite hover and click are tracked on the wrapper, including child-covered areas', async () => {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8');
+
+    assert.match(source, /wrapper\.addEventListener\('pointerenter',[\s\S]*?record\.pointerHovered = this\.isWidgetPointerInteractive\(widget\)/);
+    assert.match(source, /wrapper\.addEventListener\('pointerleave',[\s\S]*?record\.pointerHovered = false/);
+    assert.match(source, /if \(widget\.type === 'sprite'\) \{[\s\S]*?wrapper\.addEventListener\('click',[\s\S]*?emitWidgetEvent\(guiInterface\.id, widget, record, 'click'\)/);
+
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const widget = { id: 'inventory_slot', type: 'sprite', enabled: true, interactive: true, xray: false };
+    const record = { widget, pointerHovered: true, contentElement: null };
+    manager.resolveWidgetRecord = () => record;
+
+    assert.equal(manager.isWidgetHovered(widget), true);
+    widget.interactive = false;
+    assert.equal(manager.isWidgetHovered(widget), false);
+});
+
+test('GUI locked cursor resolves a child widget to its interactive Sprite slot', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const slot = { id: 'slot', type: 'sprite', enabled: true, interactive: true, xray: false, parentId: '' };
+    const label = { id: 'amount', type: 'label', enabled: true, interactive: true, xray: false, parentId: slot.id };
+    const slotRecord = {
+        interfaceId: 'inventory',
+        widget: slot,
+        pointerHovered: false,
+        buttonHovered: false,
+        buttonPointersPressed: new Set()
+    };
+    const labelRecord = { widget: label, pointerHovered: false, buttonHovered: false };
+    manager.widgetRecordsById = new Map([[slot.id, slotRecord], [label.id, labelRecord]]);
+    manager.isPointerLockedToCanvas = () => true;
+    manager.getWidgetRecordAtCursor = () => labelRecord;
+    manager.applyWidgetStyles = () => {};
+
+    assert.equal(manager.getPointerInteractionRecord(labelRecord), slotRecord);
+    manager.syncLockedPointerHoverState();
+    assert.equal(slotRecord.pointerHovered, true);
+    assert.equal(labelRecord.pointerHovered, true);
+    assert.equal(manager.isWidgetHovered(slot), true);
+
+    const emitted = [];
+    manager.activeHoldWidgets = new Map();
+    manager.lockedPointerHoldKey = '__locked_pointer__';
+    manager.startHoldEventLoop = () => {};
+    manager.emitWidgetEvent = (_interfaceId, _widget, _record, state) => emitted.push(state);
+    const pointerEvent = { preventDefault() {}, stopPropagation() {} };
+    manager.handleLockedCanvasPointerDown(pointerEvent);
+    assert.equal(manager.activeHoldWidgets.get(manager.lockedPointerHoldKey)?.kind, 'sprite');
+    manager.handleLockedCanvasPointerUp(pointerEvent);
+    assert.deepEqual(emitted, ['click', 'released']);
+});
+
 test('GUI over state is exposed in JavaScript and Python autocomplete and docs', async () => {
     const [javascriptStub, pythonStub, pythonDocs, javascriptDocs] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),

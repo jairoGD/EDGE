@@ -610,6 +610,31 @@ export class LogicAPI {
     }
 
     /**
+     * Loads an EDGE .db asset from the project others folder. The path is
+     * relative to others and forceReload is a regular positional boolean.
+     * Python receives native dictionaries/lists.
+     */
+    loadDatabase(databasePath, forceReload = false) {
+        if (typeof this.engine?.requestDatabaseAsset !== 'function') {
+            return Promise.reject(new Error('Database loading is unavailable.'));
+        }
+        return Promise.resolve(this.engine.requestDatabaseAsset(databasePath, { forceReload: !!forceReload }))
+            .then((data) => this._preparePythonVariableValue(Array.isArray(data) ? data : [], 'JSON'));
+    }
+
+    /**
+     * Preloads a prefab and all runtime dependencies. The path is relative to
+     * the project prefabs folder and forceReload is a positional boolean.
+     */
+    loadPrefab(prefabPath, forceReload = false) {
+        if (typeof this.engine?.ensurePrefabRuntimeReady !== 'function') {
+            return Promise.reject(new Error('Prefab loading is unavailable.'));
+        }
+        return Promise.resolve(this.engine.ensurePrefabRuntimeReady(prefabPath, { forceReload: !!forceReload }))
+            .then((definition) => !!definition);
+    }
+
+    /**
      * Calls a public function from a JavaScript or Python project script.
      * Arguments after target are forwarded positionally to the function.
      */
@@ -1134,7 +1159,8 @@ export class LogicAPI {
     }
 
     cloneWidget(ref, options) {
-        return this.engine.guiManager ? this.engine.guiManager.cloneWidgetRuntime(ref, options || {}) : null;
+        const created = this.engine.guiManager ? this.engine.guiManager.cloneWidgetRuntime(ref, options || {}) : null;
+        return this._prepareWidgetVariableAccessors(created?.root || null);
     }
 
     destroyWidget(ref) {
@@ -1216,8 +1242,12 @@ export class LogicAPI {
     }
 
     setWidgetTextureLayerProperty(ref, propertyPath, layerIndex, propertyName, value) {
+        const normalizedProperty = String(propertyName || '').trim().toLowerCase();
+        const nextValue = normalizedProperty === 'texturepath' && typeof this.engine?.normalizeTextureAssetPath === 'function'
+            ? this.engine.normalizeTextureAssetPath(value)
+            : value;
         return this.engine.guiManager
-            ? this.engine.guiManager.setWidgetTextureLayerProperty(ref, propertyPath, layerIndex, propertyName, value)
+            ? this.engine.guiManager.setWidgetTextureLayerProperty(ref, propertyPath, layerIndex, propertyName, nextValue)
             : false;
     }
 
@@ -1483,7 +1513,10 @@ export class LogicAPI {
     }
 
     setSpriteWidgetTexture(ref, texturePath) {
-        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTexture(ref, texturePath) : false;
+        const normalizedPath = typeof this.engine?.normalizeTextureAssetPath === 'function'
+            ? this.engine.normalizeTextureAssetPath(texturePath)
+            : texturePath;
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTexture(ref, normalizedPath) : false;
     }
 
     setSpriteWidgetFrameRange(ref, animationName, startFrame, endFrame) {
@@ -1825,6 +1858,8 @@ if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeyw
     signatures: {
         sendMessage: ['messageName', 'content', ['target', 'targets', 'targetReference']],
         receiveMessage: ['messageName', 'content', ['sender', 'object', 'senderReference']],
+        loadDatabase: ['databasePath', 'forceReload'],
+        loadPrefab: ['prefabPath', 'forceReload'],
         mouseLook: [['root', 'pivot'], 'options'],
         setMouseLookAngle: [['root', 'pivot'], 'angle', 'controlId'],
         setLogicState: [['target', 'targetReference'], 'stateName', 'logicPath'],
