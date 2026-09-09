@@ -33,7 +33,7 @@ export const MATERIAL_OUTPUT_DEFAULTS = Object.freeze({
 
 const MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS = 8;
 const MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES = 6;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 14;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 16;
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
@@ -84,6 +84,16 @@ const OPTICS_BSDF_OUTPUT_SPECS = Object.freeze({
     roughness: Object.freeze({ socket: 'Roughness', fallbackKind: 'float', fallbackValue: 0.1, uniformKey: 'roughness', glslType: 'float' }),
     metalness: Object.freeze({ socket: 'Metallic', fallbackKind: 'float', fallbackValue: 0, uniformKey: null, glslType: 'float' }),
     emissive: Object.freeze({ socket: 'Emission', fallbackKind: 'color', fallbackValue: '#000000', uniformKey: null, glslType: 'vec3' }),
+    alpha: Object.freeze({ socket: 'Alpha', fallbackKind: 'float', fallbackValue: 1, uniformKey: 'alpha', glslType: 'float' })
+});
+
+const SUBSURFACE_BSDF_OUTPUT_SPECS = Object.freeze({
+    baseColor: Object.freeze({ socket: 'Base Color', fallbackKind: 'color', fallbackValue: '#ffffff', uniformKey: 'baseColor', glslType: 'vec3' }),
+    normal: Object.freeze({ socket: 'Normal', fallbackKind: null, fallbackValue: null, uniformKey: null, glslType: null }),
+    ao: Object.freeze({ socket: 'AO', fallbackKind: 'float', fallbackValue: 1, uniformKey: 'ao', glslType: 'float' }),
+    roughness: Object.freeze({ socket: 'Roughness', fallbackKind: 'float', fallbackValue: 1, uniformKey: 'roughness', glslType: 'float' }),
+    metalness: Object.freeze({ socket: 'Metallic', fallbackKind: 'float', fallbackValue: 0, uniformKey: null, glslType: 'float' }),
+    emissive: Object.freeze({ socket: 'Emission', fallbackKind: 'color', fallbackValue: '#000000', uniformKey: 'emission', glslType: 'vec3' }),
     alpha: Object.freeze({ socket: 'Alpha', fallbackKind: 'float', fallbackValue: 1, uniformKey: 'alpha', glslType: 'float' })
 });
 
@@ -255,6 +265,10 @@ function getPrincipledOutputSpec(outputKey) {
 
 function getOpticsBsdfOutputSpec(outputKey) {
     return OPTICS_BSDF_OUTPUT_SPECS[String(outputKey || '').trim()] || null;
+}
+
+function getSubsurfaceBsdfOutputSpec(outputKey) {
+    return SUBSURFACE_BSDF_OUTPUT_SPECS[String(outputKey || '').trim()] || null;
 }
 
 function normalizePrincipledShadingModel(value) {
@@ -782,6 +796,7 @@ function isShaderGraphTextureSampleNodeType(type) {
 function isShaderGraphSurfaceNodeType(type) {
     const normalized = normalizeShaderNodeType(type);
     return normalized === 'principledBsdf'
+        || normalized === 'subsurfaceBsdf'
         || normalized === 'opticsBsdf'
         || normalized === 'mixShader'
         || normalized === 'unlit'
@@ -2535,6 +2550,71 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             }
         }
 
+        if (!result && type === 'subsurfaceBsdf') {
+            if (socket === 'BSDF') {
+                result = makeSurfaceResult({
+                    mode: 'lit',
+                    blendMode: 'normal',
+                    baseColor: evaluateShaderNodeOutputTracked(context, node.id, 'Base Color'),
+                    normal: evaluateShaderNodeOutputTracked(context, node.id, 'Normal'),
+                    ao: evaluateShaderNodeOutputTracked(context, node.id, 'AO'),
+                    roughness: evaluateShaderNodeOutputTracked(context, node.id, 'Roughness'),
+                    metalness: makeFloatResult(0, 0),
+                    emissive: evaluateShaderNodeOutputTracked(context, node.id, 'Emission'),
+                    alpha: evaluateShaderNodeOutputTracked(context, node.id, 'Alpha'),
+                    subsurfaceColor: evaluateShaderNodeOutputTracked(context, node.id, 'Subsurface Color'),
+                    thickness: evaluateShaderNodeOutputTracked(context, node.id, 'Thickness'),
+                    strength: evaluateShaderNodeOutputTracked(context, node.id, 'Strength'),
+                    viewDependency: evaluateShaderNodeOutputTracked(context, node.id, 'View Dependency'),
+                    edgeStrength: evaluateShaderNodeOutputTracked(context, node.id, 'Edge Strength'),
+                    edgePower: evaluateShaderNodeOutputTracked(context, node.id, 'Edge Power'),
+                    transparencyMode: normalizeMaterialShaderTransparencyMode(node.transparencyMode),
+                    transparencyOverlap: node.transparencyOverlap !== false,
+                    alphaThreshold: clamp01(node.alphaThreshold, 0.5)
+                });
+            } else if (socket === 'Base Color') {
+                const colorInput = getLinkedInputValue(context, node, 'Base Color', makeColorResult(node.baseColor, '#ffffff'));
+                result = normalizeShaderGraphTextureLikeResult(colorInput) || coerceShaderGraphResult(colorInput, 'color');
+            } else if (socket === 'Subsurface Color') {
+                const colorInput = getLinkedInputValue(context, node, 'Subsurface Color', makeColorResult(node.subsurfaceColor, '#ffffff'));
+                result = normalizeShaderGraphTextureLikeResult(colorInput) || coerceShaderGraphResult(colorInput, 'color');
+            } else if (socket === 'Thickness' || socket === 'Strength' || socket === 'View Dependency' || socket === 'Edge Strength' || socket === 'Edge Power') {
+                const keyBySocket = {
+                    Thickness: 'thickness',
+                    Strength: 'strength',
+                    'View Dependency': 'viewDependency',
+                    'Edge Strength': 'edgeStrength',
+                    'Edge Power': 'edgePower'
+                };
+                const fallbackBySocket = { Thickness: 1, Strength: 1, 'View Dependency': 0.65, 'Edge Strength': 0.85, 'Edge Power': 2 };
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, socket, makeFloatResult(node[keyBySocket[socket]], fallbackBySocket[socket])),
+                    'roughness'
+                );
+            } else if (socket === 'Roughness') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'Roughness', makeFloatResult(node.roughness, 1)),
+                    'roughness'
+                );
+            } else if (socket === 'Normal') {
+                result = getLinkedInputValue(context, node, 'Normal', null);
+            } else if (socket === 'Emission') {
+                result = coerceShaderGraphResult(
+                    getLinkedInputValue(context, node, 'Emission', makeColorResult(node.emission, '#000000')),
+                    'color'
+                );
+            } else if (socket === 'Alpha') {
+                result = coerceShaderGraphResultToAlphaMask(
+                    getLinkedInputValue(context, node, 'Alpha', makeFloatResult(node.alpha, 1))
+                );
+            } else if (socket === 'AO') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'AO', makeFloatResult(node.ao, 1)),
+                    'ao'
+                );
+            }
+        }
+
         if (!result && type === 'unlit') {
             if (socket === 'Shader' || socket === 'BSDF') {
                 const colorInput = getLinkedInputValue(context, node, 'Color', makeColorResult(node.color, '#ffffff'));
@@ -3808,6 +3888,24 @@ function createShaderGraphGpuSurfaceComponentExpression(context, nodeId, outputK
                     );
                 }
             }
+        } else if (type === 'subsurfaceBsdf') {
+            if (outputKey === 'normal') {
+                expression = getShaderGraphGpuInputExpression(context, node, 'Normal', null, 'vec3');
+            } else {
+                const spec = getSubsurfaceBsdfOutputSpec(outputKey);
+                if (!spec) return null;
+                if (!spec.uniformKey || !spec.glslType) {
+                    expression = createShaderGraphDefaultOutputExpression(outputKey);
+                } else {
+                    expression = getShaderGraphGpuInputExpression(
+                        context,
+                        node,
+                        spec.socket,
+                        spec.uniformKey,
+                        spec.glslType
+                    );
+                }
+            }
         } else if (type === 'opticsBsdf') {
             if (outputKey === 'baseColor') {
                 expression = createShaderGraphOpticsBaseColorExpression(context, node);
@@ -4261,7 +4359,7 @@ function createShaderGraphGpuSurfacePreviewExpression(context, nodeId) {
 function createShaderGraphGpuSurfaceAlphaMaskExpression(context, nodeId) {
     const node = context && context.nodesById ? context.nodesById.get(nodeId) : null;
     const type = normalizeShaderNodeType(node && node.type);
-    if (node && (type === 'principledBsdf' || type === 'opticsBsdf' || type === 'unlit')) {
+    if (node && (type === 'principledBsdf' || type === 'subsurfaceBsdf' || type === 'opticsBsdf' || type === 'unlit')) {
         const alphaLink = getShaderGraphInputLink(context, node, 'Alpha');
         const nodeAlpha = Number(node.alpha);
         if (alphaLink || (Number.isFinite(nodeAlpha) && Math.abs(nodeAlpha - 1) > 0.000001)) {
@@ -6427,9 +6525,12 @@ function findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey) {
     if (!surfaceLink) return null;
 
     const sourceNode = getShaderGraphLinkSourceNode(graph, surfaceLink);
-    const principledSpec = getPrincipledOutputSpec(outputKey);
-    if (sourceNode && normalizeShaderNodeType(sourceNode.type) === 'principledBsdf' && principledSpec) {
-        return findShaderGraphInputLinkInGraph(graph, sourceNode.id, principledSpec.socket) || surfaceLink;
+    const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
+    const surfaceSpec = sourceType === 'principledBsdf'
+        ? getPrincipledOutputSpec(outputKey)
+        : (sourceType === 'subsurfaceBsdf' ? getSubsurfaceBsdfOutputSpec(outputKey) : null);
+    if (sourceNode && surfaceSpec) {
+        return findShaderGraphInputLinkInGraph(graph, sourceNode.id, surfaceSpec.socket) || surfaceLink;
     }
 
     return outputKey === 'baseColor' ? surfaceLink : null;
@@ -6502,22 +6603,29 @@ function isShaderGraphSocketNativelyRepresentable(graph, nodeId, socketName, vis
         );
     }
 
-    if (type === 'principledBsdf') {
+    if (type === 'principledBsdf' || type === 'subsurfaceBsdf') {
         if (socket === 'Normal' || socket === 'BSDF') return false;
         const inputLink = findShaderGraphInputLinkInGraph(graph, node.id, socket);
         if (!inputLink) {
-            return (
-                socket === 'Base Color'
-                || socket === 'Metallic'
+            if (type === 'principledBsdf') {
+                return (
+                    socket === 'Base Color'
+                    || socket === 'Metallic'
+                    || socket === 'Roughness'
+                    || socket === 'Specular'
+                    || socket === 'Shininess'
+                    || socket === 'Shadow Threshold'
+                    || socket === 'Emission'
+                    || socket === 'Alpha'
+                    || socket === 'AO'
+                    || socket === 'IOR'
+                );
+            }
+            return socket === 'Base Color'
                 || socket === 'Roughness'
-                || socket === 'Specular'
-                || socket === 'Shininess'
-                || socket === 'Shadow Threshold'
                 || socket === 'Emission'
                 || socket === 'Alpha'
-                || socket === 'AO'
-                || socket === 'IOR'
-            );
+                || socket === 'AO';
         }
         return isShaderGraphSocketNativelyRepresentable(graph, inputLink.from, inputLink.fromSocket, seen);
     }
@@ -6653,13 +6761,10 @@ function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey
 
     const sourceNode = getShaderGraphLinkSourceNode(graph, sourceLink);
     const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-    if (
-        sourceNode
-        && sourceType === 'principledBsdf'
-        && sourceLink.to === MATERIAL_OUTPUT_NODE_ID
-        && sourceLink.toSocket === 'Surface'
-    ) {
-        const spec = getPrincipledOutputSpec(outputKey);
+    if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'subsurfaceBsdf')) {
+        const spec = sourceType === 'principledBsdf'
+            ? getPrincipledOutputSpec(outputKey)
+            : getSubsurfaceBsdfOutputSpec(outputKey);
         return !!(spec && isShaderGraphSocketNativelyRepresentable(graph, sourceNode.id, spec.socket));
     }
 
@@ -6748,6 +6853,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const vertexOffset = createMaterialShaderGraphVertexOffsetExpression(sourceCompiledGraph);
     const postLightingColor = createMaterialShaderGraphPostLightingExpression(compiledGraph);
     let opticsLighting = null;
+    let subsurfaceLighting = null;
     const surfaceInfo = sourceCompiledGraph && sourceCompiledGraph.surfaceInfo;
     const surfaceNodeId = surfaceInfo && surfaceInfo.sourceNodeId ? surfaceInfo.sourceNodeId : '';
     const surfaceNode = sourceCompiledGraph && sourceCompiledGraph.graph && Array.isArray(sourceCompiledGraph.graph.nodes)
@@ -6762,6 +6868,19 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
             opticsLighting = { color, lightingMix };
         }
     }
+    if (surfaceNode && normalizeShaderNodeType(surfaceNode.type) === 'subsurfaceBsdf') {
+        const subsurfaceContext = createShaderGraphGpuExpressionContext(sourceCompiledGraph);
+        const subsurfaceNode = subsurfaceContext.nodesById.get(surfaceNodeId);
+        const color = getShaderGraphGpuInputExpression(subsurfaceContext, subsurfaceNode, 'Subsurface Color', 'subsurfaceColor', 'vec3');
+        const thickness = getShaderGraphGpuInputExpression(subsurfaceContext, subsurfaceNode, 'Thickness', 'thickness', 'float');
+        const strength = getShaderGraphGpuInputExpression(subsurfaceContext, subsurfaceNode, 'Strength', 'strength', 'float');
+        const viewDependency = getShaderGraphGpuInputExpression(subsurfaceContext, subsurfaceNode, 'View Dependency', 'viewDependency', 'float');
+        const edgeStrength = getShaderGraphGpuInputExpression(subsurfaceContext, subsurfaceNode, 'Edge Strength', 'edgeStrength', 'float');
+        const edgePower = getShaderGraphGpuInputExpression(subsurfaceContext, subsurfaceNode, 'Edge Power', 'edgePower', 'float');
+        if (color && thickness && strength && viewDependency && edgeStrength && edgePower) {
+            subsurfaceLighting = { color, thickness, strength, viewDependency, edgeStrength, edgePower };
+        }
+    }
 
     const uniformsByName = new Map();
     const helpersByName = new Set();
@@ -6771,7 +6890,8 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         ...Object.values(expressions),
         vertexOffset,
         postLightingColor,
-        ...(opticsLighting ? [opticsLighting.color, opticsLighting.lightingMix] : [])
+        ...(opticsLighting ? [opticsLighting.color, opticsLighting.lightingMix] : []),
+        ...(subsurfaceLighting ? Object.values(subsurfaceLighting) : [])
     ].filter(Boolean);
     allExpressions.forEach((expression) => {
         expression.uniforms.forEach((uniform) => uniformsByName.set(uniform.name, uniform));
@@ -6827,6 +6947,9 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
                 lightingMix: [opticsLighting.lightingMix.glslType, opticsLighting.lightingMix.code]
             }
             : null,
+        subsurfaceLighting: subsurfaceLighting
+            ? Object.fromEntries(Object.entries(subsurfaceLighting).map(([key, expression]) => [key, expression.code]))
+            : null,
         uniforms: uniforms.map((uniform) => [uniform.name, uniform.type]),
         attributeBindings: attributeBindings.map((binding) => [
             binding.attributeName,
@@ -6846,7 +6969,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         toonLightThreshold
     });
 
-    const hasGpuExpressions = Object.keys(expressions).length > 0 || !!postLightingColor || !!vertexOffset;
+    const hasGpuExpressions = Object.keys(expressions).length > 0 || !!postLightingColor || !!vertexOffset || !!subsurfaceLighting;
 
     return {
         supported: hasGpuExpressions,
@@ -6860,6 +6983,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         helpers,
         helperDeclarations,
         opticsLighting,
+        subsurfaceLighting,
         usesSampler: uniforms.some((uniform) => uniform.type === 'sampler2D'),
         usesUv,
         surfaceMode,
@@ -7415,6 +7539,50 @@ outgoingLight = mix( outgoingLight, ${opticsLighting.color.code}, shaderGraphOpt
             shader.fragmentShader = shader.fragmentShader.replace(
                 'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
                 `${opticsLightingCode}
+gl_FragColor = vec4( outgoingLight, diffuseColor.a );`
+            );
+        }
+    }
+
+    const subsurfaceLighting = program.subsurfaceLighting;
+    if (
+        subsurfaceLighting
+        && subsurfaceLighting.color && subsurfaceLighting.color.glslType === 'vec3'
+        && subsurfaceLighting.thickness && subsurfaceLighting.thickness.glslType === 'float'
+        && subsurfaceLighting.strength && subsurfaceLighting.strength.glslType === 'float'
+        && subsurfaceLighting.viewDependency && subsurfaceLighting.viewDependency.glslType === 'float'
+        && subsurfaceLighting.edgeStrength && subsurfaceLighting.edgeStrength.glslType === 'float'
+        && subsurfaceLighting.edgePower && subsurfaceLighting.edgePower.glslType === 'float'
+        && shader.fragmentShader.includes('#include <lights_fragment_begin>')
+    ) {
+        const lightsFragmentToken = '#include <lights_fragment_begin>';
+        const subsurfaceDirectLightHook = `vec3 shaderGraphSubsurfaceLight = vec3( 0.0 );
+float shaderGraphSubsurfaceViewDependency = clamp( ${subsurfaceLighting.viewDependency.code}, 0.0, 1.0 );
+float shaderGraphSubsurfaceEdgeStrength = clamp( ${subsurfaceLighting.edgeStrength.code}, 0.0, 1.0 );
+float shaderGraphSubsurfaceEdgePower = max( ${subsurfaceLighting.edgePower.code}, 0.0001 );
+vec3 shaderGraphSubsurfaceViewDir = ( isOrthographic ) ? vec3( 0.0, 0.0, 1.0 ) : normalize( vViewPosition );
+float shaderGraphSubsurfaceEdgeMask = pow( max( 1.0 - abs( dot( normalize( normal ), shaderGraphSubsurfaceViewDir ) ), 0.0 ), shaderGraphSubsurfaceEdgePower );
+float shaderGraphSubsurfaceEdgeWeight = mix( 1.0, shaderGraphSubsurfaceEdgeMask, shaderGraphSubsurfaceEdgeStrength );
+#undef RE_Direct
+#define RE_Direct( directLightArg, geometryPositionArg, geometryNormalArg, geometryViewDirArg, geometryClearcoatNormalArg, materialArg, reflectedLightArg ) RE_Direct_Physical( directLightArg, geometryPositionArg, geometryNormalArg, geometryViewDirArg, geometryClearcoatNormalArg, materialArg, reflectedLightArg ); shaderGraphSubsurfaceLight += directLightArg.color * mix( max( -dot( geometryNormalArg, directLightArg.direction ), 0.0 ), max( dot( geometryViewDirArg, -directLightArg.direction ), 0.0 ), shaderGraphSubsurfaceViewDependency ) * shaderGraphSubsurfaceEdgeWeight
+${lightsFragmentToken}
+#undef RE_Direct
+#define RE_Direct RE_Direct_Physical`;
+        shader.fragmentShader = shader.fragmentShader.replace(lightsFragmentToken, subsurfaceDirectLightHook);
+
+        const subsurfaceLightingCode = `float shaderGraphSubsurfaceAmount = max( ${subsurfaceLighting.thickness.code}, 0.0 ) * max( ${subsurfaceLighting.strength.code}, 0.0 );
+outgoingLight += diffuseColor.rgb * max( ${subsurfaceLighting.color.code}, vec3( 0.0 ) )
+    * shaderGraphSubsurfaceLight * shaderGraphSubsurfaceAmount;`;
+        if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <opaque_fragment>',
+                `${subsurfaceLightingCode}
+#include <opaque_fragment>`
+            );
+        } else if (shader.fragmentShader.includes('gl_FragColor = vec4( outgoingLight, diffuseColor.a );')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+                `${subsurfaceLightingCode}
 gl_FragColor = vec4( outgoingLight, diffuseColor.a );`
             );
         }
@@ -8570,6 +8738,21 @@ function getNodeUniformSpecs(node) {
             { key: 'shininess', type: 'float', value: Number.isFinite(Number(node.shininess)) ? Number(node.shininess) : 30 },
             { key: 'shadowThreshold', type: 'float', value: Number.isFinite(Number(node.shadowThreshold)) ? Number(node.shadowThreshold) : 0.7 },
             { key: 'ior', type: 'float', value: Number.isFinite(Number(node.ior)) ? Number(node.ior) : 1.5 },
+            { key: 'emission', type: 'color3', value: parseColorValue(node.emission, '#000000') },
+            { key: 'alpha', type: 'float', value: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : 1 },
+            { key: 'ao', type: 'float', value: Number.isFinite(Number(node.ao)) ? Number(node.ao) : 1 }
+        ];
+    }
+    if (type === 'subsurfaceBsdf') {
+        return [
+            { key: 'baseColor', type: 'color3', value: parseColorValue(node.baseColor, '#ffffff') },
+            { key: 'subsurfaceColor', type: 'color3', value: parseColorValue(node.subsurfaceColor, '#ffffff') },
+            { key: 'thickness', type: 'float', value: Math.max(0, Number.isFinite(Number(node.thickness)) ? Number(node.thickness) : 1) },
+            { key: 'strength', type: 'float', value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1) },
+            { key: 'viewDependency', type: 'float', value: Math.min(1, Math.max(0, Number.isFinite(Number(node.viewDependency)) ? Number(node.viewDependency) : 0.65)) },
+            { key: 'edgeStrength', type: 'float', value: Math.min(1, Math.max(0, Number.isFinite(Number(node.edgeStrength)) ? Number(node.edgeStrength) : 0.85)) },
+            { key: 'edgePower', type: 'float', value: Math.max(0.1, Number.isFinite(Number(node.edgePower)) ? Number(node.edgePower) : 2) },
+            { key: 'roughness', type: 'float', value: Number.isFinite(Number(node.roughness)) ? Number(node.roughness) : 1 },
             { key: 'emission', type: 'color3', value: parseColorValue(node.emission, '#000000') },
             { key: 'alpha', type: 'float', value: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : 1 },
             { key: 'ao', type: 'float', value: Number.isFinite(Number(node.ao)) ? Number(node.ao) : 1 }

@@ -89,6 +89,28 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         }),
         number('ao', 'AO', 1, { min: 0, max: 1, step: 0.01 })
     ], { width: 290, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    node('subsurfaceBsdf', 'Shader', 'Subsurface Scattering', 'Lightweight foliage and hair surface with shadow-aware back lighting and controllable edge emphasis.', ['Base Color', 'Subsurface Color', 'Thickness', 'Strength', 'View Dependency', 'Edge Strength', 'Edge Power', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], ['BSDF'], [
+        color('baseColor', 'Base Color', '#ffffff'),
+        color('subsurfaceColor', 'Subsurface Color', '#ffffff'),
+        number('thickness', 'Thickness', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('strength', 'Strength', 1, { min: 0, max: 8, step: 0.01, uiWidget: 'slider' }),
+        number('viewDependency', 'View Dependency', 0.65, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('edgeStrength', 'Edge Strength', 0.85, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('edgePower', 'Edge Power', 2, { min: 0.25, max: 8, step: 0.05, uiWidget: 'slider' }),
+        number('roughness', 'Roughness', 1, { min: 0, max: 1, step: 0.01 }),
+        color('emission', 'Emission', '#000000'),
+        select('transparencyMode', 'Transparency', 'cutout', SHADER_TRANSPARENCY_MODES, { renderOnChange: true, beforeInput: 'Alpha' }),
+        checkbox('transparencyOverlap', 'Transparency Overlap', true, { renderOnChange: true, beforeInput: 'Alpha', labelWidth: 150, visibleWhen: { key: 'transparencyMode', value: 'blended' } }),
+        number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01 }),
+        number('alphaThreshold', 'Threshold', 0.5, {
+            min: 0,
+            max: 1,
+            step: 0.01,
+            uiWidget: 'slider',
+            visibleWhen: { key: 'transparencyMode', value: 'cutout' }
+        }),
+        number('ao', 'AO', 1, { min: 0, max: 1, step: 0.01 })
+    ], { width: 320, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
     node('opticsBsdf', 'Shader', 'Optics BSDF', 'Legacy-style reflection and refraction shader with environment, scene capture, and planar reflection support.', ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'], ['BSDF'], [
         color('baseColor', 'Base Color', '#ffffff'),
         color('reflectionTint', 'Reflection Tint', '#ffffff'),
