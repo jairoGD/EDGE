@@ -603,6 +603,8 @@ export class GUIManager {
         this.animatedColorLayerRecords = new Set();
         this.pendingScrollbarSyncRecords = [];
         this.pendingScrollbarSyncHandle = null;
+        this.renderScrollPositions = null;
+        this.renderScrollReleaseScheduled = false;
         this.colorLayerAnimationTime = 0;
         this.runtimeContainerKey = '';
         this.runtimeContainerElement = null;
@@ -771,6 +773,8 @@ export class GUIManager {
         this.pendingWidgetValueByRefType.clear();
         this.pendingWidgetBooleanFlagByRefField.clear();
         this.propertyBindingsBySourceKey.clear();
+        this.renderScrollPositions = null;
+        this.renderScrollReleaseScheduled = false;
         if (this.holdTickHandle !== null) {
             window.cancelAnimationFrame(this.holdTickHandle);
             this.holdTickHandle = null;
@@ -7251,8 +7255,64 @@ export class GUIManager {
         return applied;
     }
 
+    captureWidgetScrollPositions() {
+        const positions = new Map();
+        if (!(this.widgetRecordsById instanceof Map)) return positions;
+        this.widgetRecordsById.forEach((record, widgetId) => {
+            const viewport = record?.panelScrollViewport;
+            if (!viewport) return;
+            positions.set(widgetId, {
+                x: Number(viewport.scrollLeft) || 0,
+                y: Number(viewport.scrollTop) || 0
+            });
+        });
+        return positions;
+    }
+
+    getRenderScrollPositions() {
+        if (!(this.renderScrollPositions instanceof Map)) {
+            this.renderScrollPositions = this.captureWidgetScrollPositions();
+        }
+        if (!this.renderScrollReleaseScheduled) {
+            this.renderScrollReleaseScheduled = true;
+            const release = () => {
+                this.renderScrollPositions = null;
+                this.renderScrollReleaseScheduled = false;
+            };
+            if (typeof queueMicrotask === 'function') queueMicrotask(release);
+            else Promise.resolve().then(release);
+        }
+        return this.renderScrollPositions;
+    }
+
+    rememberRenderScrollPosition(record) {
+        const widgetId = String(record?.widget?.id || '').trim();
+        const viewport = record?.panelScrollViewport;
+        if (!widgetId || !viewport || !(this.renderScrollPositions instanceof Map)) return;
+        this.renderScrollPositions.set(widgetId, {
+            x: Number(viewport.scrollLeft) || 0,
+            y: Number(viewport.scrollTop) || 0
+        });
+    }
+
+    restoreWidgetScrollPositions(positions) {
+        if (!(positions instanceof Map) || positions.size === 0) return;
+        positions.forEach((position, widgetId) => {
+            const viewport = this.widgetRecordsById.get(widgetId)?.panelScrollViewport;
+            if (!viewport) return;
+            viewport.scrollLeft = Math.max(0, Number(position?.x) || 0);
+            viewport.scrollTop = Math.max(0, Number(position?.y) || 0);
+        });
+    }
+
     render() {
         if (!this.viewportFrame) return;
+        // Runtime tree edits can cause several complete renders in one call
+        // (destroying old children, then creating their replacements). Keep the
+        // first valid scroll snapshot for that whole synchronous render burst;
+        // otherwise a temporarily empty layout clamps the DOM scroll to zero
+        // and every following render preserves the wrong position.
+        const preservedScrollPositions = this.getRenderScrollPositions();
         this.widgetLogicRevision = (Number(this.widgetLogicRevision) || 0) + 1;
         this.syncViewportFrameToCanvas();
         this.runtimeContainerKey = this.getRuntimeContainerKey();
@@ -7325,6 +7385,7 @@ export class GUIManager {
         this.applyPendingWidgetTextUpdates();
         this.applyPendingWidgetValueUpdates();
         this.applyPendingWidgetBooleanFlagUpdates();
+        this.restoreWidgetScrollPositions(preservedScrollPositions);
         this.applyGuiFocusVisuals();
         const focusedTextInputRecord = this.focusedWidgetId
             ? (this.widgetRecordsById.get(this.focusedWidgetId) || null)
@@ -9935,6 +9996,7 @@ export class GUIManager {
         if (options.y != null) {
             viewport.scrollTop = clamp(percentMode ? maxY * (Number(options.y) || 0) : Number(options.y) || 0, 0, maxY);
         }
+        this.rememberRenderScrollPosition(record);
         this.schedulePanelScrollbarSync();
         return true;
     }

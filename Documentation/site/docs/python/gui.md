@@ -162,6 +162,55 @@ def start():
 
 Use a unique third argument (`idPrefix`) for every copy. Child lookups use the returned root as their scope, so `gui.getWidgetChildByName(slot, "item_name")` finds the label inside that specific slot.
 
+## Scrolling Panels and Grid Layouts
+
+Scrollable Panels and Grid Layouts share the same runtime scrolling API. The
+most useful method for keyboard or controller selection is
+`scrollWidgetToChild()`:
+
+```python
+grid = gui.getWidget("inventory_grid")
+selected_slot = gui.getGridLayoutWidgetChildByIndex(grid, selected_index)
+
+if selected_slot is not None:
+    # Default "nearest" behavior: move only enough to reveal the whole slot.
+    gui.scrollWidgetToChild(grid, selected_slot)
+```
+
+Pass `{"align": "center"}` as the third argument only when the selected child
+should be centered instead of using the smallest necessary movement:
+
+```python
+gui.scrollWidgetToChild(grid, selected_slot, {"align": "center"})
+```
+
+The complete scrolling API is:
+
+| Method | Behavior | Return value |
+| --- | --- | --- |
+| `gui.scrollWidgetToChild(parent, child)` | Reveals a direct child. The default `nearest` alignment does nothing when it is already fully visible. | `True` when both widgets are valid and the parent is scrollable. |
+| `gui.scrollWidgetBy(ref, dx, dy)` | Adds pixel amounts to the current horizontal and vertical scroll. | `True` on success. |
+| `gui.setWidgetScroll(ref, {"x": x, "y": y})` | Sets an absolute scroll position in GUI pixels. Values are limited to the available range. | `True` on success. |
+| `gui.getWidgetScroll(ref)` | Reads `x`, `y`, `maxX`, `maxY`, `percentX`, and `percentY`. | A scroll-state dictionary. |
+| `gui.getVisibleChildRange(ref)` | Finds children overlapping the visible viewport. | `start`, `end`, `count`, and `visible` widget references. |
+
+Normalized and page-based movement are available when needed:
+
+```python
+# Scroll to 75% of the vertical range.
+gui.setWidgetScroll(grid, {"y": 0.75, "percent": True})
+
+# Move down by one viewport page.
+gui.scrollWidgetBy(grid, 0, 1, {"page": True})
+
+state = gui.getWidgetScroll(grid)
+print(state["y"], state["maxY"], state["percentY"])
+```
+
+`refreshWidgetLayout()`, widget creation, destruction, and visibility changes
+preserve the current scroll during a runtime hierarchy rebuild. If the final
+content becomes shorter, the position is limited only to the new valid maximum.
+
 ## Reading Inspector Fields
 
 `gui.getWidget()` returns a live widget object. Read an Inspector content/state

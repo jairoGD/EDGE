@@ -277,10 +277,17 @@ single content value.
 | Widget | Read operations | Write/control operations |
 | --- | --- | --- |
 | Panel | `getWidgetChildList`, `getWidgetScroll`, `getVisibleChildRange` | `setWidgetScroll`, `scrollWidgetBy`, `scrollWidgetToChild` |
-| Grid Layout | `getGridLayoutWidgetChildCount`, `getGridLayoutWidgetChildByIndex`, `getGridLayoutWidgetChildByName` | `setGridLayoutSettings` |
+| Grid Layout | `getGridLayoutWidgetChildCount`, `getGridLayoutWidgetChildByIndex`, `getGridLayoutWidgetChildByName`, `getWidgetScroll`, `getVisibleChildRange` | `setGridLayoutSettings`, `setWidgetScroll`, `scrollWidgetBy`, `scrollWidgetToChild` |
 
 All of them still support the shared properties such as `position`, `size`,
 `visible`, and `opacity`.
+
+For selection lists, call `gui.scrollWidgetToChild(grid, selected_child)` after
+changing the selected index. It uses `nearest` alignment by default, so a child
+that is already visible does not move. Runtime relayouts preserve the current
+scroll across child creation, destruction, and visibility changes. See
+[Scrolling Panels and Grid Layouts](/python/gui#scrolling-panels-and-grid-layouts)
+for every related method and return field.
 
 ## Directional Pad
 

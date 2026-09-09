@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 MANIFEST_RELATIVE_PATH = Path('.edge') / 'python-assets.json'
 OUTPUT_RELATIVE_DIR = Path('.edge') / 'python'
 MANIFEST_VERSION = 1
-PYTHON_BUNDLE_FORMAT_VERSION = 6
+PYTHON_BUNDLE_FORMAT_VERSION = 7
 EDGE_RUNTIME_RESERVED_GLOBALS = {'input'}
 LEGACY_OWNER_PROXY_MARKERS = (
     '__edgeScriptObject',
@@ -491,6 +491,40 @@ def _transform_module(module_name, source, available_modules):
     }
 
 
+def repair_transcrypt_runtime_iterators(source):
+    """Repair invalid dict iterators emitted by the bundled Transcrypt runtime.
+
+    Transcrypt 3.9.2 installs ``dict.__iter__`` and ``dict[Symbol.iterator]``
+    callbacks that construct an iterator without returning it. Native
+    ``for ... of`` loops then receive ``undefined`` and throw
+    ``Result of the Symbol.iterator method is not an object``. Keep this fix in
+    the compiler pipeline so every generated Python bundle gets valid Python
+    dictionary iteration, including dictionaries created from engine API data.
+    """
+    replacements = (
+        (
+            "function () {new __PyIterator__ (this.py_keys ());}",
+            "function () {return new __PyIterator__ (this.py_keys ());}",
+        ),
+        (
+            "function () {new __JsIterator__ (this.py_keys ());}",
+            "function () {return new __JsIterator__ (this.py_keys ());}",
+        ),
+        (
+            "this.index < this.iterable.py_keys.length",
+            "this.index < this.iterable.length",
+        ),
+        (
+            "{value: this.index++, done: false}",
+            "{value: this.iterable [this.index++], done: false}",
+        ),
+    )
+    repaired = source
+    for broken, fixed in replacements:
+        repaired = repaired.replace(broken, fixed)
+    return repaired
+
+
 def bundle_transcrypt_output(output_dir, main_module_name):
     output_path = Path(output_dir)
     module_files = {
@@ -503,6 +537,7 @@ def bundle_transcrypt_output(output_dir, main_module_name):
     transformed_modules = {}
     for module_name, module_path in module_files.items():
         source = module_path.read_text(encoding='utf-8')
+        source = repair_transcrypt_runtime_iterators(source)
         transformed_modules[module_name] = _transform_module(module_name, source, set(module_files))
 
     ordered = []

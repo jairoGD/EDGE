@@ -101,3 +101,75 @@ test('Grid inspector exposes only top-to-bottom and bottom-to-top', async () => 
     assert.match(source, /value === 'bottom-to-top' \? 'bottom-left' : 'top-left'/);
     assert.doesNotMatch(source, /Top Right:|Bottom Right:|then Right|then Left/);
 });
+
+test('runtime relayout preserves Grid Layout scroll position', async () => {
+    const source = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/core/GUIManager.js'),
+        'utf8'
+    );
+    const renderBlock = source.match(/    render\(\) \{[\s\S]*?\n    schedulePanelScrollbarSync/)?.[0] || '';
+
+    assert.match(source, /captureWidgetScrollPositions\(\)/);
+    assert.match(source, /getRenderScrollPositions\(\)/);
+    assert.match(source, /queueMicrotask\(release\)/);
+    assert.match(source, /restoreWidgetScrollPositions\(positions\)/);
+    assert.match(source, /viewport\.scrollLeft = Math\.max\(0, Number\(position\?\.x\) \|\| 0\)/);
+    assert.match(source, /viewport\.scrollTop = Math\.max\(0, Number\(position\?\.y\) \|\| 0\)/);
+    assert.ok(
+        renderBlock.indexOf('getRenderScrollPositions()') < renderBlock.indexOf("this.viewportFrame.innerHTML = ''"),
+        'scroll must be captured before the DOM is rebuilt'
+    );
+    assert.ok(
+        renderBlock.indexOf('restoreWidgetScrollPositions(preservedScrollPositions)') > renderBlock.indexOf('interfaces.forEach'),
+        'scroll must be restored after the widgets are rendered'
+    );
+
+    const helperMethods = source.match(
+        /    captureWidgetScrollPositions\(\) \{[\s\S]*?\n    render\(\) \{/
+    )?.[0].replace(/\n    render\(\) \{$/, '') || '';
+    const TestManager = new Function(`return class TestManager {\n${helperMethods}\n}`)();
+    const manager = new TestManager();
+    manager.widgetRecordsById = new Map([
+        ['inventory-grid', { panelScrollViewport: { scrollLeft: 4, scrollTop: 138 } }]
+    ]);
+    const positions = manager.captureWidgetScrollPositions();
+    const replacementViewport = { scrollLeft: 0, scrollTop: 0 };
+    manager.widgetRecordsById = new Map([
+        ['inventory-grid', { panelScrollViewport: replacementViewport }]
+    ]);
+    manager.restoreWidgetScrollPositions(positions);
+
+    assert.deepEqual(replacementViewport, { scrollLeft: 4, scrollTop: 138 });
+});
+
+test('runtime keeps the original Grid Layout scroll through a synchronous rebuild burst', async () => {
+    const source = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/core/GUIManager.js'),
+        'utf8'
+    );
+    const helperMethods = source.match(
+        /    captureWidgetScrollPositions\(\) \{[\s\S]*?\n    render\(\) \{/
+    )?.[0].replace(/\n    render\(\) \{$/, '') || '';
+    const TestManager = new Function(`return class TestManager {\n${helperMethods}\n}`)();
+    const manager = new TestManager();
+    manager.renderScrollPositions = null;
+    manager.renderScrollReleaseScheduled = false;
+    manager.widgetRecordsById = new Map([
+        ['inventory-grid', {
+            widget: { id: 'inventory-grid' },
+            panelScrollViewport: { scrollLeft: 0, scrollTop: 138 }
+        }]
+    ]);
+
+    const firstSnapshot = manager.getRenderScrollPositions();
+    manager.widgetRecordsById = new Map([
+        ['inventory-grid', {
+            widget: { id: 'inventory-grid' },
+            panelScrollViewport: { scrollLeft: 0, scrollTop: 0 }
+        }]
+    ]);
+    const rebuildSnapshot = manager.getRenderScrollPositions();
+
+    assert.equal(rebuildSnapshot, firstSnapshot);
+    assert.equal(rebuildSnapshot.get('inventory-grid').y, 138);
+});

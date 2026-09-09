@@ -851,11 +851,16 @@ interface LogicAPIInternal {
   getDropdownOptionRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   guiScreenToLocalPoint(x?: number, y?: number): EdgeVector2;
   guiLocalToScreenPoint(x?: number, y?: number): EdgeVector2;
-  scrollWidgetToChild(ref: EdgeWidgetRef, childRef: EdgeWidgetRef, options?: Record<string, any>): any;
-  scrollWidgetBy(ref: EdgeWidgetRef, dx?: number, dy?: number, options?: Record<string, any>): any;
-  getWidgetScroll(ref: EdgeWidgetRef): EdgeVector2;
-  setWidgetScroll(ref: EdgeWidgetRef, options: EdgeVector2 | Record<string, any>): any;
-  getVisibleChildRange(ref: EdgeWidgetRef): { start: number; end: number; count: number } | null;
+  /** Reveals a direct child using the smallest required scroll. Example: `gui.scrollWidgetToChild(grid, selectedSlot)`. */
+  scrollWidgetToChild(ref: EdgeWidgetRef, childRef: EdgeWidgetRef, options?: EdgeScrollToChildOptions): boolean;
+  /** Moves a Panel or Grid Layout scroll position by pixel amounts. */
+  scrollWidgetBy(ref: EdgeWidgetRef, dx?: number, dy?: number, options?: EdgeScrollByOptions): boolean;
+  /** Returns pixel, maximum, and normalized scroll positions. */
+  getWidgetScroll(ref: EdgeWidgetRef): EdgeWidgetScrollState;
+  /** Sets an absolute pixel scroll position, or normalized values when `percent` is true. */
+  setWidgetScroll(ref: EdgeWidgetRef, options: EdgeSetWidgetScrollOptions): boolean;
+  /** Returns the visible child range and live references to its visible children. */
+  getVisibleChildRange(ref: EdgeWidgetRef): EdgeVisibleChildRange;
   createWidget(options: EdgeCreateWidgetOptions): EdgeWidget | null;
   /** Deep-clones a saved Widget Prefab and returns the live root widget of the independent runtime copy. */
   createWidgetFromPrefab(prefabRef: string, parentRef?: EdgeWidgetRef | null, idPrefix?: string, interfaceRef?: EdgeInterfaceRef | null): EdgeWidget | null;
@@ -2204,6 +2209,41 @@ interface EdgeGridLayoutOptions {
   gapY?: number;
   padding?: number;
   [key: string]: any;
+}
+
+interface EdgeScrollToChildOptions {
+  /** `nearest` moves only when necessary; `center` centers the child. Default: `nearest`. */
+  align?: 'nearest' | 'center';
+}
+
+interface EdgeScrollByOptions {
+  /** Interpret dx/dy as viewport-page amounts instead of pixels. */
+  page?: boolean;
+  mode?: 'pixel' | 'page';
+}
+
+interface EdgeSetWidgetScrollOptions {
+  x?: number;
+  y?: number;
+  /** Interpret x/y as normalized 0..1 positions. */
+  percent?: boolean;
+  mode?: 'pixel' | 'percent';
+}
+
+interface EdgeWidgetScrollState {
+  x: number;
+  y: number;
+  maxX: number;
+  maxY: number;
+  percentX: number;
+  percentY: number;
+}
+
+interface EdgeVisibleChildRange {
+  start: number;
+  end: number;
+  count: number;
+  visible: EdgeWidget[];
 }
 
 interface EdgeDirectionalPadState {

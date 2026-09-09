@@ -72,6 +72,16 @@ test('GUI Logic Node value operations and live properties are public in JavaScri
     assert.match(propertyDocs, /Button, Label, and Text Input/);
     assert.match(propertyDocs, /Tabs, Dropdown, and Popover/);
     assert.match(propertyDocs, /Panel and Grid Layout/);
+    assert.match(pythonDocs, /## Scrolling Panels and Grid Layouts/);
+    assert.match(pythonDocs, /gui\.scrollWidgetToChild\(grid, selected_slot\)/);
+    assert.match(pythonDocs, /state\["percentY"\]/);
+    assert.match(javascriptDocs, /gui\.scrollWidgetToChild\(grid, selectedSlot\)/);
+    assert.match(javascriptDocs, /scroll\.maxY, scroll\.percentY/);
+    assert.match(propertyDocs, /Runtime relayouts preserve the current/);
+    assert.match(javascriptStub, /scrollWidgetToChild\(ref: EdgeWidgetRef, childRef: EdgeWidgetRef, options\?: EdgeScrollToChildOptions\): boolean/);
+    assert.match(javascriptStub, /getWidgetScroll\(ref: EdgeWidgetRef\): EdgeWidgetScrollState/);
+    assert.match(pythonStub, /def scrollWidgetToChild\(self, ref: EdgeWidgetRef, childRef: EdgeWidgetRef, options: Optional\[EdgeScrollToChildOptions\]/);
+    assert.match(pythonStub, /def getWidgetScroll\(self, ref: EdgeWidgetRef\) -> EdgeWidgetScrollState/);
     assert.match(propertyDocs, /Appearance Fields Specific to Each Widget/);
     assert.match(javascriptStub, /actual Inspector Value field/);
     assert.match(pythonStub, /actual Inspector Value/);

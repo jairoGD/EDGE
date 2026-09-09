@@ -293,6 +293,44 @@ gui.animateWidget('pause_panel', {
 });
 ```
 
+## Scrolling Panels and Grid Layouts
+
+Use `scrollWidgetToChild()` when keyboard or controller navigation selects a
+child that may be outside the visible part of a Panel or Grid Layout:
+
+```js
+const grid = gui.getWidget('inventory_grid');
+const selectedSlot = gui.getGridLayoutWidgetChildByIndex(grid, selectedIndex);
+
+if (selectedSlot) {
+  // Default "nearest": moves only enough to make the complete slot visible.
+  gui.scrollWidgetToChild(grid, selectedSlot);
+}
+```
+
+Use `{ align: 'center' }` as the third argument to center the child. The related
+methods are:
+
+| Method | Purpose |
+| --- | --- |
+| `scrollWidgetToChild(parent, child, options?)` | Reveals a direct child with `nearest` or `center` alignment. |
+| `scrollWidgetBy(ref, dx, dy, options?)` | Moves by GUI pixels; `{ page: true }` interprets the values as viewport pages. |
+| `setWidgetScroll(ref, { x, y })` | Sets absolute GUI-pixel positions; `{ percent: true }` interprets `x` and `y` as normalized `0..1` values. |
+| `getWidgetScroll(ref)` | Returns `x`, `y`, `maxX`, `maxY`, `percentX`, and `percentY`. |
+| `getVisibleChildRange(ref)` | Returns `start`, `end`, `count`, and the `visible` child references. |
+
+```js
+gui.setWidgetScroll(grid, { y: 0.75, percent: true });
+gui.scrollWidgetBy(grid, 0, 1, { page: true });
+
+const scroll = gui.getWidgetScroll(grid);
+console.log(scroll.y, scroll.maxY, scroll.percentY);
+```
+
+Runtime relayouts preserve scroll while children are created, destroyed, or
+temporarily hidden. A shorter final layout is limited to its new maximum instead
+of resetting unconditionally to the beginning.
+
 ## Specific Widgets
 
 - Slider: the Inspector **Value** field is `gui.getWidget(ref).value`. Use

@@ -24,10 +24,26 @@ test('Python compiler does not replace Transcrypt object with the script owner',
 
     assert.doesNotMatch(bundlerBlock, /__edgeScriptObject/);
     assert.doesNotMatch(bundlerBlock, /Object\.defineProperty\(__edgeScriptObject/);
-    assert.match(compilerSource, /PYTHON_BUNDLE_FORMAT_VERSION\s*=\s*6/);
+    assert.match(compilerSource, /PYTHON_BUNDLE_FORMAT_VERSION\s*=\s*7/);
     assert.match(compilerSource, /entry\.get\('bundleVersion'\)\s*==\s*PYTHON_BUNDLE_FORMAT_VERSION/);
     assert.match(compilerSource, /_is_current_bundle_file\(output_path\)/);
     assert.match(compilerSource, /LEGACY_OWNER_PROXY_MARKERS/);
+});
+
+test('Python compiler repairs Transcrypt dictionary iterators before bundling', () => {
+    const compilerSource = read('engine/editor/python_compiler.py');
+    const repairBlock = compilerSource.match(
+        /def repair_transcrypt_runtime_iterators\(source\):[\s\S]*?\n\ndef bundle_transcrypt_output/
+    )?.[0] || '';
+    const bundlerBlock = compilerSource.match(
+        /def bundle_transcrypt_output\(output_dir, main_module_name\):[\s\S]*?\n\ndef _find_asset_entry/
+    )?.[0] || '';
+
+    assert.match(repairBlock, /return new __PyIterator__/);
+    assert.match(repairBlock, /return new __JsIterator__/);
+    assert.match(repairBlock, /this\.index < this\.iterable\.length/);
+    assert.match(repairBlock, /value: this\.iterable \[this\.index\+\+\]/);
+    assert.match(bundlerBlock, /source = repair_transcrypt_runtime_iterators\(source\)/);
 });
 
 test('Python compiler sanitizes runtime edge imports in local imported modules', () => {
