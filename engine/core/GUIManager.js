@@ -521,7 +521,7 @@ const GUI_TEXTURE_LAYER_PROPERTY_ALIASES = Object.freeze({
 });
 
 const POPUP_WIDGET_TYPES = new Set(['popover', 'dropdown']);
-const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'sprite', 'directional-pad', 'gesture-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
+const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'panel', 'sprite', 'directional-pad', 'gesture-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
 const GESTURE_PAD_TRANSLATION_FULL_SCALE = 64;
 const GESTURE_PAD_ROTATION_FULL_SCALE_DEGREES = 45;
 
@@ -2630,9 +2630,9 @@ export class GUIManager {
             return;
         }
 
-        if (record.widget.type === 'sprite') {
+        if (record.widget.type === 'sprite' || record.widget.type === 'panel') {
             this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
-                kind: 'sprite',
+                kind: record.widget.type,
                 interfaceId: record.interfaceId,
                 widget: record.widget,
                 record
@@ -2714,7 +2714,7 @@ export class GUIManager {
             return;
         }
 
-        if (payload.kind === 'sprite') {
+        if (payload.kind === 'sprite' || payload.kind === 'panel') {
             if (payload.record?.buttonPointersPressed) {
                 payload.record.buttonPointersPressed.delete(this.lockedPointerHoldKey);
             }
@@ -2759,7 +2759,7 @@ export class GUIManager {
             return;
         }
 
-        if (payload.kind === 'sprite') {
+        if (payload.kind === 'sprite' || payload.kind === 'panel') {
             if (payload.record?.buttonPointersPressed) {
                 payload.record.buttonPointersPressed.delete(this.lockedPointerHoldKey);
             }
@@ -5427,7 +5427,7 @@ export class GUIManager {
 
         if (maskChildContainer?.style) {
             maskChildContainer.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
-            maskChildContainer.style.pointerEvents = (widget.enabled && !widget.xray) ? 'auto' : 'none';
+            maskChildContainer.style.pointerEvents = record.childPointerInteractive !== false ? 'auto' : 'none';
             this.applyMaskTextureToElement(maskChildContainer, state.sheet, 1, width, height, textureUrl, useAnimatedGif);
         }
 
@@ -7441,8 +7441,9 @@ export class GUIManager {
         const layoutRect = forcedLocalRect || getWidgetLocalRect(widget, containerWidth, containerHeight);
         const siblingZIndex = this.getWidgetSiblingZIndex(guiInterface, widget);
         const isEmptyWidget = widget.type === 'empty';
+        const passesPointerToChildren = isEmptyWidget || widget.type === 'mask';
         const acceptsPointer = !!(!isEmptyWidget && inheritedPointerInteractive && this.isWidgetPointerInteractive(widget));
-        const childPointerInteractive = isEmptyWidget ? inheritedPointerInteractive : acceptsPointer;
+        const childPointerInteractive = passesPointerToChildren ? inheritedPointerInteractive : acceptsPointer;
         const wrapper = createElement('div', {
             position: 'absolute',
             left: `${layoutRect.x}px`,
@@ -7639,7 +7640,7 @@ export class GUIManager {
                 bottom: '0',
                 boxSizing: 'border-box',
                 overflow: 'hidden',
-                pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none',
+                pointerEvents: childPointerInteractive ? 'auto' : 'none',
                 zIndex: '1'
             });
             wrapper.appendChild(maskChildContainer);
@@ -7714,6 +7715,7 @@ export class GUIManager {
             maskChildContainer,
             tabPageContainer,
             inheritedPointerInteractive: acceptsPointer,
+            childPointerInteractive,
             panelScrollbarInitialized: false,
             panelScrollbarDragPointerId: null,
             panelScrollbarDragOffset: 0,
@@ -7767,6 +7769,17 @@ export class GUIManager {
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
             });
+        }
+
+        // Interactive Panels are frequently used as compound rows/cards whose
+        // labels and sprites fill most of their area. Capture the native click
+        // so the Panel still receives its event when a visual child is targeted.
+        if (widget.type === 'panel') {
+            wrapper.addEventListener('click', () => {
+                if (!this.isWidgetPointerInteractive(widget)) return;
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            }, { capture: true });
         }
 
         if (widget.type === 'button') {
@@ -8161,7 +8174,9 @@ export class GUIManager {
                 ? record.panelScrollRoot.style.pointerEvents || 'auto'
                 : 'none';
         }
-        if (record.maskChildContainer?.style) record.maskChildContainer.style.pointerEvents = pointerValue;
+        if (record.maskChildContainer?.style) {
+            record.maskChildContainer.style.pointerEvents = record.childPointerInteractive !== false ? 'auto' : 'none';
+        }
         if (record.tabPageContainer?.style) record.tabPageContainer.style.pointerEvents = pointerValue;
     }
 
@@ -9767,14 +9782,32 @@ export class GUIManager {
         const query = String(name || '').trim().toLowerCase();
         if (!query) return null;
 
-        const child = this.getWidgetChildren(ref, options).find((entry) => {
+        const matchesQuery = (entry) => {
             const candidates = [
                 entry?.name,
                 entry?.logicName,
                 entry?.id
             ].map((value) => String(value || '').trim().toLowerCase());
             return candidates.includes(query);
-        }) || null;
+        };
+
+        // Treat "child" as scoped hierarchy lookup, not only one DOM level.
+        // Slot templates commonly group labels below sprites/panels; callers
+        // still need the descendant belonging to this exact cloned slot.
+        const queue = this.getWidgetChildren(ref, options).slice();
+        const visited = new Set();
+        let child = null;
+        while (queue.length > 0) {
+            const candidate = queue.shift();
+            const candidateId = String(candidate?.id || '').trim();
+            if (!candidateId || visited.has(candidateId)) continue;
+            visited.add(candidateId);
+            if (matchesQuery(candidate)) {
+                child = candidate;
+                break;
+            }
+            queue.push(...this.getWidgetChildren(candidate, options));
+        }
 
         return this.createWidgetHierarchyRef(child);
     }
@@ -10023,17 +10056,23 @@ export class GUIManager {
         const align = String(options.align || 'nearest').trim().toLowerCase();
         const viewportRect = viewport.getBoundingClientRect();
         const childRect = childRecord.element.getBoundingClientRect();
+        // DOM rectangles include the responsive GUI transform, while scroll
+        // offsets are expressed in the viewport's unscaled layout units.
+        const viewportLocalWidth = Math.max(1, Number(viewport.clientWidth) || Number(viewportRect.width) || 1);
+        const viewportLocalHeight = Math.max(1, Number(viewport.clientHeight) || Number(viewportRect.height) || 1);
+        const screenScaleX = Math.max(0.0001, (Number(viewportRect.width) || viewportLocalWidth) / viewportLocalWidth);
+        const screenScaleY = Math.max(0.0001, (Number(viewportRect.height) || viewportLocalHeight) / viewportLocalHeight);
         let nextX = Number(viewport.scrollLeft) || 0;
         let nextY = Number(viewport.scrollTop) || 0;
 
         if (align === 'center') {
-            nextX += (childRect.left + childRect.width * 0.5) - (viewportRect.left + viewportRect.width * 0.5);
-            nextY += (childRect.top + childRect.height * 0.5) - (viewportRect.top + viewportRect.height * 0.5);
+            nextX += ((childRect.left + childRect.width * 0.5) - (viewportRect.left + viewportRect.width * 0.5)) / screenScaleX;
+            nextY += ((childRect.top + childRect.height * 0.5) - (viewportRect.top + viewportRect.height * 0.5)) / screenScaleY;
         } else {
-            if (childRect.left < viewportRect.left) nextX += childRect.left - viewportRect.left;
-            else if (childRect.right > viewportRect.right) nextX += childRect.right - viewportRect.right;
-            if (childRect.top < viewportRect.top) nextY += childRect.top - viewportRect.top;
-            else if (childRect.bottom > viewportRect.bottom) nextY += childRect.bottom - viewportRect.bottom;
+            if (childRect.left < viewportRect.left) nextX += (childRect.left - viewportRect.left) / screenScaleX;
+            else if (childRect.right > viewportRect.right) nextX += (childRect.right - viewportRect.right) / screenScaleX;
+            if (childRect.top < viewportRect.top) nextY += (childRect.top - viewportRect.top) / screenScaleY;
+            else if (childRect.bottom > viewportRect.bottom) nextY += (childRect.bottom - viewportRect.bottom) / screenScaleY;
         }
 
         return this.setWidgetScroll(ref, { x: nextX, y: nextY });

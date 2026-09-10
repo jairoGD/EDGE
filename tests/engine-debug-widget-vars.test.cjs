@@ -821,6 +821,74 @@ test('Engine gives each keyless doOnce callsite a stable unique random float', a
     assert.notEqual(autoKeys[0], autoKeys[1]);
 });
 
+test('compiled Python keyless doOnce skips the keyword-argument wrapper callsite', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.logic = {
+        System: {
+            sendMessage: () => ({}),
+            receiveMessage: () => false
+        },
+        setLogicState: () => true,
+        getLogicState: () => '',
+        setGlobalLogicState: () => true,
+        getGlobalLogicState: () => ''
+    };
+    engine.input = {};
+    engine.time = { deltaTime: 1 / 60 };
+    engine._getRuntimeGlobalScope = () => ({});
+
+    const player = { interfaceOpen: false, pulses: [] };
+    const script = { path: 'scripts/Player.py', state: {} };
+    const module = engine.runCompiledPythonSource(
+        player,
+        script,
+        `return {
+            update() {
+                if (self.interfaceOpen) {
+                    if (doOnce()) self.pulses.push('opened');
+                } else {
+                    if (doOnce()) self.pulses.push('closed');
+                }
+            }
+        };`
+    );
+
+    engine._scriptFlowFrame = 10;
+    module.update();
+    engine._scriptFlowFrame = 11;
+    module.update();
+    player.interfaceOpen = true;
+    engine._scriptFlowFrame = 12;
+    module.update();
+    engine._scriptFlowFrame = 13;
+    module.update();
+    player.interfaceOpen = false;
+    engine._scriptFlowFrame = 14;
+    module.update();
+
+    assert.deepEqual(player.pulses, ['closed', 'opened', 'closed']);
+    assert.equal(Object.keys(script.state.__EDGE_flow.doOnceAutoKeys).length, 2);
+
+    const firstPythonStack = [
+        'Error',
+        '    at Object.doOnce (Engine.js:19842:23)',
+        '    at Object.wrapped [as doOnce] (PythonKeywordArguments.js:142:20)',
+        '    at Object.update (character_controller.py.js:2405:7)'
+    ].join('\n');
+    const secondPythonStack = [
+        'Error',
+        '    at Object.doOnce (Engine.js:19842:23)',
+        '    at Object.wrapped [as doOnce] (PythonKeywordArguments.js:142:20)',
+        '    at Object.update (character_controller.py.js:2412:7)'
+    ].join('\n');
+    const firstCallsite = engine._getScriptUtilityCallsite(firstPythonStack);
+    const secondCallsite = engine._getScriptUtilityCallsite(secondPythonStack);
+    assert.match(firstCallsite, /character_controller\.py\.js:2405/);
+    assert.match(secondCallsite, /character_controller\.py\.js:2412/);
+    assert.notEqual(firstCallsite, secondCallsite);
+});
+
 test('Engine avoids collecting a stack trace when doOnce has an explicit key', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);

@@ -5799,17 +5799,15 @@ class GUIEditorPanelController {
     getStageInteractionOwner(interfaceId, widget) {
         let current = widget || null;
         const visited = new Set();
-        let maskOwner = null;
         while (current) {
             if (visited.has(current.id)) break;
             visited.add(current.id);
-            if (current.type === 'mask') maskOwner = current;
             if (!current.parentId) break;
             const parent = this.editor.getWidgetById(interfaceId, current.parentId) || null;
             if (parent?.lockChildrenSelection) return parent;
             current = parent;
         }
-        return maskOwner || widget || null;
+        return widget || null;
     }
 
     getMovableSelectionRootIds(interfaceId, widgetIds = this.getSelectedWidgetIds()) {

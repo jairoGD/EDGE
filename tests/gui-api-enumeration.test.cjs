@@ -79,6 +79,26 @@ test('GUI API lists and filters widgets while exposing their exact type', async 
     assert.equal(manager.getWidgetByIndex('PauseMenu', 0).id, 'resume');
 });
 
+test('getWidgetChildByName finds nested descendants inside the requested slot', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = createManager(GUIManager);
+    const amount = {
+        id: 'amount',
+        name: 'Amount',
+        logicName: 'shop_item_amount',
+        type: 'label',
+        visible: true,
+        enabled: true,
+        interactive: false,
+        parentId: 'play'
+    };
+    manager.asset.interfaces[0].widgets.push(amount);
+
+    assert.equal(manager.getWidgetChildCount('panel'), 2);
+    assert.equal(manager.getWidgetChildByName('panel', 'shop_item_amount')?.id, amount.id);
+    assert.equal(manager.getWidgetChildByName('play', 'shop_item_amount')?.id, amount.id);
+});
+
 test('an existing widget reference keeps mutable hierarchy metadata live', async () => {
     const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
     const manager = createManager(GUIManager);

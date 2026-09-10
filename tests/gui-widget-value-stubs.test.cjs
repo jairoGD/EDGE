@@ -6,13 +6,14 @@ const { test } = require('./harness.cjs');
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 test('GUI Logic Node value operations and live properties are public in JavaScript and Python', async () => {
-    const [javascriptStub, pythonStub, javascriptDocs, pythonDocs, propertyDocs, dynamicDocs, guiManagerSource, guiApiSource] = await Promise.all([
+    const [javascriptStub, pythonStub, javascriptDocs, pythonDocs, propertyDocs, dynamicDocs, runtimeDocs, guiManagerSource, guiApiSource] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-gui.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/python/gui.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/python/widget-properties.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-gui-dynamic-widgets.md'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/editor/gui-runtime-integration.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'engine/core/api/GuiAPI.js'), 'utf8')
     ]);
@@ -78,6 +79,9 @@ test('GUI Logic Node value operations and live properties are public in JavaScri
     assert.match(javascriptDocs, /gui\.scrollWidgetToChild\(grid, selectedSlot\)/);
     assert.match(javascriptDocs, /scroll\.maxY, scroll\.percentY/);
     assert.match(propertyDocs, /Runtime relayouts preserve the current/);
+    assert.match(runtimeDocs, /## Internal Scroll Preservation/);
+    assert.match(runtimeDocs, /captureWidgetScrollPositions\(\)/);
+    assert.match(runtimeDocs, /rememberRenderScrollPosition\(\)/);
     assert.match(javascriptStub, /scrollWidgetToChild\(ref: EdgeWidgetRef, childRef: EdgeWidgetRef, options\?: EdgeScrollToChildOptions\): boolean/);
     assert.match(javascriptStub, /getWidgetScroll\(ref: EdgeWidgetRef\): EdgeWidgetScrollState/);
     assert.match(pythonStub, /def scrollWidgetToChild\(self, ref: EdgeWidgetRef, childRef: EdgeWidgetRef, options: Optional\[EdgeScrollToChildOptions\]/);

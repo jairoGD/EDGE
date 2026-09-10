@@ -107,10 +107,14 @@ export class InputSystem {
         // viewport filter lets their clicks count without counting editor panels.
         window.addEventListener('mousedown', this._onMouseActivityDown, true);
         window.addEventListener('mouseup', this._onMouseActivityUp, true);
+        // Runtime GUI widgets live above the canvas, so a canvas-only wheel
+        // listener misses wheel input while the pointer is over an interface.
+        // Capture at window level and keep the canvas bounds filter in
+        // _onWheel so editor chrome and other page UI remain excluded.
+        window.addEventListener('wheel', this._onWheel, { capture: true, passive: true });
         this.canvas.addEventListener('mousedown', this._onMouseDown);
         window.addEventListener('mouseup', this._onMouseUp);
         window.addEventListener('mousemove', this._onMouseMove);
-        this.canvas.addEventListener('wheel', this._onWheel, { passive: true });
         // Android/WebView and mobile web builds expose the primary finger as
         // mouse button 0, keeping existing game input mappings useful on touch.
         this.canvas.addEventListener('touchstart', this._onTouchStart, { passive: false });
@@ -650,6 +654,7 @@ export class InputSystem {
     }
 
     _onWheel(e) {
+        if (!this._isMouseEventInsideGameSurface(e)) return;
         const deltaY = Number(e.deltaY) || 0;
         this.mouse.wheel += deltaY;
         if (deltaY < 0) this.mouse.wheelUp = true;

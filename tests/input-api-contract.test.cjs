@@ -94,6 +94,15 @@ test('anyPressed sees Text Input typing and GUI clicks without leaking typed key
         assert.equal(windowListeners.get('keydown').some((entry) => entry.options === true), true);
         assert.equal(windowListeners.get('keydown').some((entry) => entry.options !== true), true);
         assert.equal(windowListeners.get('mousedown').some((entry) => entry.options === true), true);
+        assert.equal(windowListeners.get('wheel').some((entry) => entry.options?.capture === true), true);
+
+        input._onWheel({ deltaY: -120, clientX: 200, clientY: 100, target: {} });
+        assert.equal(input.mouse.wheelUp, true);
+        assert.equal(input.mouse.wheel, -120);
+        input.postUpdate();
+        input._onWheel({ deltaY: 120, clientX: 20, clientY: 20, target: {} });
+        assert.equal(input.mouse.wheelDown, false);
+        assert.equal(input.mouse.wheel, 0);
 
         const runtimeTextInputTarget = {
             tagName: 'INPUT',

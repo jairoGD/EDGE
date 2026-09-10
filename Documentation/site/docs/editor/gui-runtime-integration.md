@@ -90,6 +90,27 @@ Important:
 ### 5. Sprite widget runtime control
 - `SPRITE` node can animate, set frame, flip, pause/resume, and now swap texture (`SET SPRITE`).
 
+## Internal Scroll Preservation
+
+`GUIManager` preserves scroll positions when a runtime hierarchy rebuild causes
+several complete renders in the same operation. This matters for dynamic lists:
+removing old children can temporarily make the layout empty before replacement
+children are created.
+
+The internal helpers are:
+
+| Internal method | Responsibility |
+| --- | --- |
+| `captureWidgetScrollPositions()` | Reads the current `scrollLeft` and `scrollTop` of every scrollable widget before rebuilding the DOM. |
+| `getRenderScrollPositions()` | Keeps the first valid snapshot for the complete synchronous render burst. |
+| `restoreWidgetScrollPositions()` | Restores the snapshot after the new widget tree has been attached. |
+| `rememberRenderScrollPosition()` | Updates the active snapshot after an explicit scripting scroll, preventing a later relayout from undoing it. |
+
+These are renderer implementation methods, not scripting API methods. Gameplay
+scripts should use `gui.scrollWidgetToChild()`, `gui.scrollWidgetBy()`,
+`gui.setWidgetScroll()`, `gui.getWidgetScroll()`, and
+`gui.getVisibleChildRange()`.
+
 ## Practical Rules
 
 1. Keep one source of truth for gameplay values.

@@ -173,3 +173,55 @@ test('runtime keeps the original Grid Layout scroll through a synchronous rebuil
     assert.equal(rebuildSnapshot, firstSnapshot);
     assert.equal(rebuildSnapshot.get('inventory-grid').y, 138);
 });
+
+test('scrollWidgetToChild converts screen-space distance into scaled layout scroll units', async () => {
+    const source = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/core/GUIManager.js'),
+        'utf8'
+    );
+    const methodStart = source.indexOf('    scrollWidgetToChild(ref, childRef, options = {}) {');
+    const methodEnd = source.indexOf('\n    getVisibleChildRange(ref)', methodStart);
+    const method = methodStart >= 0 && methodEnd > methodStart
+        ? source.slice(methodStart, methodEnd)
+        : '';
+    assert.ok(method, 'scrollWidgetToChild method should be extractable');
+
+    const TestManager = new Function(`return class TestManager {\n${method}\n}`)();
+    const manager = new TestManager();
+    const viewport = {
+        clientWidth: 450,
+        clientHeight: 259,
+        scrollLeft: 0,
+        scrollTop: 0,
+        getBoundingClientRect: () => ({
+            left: 229.5,
+            top: 100,
+            right: 454.5,
+            bottom: 229.5,
+            width: 225,
+            height: 129.5
+        })
+    };
+    const childRecord = {
+        element: {
+            getBoundingClientRect: () => ({
+                left: 233.5,
+                top: 478,
+                right: 453.5,
+                bottom: 508,
+                width: 220,
+                height: 30
+            })
+        }
+    };
+    manager.resolveScrollableWidgetRecord = () => ({ panelScrollViewport: viewport });
+    manager.resolveWidgetRecord = () => childRecord;
+    manager.setWidgetScroll = (_ref, position) => {
+        viewport.scrollLeft = position.x;
+        viewport.scrollTop = position.y;
+        return true;
+    };
+
+    assert.equal(manager.scrollWidgetToChild('shop-grid', 'last-slot'), true);
+    assert.equal(viewport.scrollTop, 557);
+});

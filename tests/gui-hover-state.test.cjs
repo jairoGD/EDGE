@@ -72,6 +72,18 @@ test('GUI Sprite hover and click are tracked on the wrapper, including child-cov
     assert.equal(manager.isWidgetHovered(widget), false);
 });
 
+test('interactive GUI Panels emit click and released through child-covered areas', async () => {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8');
+    const panelBlock = source.match(
+        /if \(widget\.type === 'panel'\) \{[\s\S]*?\n        \}/
+    )?.[0] || '';
+
+    assert.match(panelBlock, /wrapper\.addEventListener\('click'/);
+    assert.match(panelBlock, /emitWidgetEvent\(guiInterface\.id, widget, record, 'click'\)/);
+    assert.match(panelBlock, /emitWidgetEvent\(guiInterface\.id, widget, record, 'released'\)/);
+    assert.match(panelBlock, /\{ capture: true \}/);
+});
+
 test('GUI locked cursor resolves a child widget to its interactive Sprite slot', async () => {
     const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
     const manager = Object.create(GUIManager.prototype);
@@ -104,6 +116,37 @@ test('GUI locked cursor resolves a child widget to its interactive Sprite slot',
     const pointerEvent = { preventDefault() {}, stopPropagation() {} };
     manager.handleLockedCanvasPointerDown(pointerEvent);
     assert.equal(manager.activeHoldWidgets.get(manager.lockedPointerHoldKey)?.kind, 'sprite');
+    manager.handleLockedCanvasPointerUp(pointerEvent);
+    assert.deepEqual(emitted, ['click', 'released']);
+});
+
+test('GUI Panels remain clickable while the game cursor is pointer-locked', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    const slot = { id: 'shop_slot', type: 'panel', enabled: true, interactive: true, xray: false, parentId: '' };
+    const label = { id: 'shop_name', type: 'label', enabled: true, interactive: true, xray: false, parentId: slot.id };
+    const slotRecord = {
+        interfaceId: 'shop',
+        widget: slot,
+        pointerHovered: false,
+        buttonPointersPressed: new Set()
+    };
+    const labelRecord = { interfaceId: 'shop', widget: label, pointerHovered: false };
+    manager.widgetRecordsById = new Map([[slot.id, slotRecord], [label.id, labelRecord]]);
+    manager.isPointerLockedToCanvas = () => true;
+    manager.getWidgetRecordAtCursor = () => labelRecord;
+    manager.applyWidgetStyles = () => {};
+
+    assert.equal(manager.getPointerInteractionRecord(labelRecord), slotRecord);
+
+    const emitted = [];
+    manager.activeHoldWidgets = new Map();
+    manager.lockedPointerHoldKey = '__locked_pointer__';
+    manager.startHoldEventLoop = () => {};
+    manager.emitWidgetEvent = (_interfaceId, _widget, _record, state) => emitted.push(state);
+    const pointerEvent = { preventDefault() {}, stopPropagation() {} };
+    manager.handleLockedCanvasPointerDown(pointerEvent);
+    assert.equal(manager.activeHoldWidgets.get(manager.lockedPointerHoldKey)?.kind, 'panel');
     manager.handleLockedCanvasPointerUp(pointerEvent);
     assert.deepEqual(emitted, ['click', 'released']);
 });

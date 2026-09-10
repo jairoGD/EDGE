@@ -25,7 +25,7 @@ import {
     SceneAtmosphericSkyLayer,
     SceneCelestialLayer
 } from './SceneAtmosphericLighting.js?v=9';
-import { InputSystem } from './InputSystem.js?v=113'; // Mapping Input System
+import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=152';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
@@ -48,7 +48,7 @@ import { LogicRunner } from './LogicRunner.js?v=271';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
-import { GUIManager } from './GUIManager.js?v=181';
+import { GUIManager } from './GUIManager.js?v=187';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -19390,11 +19390,23 @@ export class Engine {
     }
 
     _getScriptUtilityCallsite(stack, fallback = 'anonymous') {
-        const lines = String(stack || '')
+        const frames = String(stack || '')
             .split(/\r?\n/)
             .map((line) => line.trim())
-            .filter(Boolean);
-        return lines[2] || lines[1] || fallback;
+            .filter((line) => line.startsWith('at '));
+        if (frames.length === 0) return fallback;
+
+        // The stack is captured inside the scope helper, so frame zero is the
+        // helper itself. Python helpers are additionally called through the
+        // keyword-argument adapter. That adapter used to become the automatic
+        // key for every keyless doOnce() call, merging unrelated Python
+        // callsites into one permanently closed pulse.
+        for (let index = 1; index < frames.length; index += 1) {
+            const frame = frames[index];
+            if (/^at\s+(?:Object\.)?wrapped\b.*PythonKeywordArguments(?:\.js)?(?:\?|:|\b)/i.test(frame)) continue;
+            return frame;
+        }
+        return frames[frames.length - 1] || fallback;
     }
 
     _getScriptWaitCallerName(script, stack = '') {
