@@ -571,7 +571,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '59';
+        this.runtimeVersion = '60';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetLogicRevision = 0;
@@ -630,6 +630,7 @@ export class GUIManager {
         this.widgetActionLoads = new Map();
         this.propertyBindingsBySourceKey = new Map();
         this.viewer3DService = createGUI3DViewerService({ getEngine: () => this.engine });
+        this.renderViewer3DCanvases = null;
 
         this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
         this.pageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
@@ -5366,19 +5367,27 @@ export class GUIManager {
 
         let canvas = record.viewer3DCanvas;
         if (!canvas?.isConnected || canvas.parentNode !== contentElement) {
-            canvas = createElement('canvas', {
-                position: 'absolute',
-                inset: '0',
-                width: '100%',
-                height: '100%',
-                display: 'block',
-                pointerEvents: 'none',
-                borderRadius: 'inherit'
-            });
-            canvas.setAttribute('aria-label', widget.name || '3D Viewer');
+            const widgetId = String(widget.id || '').trim();
+            canvas = widgetId && this.renderViewer3DCanvases instanceof Map
+                ? this.renderViewer3DCanvases.get(widgetId) || null
+                : null;
+            if (canvas) {
+                this.renderViewer3DCanvases.delete(widgetId);
+            } else {
+                canvas = createElement('canvas', {
+                    position: 'absolute',
+                    inset: '0',
+                    width: '100%',
+                    height: '100%',
+                    display: 'block',
+                    pointerEvents: 'none',
+                    borderRadius: 'inherit'
+                });
+            }
             contentElement.appendChild(canvas);
             record.viewer3DCanvas = canvas;
         }
+        canvas.setAttribute('aria-label', widget.name || '3D Viewer');
         this.viewer3DService?.register(canvas, widget, { runtime: true });
     }
 
@@ -7304,6 +7313,19 @@ export class GUIManager {
         return positions;
     }
 
+    capture3DViewerCanvasesForRender() {
+        const canvases = new Map();
+        if (!(this.widgetRecordsById instanceof Map)) return canvases;
+        this.widgetRecordsById.forEach((record) => {
+            const widgetId = String(record?.widget?.id || '').trim();
+            const canvas = record?.viewer3DCanvas;
+            if (!widgetId || record?.widget?.type !== '3d-viewer' || !canvas?.isConnected) return;
+            canvas.parentNode?.removeChild(canvas);
+            canvases.set(widgetId, canvas);
+        });
+        return canvases;
+    }
+
     getRenderScrollPositions() {
         if (!(this.renderScrollPositions instanceof Map)) {
             this.renderScrollPositions = this.captureWidgetScrollPositions();
@@ -7349,6 +7371,7 @@ export class GUIManager {
         // otherwise a temporarily empty layout clamps the DOM scroll to zero
         // and every following render preserves the wrong position.
         const preservedScrollPositions = this.getRenderScrollPositions();
+        this.renderViewer3DCanvases = this.capture3DViewerCanvasesForRender();
         this.widgetLogicRevision = (Number(this.widgetLogicRevision) || 0) + 1;
         this.syncViewportFrameToCanvas();
         this.runtimeContainerKey = this.getRuntimeContainerKey();
@@ -7357,7 +7380,6 @@ export class GUIManager {
         }
 
         this.viewportFrame.innerHTML = '';
-        this.viewer3DService?.pruneDisconnected();
         this.dropdownPortalElement = null;
         this.dropdownPortalWidgetIds = new Set();
         this.dropdownPortalEntries = [];
@@ -7435,6 +7457,8 @@ export class GUIManager {
             if (newAutoFocusId) this.focusTextInput(newAutoFocusId);
         }
         this.schedulePanelScrollbarSync();
+        this.renderViewer3DCanvases = null;
+        this.viewer3DService?.pruneDisconnected();
     }
 
     schedulePanelScrollbarSync(frameDelay = 6) {

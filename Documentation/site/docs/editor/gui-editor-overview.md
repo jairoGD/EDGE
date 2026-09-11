@@ -59,22 +59,12 @@ Important behavior:
 
 ## Available Widget Types
 
-- `button`
-- `label`
-- `panel`
-- `sprite`
-- `3d-viewer`
-- `mask`
-- `grid-layout`
-- `directional-pad`
-- `gesture-pad`
-- `slider`
-- `progress-bar`
-- `switch`
-- `tabs`
-- `text-input`
-- `popover`
-- `dropdown`
+The `Add Widget` button and the Stage right-click menu organize widgets into the same four categories. Hover a category to open its widget submenu.
+
+- `Layout`: Empty, Panel, Mask, Grid Layout, Tabs, Popover.
+- `Display`: Label, Sprite, Progress Bar, 3D Viewer.
+- `Controls`: Button, Slider, Switch, Text Input, Dropdown.
+- `Game Input`: Directional Pad, Gesture Pad.
 
 ## Quick Start
 

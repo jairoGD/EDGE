@@ -1,7 +1,7 @@
-import { Engine } from '../../core/Engine.js?v=539';
+import { Engine } from '../../core/Engine.js?v=540';
 import { ActionHistory } from '../history/ActionHistory.js';
 import { LayoutManager } from '../ui/PanelManager.js?v=43';
-import { createPanelContent } from '../ui/Panels.js?v=317';
+import { createPanelContent } from '../ui/Panels.js?v=319';
 import { setEditorContextValue } from './EditorContext.js?v=1';
 import { installEditorRuntimeProfiler } from '../profiling/EditorRuntimeProfiler.js?v=4';
 

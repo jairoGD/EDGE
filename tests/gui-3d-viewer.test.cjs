@@ -135,6 +135,70 @@ test('scene-backed 3D Viewer keeps scene appearance without overwriting a specif
     service.dispose();
 });
 
+test('runtime GUI rebuild reuses the 3D Viewer canvas and preserves its animation mixer', async () => {
+    const [{ GUIManager }, { GUI3DViewerService }] = await Promise.all([
+        loadEsmModuleFromRepo('engine/core/GUIManager.js'),
+        loadEsmModuleFromRepo('engine/core/GUI3DViewerService.js')
+    ]);
+    const oldWidget = {
+        id: 'character-preview',
+        name: 'Character Preview',
+        type: '3d-viewer',
+        backgroundColor: 'transparent',
+        borderWidth: 0,
+        radius: 0
+    };
+    const parent = {
+        removeChild(target) {
+            target.parentNode = null;
+            target.isConnected = false;
+        }
+    };
+    const attributes = new Map();
+    const canvas = {
+        dataset: {},
+        isConnected: true,
+        parentNode: parent,
+        setAttribute(name, value) { attributes.set(name, value); }
+    };
+    const service = new GUI3DViewerService();
+    const serviceEntry = service.register(canvas, oldWidget, { runtime: true });
+    const mixer = { id: 'preserved-mixer' };
+    serviceEntry.mixer = mixer;
+    serviceEntry.lastAnimationUpdateTime = 1234;
+
+    const manager = Object.create(GUIManager.prototype);
+    manager.widgetRecordsById = new Map([[
+        oldWidget.id,
+        { widget: oldWidget, viewer3DCanvas: canvas }
+    ]]);
+    manager.viewer3DService = service;
+    manager.applyColorLayerBackground = () => {};
+    manager.renderViewer3DCanvases = manager.capture3DViewerCanvasesForRender();
+
+    assert.equal(manager.renderViewer3DCanvases.get(oldWidget.id), canvas);
+    assert.equal(canvas.isConnected, false);
+
+    const contentElement = {
+        style: {},
+        appendChild(target) {
+            target.parentNode = this;
+            target.isConnected = true;
+        }
+    };
+    const nextWidget = { ...oldWidget, name: 'Updated Character Preview' };
+    const nextRecord = { widget: nextWidget, contentElement, viewer3DCanvas: null };
+    manager.apply3DViewerWidgetStyles(nextRecord);
+
+    assert.equal(nextRecord.viewer3DCanvas, canvas);
+    assert.equal(service.entries.get(canvas), serviceEntry);
+    assert.equal(serviceEntry.mixer, mixer);
+    assert.equal(serviceEntry.lastAnimationUpdateTime, 1234);
+    assert.equal(serviceEntry.widget, nextWidget);
+    assert.equal(attributes.get('aria-label'), nextWidget.name);
+    assert.equal(manager.renderViewer3DCanvases.size, 0);
+});
+
 test('3D Viewer scripting API changes sources and animation settings without touching view properties', async () => {
     const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
     const viewer = {

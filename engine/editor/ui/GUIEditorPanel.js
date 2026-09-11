@@ -46,8 +46,26 @@ import {
 } from './GUIOutlinerSelection.js?v=1';
 import { createGUI3DViewerService } from '../../core/GUI3DViewerService.js?v=3';
 
-const GUI_EDITOR_VERSION = 'v94';
-const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', '3d-viewer', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
+const GUI_EDITOR_VERSION = 'v96';
+const CONTEXT_SUBMENU_CLOSE_DELAY_MS = 180;
+const GUI_WIDGET_CATEGORIES = Object.freeze([
+    Object.freeze({
+        label: 'Layout',
+        types: Object.freeze(['empty', 'panel', 'mask', 'grid-layout', 'tabs', 'popover'])
+    }),
+    Object.freeze({
+        label: 'Display',
+        types: Object.freeze(['label', 'sprite', 'progress-bar', '3d-viewer'])
+    }),
+    Object.freeze({
+        label: 'Controls',
+        types: Object.freeze(['button', 'slider', 'switch', 'text-input', 'dropdown'])
+    }),
+    Object.freeze({
+        label: 'Game Input',
+        types: Object.freeze(['directional-pad', 'gesture-pad'])
+    })
+]);
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
     button: 'engine/editor/ui/icons/button.svg',
@@ -15296,11 +15314,15 @@ def update():
     }
 
     getAddWidgetMenuItems(interfaceId, parentId) {
-        return WIDGET_TYPES.map((type) => ({
+        const createWidgetItem = (type) => ({
             label: formatWidgetTypeLabel(type),
             iconPath: getWidgetTypeIconPath(type),
             iconLabel: formatWidgetTypeLabel(type),
             action: () => this.addWidget(type, interfaceId, parentId)
+        });
+        return GUI_WIDGET_CATEGORIES.map((category) => ({
+            label: category.label,
+            submenu: category.types.map(createWidgetItem)
         }));
     }
 
@@ -15434,6 +15456,7 @@ def update():
         const menu = createMenuSurface(false);
 
         const appendMenuItems = (container, menuItems) => {
+            let closeActiveSubmenu = null;
             (Array.isArray(menuItems) ? menuItems : []).forEach((item) => {
                 if (item.type === 'separator') {
                     container.appendChild(createElement('div', {
@@ -15490,8 +15513,30 @@ def update():
                 if (item.iconLabel) button.title = item.iconLabel;
 
                 let submenu = null;
+                let submenuCloseTimer = null;
+                const cancelSubmenuClose = () => {
+                    if (submenuCloseTimer === null) return;
+                    clearTimeout(submenuCloseTimer);
+                    submenuCloseTimer = null;
+                };
+                const closeSubmenu = () => {
+                    cancelSubmenuClose();
+                    if (submenu?.isConnected) submenu.style.display = 'none';
+                    if (closeActiveSubmenu === closeSubmenu) closeActiveSubmenu = null;
+                };
+                const scheduleSubmenuClose = () => {
+                    cancelSubmenuClose();
+                    submenuCloseTimer = setTimeout(() => {
+                        submenuCloseTimer = null;
+                        if (submenu?.isConnected) submenu.style.display = 'none';
+                        if (closeActiveSubmenu === closeSubmenu) closeActiveSubmenu = null;
+                    }, CONTEXT_SUBMENU_CLOSE_DELAY_MS);
+                };
                 const openSubmenu = () => {
                     if (!submenu || item.disabled) return;
+                    if (closeActiveSubmenu && closeActiveSubmenu !== closeSubmenu) closeActiveSubmenu();
+                    closeActiveSubmenu = closeSubmenu;
+                    cancelSubmenuClose();
                     submenu.style.display = 'block';
                     submenu.style.left = 'calc(100% + 4px)';
                     submenu.style.right = 'auto';
@@ -15578,9 +15623,9 @@ def update():
                     appendMenuItems(submenu, submenuItems);
                     row.appendChild(submenu);
                     row.addEventListener('mouseenter', openSubmenu);
-                    row.addEventListener('mouseleave', () => {
-                        submenu.style.display = 'none';
-                    });
+                    row.addEventListener('mouseleave', scheduleSubmenuClose);
+                    submenu.addEventListener('mouseenter', cancelSubmenuClose);
+                    submenu.addEventListener('mouseleave', scheduleSubmenuClose);
                 }
                 container.appendChild(row);
             });

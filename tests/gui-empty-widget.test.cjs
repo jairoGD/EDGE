@@ -71,7 +71,7 @@ test('Widget context menu opens the shared Add Widget list instead of expanding 
     const methodEnd = source.indexOf('\n    getSnapSettings()', methodStart);
     const methodSource = source.slice(methodStart, methodEnd);
 
-    assert.match(source, /const WIDGET_TYPES = \['empty',/);
+    assert.match(source, /label: 'Layout',[\s\S]*types: Object\.freeze\(\['empty', 'panel', 'mask'/);
     assert.match(methodSource, /label: 'Add Widget'/);
     assert.match(methodSource, /openAddWidgetMenu\(clientX \+ 184, clientY, interfaceId, widgetId\)/);
     assert.doesNotMatch(methodSource, /\.\.\.this\.getAddWidgetMenuItems/);
