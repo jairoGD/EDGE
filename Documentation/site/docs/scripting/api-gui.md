@@ -346,6 +346,9 @@ of resetting unconditionally to the beginning.
 - Tabs: selection is the zero-based `gui.getWidget(ref).activeTabIndex`.
 - Dropdown: selection is the zero-based `activeOptionIndex`; `-1` means none.
 - Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.
+- 3D Viewer: switch between a `.model` asset and a live scene object, then use
+  the scene animation or a separate `.action`. See
+  [3D Viewer Widget](/editor/3d-viewer).
 - Grid Layout: child helpers and `gui.setGridLayoutSettings(...)`. The Inspector
   **Direction** field keeps the original child order and anchors the resulting
   block either to the top or to the bottom.
@@ -411,6 +414,46 @@ All gesture values represent only movement received during the current frame
 and automatically return to `0`. See the
 [Gesture Pad guide](/editor/gesture-pad) for the gesture lifecycle, Xray
 behavior, numeric examples, JavaScript/Python usage, and troubleshooting.
+
+### 3D Viewer
+
+Use the dedicated methods for changes that must reload a model or animation:
+
+```js
+const preview = gui.getWidget('item_preview');
+
+gui.set3DViewerWidgetModel(preview, 'models/sword.model');
+gui.set3DViewerWidgetAnimation(preview, 'actions/spin.action', {
+  play: true,
+  loop: true,
+  speed: 1.25
+});
+
+const player = logic.getObject('Player');
+gui.set3DViewerWidgetSceneObject(preview, player);
+gui.set3DViewerWidgetAnimation(preview, 'actions/idle.action', { mode: 'action' });
+
+// Return to the animation currently playing on the scene object.
+gui.set3DViewerWidgetAnimation(preview, '', { mode: 'scene' });
+```
+
+| Method | Result |
+| --- | --- |
+| `set3DViewerWidgetModel(ref, modelPath)` | Switches to Model Asset mode and loads the project-relative `.model`. |
+| `set3DViewerWidgetSceneObject(ref, objectReference)` | Switches to Scene Object mode. Accepts an object, name, UUID, or `null` to clear it. |
+| `set3DViewerWidgetAnimation(ref, actionPath?, options?)` | Selects the `.action`; options accept `mode`, `play`, `loop`, and `speed`. |
+| `set3DViewerWidgetAnimationSpeed(ref, speed)` | Sets the animation multiplier from `0` to `100`. |
+| `set3DViewerWidgetLoop(ref, loop)` | Changes looping. |
+| `set3DViewerWidgetPlayback(ref, isPlaying)` | Plays or pauses the selected `.action`. |
+
+For Scene Object mode, `{ mode: 'scene' }` mirrors the live scene pose and
+`{ mode: 'action' }` plays the selected `.action` while keeping live materials,
+visibility, and `replaceMesh()` changes. Camera fields are available through
+the live widget reference; all remaining View and appearance fields can use
+`setWidgetAppearance()`.
+
+See [3D Viewer Widget](/editor/3d-viewer) for Inspector settings, performance
+behavior, and complete JavaScript/Python examples.
 
 ### Text Input
 

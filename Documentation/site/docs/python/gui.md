@@ -261,8 +261,8 @@ Inspector range is not `0..1`.
 
 See the dedicated [Python Widget Property Reference](/python/widget-properties)
 for common properties and a per-widget table covering Slider, Progress Bar,
-Switch, Directional Pad, Gesture Pad, Button, Label, Text Input, Tabs, Dropdown, layouts, Sprite, Mask, and
-their type-specific appearance fields.
+Switch, Directional Pad, Gesture Pad, Button, Label, Text Input, Tabs, Dropdown,
+layouts, Sprite, 3D Viewer, Mask, and their type-specific appearance fields.
 
 Text Input exposes its entered text and focus controls directly:
 
@@ -349,6 +349,53 @@ live properties for ordinary scripts.
 `getWidgetRect()` uses GUI reference-viewport coordinates. `getWidgetScreenRect()` uses actual browser/window pixels.
 
 Appearance remains available through `widget.appearance`, color fields, and Texture Layers. Specialized helpers remain for operations with extra logic such as normalized slider/progress values, animation, focus, scrolling, and hierarchy changes.
+
+## 3D Viewer
+
+The 3D Viewer API uses the same methods in Python and JavaScript. Source and
+animation changes reload the preview automatically:
+
+```python
+from edge import gui, logic
+
+
+def start():
+    preview = gui.getWidget("item_preview")
+    gui.set3DViewerWidgetModel(preview, "models/sword.model")
+    gui.set3DViewerWidgetAnimation(
+        preview,
+        "actions/spin.action",
+        {"play": True, "loop": True, "speed": 1.25},
+    )
+
+    player = logic.getObject("Player")
+    gui.set3DViewerWidgetSceneObject(preview, player)
+    gui.set3DViewerWidgetAnimation(
+        preview, "actions/idle.action", {"mode": "action"}
+    )
+
+    # Mirror the animation currently playing on the scene object again.
+    gui.set3DViewerWidgetAnimation(preview, "", {"mode": "scene"})
+```
+
+Use `set3DViewerWidgetAnimationSpeed()`, `set3DViewerWidgetLoop()`, and
+`set3DViewerWidgetPlayback()` for independent playback changes. Camera and
+appearance properties remain available on the live widget reference.
+
+| Method | Result |
+| --- | --- |
+| `set3DViewerWidgetModel(ref, modelPath)` | Loads a `.model` and selects Model Asset mode. |
+| `set3DViewerWidgetSceneObject(ref, objectReference)` | Selects Scene Object mode using an object, name, UUID, or `None`. |
+| `set3DViewerWidgetAnimation(ref, actionPath="", options=None)` | Selects a `.action`; options accept `mode`, `play`, `loop`, and `speed`. |
+| `set3DViewerWidgetAnimationSpeed(ref, speed)` | Sets speed from `0` to `100`. |
+| `set3DViewerWidgetLoop(ref, loop)` | Changes looping. |
+| `set3DViewerWidgetPlayback(ref, isPlaying)` | Plays or pauses the selected `.action`. |
+
+In Scene Object mode, `{"mode": "scene"}` mirrors the source object's live
+pose. `{"mode": "action"}` keeps its materials, visibility, and
+`replaceMesh()` changes but animates the preview with the selected `.action`.
+See [3D Viewer Widget](/editor/3d-viewer) for every Inspector setting and the
+performance behavior.
 
 ## Appearance and Texture Layers
 

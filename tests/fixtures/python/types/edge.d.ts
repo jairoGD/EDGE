@@ -40,9 +40,22 @@ type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 
 /** Widget kinds created by the GUI Editor and returned by GUI enumeration methods. */
 type EdgeWidgetType =
-  | 'button' | 'label' | 'panel' | 'sprite' | 'mask'
+  | 'button' | 'label' | 'panel' | 'sprite' | '3d-viewer' | 'mask'
   | 'grid-layout' | 'directional-pad' | 'gesture-pad'
   | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'popover' | 'dropdown';
+
+/** Animation source used by a scene-backed 3D Viewer. */
+type Edge3DViewerAnimationMode = 'scene' | 'action';
+
+/** Optional playback changes applied together with a 3D Viewer animation selection. */
+interface Edge3DViewerAnimationOptions {
+  /** `scene` mirrors the live scene pose; `action` plays actionPath on the viewer clone. */
+  mode?: Edge3DViewerAnimationMode;
+  play?: boolean;
+  loop?: boolean;
+  /** Playback multiplier clamped to 0..100. */
+  speed?: number;
+}
 
 type EdgeTextInputMode = 'disabled' | 'focused' | 'always';
 
@@ -990,6 +1003,15 @@ interface LogicAPIInternal {
   getGridLayoutWidgetChildCount(ref: EdgeWidgetRef): number;
   getGridLayoutWidgetChildByIndex(ref: EdgeWidgetRef, index: number): EdgeWidget | null;
   getGridLayoutWidgetChildByName(ref: EdgeWidgetRef, name: string): EdgeWidget | null;
+  /** Selects a project-relative .model asset and switches the 3D Viewer to Model Asset mode. */
+  set3DViewerWidgetModel(ref: EdgeWidgetRef, modelPath: string): boolean;
+  /** Selects a live scene object by object reference, name, or UUID and switches to Scene Object mode. */
+  set3DViewerWidgetSceneObject(ref: EdgeWidgetRef, objectReference: EdgeTargetRef | null): boolean;
+  /** Selects a .action. In Scene Object mode, omit the path or use mode: 'scene' to mirror the scene animation. */
+  set3DViewerWidgetAnimation(ref: EdgeWidgetRef, actionPath?: string, options?: Edge3DViewerAnimationOptions): boolean;
+  set3DViewerWidgetAnimationSpeed(ref: EdgeWidgetRef, speed: number): boolean;
+  set3DViewerWidgetLoop(ref: EdgeWidgetRef, loop: boolean): boolean;
+  set3DViewerWidgetPlayback(ref: EdgeWidgetRef, isPlaying: boolean): boolean;
   setSpriteWidgetAnimation(ref: EdgeWidgetRef, animationName: string): any;
   setSpriteWidgetTexture(ref: EdgeWidgetRef, texturePath: string): any;
   setSpriteWidgetFrameRange(ref: EdgeWidgetRef, animationName: string, startFrame: number, endFrame: number): any;
@@ -1057,6 +1079,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
   | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getDirectionalPadState' | 'getDirectionalPadX' | 'getDirectionalPadY' | 'getGesturePadState' | 'getGesturePadDragX' | 'getGesturePadDragY' | 'getGesturePadPanX' | 'getGesturePadPanY' | 'getGesturePadZoom' | 'getGesturePadRotation' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
+  | 'set3DViewerWidgetModel' | 'set3DViewerWidgetSceneObject' | 'set3DViewerWidgetAnimation' | 'set3DViewerWidgetAnimationSpeed' | 'set3DViewerWidgetLoop' | 'set3DViewerWidgetPlayback'
   | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
   | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
   | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
@@ -1800,6 +1823,26 @@ interface EdgeWidget {
   parentScale: boolean;
   /** Normalized 0..1 opacity. */
   opacity: number;
+  /** 3D Viewer source mode. */
+  sourceMode: 'asset' | 'scene';
+  /** 3D Viewer .model asset path. */
+  modelPath: string;
+  /** 3D Viewer live scene-object UUID. */
+  sceneObjectId: string;
+  /** Whether a scene-backed 3D Viewer mirrors scene animation or plays its own .action. */
+  sceneAnimationMode: Edge3DViewerAnimationMode;
+  /** 3D Viewer .action asset path. */
+  actionPath: string;
+  /** 3D Viewer animation playback controls. */
+  animationPlaying: boolean;
+  animationLoop: boolean;
+  animationSpeed: number;
+  /** 3D Viewer camera/orbit controls. */
+  viewerYaw: number;
+  viewerPitch: number;
+  viewerZoom: number;
+  viewerPanX: number;
+  viewerPanY: number;
   /** Normalized 0..1 transform pivot. */
   pivot: EdgeVector2;
   pivotX: number;

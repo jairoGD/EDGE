@@ -353,6 +353,56 @@ if pad is not None and pad.active:
     camera_angle += pad.rotation * rotation_speed
 ```
 
+## 3D Viewer
+
+Use dedicated methods when changing a model, scene object, or animation because
+those operations may reload cached 3D resources:
+
+```python
+from edge import gui, logic
+
+preview = gui.getWidget("item_preview")
+
+gui.set3DViewerWidgetModel(preview, "models/sword.model")
+gui.set3DViewerWidgetAnimation(
+    preview,
+    "actions/spin.action",
+    {"play": True, "loop": True, "speed": 1.25},
+)
+
+player = logic.getObject("Player")
+gui.set3DViewerWidgetSceneObject(preview, player)
+gui.set3DViewerWidgetAnimation(
+    preview, "actions/idle.action", {"mode": "action"}
+)
+```
+
+The live properties exposed by `gui.getWidget()` are:
+
+| Inspector field | Python property | Values |
+| --- | --- | --- |
+| Source | `sourceMode` | `"asset"` or `"scene"` |
+| Model | `modelPath` | Project-relative `.model` path |
+| Scene Object | `sceneObjectId` | Scene object UUID |
+| Animation source | `sceneAnimationMode` | `"scene"` or `"action"` |
+| Action | `actionPath` | Project-relative `.action` path |
+| Play | `animationPlaying` | `bool` |
+| Loop | `animationLoop` | `bool` |
+| Speed | `animationSpeed` | `0.0..100.0` |
+| Yaw / Pitch | `viewerYaw`, `viewerPitch` | Degrees; both default to `0` |
+| Zoom | `viewerZoom` | Positive multiplier |
+| Pan X / Pan Y | `viewerPanX`, `viewerPanY` | Framing offsets from `-10` to `10` |
+
+Prefer `set3DViewerWidgetSceneObject()` over assigning `sceneObjectId` when an
+object reference or name is already available. Use `getAppearance()` and
+`setAppearance()` for other Inspector fields such as `viewerFov`,
+`viewerPadding`, lighting, background, and performance settings.
+
+In Scene Object mode, scene animation mirrors the current pose and morphs.
+Specific `.action` mode keeps the source materials, visibility, and
+`replaceMesh()` changes while the viewer clone plays its own animation. See the
+[complete 3D Viewer guide](/editor/3d-viewer).
+
 ## Sprite and Mask
 
 Sprite-specific runtime controls are methods because changing animation/frame
@@ -401,6 +451,7 @@ Common appearance paths for every widget are `color`, `backgroundColor`,
 | Label | `fontSize`, `fontWeight`, `fontPath`, `textAlign`, text shadow/stroke fields |
 | Panel / Grid layouts | `panelScrollbarTrackColor`, `panelScrollbarThumbColor`, scrollbar style fields |
 | Sprite / Mask | `texturePath`, `flipX`, `flipY`, `spriteSheetColumns`, `spriteSheetRows`, `spriteAnimations` |
+| 3D Viewer | `viewerFov`, `viewerPadding`, `viewerAutoRotate`, lighting fields, `viewerRenderFps`, `viewerRenderScale`, `viewerMaxResolution` |
 | Slider | `fillColor`, `handleColor`, `sliderHandleSize`, `sliderHandleRadius`, handle border/shadow fields |
 | Progress Bar | `fillColor` |
 | Switch | `switchAppearance`, `checkedBackgroundColor`, `onColor`, `offColor`, `thumbColor`, track/thumb/checkmark fields |

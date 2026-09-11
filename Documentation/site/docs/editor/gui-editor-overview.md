@@ -63,6 +63,7 @@ Important behavior:
 - `label`
 - `panel`
 - `sprite`
+- `3d-viewer`
 - `mask`
 - `grid-layout`
 - `directional-pad`
@@ -87,6 +88,7 @@ Important behavior:
 ## See Also
 
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
+- [3D Viewer Widget](/editor/3d-viewer)
 - [Directional Pad](/editor/directional-pad)
 - [Gesture Pad](/editor/gesture-pad)
 - [GUI Components and States](/editor/gui-components-and-states)

@@ -16,6 +16,10 @@ Use for explicit actions (Play, Resume, Confirm, Buy).
 - `sprite`
 Use for image-based UI elements and icon animations.
 
+- `3d-viewer`
+Use for `.model` previews, inventory items, equipment, or a live scene object
+such as the player character. See [3D Viewer Widget](/editor/3d-viewer).
+
 - `progress-bar`
 Use for health, stamina, loading, cooldown progress.
 
@@ -131,9 +135,24 @@ For `sprite` widgets, runtime control supports:
 - loop and flip
 - sprite texture swap (`SET SPRITE`)
 
+## 3D Viewer Widgets at Runtime
+
+For `3d-viewer` widgets, runtime control supports:
+
+- changing the `.model` used by Model Asset mode
+- changing the live object used by Scene Object mode
+- mirroring the scene animation or selecting a separate `.action`
+- play/pause, loop, and animation-speed control
+- live scene materials, visibility, and `replaceMesh()` changes
+
+The widgets share one low-cost WebGL renderer. See
+[3D Viewer Widget](/editor/3d-viewer) for Inspector settings and JS/Python
+examples.
+
 ## See Also
 
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
+- [3D Viewer Widget](/editor/3d-viewer)
 - [Directional Pad](/editor/directional-pad)
 - [Gesture Pad](/editor/gesture-pad)
 - [GUI Runtime Integration](/editor/gui-runtime-integration)

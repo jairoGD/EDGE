@@ -4,7 +4,7 @@ import { AudioAPI } from './AudioAPI.js?v=5';
 import { CameraAPI } from './CameraAPI.js?v=9';
 import { SystemAPI } from './SystemAPI.js?v=7';
 import { CharacterAPI } from './CharacterAPI.js?v=18';
-import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=16';
+import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=17';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=13';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 
@@ -1506,6 +1506,30 @@ export class LogicAPI {
 
     getGridLayoutWidgetChildByName(ref, name) {
         return this.engine.guiManager ? this.engine.guiManager.getGridLayoutWidgetChildByName(ref, name) : null;
+    }
+
+    set3DViewerWidgetModel(ref, modelPath) {
+        return this.engine.guiManager ? this.engine.guiManager.set3DViewerWidgetModel(ref, modelPath) : false;
+    }
+
+    set3DViewerWidgetSceneObject(ref, objectReference) {
+        return this.engine.guiManager ? this.engine.guiManager.set3DViewerWidgetSceneObject(ref, objectReference) : false;
+    }
+
+    set3DViewerWidgetAnimation(ref, actionPath = '', options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.set3DViewerWidgetAnimation(ref, actionPath, options) : false;
+    }
+
+    set3DViewerWidgetAnimationSpeed(ref, speed = 1) {
+        return this.engine.guiManager ? this.engine.guiManager.set3DViewerWidgetAnimationSpeed(ref, speed) : false;
+    }
+
+    set3DViewerWidgetLoop(ref, loop = true) {
+        return this.engine.guiManager ? this.engine.guiManager.set3DViewerWidgetLoop(ref, loop) : false;
+    }
+
+    set3DViewerWidgetPlayback(ref, isPlaying = true) {
+        return this.engine.guiManager ? this.engine.guiManager.set3DViewerWidgetPlayback(ref, isPlaying) : false;
     }
 
     setSpriteWidgetAnimation(ref, animationName) {

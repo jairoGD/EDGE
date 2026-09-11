@@ -11,7 +11,7 @@ export const GUI_ASSET_VERSION = 3;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
-const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
+const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', '3d-viewer', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
 const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
@@ -2137,6 +2137,49 @@ function getWidgetDefaults(type) {
             panelScrollbarArrowBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderColor
         };
     }
+    if (type === '3d-viewer') {
+        return {
+            width: 220,
+            height: 220,
+            text: '',
+            color: '#ffffff',
+            backgroundColor: 'transparent',
+            borderColor: '#ffffff',
+            borderWidth: 0,
+            radius: 0,
+            fontSize: 16,
+            fontWeight: 500,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            viewerSourceMode: 'asset',
+            modelPath: '',
+            sceneObjectId: '',
+            sceneObjectName: '',
+            viewerSceneAnimationMode: 'scene',
+            actionPath: '',
+            animationPlaying: true,
+            animationLoop: true,
+            animationSpeed: 1,
+            viewerYaw: 0,
+            viewerPitch: 0,
+            viewerFov: 35,
+            viewerZoom: 1,
+            viewerPadding: 0.12,
+            viewerPanX: 0,
+            viewerPanY: 0,
+            viewerAutoRotate: false,
+            viewerAutoRotateSpeed: 20,
+            viewerRenderFps: 30,
+            viewerRenderScale: 0.75,
+            viewerMaxResolution: 512,
+            viewerAmbientColor: '#ffffff',
+            viewerAmbientIntensity: 1.15,
+            viewerLightColor: '#ffffff',
+            viewerLightIntensity: 2.1
+        };
+    }
     if (type === 'directional-pad') {
         return {
             width: 320,
@@ -2454,7 +2497,9 @@ export function sanitizeWidget(raw = {}) {
     const type = normalizeWidgetType(raw.type, 'panel');
     const defaults = getWidgetDefaults(type);
     const defaultName = (
-        type === 'panel'
+        type === '3d-viewer'
+            ? '3D Viewer'
+            : type === 'panel'
             ? 'Panel'
             : (
                 type === 'grid-layout'
@@ -2677,6 +2722,36 @@ export function sanitizeWidget(raw = {}) {
             over: overSprite,
             click: clickSprite
         };
+    } else if (type === '3d-viewer') {
+        sanitized.viewerSourceMode = String(raw.viewerSourceMode || raw.sourceMode || defaults.viewerSourceMode).trim().toLowerCase() === 'scene'
+            ? 'scene'
+            : 'asset';
+        sanitized.modelPath = normalizeAssetRelativePath(raw.modelPath ?? raw.model ?? raw.meshPath, defaults.modelPath);
+        sanitized.sceneObjectId = normalizeString(raw.sceneObjectId ?? raw.objectId ?? raw.objectUuid, defaults.sceneObjectId);
+        sanitized.sceneObjectName = normalizeString(raw.sceneObjectName ?? raw.objectName, defaults.sceneObjectName);
+        sanitized.viewerSceneAnimationMode = String(raw.viewerSceneAnimationMode ?? raw.sceneAnimationMode ?? defaults.viewerSceneAnimationMode).trim().toLowerCase() === 'action'
+            ? 'action'
+            : 'scene';
+        sanitized.actionPath = normalizeAssetRelativePath(raw.actionPath ?? raw.animationPath ?? raw.modelAction, defaults.actionPath);
+        sanitized.animationPlaying = normalizeBoolean(raw.animationPlaying ?? raw.playAnimation, defaults.animationPlaying);
+        sanitized.animationLoop = normalizeBoolean(raw.animationLoop ?? raw.loopAnimation, defaults.animationLoop);
+        sanitized.animationSpeed = clampNumber(raw.animationSpeed, defaults.animationSpeed, 0, 100);
+        sanitized.viewerYaw = clampNumber(raw.viewerYaw ?? raw.modelYaw, defaults.viewerYaw, -360000, 360000);
+        sanitized.viewerPitch = clampNumber(raw.viewerPitch ?? raw.modelPitch, defaults.viewerPitch, -89, 89);
+        sanitized.viewerFov = clampNumber(raw.viewerFov ?? raw.fov, defaults.viewerFov, 10, 100);
+        sanitized.viewerZoom = clampNumber(raw.viewerZoom ?? raw.modelZoom, defaults.viewerZoom, 0.05, 20);
+        sanitized.viewerPadding = clampNumber(raw.viewerPadding ?? raw.modelPadding, defaults.viewerPadding, 0, 0.9);
+        sanitized.viewerPanX = clampNumber(raw.viewerPanX ?? raw.modelPanX ?? raw.panX, defaults.viewerPanX, -10, 10);
+        sanitized.viewerPanY = clampNumber(raw.viewerPanY ?? raw.modelPanY ?? raw.panY, defaults.viewerPanY, -10, 10);
+        sanitized.viewerAutoRotate = normalizeBoolean(raw.viewerAutoRotate ?? raw.autoRotate, defaults.viewerAutoRotate);
+        sanitized.viewerAutoRotateSpeed = clampNumber(raw.viewerAutoRotateSpeed ?? raw.autoRotateSpeed, defaults.viewerAutoRotateSpeed, -720, 720);
+        sanitized.viewerRenderFps = clampNumber(raw.viewerRenderFps ?? raw.renderFps, defaults.viewerRenderFps, 1, 60);
+        sanitized.viewerRenderScale = clampNumber(raw.viewerRenderScale ?? raw.renderScale, defaults.viewerRenderScale, 0.1, 1);
+        sanitized.viewerMaxResolution = clampInteger(raw.viewerMaxResolution ?? raw.maxResolution, defaults.viewerMaxResolution, 64, 2048);
+        sanitized.viewerAmbientColor = normalizeColor(raw.viewerAmbientColor ?? raw.ambientColor, defaults.viewerAmbientColor);
+        sanitized.viewerAmbientIntensity = clampNumber(raw.viewerAmbientIntensity ?? raw.ambientIntensity, defaults.viewerAmbientIntensity, 0, 20);
+        sanitized.viewerLightColor = normalizeColor(raw.viewerLightColor ?? raw.lightColor, defaults.viewerLightColor);
+        sanitized.viewerLightIntensity = clampNumber(raw.viewerLightIntensity ?? raw.lightIntensity, defaults.viewerLightIntensity, 0, 20);
     } else if (type === 'sprite' || type === 'mask') {
         const columns = clampInteger(
             raw.spriteSheetColumns ?? raw.columns ?? raw.spriteSheet?.columns,
@@ -3301,7 +3376,9 @@ export function createWidget(type = 'panel', overrides = {}) {
         : (requestedType === 'toggle' ? 'toggle' : null);
     const defaults = getWidgetDefaults(normalizedType);
     const defaultName = (
-        normalizedType === 'panel'
+        normalizedType === '3d-viewer'
+            ? '3D Viewer'
+            : normalizedType === 'panel'
             ? 'Panel'
             : (
                 normalizedType === 'grid-layout'
@@ -3405,6 +3482,31 @@ export function createWidget(type = 'panel', overrides = {}) {
         spriteShadowX: overrides.spriteShadowX ?? defaults.spriteShadowX,
         spriteShadowY: overrides.spriteShadowY ?? defaults.spriteShadowY,
         spriteShadowBlur: overrides.spriteShadowBlur ?? defaults.spriteShadowBlur,
+        viewerSourceMode: overrides.viewerSourceMode ?? overrides.sourceMode ?? defaults.viewerSourceMode,
+        modelPath: overrides.modelPath ?? overrides.model ?? defaults.modelPath,
+        sceneObjectId: overrides.sceneObjectId ?? overrides.objectId ?? overrides.objectUuid ?? defaults.sceneObjectId,
+        sceneObjectName: overrides.sceneObjectName ?? overrides.objectName ?? defaults.sceneObjectName,
+        viewerSceneAnimationMode: overrides.viewerSceneAnimationMode ?? overrides.sceneAnimationMode ?? defaults.viewerSceneAnimationMode,
+        actionPath: overrides.actionPath ?? overrides.animationPath ?? defaults.actionPath,
+        animationPlaying: overrides.animationPlaying ?? overrides.playAnimation ?? defaults.animationPlaying,
+        animationLoop: overrides.animationLoop ?? overrides.loopAnimation ?? defaults.animationLoop,
+        animationSpeed: overrides.animationSpeed ?? defaults.animationSpeed,
+        viewerYaw: overrides.viewerYaw ?? overrides.modelYaw ?? defaults.viewerYaw,
+        viewerPitch: overrides.viewerPitch ?? overrides.modelPitch ?? defaults.viewerPitch,
+        viewerFov: overrides.viewerFov ?? overrides.fov ?? defaults.viewerFov,
+        viewerZoom: overrides.viewerZoom ?? overrides.modelZoom ?? defaults.viewerZoom,
+        viewerPadding: overrides.viewerPadding ?? overrides.modelPadding ?? defaults.viewerPadding,
+        viewerPanX: overrides.viewerPanX ?? overrides.modelPanX ?? overrides.panX ?? defaults.viewerPanX,
+        viewerPanY: overrides.viewerPanY ?? overrides.modelPanY ?? overrides.panY ?? defaults.viewerPanY,
+        viewerAutoRotate: overrides.viewerAutoRotate ?? overrides.autoRotate ?? defaults.viewerAutoRotate,
+        viewerAutoRotateSpeed: overrides.viewerAutoRotateSpeed ?? overrides.autoRotateSpeed ?? defaults.viewerAutoRotateSpeed,
+        viewerRenderFps: overrides.viewerRenderFps ?? overrides.renderFps ?? defaults.viewerRenderFps,
+        viewerRenderScale: overrides.viewerRenderScale ?? overrides.renderScale ?? defaults.viewerRenderScale,
+        viewerMaxResolution: overrides.viewerMaxResolution ?? overrides.maxResolution ?? defaults.viewerMaxResolution,
+        viewerAmbientColor: overrides.viewerAmbientColor ?? overrides.ambientColor ?? defaults.viewerAmbientColor,
+        viewerAmbientIntensity: overrides.viewerAmbientIntensity ?? overrides.ambientIntensity ?? defaults.viewerAmbientIntensity,
+        viewerLightColor: overrides.viewerLightColor ?? overrides.lightColor ?? defaults.viewerLightColor,
+        viewerLightIntensity: overrides.viewerLightIntensity ?? overrides.lightIntensity ?? defaults.viewerLightIntensity,
         gridConstraint: overrides.gridConstraint ?? defaults.gridConstraint,
         gridConstraintCount: overrides.gridConstraintCount ?? defaults.gridConstraintCount,
         gridStartAxis: overrides.gridStartAxis ?? defaults.gridStartAxis,

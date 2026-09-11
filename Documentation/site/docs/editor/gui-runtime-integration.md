@@ -90,6 +90,17 @@ Important:
 ### 5. Sprite widget runtime control
 - `SPRITE` node can animate, set frame, flip, pause/resume, and now swap texture (`SET SPRITE`).
 
+### 6. 3D Viewer runtime control
+
+- `gui.set3DViewerWidgetModel()` changes the Model Asset source.
+- `gui.set3DViewerWidgetSceneObject()` changes the live Scene Object source.
+- `gui.set3DViewerWidgetAnimation()` selects scene animation or a `.action`.
+- Dedicated methods control speed, loop, and play/pause state.
+
+Scene Object previews keep live materials and `replaceMesh()` changes even when
+their animation comes from a separate `.action`. See
+[3D Viewer Widget](/editor/3d-viewer) for the complete behavior and examples.
+
 ## Internal Scroll Preservation
 
 `GUIManager` preserves scroll positions when a runtime hierarchy rebuild causes
@@ -133,6 +144,7 @@ Check duplicate names and verify which widget is linked in node inputs.
 
 - [GUI Editor Overview](/editor/gui-editor-overview)
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
+- [3D Viewer Widget](/editor/3d-viewer)
 - [Directional Pad](/editor/directional-pad)
 - [Gesture Pad](/editor/gesture-pad)
 - [GUI Components and States](/editor/gui-components-and-states)

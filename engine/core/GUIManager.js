@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=77';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=80';
 
 import {
     createWidget,
@@ -32,13 +32,14 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=77';
+} from '../shared/GUIAsset.js?v=80';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
 } from '../shared/ActionCurveHandles.js?v=1';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
+import { createGUI3DViewerService } from './GUI3DViewerService.js?v=3';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -521,7 +522,7 @@ const GUI_TEXTURE_LAYER_PROPERTY_ALIASES = Object.freeze({
 });
 
 const POPUP_WIDGET_TYPES = new Set(['popover', 'dropdown']);
-const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'panel', 'sprite', 'directional-pad', 'gesture-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
+const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'panel', 'sprite', '3d-viewer', 'directional-pad', 'gesture-pad', 'slider', 'switch', 'tabs', 'text-input', ...POPUP_WIDGET_TYPES]);
 const GESTURE_PAD_TRANSLATION_FULL_SCALE = 64;
 const GESTURE_PAD_ROTATION_FULL_SCALE_DEGREES = 45;
 
@@ -570,7 +571,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '57';
+        this.runtimeVersion = '59';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetLogicRevision = 0;
@@ -628,6 +629,7 @@ export class GUIManager {
         this.widgetActionPlayers = new Map();
         this.widgetActionLoads = new Map();
         this.propertyBindingsBySourceKey = new Map();
+        this.viewer3DService = createGUI3DViewerService({ getEngine: () => this.engine });
 
         this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
         this.pageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
@@ -773,6 +775,8 @@ export class GUIManager {
         this.pendingWidgetValueByRefType.clear();
         this.pendingWidgetBooleanFlagByRefField.clear();
         this.propertyBindingsBySourceKey.clear();
+        this.viewer3DService?.dispose();
+        this.viewer3DService = null;
         this.renderScrollPositions = null;
         this.renderScrollReleaseScheduled = false;
         if (this.holdTickHandle !== null) {
@@ -5347,6 +5351,37 @@ export class GUIManager {
         }
     }
 
+    apply3DViewerWidgetStyles(record) {
+        const { widget, contentElement } = record;
+        contentElement.style.display = 'block';
+        contentElement.style.position = 'absolute';
+        contentElement.style.padding = '0';
+        contentElement.style.margin = '0';
+        contentElement.style.overflow = 'hidden';
+        this.applyColorLayerBackground(contentElement, widget, 'backgroundColor', widget.backgroundColor || 'transparent');
+        contentElement.style.border = widget.borderWidth > 0
+            ? `${widget.borderWidth}px solid ${widget.borderColor}`
+            : 'none';
+        contentElement.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+
+        let canvas = record.viewer3DCanvas;
+        if (!canvas?.isConnected || canvas.parentNode !== contentElement) {
+            canvas = createElement('canvas', {
+                position: 'absolute',
+                inset: '0',
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                pointerEvents: 'none',
+                borderRadius: 'inherit'
+            });
+            canvas.setAttribute('aria-label', widget.name || '3D Viewer');
+            contentElement.appendChild(canvas);
+            record.viewer3DCanvas = canvas;
+        }
+        this.viewer3DService?.register(canvas, widget, { runtime: true });
+    }
+
     clearMaskTextureFromElement(element) {
         if (!element?.style) return;
         element.style.WebkitMaskImage = 'none';
@@ -7307,6 +7342,7 @@ export class GUIManager {
 
     render() {
         if (!this.viewportFrame) return;
+        this.viewer3DService?.pruneDisconnected();
         // Runtime tree edits can cause several complete renders in one call
         // (destroying old children, then creating their replacements). Keep the
         // first valid scroll snapshot for that whole synchronous render burst;
@@ -7321,6 +7357,7 @@ export class GUIManager {
         }
 
         this.viewportFrame.innerHTML = '';
+        this.viewer3DService?.pruneDisconnected();
         this.dropdownPortalElement = null;
         this.dropdownPortalWidgetIds = new Set();
         this.dropdownPortalEntries = [];
@@ -7762,6 +7799,15 @@ export class GUIManager {
         // button appearance state machine, but an interactive Sprite must still
         // expose the same one-frame click event through gui.widgetClicked().
         if (widget.type === 'sprite') {
+            wrapper.addEventListener('click', (event) => {
+                if (!this.isWidgetPointerInteractive(widget)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+        }
+        if (widget.type === '3d-viewer') {
             wrapper.addEventListener('click', (event) => {
                 if (!this.isWidgetPointerInteractive(widget)) return;
                 event.preventDefault();
@@ -8252,7 +8298,8 @@ export class GUIManager {
             : 'grayscale(0.35) brightness(0.85)';
 
         const preserveSpriteGifElement = this.shouldPreserveSpriteAnimatedGifElement(record);
-        if (!preserveSpriteGifElement) contentElement.textContent = '';
+        const preserveViewer3DElement = widget.type === '3d-viewer' && record.viewer3DCanvas?.isConnected;
+        if (!preserveSpriteGifElement && !preserveViewer3DElement) contentElement.textContent = '';
         contentElement.style.display = 'block';
         contentElement.style.padding = '0';
         contentElement.style.margin = '0';
@@ -8337,6 +8384,15 @@ export class GUIManager {
         if (widget.type === 'sprite') {
             this.animatedSwitchSpriteRecords.delete(record);
             this.applySpriteWidgetStyles(record);
+            return;
+        }
+
+        if (widget.type === '3d-viewer') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.apply3DViewerWidgetStyles(record);
             return;
         }
 
@@ -8817,6 +8873,26 @@ export class GUIManager {
         // exposing a one-time snapshot captured by getWidget().
         defineLiveProperty('logicName', () => widget.logicName || '');
         defineLiveProperty('action', () => widget.action || '');
+        if (widget.type === '3d-viewer') {
+            const setViewerProperty = (property, value) => this.setWidgetAppearance(widget, property, value);
+            defineLiveProperty('sourceMode', () => widget.viewerSourceMode || 'asset', (value) => {
+                setViewerProperty('viewerSourceMode', String(value || '').toLowerCase() === 'scene' ? 'scene' : 'asset');
+            });
+            defineLiveProperty('modelPath', () => widget.modelPath || '', (value) => setViewerProperty('modelPath', value == null ? '' : String(value)));
+            defineLiveProperty('sceneObjectId', () => widget.sceneObjectId || '', (value) => setViewerProperty('sceneObjectId', value == null ? '' : String(value)));
+            defineLiveProperty('sceneAnimationMode', () => widget.viewerSceneAnimationMode || 'scene', (value) => {
+                setViewerProperty('viewerSceneAnimationMode', String(value || '').toLowerCase() === 'action' ? 'action' : 'scene');
+            });
+            defineLiveProperty('actionPath', () => widget.actionPath || '', (value) => setViewerProperty('actionPath', value == null ? '' : String(value)));
+            defineLiveProperty('animationPlaying', () => widget.animationPlaying !== false, (value) => setViewerProperty('animationPlaying', value !== false));
+            defineLiveProperty('animationLoop', () => widget.animationLoop !== false, (value) => setViewerProperty('animationLoop', value !== false));
+            defineLiveProperty('animationSpeed', () => Number(widget.animationSpeed) || 0, (value) => setViewerProperty('animationSpeed', Math.max(0, Number(value) || 0)));
+            defineLiveProperty('viewerYaw', () => Number(widget.viewerYaw) || 0, (value) => setViewerProperty('viewerYaw', Number(value) || 0));
+            defineLiveProperty('viewerPitch', () => Number(widget.viewerPitch) || 0, (value) => setViewerProperty('viewerPitch', Number(value) || 0));
+            defineLiveProperty('viewerZoom', () => Number(widget.viewerZoom) || 1, (value) => setViewerProperty('viewerZoom', Math.max(0.05, Number(value) || 1)));
+            defineLiveProperty('viewerPanX', () => Number(widget.viewerPanX) || 0, (value) => setViewerProperty('viewerPanX', Math.max(-10, Math.min(10, Number(value) || 0))));
+            defineLiveProperty('viewerPanY', () => Number(widget.viewerPanY) || 0, (value) => setViewerProperty('viewerPanY', Math.max(-10, Math.min(10, Number(value) || 0))));
+        }
         defineLiveProperty('name', () => widget.name || '');
         defineLiveProperty('interfaceId', () => getCurrentInterface()?.id || '');
         defineLiveProperty('interfaceName', () => getCurrentInterface()?.name || '');
@@ -11922,6 +11998,115 @@ export class GUIManager {
         target.widget.value = clamp(Number(target.widget.value) || currentMin, currentMin, safeMax);
         if (target.record) this.applyWidgetStyles(target.record);
         return true;
+    }
+
+    resolve3DViewerWidgetControlTarget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== '3d-viewer') return null;
+        return { record, widget };
+    }
+
+    refresh3DViewerWidgetTarget(target) {
+        if (!target?.widget) return false;
+        if (target.record) this.applyWidgetStyles(target.record);
+        this.viewer3DService?.requestFrame();
+        return true;
+    }
+
+    resolve3DViewerSceneObjectReference(reference) {
+        if (reference == null || reference === '') return null;
+        const objects = Array.isArray(this.engine?.gameObjects) ? this.engine.gameObjects : [];
+        const objectApi = this.engine?.logic?._objects;
+        const resolved = objectApi && typeof objectApi._resolveGameObject === 'function'
+            ? objectApi._resolveGameObject(reference)
+            : reference;
+        if (resolved && typeof resolved !== 'string') {
+            const directMatch = objects.find((entry) => (
+                entry === resolved
+                || entry?.mesh === resolved
+                || entry === resolved?.userData?.gameObject
+                || entry?.mesh === resolved?.mesh
+            ));
+            if (directMatch) return directMatch;
+        }
+        const lookup = typeof reference === 'string'
+            ? reference.trim()
+            : String(resolved?.uuid || resolved?.id || resolved?.name || '').trim();
+        if (!lookup) return null;
+        return objects.find((entry) => (
+            String(entry?.uuid || entry?.id || '') === lookup
+            || String(entry?.name || '') === lookup
+        )) || null;
+    }
+
+    set3DViewerWidgetModel(ref, modelPath = '') {
+        const target = this.resolve3DViewerWidgetControlTarget(ref);
+        if (!target) return false;
+        target.widget.viewerSourceMode = 'asset';
+        target.widget.modelPath = modelPath == null ? '' : String(modelPath).trim().replace(/\\/g, '/');
+        return this.refresh3DViewerWidgetTarget(target);
+    }
+
+    set3DViewerWidgetSceneObject(ref, objectReference = null) {
+        const target = this.resolve3DViewerWidgetControlTarget(ref);
+        if (!target) return false;
+        if (objectReference == null || objectReference === '') {
+            target.widget.viewerSourceMode = 'scene';
+            target.widget.sceneObjectId = '';
+            target.widget.sceneObjectName = '';
+            return this.refresh3DViewerWidgetTarget(target);
+        }
+        const sourceObject = this.resolve3DViewerSceneObjectReference(objectReference);
+        if (!sourceObject) return false;
+        target.widget.viewerSourceMode = 'scene';
+        target.widget.sceneObjectId = String(sourceObject.uuid || sourceObject.id || '');
+        target.widget.sceneObjectName = String(sourceObject.name || '');
+        return this.refresh3DViewerWidgetTarget(target);
+    }
+
+    set3DViewerWidgetAnimation(ref, actionPath = '', options = {}) {
+        const target = this.resolve3DViewerWidgetControlTarget(ref);
+        if (!target) return false;
+        const normalizedPath = actionPath == null ? '' : String(actionPath).trim().replace(/\\/g, '/');
+        target.widget.actionPath = normalizedPath;
+        if (target.widget.viewerSourceMode === 'scene') {
+            const requestedMode = String(options?.mode || '').trim().toLowerCase();
+            target.widget.viewerSceneAnimationMode = requestedMode === 'scene'
+                ? 'scene'
+                : (requestedMode === 'action' || normalizedPath ? 'action' : 'scene');
+        }
+        if (options && Object.prototype.hasOwnProperty.call(options, 'play')) {
+            target.widget.animationPlaying = !!options.play;
+        }
+        if (options && Object.prototype.hasOwnProperty.call(options, 'loop')) {
+            target.widget.animationLoop = !!options.loop;
+        }
+        if (options && Object.prototype.hasOwnProperty.call(options, 'speed')) {
+            target.widget.animationSpeed = clamp(Number(options.speed) || 0, 0, 100);
+        }
+        return this.refresh3DViewerWidgetTarget(target);
+    }
+
+    set3DViewerWidgetAnimationSpeed(ref, speed = 1) {
+        const target = this.resolve3DViewerWidgetControlTarget(ref);
+        if (!target) return false;
+        target.widget.animationSpeed = clamp(Number(speed) || 0, 0, 100);
+        return this.refresh3DViewerWidgetTarget(target);
+    }
+
+    set3DViewerWidgetLoop(ref, loop = true) {
+        const target = this.resolve3DViewerWidgetControlTarget(ref);
+        if (!target) return false;
+        target.widget.animationLoop = !!loop;
+        return this.refresh3DViewerWidgetTarget(target);
+    }
+
+    set3DViewerWidgetPlayback(ref, isPlaying = true) {
+        const target = this.resolve3DViewerWidgetControlTarget(ref);
+        if (!target) return false;
+        target.widget.animationPlaying = !!isPlaying;
+        return this.refresh3DViewerWidgetTarget(target);
     }
 
     resolveSpriteWidgetControlTarget(ref) {

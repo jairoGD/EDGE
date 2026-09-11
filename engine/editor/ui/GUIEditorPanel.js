@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=72';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -32,7 +32,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=77';
+} from '../../shared/GUIAsset.js?v=80';
 import { SnapshotCommand } from '../history/Commands.js?v=18';
 import {
     extractScriptFunctionNames,
@@ -44,15 +44,17 @@ import {
     buildGUIOutlinerRangeSelection,
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
+import { createGUI3DViewerService } from '../../core/GUI3DViewerService.js?v=3';
 
-const GUI_EDITOR_VERSION = 'v91';
-const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
+const GUI_EDITOR_VERSION = 'v94';
+const WIDGET_TYPES = ['empty', 'button', 'label', 'panel', 'sprite', '3d-viewer', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     empty: 'engine/editor/ui/icons/group.svg',
     button: 'engine/editor/ui/icons/button.svg',
     label: 'engine/editor/ui/icons/label.svg',
     panel: 'engine/editor/ui/icons/panel.svg',
     sprite: 'engine/editor/ui/icons/sprite.svg',
+    '3d-viewer': 'engine/editor/ui/icons/3dviewport.svg',
     mask: 'engine/editor/ui/icons/mask.svg',
     'grid-layout': 'engine/editor/ui/icons/grid.svg',
     'directional-pad': 'engine/editor/ui/icons/DirectionalPad.svg',
@@ -329,6 +331,7 @@ function normalizeProjectRoot(projectRoot) {
 }
 
 function formatWidgetTypeLabel(type) {
+    if (String(type || '').trim().toLowerCase() === '3d-viewer') return '3D Viewer';
     return String(type || '')
         .split('-')
         .filter(Boolean)
@@ -884,6 +887,7 @@ class GUIEditorPanelController {
         this.stageAnimatedColorLayerTargets = [];
         this.colorLayerPreviewRaf = null;
         this.stageScrollbarStates = [];
+        this.viewer3DService = createGUI3DViewerService({ getEngine: () => window.engineRef || null });
         this.stageScrollbarSyncHandle = null;
         this.viewportResizeFrame = null;
         this._panelActive = true;
@@ -1530,6 +1534,8 @@ class GUIEditorPanelController {
         this.hideSnapMenu();
         this.stopColorLayerPreviewLoop();
         this.stopColorLayerEditorDrag();
+        this.viewer3DService?.dispose();
+        this.viewer3DService = null;
         if (this.stageBackgroundClickSuppressTimer !== null) {
             clearTimeout(this.stageBackgroundClickSuppressTimer);
             this.stageBackgroundClickSuppressTimer = null;
@@ -1570,6 +1576,7 @@ class GUIEditorPanelController {
         const nextActive = isActive !== false;
         if (this._panelActive === nextActive) return;
         this._panelActive = nextActive;
+        this.viewer3DService?.setActive(this._panelActive);
         if (!this._panelActive) {
             this.stopColorLayerPreviewLoop();
             this.stopVariableBindingPreviewTimer();
@@ -2832,6 +2839,7 @@ class GUIEditorPanelController {
             this.stageScrollbarSyncHandle = null;
         }
         this.stageScene.innerHTML = '';
+        this.viewer3DService?.pruneDisconnected();
         this.stageWorld = createElement('div', {
             position: 'absolute',
             left: '50%',
@@ -5128,6 +5136,49 @@ class GUIEditorPanelController {
             wrapper.style.boxShadow = 'none';
             return;
         }
+        if (widget.type === '3d-viewer') {
+            wrapper.textContent = '';
+            wrapper.style.display = 'block';
+            wrapper.style.padding = '0';
+            wrapper.style.overflow = 'hidden';
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor || 'transparent');
+            wrapper.style.border = widget.borderWidth > 0
+                ? `${widget.borderWidth}px solid ${widget.borderColor}`
+                : 'none';
+            wrapper.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+
+            const canvas = createElement('canvas', {
+                position: 'absolute',
+                inset: '0',
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                pointerEvents: 'none',
+                borderRadius: 'inherit'
+            });
+            canvas.setAttribute('aria-label', widget.name || '3D Viewer');
+            wrapper.appendChild(canvas);
+            this.viewer3DService?.register(canvas, widget, { editorPreview: true });
+
+            const hasSource = String(widget.viewerSourceMode || 'asset').toLowerCase() === 'scene'
+                ? !!(widget.sceneObjectId || widget.sceneObjectName)
+                : !!widget.modelPath;
+            if (!hasSource) {
+                wrapper.appendChild(createElement('div', {
+                    position: 'absolute',
+                    inset: '0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '12px',
+                    color: '#8090aa',
+                    fontSize: '11px',
+                    textAlign: 'center',
+                    pointerEvents: 'none'
+                }, 'Drop a .model or a scene object'));
+            }
+            return;
+        }
         if (widget.type === 'panel' || widget.type === 'grid-layout') {
             wrapper.textContent = '';
             this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor);
@@ -6275,6 +6326,55 @@ class GUIEditorPanelController {
         });
         wrapper.dataset.interfaceId = interfaceId;
         wrapper.dataset.widgetId = widget.id;
+        if (widget.type === '3d-viewer') {
+            wrapper.addEventListener('dragover', (event) => {
+                const value = String(event.dataTransfer?.getData('text/plain') || '').trim();
+                const lower = value.toLowerCase();
+                const carriesText = Array.from(event.dataTransfer?.types || []).includes('text/plain');
+                const engine = window.engineRef || null;
+                const isSceneObject = Array.isArray(engine?.gameObjects) && engine.gameObjects.some((entry) => (
+                    String(entry?.uuid || entry?.id || '') === value
+                ));
+                if (!carriesText && !lower.endsWith('.model') && !lower.endsWith('.action') && !isSceneObject) return;
+                event.preventDefault();
+                if (value && (lower.endsWith('.model') || lower.endsWith('.action') || isSceneObject)) event.stopPropagation();
+                if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+            });
+            wrapper.addEventListener('drop', (event) => {
+                const value = String(event.dataTransfer?.getData('text/plain') || '').trim();
+                if (!value) return;
+                const engine = window.engineRef || null;
+                const sceneObject = Array.isArray(engine?.gameObjects)
+                    ? engine.gameObjects.find((entry) => String(entry?.uuid || entry?.id || '') === value) || null
+                    : null;
+                const lower = value.toLowerCase();
+                let patch = null;
+                let label = '';
+                if (sceneObject) {
+                    patch = {
+                        viewerSourceMode: 'scene',
+                        sceneObjectId: String(sceneObject.uuid || sceneObject.id || ''),
+                        sceneObjectName: String(sceneObject.name || '')
+                    };
+                    label = 'GUI: Set 3D Viewer Scene Object';
+                } else if (lower.endsWith('.model')) {
+                    patch = {
+                        viewerSourceMode: 'asset',
+                        modelPath: this.relativizeProjectPath(value).replace(/^\/+/, '')
+                    };
+                    label = 'GUI: Set 3D Viewer Model';
+                } else if (lower.endsWith('.action')) {
+                    patch = { actionPath: this.relativizeProjectPath(value).replace(/^\/+/, '') };
+                    label = 'GUI: Set 3D Viewer Action';
+                }
+                if (!patch) return;
+                event.preventDefault();
+                event.stopPropagation();
+                this.recordEditorMutation(label, () => this.editor.updateWidget(interfaceId, widget.id, patch));
+                this.renderStage();
+                if (this.editor.selectedWidgetId === widget.id) this.renderInspector();
+            });
+        }
         this.applyEditorWidgetVisual(wrapper, widget, allChildren, safeRect);
         this.applyWidgetTransformPreview(wrapper, widget, interfaceId);
 
@@ -7107,6 +7207,9 @@ class GUIEditorPanelController {
         if (widget.type === 'popover') {
             this.renderPopoverWidgetInspector(widget, typeTab);
         }
+        if (widget.type === '3d-viewer') {
+            this.render3DViewerInspector(widget, typeTab);
+        }
 
         if (widget.type === 'button') {
             this.renderButtonAppearanceInspector(widget, appearanceTab);
@@ -7190,7 +7293,7 @@ class GUIEditorPanelController {
             }).wrapper, { marginBottom: '0px' }));
             textBlock.body.appendChild(textMetrics);
         }
-        styleBody.appendChild(textBlock.container);
+        if (widget.type !== '3d-viewer') styleBody.appendChild(textBlock.container);
 
         const surfaceBlock = this.createInspectorSubgroup('Surface And Border', { marginBottom: widget.type === 'label' ? '7px' : '0' });
         const colorRow = createElement('div', {
@@ -7566,6 +7669,248 @@ class GUIEditorPanelController {
 
     renderSpriteWidgetInspector(widget, targetContainer = this.inspectorContent) {
         targetContainer.appendChild(this.createSpriteWidgetEditor(widget.id));
+    }
+
+    createCompactAssetPickerField(label, value, extensions, onPick, options = {}) {
+        const wrapper = this.createFieldShell(label);
+        const row = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0,1fr) auto auto',
+            gap: '6px'
+        });
+        const input = createElement('input', {
+            width: '100%',
+            minWidth: '0',
+            boxSizing: 'border-box'
+        });
+        this.applyInspectorInputChrome(input);
+        input.type = 'text';
+        input.value = String(value || '');
+        input.placeholder = options.placeholder || 'Select asset...';
+        input.addEventListener('change', () => onPick(this.relativizeProjectPath(input.value).replace(/^\/+/, '')));
+
+        const pickButton = createElement('button', {
+            padding: '5px 8px',
+            borderRadius: '4px',
+            border: '1px solid #3a577f',
+            background: '#223049',
+            color: '#d9e7ff',
+            fontSize: '10px',
+            cursor: 'pointer'
+        }, 'Pick');
+        pickButton.type = 'button';
+        pickButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            const projectRoot = normalizeProjectRoot(window.projectRoot || this.editor.projectRoot || '');
+            const folder = String(options.defaultFolder || '').replace(/^\/+|\/+$/g, '');
+            const initialPath = projectRoot && folder ? `${projectRoot}/${folder}` : (projectRoot || 'C:/');
+            const applyPath = (pickedPath) => {
+                const nextPath = this.relativizeProjectPath(pickedPath).replace(/^\/+/, '');
+                input.value = nextPath;
+                onPick(nextPath);
+            };
+            if (typeof window.showPicker === 'function') {
+                window.showPicker(options.title || `Select ${label}`, initialPath, applyPath, extensions, {
+                    rootPath: projectRoot || null,
+                    confirmLabel: options.confirmLabel || 'Select'
+                });
+                return;
+            }
+            const typed = window.prompt?.(`${label} path`, input.value);
+            if (typed != null) applyPath(typed);
+        });
+
+        const clearButton = createElement('button', {
+            padding: '5px 7px',
+            borderRadius: '4px',
+            border: '1px solid #4d3644',
+            background: '#2a1822',
+            color: '#efc0d3',
+            fontSize: '10px',
+            cursor: 'pointer'
+        }, 'X');
+        clearButton.type = 'button';
+        clearButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            input.value = '';
+            onPick('');
+        });
+
+        const acceptsDrop = (event) => {
+            const path = String(event.dataTransfer?.getData('text/plain') || '').trim();
+            return extensions.some((extension) => path.toLowerCase().endsWith(String(extension).toLowerCase()));
+        };
+        wrapper.addEventListener('dragover', (event) => {
+            const carriesText = Array.from(event.dataTransfer?.types || []).includes('text/plain');
+            if (!acceptsDrop(event) && !carriesText) return;
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+        });
+        wrapper.addEventListener('drop', (event) => {
+            if (!acceptsDrop(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const nextPath = this.relativizeProjectPath(event.dataTransfer.getData('text/plain')).replace(/^\/+/, '');
+            input.value = nextPath;
+            onPick(nextPath);
+        });
+
+        row.appendChild(input);
+        row.appendChild(pickButton);
+        row.appendChild(clearButton);
+        wrapper.appendChild(row);
+        return wrapper;
+    }
+
+    render3DViewerInspector(widget, targetContainer = this.inspectorContent) {
+        const update = (label, patch, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, patch);
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+        const sourceMode = String(widget.viewerSourceMode || 'asset').toLowerCase() === 'scene' ? 'scene' : 'asset';
+        const sourceSection = this.createInspectorSectionCard('3D Source', 'widget-3d-viewer-source');
+        const appendSpecificActionControls = () => {
+            sourceSection.body.appendChild(this.compactifyField(this.createCompactAssetPickerField(
+                'Action',
+                widget.actionPath || '',
+                ['.action'],
+                (value) => update('GUI: Set 3D Viewer Action', { actionPath: value || '' }),
+                { title: 'Select Animation (.action)', defaultFolder: 'actions', placeholder: 'actions/idle.action' }
+            )));
+            const playbackRow = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: 'auto auto minmax(0,1fr)',
+                gap: '8px',
+                alignItems: 'end'
+            });
+            playbackRow.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Play', widget.animationPlaying !== false, (checked) => {
+                update('GUI: Toggle 3D Viewer Animation', { animationPlaying: checked });
+            })));
+            playbackRow.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Loop', widget.animationLoop !== false, (checked) => {
+                update('GUI: Toggle 3D Viewer Animation Loop', { animationLoop: checked });
+            })));
+            playbackRow.appendChild(this.compactifyField(this.createNumberField('Speed', widget.animationSpeed ?? 1, (value) => {
+                update('GUI: Change 3D Viewer Animation Speed', { animationSpeed: Math.max(0, Number(value) || 0) });
+            }).wrapper));
+            sourceSection.body.appendChild(playbackRow);
+        };
+        sourceSection.body.appendChild(this.compactifyField(this.createSelectField('Source', sourceMode, [
+            { value: 'asset', label: 'Model Asset' },
+            { value: 'scene', label: 'Scene Object' }
+        ], (value) => update('GUI: Change 3D Viewer Source', { viewerSourceMode: value }, true))));
+
+        if (sourceMode === 'asset') {
+            sourceSection.body.appendChild(this.compactifyField(this.createCompactAssetPickerField(
+                'Model',
+                widget.modelPath || '',
+                ['.model'],
+                (value) => update('GUI: Set 3D Viewer Model', { modelPath: value || '' }),
+                { title: 'Select Model (.model)', defaultFolder: 'models', placeholder: 'models/item.model' }
+            )));
+            appendSpecificActionControls();
+        } else {
+            const engine = window.engineRef || null;
+            const sceneObjects = (Array.isArray(engine?.gameObjects) ? engine.gameObjects : [])
+                .filter((entry) => entry && (entry.mesh || entry.isObject3D))
+                .map((entry) => ({
+                    value: String(entry.uuid || entry.id || ''),
+                    label: String(entry.name || entry.uuid || 'Object')
+                }));
+            const selectedId = String(widget.sceneObjectId || '');
+            const options = [{ value: '', label: 'None' }, ...sceneObjects];
+            if (selectedId && !options.some((entry) => entry.value === selectedId)) {
+                options.push({ value: selectedId, label: `${widget.sceneObjectName || selectedId} (Missing)` });
+            }
+            sourceSection.body.appendChild(this.compactifyField(this.createSelectField('Scene Object', selectedId, options, (value) => {
+                const selected = (engine?.gameObjects || []).find((entry) => String(entry?.uuid || entry?.id || '') === value) || null;
+                update('GUI: Set 3D Viewer Scene Object', {
+                    sceneObjectId: value || '',
+                    sceneObjectName: selected?.name || ''
+                });
+            })));
+            const sceneAnimationMode = String(widget.viewerSceneAnimationMode || 'scene').toLowerCase() === 'action'
+                ? 'action'
+                : 'scene';
+            sourceSection.body.appendChild(this.compactifyField(this.createSelectField('Animation', sceneAnimationMode, [
+                { value: 'scene', label: 'Scene Animation' },
+                { value: 'action', label: '.action' }
+            ], (value) => update('GUI: Change 3D Viewer Scene Animation', { viewerSceneAnimationMode: value }, true))));
+            if (sceneAnimationMode === 'action') appendSpecificActionControls();
+            sourceSection.body.appendChild(createElement('div', {
+                marginTop: '6px',
+                color: '#8090aa',
+                fontSize: '10px',
+                lineHeight: '1.35'
+            }, sceneAnimationMode === 'scene'
+                ? 'The viewer mirrors the live scene pose, morphs, materials and replaceMesh() changes.'
+                : 'Materials, visibility and replaceMesh() changes come from the scene; pose and morph animation come from the selected .action.'));
+        }
+        targetContainer.appendChild(sourceSection.section);
+
+        const viewSection = this.createInspectorSectionCard('View', 'widget-3d-viewer-camera');
+        const viewGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px'
+        });
+        [
+            ['Yaw', widget.viewerYaw ?? 0, 'viewerYaw', -360000, 360000],
+            ['Pitch', widget.viewerPitch ?? 0, 'viewerPitch', -89, 89],
+            ['Zoom', widget.viewerZoom ?? 1, 'viewerZoom', 0.05, 20],
+            ['FOV', widget.viewerFov ?? 35, 'viewerFov', 10, 100],
+            ['Pan X', widget.viewerPanX ?? 0, 'viewerPanX', -10, 10],
+            ['Pan Y', widget.viewerPanY ?? 0, 'viewerPanY', -10, 10],
+            ['Padding', widget.viewerPadding ?? 0.12, 'viewerPadding', 0, 0.9]
+        ].forEach(([label, value, property, min, max]) => {
+            viewGrid.appendChild(this.compactifyField(this.createNumberField(label, value, (nextValue) => {
+                update(`GUI: Change 3D Viewer ${label}`, { [property]: clamp(Number(nextValue), min, max) });
+            }).wrapper));
+        });
+        viewSection.body.appendChild(viewGrid);
+        viewSection.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Auto Rotate', widget.viewerAutoRotate === true, (checked) => {
+            update('GUI: Toggle 3D Viewer Auto Rotate', { viewerAutoRotate: checked }, true);
+        })));
+        if (widget.viewerAutoRotate === true) {
+            viewSection.body.appendChild(this.compactifyField(this.createNumberField('Rotation Speed (deg/s)', widget.viewerAutoRotateSpeed ?? 20, (value) => {
+                update('GUI: Change 3D Viewer Auto Rotate Speed', { viewerAutoRotateSpeed: clamp(Number(value), -720, 720) });
+            }).wrapper));
+        }
+        targetContainer.appendChild(viewSection.section);
+
+        const lightingSection = this.createInspectorSectionCard('Lighting', 'widget-3d-viewer-lighting');
+        lightingSection.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'viewerAmbientColor', 'Ambient Color', widget.viewerAmbientColor || '#ffffff', (value) => {
+            update('GUI: Change 3D Viewer Ambient Color', { viewerAmbientColor: value });
+        })));
+        lightingSection.body.appendChild(this.compactifyField(this.createNumberField('Ambient Intensity', widget.viewerAmbientIntensity ?? 1.15, (value) => {
+            update('GUI: Change 3D Viewer Ambient Intensity', { viewerAmbientIntensity: Math.max(0, Number(value) || 0) });
+        }).wrapper));
+        lightingSection.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'viewerLightColor', 'Key Light Color', widget.viewerLightColor || '#ffffff', (value) => {
+            update('GUI: Change 3D Viewer Light Color', { viewerLightColor: value });
+        })));
+        lightingSection.body.appendChild(this.compactifyField(this.createNumberField('Key Light Intensity', widget.viewerLightIntensity ?? 2.1, (value) => {
+            update('GUI: Change 3D Viewer Light Intensity', { viewerLightIntensity: Math.max(0, Number(value) || 0) });
+        }).wrapper));
+        targetContainer.appendChild(lightingSection.section);
+
+        const performanceSection = this.createInspectorSectionCard('Performance', 'widget-3d-viewer-performance');
+        performanceSection.body.appendChild(this.compactifyField(this.createNumberField('Render FPS', widget.viewerRenderFps ?? 30, (value) => {
+            update('GUI: Change 3D Viewer Render FPS', { viewerRenderFps: clamp(Math.round(value), 1, 60) });
+        }).wrapper));
+        performanceSection.body.appendChild(this.compactifyField(this.createNumberField('Resolution Scale', widget.viewerRenderScale ?? 0.75, (value) => {
+            update('GUI: Change 3D Viewer Resolution Scale', { viewerRenderScale: clamp(Number(value), 0.1, 1) });
+        }).wrapper));
+        performanceSection.body.appendChild(this.compactifyField(this.createNumberField('Max Resolution', widget.viewerMaxResolution ?? 512, (value) => {
+            update('GUI: Change 3D Viewer Max Resolution', { viewerMaxResolution: clamp(Math.round(value), 64, 2048) });
+        }).wrapper));
+        performanceSection.body.appendChild(createElement('div', {
+            color: '#8090aa',
+            fontSize: '10px',
+            lineHeight: '1.35'
+        }, 'All 3D Viewer widgets share one WebGL renderer. Static asset views render only when changed; live scene views and animations respect this FPS cap.'));
+        targetContainer.appendChild(performanceSection.section);
     }
 
     createSpriteLayerEditorConfig(widget) {
@@ -15036,6 +15381,7 @@ def update():
             label: { width: 240, height: 42 },
             panel: { width: 320, height: 180 },
             sprite: { width: 128, height: 128 },
+            '3d-viewer': { width: 220, height: 220 },
             mask: { width: 128, height: 128 },
             'grid-layout': { width: 420, height: 260 },
             'directional-pad': { width: 320, height: 240 },

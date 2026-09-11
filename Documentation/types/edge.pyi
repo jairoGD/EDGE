@@ -215,10 +215,11 @@ EdgeGUIEventState = Literal[
 ]
 EdgeWidgetStyleState = Literal['normal', 'over', 'click', 'idle', 'on', 'off']
 EdgeWidgetType = Literal[
-    'button', 'label', 'panel', 'sprite', 'mask',
+    'button', 'label', 'panel', 'sprite', '3d-viewer', 'mask',
     'grid-layout', 'directional-pad', 'gesture-pad',
     'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'
 ]
+Edge3DViewerAnimationMode = Literal['scene', 'action']
 EdgeTextInputMode = Literal['disabled', 'focused', 'always']
 EdgeWidgetValueType = Literal[
     'Position X', 'Position Y', 'Width', 'Height', 'Rotation',
@@ -267,6 +268,15 @@ class EdgeWidgetAnimationOptions(TypedDict, total=False):
     scaleY: float
     duration: float
     easing: Literal['linear', 'smooth']
+
+
+class Edge3DViewerAnimationOptions(TypedDict, total=False):
+    """Playback changes applied with a 3D Viewer animation selection."""
+
+    mode: Edge3DViewerAnimationMode
+    play: bool
+    loop: bool
+    speed: float
 
 
 class EdgeInterfaceListOptions(TypedDict, total=False):
@@ -870,6 +880,19 @@ class EdgeWidget(Protocol):
     scaleY: float
     parentScale: bool
     opacity: float
+    sourceMode: Literal['asset', 'scene']  # 3D Viewer source mode.
+    modelPath: str  # 3D Viewer .model asset path.
+    sceneObjectId: str  # 3D Viewer live scene-object UUID.
+    sceneAnimationMode: Edge3DViewerAnimationMode
+    actionPath: str  # 3D Viewer .action asset path.
+    animationPlaying: bool
+    animationLoop: bool
+    animationSpeed: float
+    viewerYaw: float
+    viewerPitch: float
+    viewerZoom: float
+    viewerPanX: float
+    viewerPanY: float
     pivot: EdgeVector2
     pivotX: float
     pivotY: float
@@ -1830,6 +1853,12 @@ class _LogicAPIInternal(Protocol):
     def getGridLayoutWidgetChildCount(self, ref: EdgeWidgetRef) -> int: ...
     def getGridLayoutWidgetChildByIndex(self, ref: EdgeWidgetRef, index: int) -> Optional[EdgeWidget]: ...
     def getGridLayoutWidgetChildByName(self, ref: EdgeWidgetRef, name: str) -> Optional[EdgeWidget]: ...
+    def set3DViewerWidgetModel(self, ref: EdgeWidgetRef, modelPath: str) -> bool: ...
+    def set3DViewerWidgetSceneObject(self, ref: EdgeWidgetRef, objectReference: Optional[EdgeTargetRef]) -> bool: ...
+    def set3DViewerWidgetAnimation(self, ref: EdgeWidgetRef, actionPath: str = ..., options: Optional[Edge3DViewerAnimationOptions] = ...) -> bool: ...
+    def set3DViewerWidgetAnimationSpeed(self, ref: EdgeWidgetRef, speed: float) -> bool: ...
+    def set3DViewerWidgetLoop(self, ref: EdgeWidgetRef, loop: bool) -> bool: ...
+    def set3DViewerWidgetPlayback(self, ref: EdgeWidgetRef, isPlaying: bool) -> bool: ...
     def setSpriteWidgetAnimation(self, ref: EdgeWidgetRef, animationName: str) -> Any: ...
     def setSpriteWidgetTexture(self, ref: EdgeWidgetRef, texturePath: str) -> Any: ...
     def setSpriteWidgetFrameRange(self, ref: EdgeWidgetRef, animationName: str, startFrame: int, endFrame: int) -> Any: ...
@@ -2057,6 +2086,24 @@ class GuiAPI(Protocol):
     def getGridLayoutWidgetChildCount(self, ref: EdgeWidgetRef) -> int: ...
     def getGridLayoutWidgetChildByIndex(self, ref: EdgeWidgetRef, index: int) -> Optional[EdgeWidget]: ...
     def getGridLayoutWidgetChildByName(self, ref: EdgeWidgetRef, name: str) -> Optional[EdgeWidget]: ...
+    def set3DViewerWidgetModel(self, ref: EdgeWidgetRef, modelPath: str) -> bool:
+        """Select a project-relative .model and switch to Model Asset mode."""
+        ...
+    def set3DViewerWidgetSceneObject(self, ref: EdgeWidgetRef, objectReference: Optional[EdgeTargetRef]) -> bool:
+        """Select a live scene object by reference, name, UUID, or None."""
+        ...
+    def set3DViewerWidgetAnimation(self, ref: EdgeWidgetRef, actionPath: str = ..., options: Optional[Edge3DViewerAnimationOptions] = ...) -> bool:
+        """Select a .action and optionally change mode, play, loop, and speed."""
+        ...
+    def set3DViewerWidgetAnimationSpeed(self, ref: EdgeWidgetRef, speed: float) -> bool:
+        """Set the .action playback multiplier, clamped to 0..100."""
+        ...
+    def set3DViewerWidgetLoop(self, ref: EdgeWidgetRef, loop: bool) -> bool:
+        """Enable or disable .action looping."""
+        ...
+    def set3DViewerWidgetPlayback(self, ref: EdgeWidgetRef, isPlaying: bool) -> bool:
+        """Play or pause the selected .action."""
+        ...
     def setSpriteWidgetTint(self, ref: EdgeWidgetRef, color: EdgeColor) -> Any: ...
     def setSpriteWidgetTexture(self, ref: EdgeWidgetRef, texturePath: str) -> Any: ...
     def setSpriteWidgetAnimation(self, ref: EdgeWidgetRef, animationName: str) -> Any: ...
