@@ -1,6 +1,8 @@
-# Nodes Overview
+# Logic Nodes Overview
 
-This section is generated from the editor real node catalog (`NodeRegistry`) and covers **205 nodes**.
+This section is generated from the editor real node catalog (`NodeRegistry`) and covers **205 Logic Nodes**.
+
+Material graphs use a separate node system. See [Shader Nodes](/shader-nodes/index) for nodes such as Map Range and Water Ripple.
 
 ## Reference Pages
 

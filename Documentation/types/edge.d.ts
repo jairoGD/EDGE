@@ -244,6 +244,29 @@ interface EdgeMeshInfo {
   boundingSphere: EdgeBoundingSphere | null;
 }
 
+interface EdgeWaterRippleOptions {
+  /** Ripple start in engine elapsed seconds. Defaults to the current frame time. */
+  startTime?: number;
+  /** Maximum world-space radius reached by the ripple. */
+  radius?: number;
+  /** Strength of the normal perturbation. */
+  strength?: number;
+  /** Wave cycles per world unit. */
+  frequency?: number;
+  /** Propagation speed in world units per second. */
+  speed?: number;
+  /** Radial attenuation exponent. */
+  falloff?: number;
+  /** Seconds used to fade the ripple in after it starts. */
+  fadeInDuration?: number;
+  /** Seconds used to fade the ripple out after it reaches its maximum radius. */
+  fadeOutDuration?: number;
+  /** Optional material slot filter. */
+  materialIndex?: number;
+  /** Optional Water Ripple node id when a graph contains more than one. */
+  nodeId?: string;
+}
+
 /** Live view of one renderable mesh. Runtime properties can be read and assigned directly. */
 interface EdgeMeshView {
   readonly invalid: boolean;
@@ -289,6 +312,10 @@ interface EdgeMeshView {
   getTextureName(materialIndex?: number): string;
   /** Applies one `.mat` asset from Materials to this exact mesh. Example: `mesh.setMaterial('armor.mat')`. */
   setMaterial(materialRef: string): Promise<boolean>;
+  /** Emits a world-space procedural ripple on Water Ripple shader nodes used by this mesh. */
+  addWaterRipple(position: Partial<EdgeVector3>, options?: EdgeWaterRippleOptions): number;
+  /** Clears active Water Ripple shader impacts used by this mesh. */
+  clearWaterRipples(options?: Pick<EdgeWaterRippleOptions, 'materialIndex' | 'nodeId'>): number;
   getVertex(vertexIndex: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getVertices(options?: EdgeMeshVertexReadOptions): EdgeVector3[];
   getIndices(): number[];
@@ -1442,6 +1469,15 @@ interface EdgeGameObject {
   lookAt2D(target: EdgeLookAtTarget, front?: EdgeLookAt2DFrontAxis, influence?: number, turnSpeed?: number): boolean;
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   setMaterialColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
+  /**
+   * Emits a world-space procedural ripple on this object's Water Ripple shader nodes.
+   * Ripples remain alive through Fade Out; the node's configurable total cap removes the farthest from the camera.
+   * @example
+   * water.addWaterRipple(hit.position, { radius: 3, strength: 0.3, frequency: 2, speed: 2, falloff: 2 });
+   */
+  addWaterRipple(position: Partial<EdgeVector3>, options?: EdgeWaterRippleOptions): number;
+  /** Clears active Water Ripple shader impacts on this object. */
+  clearWaterRipples(options?: Pick<EdgeWaterRippleOptions, 'materialIndex' | 'nodeId'>): number;
   getMeshes(): EdgeMeshInfo[];
   getMesh(meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
   getMeshNames(): string[];

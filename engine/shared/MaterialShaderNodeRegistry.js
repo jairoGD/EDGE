@@ -9,7 +9,7 @@ const VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.webm', '.ogv', '.m4v', '.mov']
 const number = (key, label, value = 0, options = {}) => Object.freeze({ key, label, kind: 'number', value, ...options });
 const color = (key, label, value = '#ffffff') => Object.freeze({ key, label, kind: 'color', value });
 const vector = (key, label, value = [0, 0, 0], options = {}) => Object.freeze({ key, label, kind: 'vector3', value, ...options });
-const vector2 = (key, label, value = [0, 0]) => Object.freeze({ key, label, kind: 'vector2', value });
+const vector2 = (key, label, value = [0, 0], options = {}) => Object.freeze({ key, label, kind: 'vector2', value, ...options });
 const select = (key, label, value, options, extra = {}) => Object.freeze({ key, label, kind: 'select', value, options: Object.freeze([...options]), ...extra });
 const checkbox = (key, label, value = false, options = {}) => Object.freeze({ key, label, kind: 'checkbox', value, ...options });
 const text = (key, label, value = '', options = {}) => Object.freeze({ key, label, kind: 'text', value, ...options });
@@ -333,6 +333,14 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         vector('defaultVector', 'Default Vector', [0, 0, 0]),
         number('defaultAlpha', 'Default Alpha', 1, { min: 0, max: 1, step: 0.01 })
     ], { width: 280 }),
+    node('getObjectData', 'Game Nodes', 'Get Object Data', 'Find one object by name/UUID or a small list by tag. Objects can drive Water Ripple automatically; the other outputs expose the first match.', [], ['Objects', 'Position', 'Velocity', 'Speed', 'Scale', 'Radius', 'Count'], [
+        select('source', 'Find By', 'Tag', ['Object', 'Tag'], { renderOnChange: true }),
+        text('object', 'Object', '', { uiWidget: 'gameObjectSelect', visibleWhen: { key: 'source', value: 'Object' } }),
+        text('tag', 'Tag', '', { uiWidget: 'tagSelect', visibleWhen: { key: 'source', value: 'Tag' } }),
+        select('maxObjects', 'Max Objects', '4', ['1', '4', '8']),
+        select('radiusMode', 'Radius Mode', 'Bounds', ['Bounds', 'Object Scale', 'Fixed']),
+        number('radius', 'Base Radius', 0.5, { min: 0, max: 100, step: 0.05 })
+    ], { width: 310 }),
     node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B'], [
         text('attributeName', 'Color Set', 'color', { labelWidth: 82, uiWidget: 'vertexColorAttributeSelect' })
     ], { width: 330 }),
@@ -344,7 +352,27 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('scale', 'Scale', 0.35, { min: 0, max: 10, step: 0.01, uiWidget: 'slider' }),
         number('gust', 'Gust', 0.35, { min: 0, max: 2, step: 0.01, uiWidget: 'slider' }),
         number('flutter', 'Flutter', 0.15, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' })
-    ], { width: 330 })
+    ], { width: 330 }),
+    node('waterRipple', 'Game Nodes', 'Water Ripple', 'Add lightweight moving impact ripples to a water normal. Linear Velocity can use a global surface direction or follow the mesh UV orientation with adaptive world-speed correction.', [
+        'Normal', 'Objects', 'Ripple Texture', 'Total Limit', 'Radius', 'Strength', 'Wave Frequency', 'Speed', 'Linear Velocity',
+        'Falloff', 'Fade In', 'Fade Out', 'Size Influence', 'Contact Distance', 'Move Threshold', 'Emission Frequency'
+    ], ['Normal', 'Color'], [
+        number('totalLimit', 'Total Limit', 100, { min: 1, max: 256, step: 1 }),
+        number('radius', 'Radius', 3, { min: 0.01, max: 100, step: 0.05 }),
+        number('strength', 'Strength', 0.2, { min: 0, max: 4, step: 0.01, uiWidget: 'slider' }),
+        number('frequency', 'Wave Frequency', 2, { min: 0.01, max: 20, step: 0.05 }),
+        number('speed', 'Speed', 2, { min: 0.01, max: 50, step: 0.05 }),
+        number('falloff', 'Falloff', 2, { min: 0.01, max: 16, step: 0.05 }),
+        number('fadeInDuration', 'Fade In', 0.08, { min: 0.001, max: 10, step: 0.01 }),
+        number('fadeOutDuration', 'Fade Out', 1, { min: 0.01, max: 20, step: 0.05 }),
+        number('sizeInfluence', 'Size Influence', 1, { min: 0, max: 10, step: 0.05 }),
+        select('surfaceAxis', 'Surface Axis', 'World Y', ['World X', 'World Y', 'World Z', 'Local X', 'Local Y', 'Local Z']),
+        vector2('linearVelocity', 'Linear Velocity', [0, 0], { step: 0.05 }),
+        checkbox('followUvFlow', 'Follow UV Map', false, { renderOnChange: true }),
+        number('contactDistance', 'Contact Distance', 0.15, { min: 0, max: 10, step: 0.01 }),
+        number('movementThreshold', 'Move Threshold', 0.1, { min: 0, max: 10, step: 0.01 }),
+        number('emitFrequency', 'Emission Frequency', 5, { min: 0, max: 60, step: 0.1 })
+    ], { width: 310 })
 ]);
 
 const DEFINITIONS_BY_TYPE = new Map(MATERIAL_SHADER_NODE_DEFINITIONS.map((definition) => [definition.type, definition]));

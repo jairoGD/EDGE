@@ -80,15 +80,17 @@ import {
     getMaterialShaderGraphOpticsCaptureSettings,
     getMaterialShaderGraphNativeTexturePaths,
     updateMaterialShaderGraphCameraDataUniforms,
+    updateMaterialShaderGraphObjectDataUniforms,
     updateMaterialShaderGraphObjectInfoUniforms,
     updateMaterialShaderGraphOpticsUniforms,
     updateMaterialShaderGraphTimeUniforms,
+    updateMaterialShaderGraphWaterRippleUniforms,
     updateMaterialShaderGraphVideoTextures,
     updateMaterialShaderGraphVectorTransformUniforms,
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=57';
+} from '../shared/MaterialShaderGraph.js?v=67';
 
 const GIZMO_LAYER = 1;
 // Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it
@@ -12858,11 +12860,28 @@ export class Engine {
         node.userData = node.userData || {};
         if (node.userData._shaderGraphObjectInfoRenderBindingInstalled) return;
 
+        const previousOnBeforeRender = typeof node.onBeforeRender === 'function' ? node.onBeforeRender : null;
         const previousOnBeforeMaterialDraw = typeof node.onBeforeMaterialDraw === 'function' ? node.onBeforeMaterialDraw : null;
         node.userData._shaderGraphObjectInfoRenderBindingInstalled = true;
+        node.userData._shaderGraphObjectInfoPreviousOnBeforeRender = previousOnBeforeRender;
         node.userData._shaderGraphObjectInfoPreviousOnBeforeMaterialDraw = previousOnBeforeMaterialDraw;
-        node.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
+
+        const updateShaderGraphRuntimeUniforms = (renderer, camera, material, group, program = null) => {
             updateMaterialShaderGraphTimeUniforms(material, this.time && this.time.elapsedTime, this.time && this.time.deltaTime, renderer, program, { THREE });
+            updateMaterialShaderGraphObjectDataUniforms(material, node, camera, renderer, program, {
+                THREE,
+                engine: this,
+                elapsedTime: this.time && this.time.elapsedTime,
+                deltaTime: this.time && this.time.deltaTime
+            });
+            updateMaterialShaderGraphWaterRippleUniforms(material, renderer, program, {
+                THREE,
+                engine: this,
+                object: node,
+                camera,
+                elapsedTime: this.time && this.time.elapsedTime,
+                deltaTime: this.time && this.time.deltaTime
+            });
             updateMaterialShaderGraphVideoTextures(material, node, camera, group, renderer, program, { THREE, engine: this, elapsedTime: this.time && this.time.elapsedTime, deltaTime: this.time && this.time.deltaTime });
             updateMaterialShaderGraphCameraDataUniforms(material, camera, renderer, program, { THREE });
             updateMaterialShaderGraphObjectInfoUniforms(material, node, camera, group, renderer, program, { THREE });
@@ -12870,6 +12889,33 @@ export class Engine {
             updateMaterialShaderGraphZDepthUniforms(material, node, camera, group, renderer, program, { THREE, engine: this });
             updateMaterialShaderGraphOpticsUniforms(material, node, camera, group, renderer, program, { THREE, engine: this });
             updateMaterialShaderGraphVariableUniforms(material, node, camera, group, renderer, program, { THREE, engine: this, elapsedTime: this.time && this.time.elapsedTime, deltaTime: this.time && this.time.deltaTime });
+        };
+
+        node.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+            if (previousOnBeforeRender) {
+                previousOnBeforeRender.call(node, renderer, scene, camera, geometry, material, group);
+            }
+
+            // This is the standard Three.js hook and therefore also works in
+            // exported players or alternate renderers that do not implement
+            // EDGE's post-program onBeforeMaterialDraw extension.
+            const hadCompiledShader = !!(material && material.userData && material.userData._compiledShaderGraphGpuShader);
+            updateShaderGraphRuntimeUniforms(renderer, camera, material, group, null);
+            node.userData._shaderGraphObjectInfoPreRenderMaterial = material || null;
+            node.userData._shaderGraphObjectInfoPreRenderReady = hadCompiledShader;
+        };
+
+        node.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
+            // On the first frame the shader may only be compiled after
+            // onBeforeRender. In that case, upload once more with the concrete
+            // program. Normal frames avoid doing all runtime work twice.
+            const updatedBeforeProgram = node.userData._shaderGraphObjectInfoPreRenderMaterial === material
+                && node.userData._shaderGraphObjectInfoPreRenderReady === true;
+            if (!updatedBeforeProgram) {
+                updateShaderGraphRuntimeUniforms(renderer, camera, material, group, program);
+            }
+            node.userData._shaderGraphObjectInfoPreRenderMaterial = null;
+            node.userData._shaderGraphObjectInfoPreRenderReady = false;
             if (previousOnBeforeMaterialDraw) {
                 previousOnBeforeMaterialDraw.call(node, renderer, scene, camera, geometry, material, group, program);
             }

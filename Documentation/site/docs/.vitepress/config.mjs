@@ -45,6 +45,14 @@ export default {
         ]
       },
       {
+        text: 'Shader Nodes',
+        items: [
+          { text: 'Overview', link: '/shader-nodes/index' },
+          { text: 'Map Range', link: '/shader-nodes/map-range' },
+          { text: 'Water Ripple', link: '/shader-nodes/water-ripple' }
+        ]
+      },
+      {
         text: 'Nodes',
         items: [
           { text: 'Overview', link: '/nodes/index' },

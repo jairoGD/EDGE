@@ -33,7 +33,25 @@ export const MATERIAL_OUTPUT_DEFAULTS = Object.freeze({
 
 const MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS = 8;
 const MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES = 6;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 16;
+export const MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES = 256;
+const MATERIAL_SHADER_GRAPH_WATER_RIPPLE_SCALAR_INPUTS = Object.freeze([
+    Object.freeze({ socket: 'Total Limit', key: 'totalLimit', fallback: 100, min: 1, max: MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES, integer: true }),
+    Object.freeze({ socket: 'Radius', key: 'radius', fallback: 3, min: 0.0001 }),
+    Object.freeze({ socket: 'Strength', key: 'strength', fallback: 0.2, min: 0 }),
+    Object.freeze({ socket: 'Wave Frequency', key: 'frequency', fallback: 2, min: 0.0001 }),
+    Object.freeze({ socket: 'Speed', key: 'speed', fallback: 2, min: 0.0001 }),
+    Object.freeze({ socket: 'Falloff', key: 'falloff', fallback: 2, min: 0.0001 }),
+    Object.freeze({ socket: 'Fade In', key: 'fadeInDuration', fallback: 0.08, min: 0.0001 }),
+    Object.freeze({ socket: 'Fade Out', key: 'fadeOutDuration', fallback: 1, min: 0.0001 }),
+    Object.freeze({ socket: 'Size Influence', key: 'sizeInfluence', fallback: 1, min: 0 }),
+    Object.freeze({ socket: 'Contact Distance', key: 'contactDistance', fallback: 0.15, min: 0 }),
+    Object.freeze({ socket: 'Move Threshold', key: 'movementThreshold', fallback: 0.1, min: 0 }),
+    Object.freeze({ socket: 'Emission Frequency', key: 'emitFrequency', fallback: 5, min: 0 })
+]);
+const MATERIAL_SHADER_GRAPH_VEC4_ARRAY8_LENGTH = 8;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 25;
+const MATERIAL_SHADER_GRAPH_OBJECT_DATA_CACHE_BY_ENGINE = new WeakMap();
+const MATERIAL_SHADER_GRAPH_OBJECT_RADIUS_CACHE = new WeakMap();
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
@@ -41,7 +59,10 @@ export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_compiledShaderGraphGpuShader',
     '_shaderGraphGpuAddedUseUv',
     '_shaderGraphGpuSuppressedMap',
-    '_shaderGraphGpuSuppressedVertexColors'
+    '_shaderGraphGpuSuppressedVertexColors',
+    '_shaderGraphObjectDataState',
+    '_shaderGraphWaterRippleState',
+    '_shaderGraphWaterRippleTime'
 ]);
 
 const MATERIAL_SHADER_GRAPH_APPLY_REVISION_USERDATA_KEY = '_shaderGraphApplyRevision';
@@ -142,6 +163,14 @@ export function cloneMaterialShaderGraph(source) {
 export function clearMaterialShaderGraphRuntimeUserData(target) {
     const userData = target && target.userData ? target.userData : target;
     if (!userData || typeof userData !== 'object') return false;
+    const rippleState = userData._shaderGraphWaterRippleState;
+    if (rippleState && rippleState.nodes) {
+        Object.values(rippleState.nodes).forEach((nodeState) => {
+            if (nodeState && nodeState.dataTexture && typeof nodeState.dataTexture.dispose === 'function') {
+                nodeState.dataTexture.dispose();
+            }
+        });
+    }
     let changed = false;
     MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS.forEach((key) => {
         if (Object.prototype.hasOwnProperty.call(userData, key)) {
@@ -2883,13 +2912,21 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             const fromMax = getLinkedInputState(context, node, 'From Max', makeFloatResult(node.fromMax, 1));
             const toMin = getLinkedInputState(context, node, 'To Min', makeFloatResult(node.toMin, 0));
             const toMax = getLinkedInputState(context, node, 'To Max', makeFloatResult(node.toMax, 1));
-            if ([value, fromMin, fromMax, toMin, toMax].every((entry) => entry.value && entry.value.kind === 'float')) {
+            const scalarValues = [value, fromMin, fromMax, toMin, toMax].map((entry) => {
+                const input = getResolvedInputStateValue(entry);
+                if (input && input.kind === 'vector') {
+                    const vector = getVectorResultValue(input, [0, 0, 0]);
+                    return makeFloatResult(Math.hypot(vector[0], vector[1], vector[2]), 0);
+                }
+                return coerceShaderGraphResult(input, 'float');
+            });
+            if (scalarValues.every((entry) => entry && entry.kind === 'float')) {
                 result = makeFloatResult(remapRangeValue(
-                    value.value.value,
-                    fromMin.value.value,
-                    fromMax.value.value,
-                    toMin.value.value,
-                    toMax.value.value,
+                    scalarValues[0].value,
+                    scalarValues[1].value,
+                    scalarValues[2].value,
+                    scalarValues[3].value,
+                    scalarValues[4].value,
                     node.clamp !== false,
                     String(node.mode || 'Linear')
                 ), 0);
@@ -3121,6 +3158,24 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     sourceNodeId: height.nodeId || '',
                     sourceMapProp: height.mapProp || ''
                 };
+            }
+        }
+
+        if (!result && type === 'waterRipple' && (socket === 'Normal' || socket === 'Color')) {
+            // Preserve the upstream dependency chain for texture loading and GPU compilation.
+            // Runtime ripple outputs are evaluated per fragment and cannot be represented on the CPU.
+            if (socket === 'Normal') getLinkedInputValue(context, node, 'Normal', null);
+            getLinkedInputValue(context, node, 'Ripple Texture', null);
+            getLinkedInputValue(context, node, 'Linear Velocity', makeVectorResult(node.linearVelocity, [0, 0, 0]));
+            if (socket === 'Color') result = makeColorResult('#ffffff');
+        }
+
+        if (!result && type === 'getObjectData') {
+            const values = resolveMaterialShaderGraphRuntimeObjectDataValues(node, context.runtimeContext);
+            if (socket === 'Position' || socket === 'Velocity' || socket === 'Scale') {
+                result = makeVectorResult(values[socket], socket === 'Scale' ? [1, 1, 1] : [0, 0, 0]);
+            } else if (socket === 'Speed' || socket === 'Radius' || socket === 'Count' || socket === 'Objects') {
+                result = makeFloatResult(values[socket], 0);
             }
         }
 
@@ -3425,6 +3480,11 @@ function normalizeSignatureNode(node) {
     if (type === 'math') signature.operation = String(node.operation || 'Add');
     if (type === 'mixColor') signature.mode = String(node.mode || 'Mix');
     if (type === 'mixShader') signature.mode = String(node.mode || 'Mix');
+    if (type === 'waterRipple') {
+        signature.totalLimit = getMaterialShaderGraphWaterRippleTotalLimit(node);
+        signature.surfaceAxis = String(node && node.surfaceAxis || 'World Y');
+        signature.followUvFlow = node && node.followUvFlow === true;
+    }
     if (type === 'mapRange') {
         signature.mode = String(node.mode || 'Linear');
         signature.clamp = node.clamp !== false;
@@ -3678,6 +3738,16 @@ function cloneUniformLayout(uniformLayout) {
 
 function createShaderGraphGpuUniformValue(uniform, THREERef = null, options = {}) {
     if (!uniform) return null;
+    if (uniform.type === 'vec4Array8') {
+        const source = Array.isArray(uniform.value) ? uniform.value : [];
+        return Array.from({ length: MATERIAL_SHADER_GRAPH_VEC4_ARRAY8_LENGTH }, (_entry, index) => {
+            const value = normalizeShaderGraphVectorUniformValue(source[index], 4, [0, 0, 0, 0]);
+            if (THREERef && typeof THREERef.Vector4 === 'function') {
+                return new THREERef.Vector4(value[0], value[1], value[2], value[3]);
+            }
+            return { x: value[0], y: value[1], z: value[2], w: value[3] };
+        });
+    }
     if (uniform.type === 'color3') {
         const color = parseColorValue(uniform.value, '#ffffff') || parseColorValue('#ffffff');
         if (THREERef && typeof THREERef.Color === 'function') return new THREERef.Color(color.r, color.g, color.b);
@@ -4129,6 +4199,302 @@ vec3 shaderGraphWindOffset(
     vec3 flutterDirection = normalize( baseNormal + windDirection * 0.2 );
     return ( windDirection * sway + flutterDirection * leafFlutter ) * safeMask;
 }`.trim();
+}
+
+function getMaterialShaderGraphWaterRippleTotalLimit(node) {
+    const requested = Math.round(Number(node && node.totalLimit) || 100);
+    return Math.max(1, Math.min(MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES, requested));
+}
+
+function createShaderGraphWaterRippleDataExpression(node) {
+    return createShaderGraphSyntheticUniformExpression(
+        node,
+        'rippleData',
+        'sampler2D',
+        'sampler2D',
+        null,
+        { shaderGraphSource: 'waterRipple' }
+    );
+}
+
+function createShaderGraphWaterRippleCountExpression(node) {
+    return createShaderGraphSyntheticUniformExpression(
+        node,
+        'rippleCount',
+        'float',
+        'float',
+        0,
+        { shaderGraphSource: 'waterRipple' }
+    );
+}
+
+function createShaderGraphWaterRippleTextureSamplerExpression(context, textureNode) {
+    const sampler = createShaderGraphUniformExpression(context, textureNode, 'path', 'sampler2D');
+    if (!sampler) return null;
+    return {
+        ...sampler,
+        uniforms: sampler.uniforms.map((uniform) => ({
+            ...uniform,
+            mapProp: 'normalMap',
+            repeatWrapping: false
+        }))
+    };
+}
+
+function createShaderGraphWaterRippleFlowSetup(node) {
+    const axis = String(node && node.surfaceAxis || 'World Y').trim().toLowerCase();
+    const followsUv = node && node.followUvFlow === true;
+    let globalTangent = 'vec3( 1.0, 0.0, 0.0 )';
+    let globalBitangent = 'vec3( 0.0, 0.0, 1.0 )';
+    if (axis === 'world x') {
+        globalTangent = 'vec3( 0.0, 1.0, 0.0 )';
+        globalBitangent = 'vec3( 0.0, 0.0, 1.0 )';
+    } else if (axis === 'world z') {
+        globalTangent = 'vec3( 1.0, 0.0, 0.0 )';
+        globalBitangent = 'vec3( 0.0, 1.0, 0.0 )';
+    }
+
+    const basisCode = followsUv
+        ? `
+    vec3 positionDx = dFdx( surfacePositionWorld );
+    vec3 positionDy = dFdy( surfacePositionWorld );
+    vec2 uvDx = dFdx( surfaceUv );
+    vec2 uvDy = dFdy( surfaceUv );
+    float uvDeterminant = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
+    vec3 flowTangent = positionDx * uvDy.y - positionDy * uvDx.y;
+    vec3 flowBitangent = positionDy * uvDx.x - positionDx * uvDy.x;
+    float uvOrientation = uvDeterminant < 0.0 ? -1.0 : 1.0;
+    flowTangent *= uvOrientation;
+    flowBitangent *= uvOrientation;
+    flowTangent -= safeSurfaceNormal * dot( flowTangent, safeSurfaceNormal );
+    flowBitangent -= safeSurfaceNormal * dot( flowBitangent, safeSurfaceNormal );
+    if (
+        abs( uvDeterminant ) <= 0.00000001
+        || dot( flowTangent, flowTangent ) <= 0.00000001
+        || dot( flowBitangent, flowBitangent ) <= 0.00000001
+    ) {
+        flowTangent = fallbackFlowTangent;
+        flowBitangent = fallbackFlowBitangent;
+    } else {
+        flowTangent = normalize( flowTangent );
+        flowBitangent = normalize( flowBitangent );
+    }`
+        : axis.startsWith('local ')
+            ? `
+    vec3 flowTangent = fallbackFlowTangent;
+    vec3 flowBitangent = fallbackFlowBitangent;`
+            : `
+    vec3 flowTangent = ${globalTangent};
+    vec3 flowBitangent = ${globalBitangent};
+    flowTangent -= safeSurfaceNormal * dot( flowTangent, safeSurfaceNormal );
+    flowBitangent -= safeSurfaceNormal * dot( flowBitangent, safeSurfaceNormal );
+    flowTangent = dot( flowTangent, flowTangent ) > 0.00000001 ? normalize( flowTangent ) : fallbackFlowTangent;
+    flowBitangent = dot( flowBitangent, flowBitangent ) > 0.00000001 ? normalize( flowBitangent ) : fallbackFlowBitangent;`;
+
+    return {
+        followsUv,
+        parameterDeclaration: followsUv ? '    vec2 surfaceUv,\n' : '',
+        argumentCode: followsUv ? ', vUv' : '',
+        code: `
+    vec3 fallbackFlowTangent = surfaceTangentWorld - safeSurfaceNormal * dot( surfaceTangentWorld, safeSurfaceNormal );
+    if ( dot( fallbackFlowTangent, fallbackFlowTangent ) <= 0.00000001 ) {
+        fallbackFlowTangent = abs( safeSurfaceNormal.y ) < 0.999
+            ? cross( vec3( 0.0, 1.0, 0.0 ), safeSurfaceNormal )
+            : cross( vec3( 1.0, 0.0, 0.0 ), safeSurfaceNormal );
+    }
+    fallbackFlowTangent = normalize( fallbackFlowTangent );
+    vec3 fallbackFlowBitangent = normalize( cross( safeSurfaceNormal, fallbackFlowTangent ) );
+${basisCode}
+    float rippleFlowSpeed = length( linearVelocity );
+    vec3 rippleFlowDirection = flowTangent * linearVelocity.x + flowBitangent * linearVelocity.y;
+    vec3 rippleFlowVelocityWorld = rippleFlowSpeed > 0.000001 && dot( rippleFlowDirection, rippleFlowDirection ) > 0.00000001
+        ? normalize( rippleFlowDirection ) * rippleFlowSpeed
+        : vec3( 0.0 );`
+    };
+}
+
+function createShaderGraphWaterRippleHelperDeclaration(node, rippleData, rippleCount, textureSampler = null, loopLimitOverride = null) {
+    const functionName = `shaderGraphWaterRippleNormal_${sanitizeUniformToken(node && node.id || 'water_ripple')}`;
+    const usesRippleTexture = !!(textureSampler && textureSampler.code);
+    const loopLimit = Number.isFinite(Number(loopLimitOverride))
+        ? Math.max(1, Math.min(MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES, Math.round(Number(loopLimitOverride))))
+        : getMaterialShaderGraphWaterRippleTotalLimit(node);
+    const dataWidth = loopLimit * 3;
+    const flowSetup = createShaderGraphWaterRippleFlowSetup(node);
+    const tangentBasis = usesRippleTexture
+        ? `
+    vec3 rippleTangent = abs( safeSurfaceNormal.y ) < 0.999
+        ? normalize( cross( vec3( 0.0, 1.0, 0.0 ), safeSurfaceNormal ) )
+        : normalize( cross( vec3( 1.0, 0.0, 0.0 ), safeSurfaceNormal ) );
+    vec3 rippleBitangent = normalize( cross( safeSurfaceNormal, rippleTangent ) );`
+        : '';
+    const rippleLoop = usesRippleTexture
+        ? `
+        float dataIndex = float( i * 3 );
+        vec4 impact = texture2D( ${rippleData.code}, vec2( ( dataIndex + 0.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+        vec4 wave = texture2D( ${rippleData.code}, vec2( ( dataIndex + 1.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+        vec4 state = texture2D( ${rippleData.code}, vec2( ( dataIndex + 2.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+
+        float age = time - impact.w;
+        if ( age < 0.0 ) continue;
+
+        float radius = max( wave.x, 0.0001 );
+        float strength = max( wave.y, 0.0 );
+        float speed = max( wave.w, 0.0001 );
+        float fadeInDuration = max( state.z, 0.0001 );
+        float fadeOutDuration = max( state.w, 0.0001 );
+        float fadeOutStart = radius / speed;
+        if ( age > fadeOutStart + fadeOutDuration ) continue;
+        float lifetimeFade = smoothstep( 0.0, fadeInDuration, age )
+            * ( 1.0 - smoothstep( fadeOutStart, fadeOutStart + fadeOutDuration, age ) );
+
+        float travel = age * speed;
+        float stampRadius = min( travel, radius );
+        if ( stampRadius <= 0.0001 ) continue;
+
+        vec3 fromImpact = surfacePositionWorld - ( impact.xyz + rippleFlowVelocityWorld * age );
+        vec3 planarOffset = fromImpact - safeSurfaceNormal * dot( fromImpact, safeSurfaceNormal );
+        vec2 rippleUv = vec2(
+            dot( planarOffset, rippleTangent ),
+            dot( planarOffset, rippleBitangent )
+        ) / ( stampRadius * 2.0 ) + 0.5;
+        if ( any( lessThan( rippleUv, vec2( 0.0 ) ) ) || any( greaterThan( rippleUv, vec2( 1.0 ) ) ) ) continue;
+
+        vec3 textureNormal = texture2D( ${textureSampler.code}, rippleUv ).xyz * 2.0 - 1.0;
+        float edgeFade = smoothstep( 0.0, 0.04, min( min( rippleUv.x, rippleUv.y ), min( 1.0 - rippleUv.x, 1.0 - rippleUv.y ) ) );
+        rippleSlopeWorld += ( rippleTangent * textureNormal.x + rippleBitangent * textureNormal.y )
+            * strength * lifetimeFade * edgeFade;`
+        : `
+        float dataIndex = float( i * 3 );
+        vec4 impact = texture2D( ${rippleData.code}, vec2( ( dataIndex + 0.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+        vec4 wave = texture2D( ${rippleData.code}, vec2( ( dataIndex + 1.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+        vec4 state = texture2D( ${rippleData.code}, vec2( ( dataIndex + 2.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+
+        float age = time - impact.w;
+        if ( age < 0.0 ) continue;
+
+        float radius = max( wave.x, 0.0001 );
+        float strength = max( wave.y, 0.0 );
+        float frequency = max( wave.z, 0.0001 );
+        float speed = max( wave.w, 0.0001 );
+        float falloff = max( state.x, 0.0001 );
+        float fadeInDuration = max( state.z, 0.0001 );
+        float fadeOutDuration = max( state.w, 0.0001 );
+        float travel = age * speed;
+        float fadeOutStart = radius / speed;
+        if ( age > fadeOutStart + fadeOutDuration ) continue;
+
+        vec3 fromImpact = surfacePositionWorld - ( impact.xyz + rippleFlowVelocityWorld * age );
+        vec3 planarOffset = fromImpact - safeSurfaceNormal * dot( fromImpact, safeSurfaceNormal );
+        float distanceToImpact = length( planarOffset );
+        if ( distanceToImpact > radius || distanceToImpact <= 0.00001 ) continue;
+
+        float lifetimeFade = smoothstep( 0.0, fadeInDuration, age )
+            * ( 1.0 - smoothstep( fadeOutStart, fadeOutStart + fadeOutDuration, age ) );
+        float wavelength = 1.0 / frequency;
+        float reached = 1.0 - smoothstep( 0.0, wavelength * 0.35, distanceToImpact - travel );
+        float centerFade = smoothstep( 0.0, wavelength * 0.15, distanceToImpact );
+        float radialFade = pow( clamp( 1.0 - distanceToImpact / radius, 0.0, 1.0 ), falloff );
+        float phase = ( distanceToImpact - travel ) * frequency * 6.28318530718;
+        float ripple = sin( phase ) * strength * reached * centerFade * radialFade * lifetimeFade;
+        rippleSlopeWorld += ( planarOffset / distanceToImpact ) * ripple;`;
+    return {
+        functionName,
+        declaration: `
+vec3 ${functionName}(
+    vec3 baseNormalView,
+    vec3 surfaceNormalWorld,
+    vec3 surfacePositionWorld,
+    vec3 surfaceTangentWorld,
+${flowSetup.parameterDeclaration}    vec2 linearVelocity,
+    float time
+) {
+    vec3 safeSurfaceNormal = normalize( surfaceNormalWorld );
+    vec3 rippleSlopeWorld = vec3( 0.0 );
+${flowSetup.code}
+${tangentBasis}
+
+    for ( int i = 0; i < ${loopLimit}; i++ ) {
+        if ( float( i ) >= ${rippleCount.code} ) break;
+${rippleLoop}
+    }
+
+    vec3 rippleSlopeView = mat3( viewMatrix ) * rippleSlopeWorld;
+    return normalize( baseNormalView - rippleSlopeView );
+}`.trim()
+    };
+}
+
+function createShaderGraphWaterRippleColorHelperDeclaration(node, rippleData, rippleCount, textureSampler, loopLimitOverride = null) {
+    const functionName = `shaderGraphWaterRippleColor_${sanitizeUniformToken(node && node.id || 'water_ripple')}`;
+    const loopLimit = Number.isFinite(Number(loopLimitOverride))
+        ? Math.max(1, Math.min(MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES, Math.round(Number(loopLimitOverride))))
+        : getMaterialShaderGraphWaterRippleTotalLimit(node);
+    const dataWidth = loopLimit * 3;
+    const flowSetup = createShaderGraphWaterRippleFlowSetup(node);
+    return {
+        functionName,
+        declaration: `
+vec3 ${functionName}(
+    vec3 surfaceNormalWorld,
+    vec3 surfacePositionWorld,
+    vec3 surfaceTangentWorld,
+${flowSetup.parameterDeclaration}    vec2 linearVelocity,
+    float time
+) {
+    vec3 safeSurfaceNormal = normalize( surfaceNormalWorld );
+    vec3 rippleTangent = abs( safeSurfaceNormal.y ) < 0.999
+        ? normalize( cross( vec3( 0.0, 1.0, 0.0 ), safeSurfaceNormal ) )
+        : normalize( cross( vec3( 1.0, 0.0, 0.0 ), safeSurfaceNormal ) );
+    vec3 rippleBitangent = normalize( cross( safeSurfaceNormal, rippleTangent ) );
+    vec3 rippleColor = vec3( 1.0 );
+${flowSetup.code}
+
+    for ( int i = 0; i < ${loopLimit}; i++ ) {
+        if ( float( i ) >= ${rippleCount.code} ) break;
+
+        float dataIndex = float( i * 3 );
+        vec4 impact = texture2D( ${rippleData.code}, vec2( ( dataIndex + 0.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+        vec4 wave = texture2D( ${rippleData.code}, vec2( ( dataIndex + 1.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+        vec4 state = texture2D( ${rippleData.code}, vec2( ( dataIndex + 2.5 ) / ${formatGlslFloat(dataWidth)}, 0.5 ) );
+
+        float age = time - impact.w;
+        if ( age < 0.0 ) continue;
+
+        float radius = max( wave.x, 0.0001 );
+        float speed = max( wave.w, 0.0001 );
+        float fadeInDuration = max( state.z, 0.0001 );
+        float fadeOutDuration = max( state.w, 0.0001 );
+        float fadeOutStart = radius / speed;
+        if ( age > fadeOutStart + fadeOutDuration ) continue;
+
+        float stampRadius = min( age * speed, radius );
+        if ( stampRadius <= 0.0001 ) continue;
+
+        vec3 fromImpact = surfacePositionWorld - ( impact.xyz + rippleFlowVelocityWorld * age );
+        vec3 planarOffset = fromImpact - safeSurfaceNormal * dot( fromImpact, safeSurfaceNormal );
+        vec2 rippleUv = vec2(
+            dot( planarOffset, rippleTangent ),
+            dot( planarOffset, rippleBitangent )
+        ) / ( stampRadius * 2.0 ) + 0.5;
+        if ( any( lessThan( rippleUv, vec2( 0.0 ) ) ) || any( greaterThan( rippleUv, vec2( 1.0 ) ) ) ) continue;
+
+        vec4 textureSample = texture2D( ${textureSampler.code}, rippleUv );
+        vec3 textureColor = mix(
+            textureSample.rgb / 12.92,
+            pow( ( textureSample.rgb + 0.055 ) / 1.055, vec3( 2.4 ) ),
+            step( vec3( 0.04045 ), textureSample.rgb )
+        );
+        float lifetimeFade = smoothstep( 0.0, fadeInDuration, age )
+            * ( 1.0 - smoothstep( fadeOutStart, fadeOutStart + fadeOutDuration, age ) );
+        float edgeFade = smoothstep( 0.0, 0.04, min( min( rippleUv.x, rippleUv.y ), min( 1.0 - rippleUv.x, 1.0 - rippleUv.y ) ) );
+        float coverage = clamp( textureSample.a * lifetimeFade * edgeFade, 0.0, 1.0 );
+        rippleColor = mix( rippleColor, textureColor, coverage );
+    }
+
+    return rippleColor;
+}`.trim()
+    };
 }
 
 function createShaderGraphVariableExpression(node, key, uniformType, glslType, value, options = {}) {
@@ -5514,6 +5880,97 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     ),
                     usesUv: mergeShaderGraphGpuUsesUv(mask, direction, strength, speed, scale, gust, flutter, time)
                 };
+            }
+        } else if (type === 'getObjectData') {
+            if (socket === 'Position' || socket === 'Velocity' || socket === 'Scale') {
+                expression = createShaderGraphSyntheticUniformExpression(
+                    node,
+                    socket.toLowerCase(),
+                    'vec3',
+                    'vec3',
+                    socket === 'Scale' ? [1, 1, 1] : [0, 0, 0],
+                    { shaderGraphSource: 'objectData', shaderGraphSocket: socket }
+                );
+            } else if (socket === 'Speed' || socket === 'Radius' || socket === 'Count' || socket === 'Objects') {
+                expression = createShaderGraphSyntheticUniformExpression(
+                    node,
+                    socket === 'Radius' ? 'radius' : (socket === 'Speed' ? 'speed' : 'count'),
+                    'float',
+                    'float',
+                    0,
+                    { shaderGraphSource: 'objectData', shaderGraphSocket: socket }
+                );
+            }
+        } else if (type === 'waterRipple' && (socket === 'Normal' || socket === 'Color')) {
+            const rippleData = createShaderGraphWaterRippleDataExpression(node);
+            const rippleCount = createShaderGraphWaterRippleCountExpression(node);
+            const time = createShaderGraphTimeExpression(node, 'time', 0);
+            const linearVelocity = getShaderGraphGpuInputExpression(
+                context,
+                node,
+                'Linear Velocity',
+                'linearVelocity',
+                'vec2'
+            );
+            const flowSetup = createShaderGraphWaterRippleFlowSetup(node);
+            const rippleTextureLink = getShaderGraphInputLink(context, node, 'Ripple Texture');
+            const rippleTextureNode = rippleTextureLink ? context.nodesById.get(rippleTextureLink.from) : null;
+            const rippleTextureSampler = rippleTextureNode && isShaderGraphTextureSampleNodeType(rippleTextureNode.type)
+                ? createShaderGraphWaterRippleTextureSamplerExpression(context, rippleTextureNode)
+                : null;
+            const rippleLoopLimit = getShaderGraphInputLink(context, node, 'Total Limit')
+                ? MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES
+                : getMaterialShaderGraphWaterRippleTotalLimit(node);
+            if (socket === 'Color' && !rippleTextureSampler) {
+                expression = { glslType: 'vec3', code: 'vec3( 1.0 )', uniforms: [] };
+            } else if (socket === 'Color' && rippleData && rippleCount && linearVelocity && time) {
+                const helper = createShaderGraphWaterRippleColorHelperDeclaration(
+                    node,
+                    rippleData,
+                    rippleCount,
+                    rippleTextureSampler,
+                    rippleLoopLimit
+                );
+                expression = {
+                    glslType: 'vec3',
+                    code: `${helper.functionName}( vShaderGraphWorldNormal, vShaderGraphWorldPosition, vShaderGraphWorldTangent${flowSetup.argumentCode}, ${linearVelocity.code}, ${time.code} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(rippleData, rippleCount, linearVelocity, time, rippleTextureSampler),
+                    helpers: ['geometryData', 'waterRipple'],
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        linearVelocity,
+                        { helperDeclarations: [helper.declaration] }
+                    ),
+                    usesUv: flowSetup.followsUv || mergeShaderGraphGpuUsesUv(linearVelocity)
+                };
+            } else {
+                const baseNormal = getShaderGraphGpuVector3InputExpression(
+                    context,
+                    node,
+                    'Normal',
+                    { glslType: 'vec3', code: 'normal', uniforms: [] }
+                );
+                if (baseNormal && rippleData && rippleCount && linearVelocity && time) {
+                    const helper = createShaderGraphWaterRippleHelperDeclaration(
+                        node,
+                        rippleData,
+                        rippleCount,
+                        rippleTextureSampler,
+                        rippleLoopLimit
+                    );
+                    expression = {
+                        glslType: 'vec3',
+                        code: `${helper.functionName}( ${baseNormal.code}, vShaderGraphWorldNormal, vShaderGraphWorldPosition, vShaderGraphWorldTangent${flowSetup.argumentCode}, ${linearVelocity.code}, ${time.code} )`,
+                        uniforms: mergeShaderGraphGpuUniforms(baseNormal, rippleData, rippleCount, linearVelocity, time, rippleTextureSampler),
+                        attributes: mergeShaderGraphGpuAttributes(baseNormal),
+                        helpers: mergeShaderGraphGpuHelpers(baseNormal, { helpers: ['geometryData', 'waterRipple'] }),
+                        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                            baseNormal,
+                            linearVelocity,
+                            { helperDeclarations: [helper.declaration] }
+                        ),
+                        usesUv: flowSetup.followsUv || mergeShaderGraphGpuUsesUv(baseNormal, linearVelocity)
+                    };
+                }
             }
         } else if (type === 'cameraData') {
             if (socket === 'View Vector') {
@@ -6997,11 +7454,12 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
 
 function createShaderGraphGpuUniformDeclarations(program) {
     return (program.uniforms || [])
-        .filter((uniform) => uniform.type === 'float' || uniform.type === 'color3' || uniform.type === 'vec2' || uniform.type === 'vec3' || uniform.type === 'mat4' || uniform.type === 'sampler2D' || uniform.type === 'samplerCube')
+        .filter((uniform) => uniform.type === 'float' || uniform.type === 'color3' || uniform.type === 'vec2' || uniform.type === 'vec3' || uniform.type === 'vec4Array8' || uniform.type === 'mat4' || uniform.type === 'sampler2D' || uniform.type === 'samplerCube')
         .map((uniform) => {
             if (uniform.type === 'color3') return `uniform vec3 ${uniform.name};`;
             if (uniform.type === 'vec2') return `uniform vec2 ${uniform.name};`;
             if (uniform.type === 'vec3') return `uniform vec3 ${uniform.name};`;
+            if (uniform.type === 'vec4Array8') return `uniform vec4 ${uniform.name}[ ${MATERIAL_SHADER_GRAPH_VEC4_ARRAY8_LENGTH} ];`;
             if (uniform.type === 'mat4') return `uniform mat4 ${uniform.name};`;
             if (uniform.type === 'samplerCube') return `uniform samplerCube ${uniform.name};`;
             if (uniform.type === 'sampler2D') return `uniform sampler2D ${uniform.name};`;
@@ -7923,6 +8381,7 @@ export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0,
         ? Number(elapsedTime)
         : ((typeof performance !== 'undefined' && performance && typeof performance.now === 'function') ? performance.now() / 1000 : 0);
     const safeDeltaTime = Number.isFinite(Number(deltaTime)) ? Number(deltaTime) : (1 / 60);
+    material.userData._shaderGraphWaterRippleTime = safeElapsedTime;
     const valuesByKey = {
         time: safeElapsedTime,
         deltaTime: safeDeltaTime
@@ -7944,6 +8403,798 @@ export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0,
         });
     });
 
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
+function getMaterialShaderGraphRuntimeGraph(material) {
+    return material && material.userData && material.userData.shaderGraph;
+}
+
+function getMaterialShaderGraphRuntimeNode(material, nodeId) {
+    const graph = getMaterialShaderGraphRuntimeGraph(material);
+    return (graph && Array.isArray(graph.nodes) ? graph.nodes : []).find((node) => (
+        node && String(node.id || '') === String(nodeId || '')
+    )) || null;
+}
+
+function getMaterialShaderGraphObjectDataLimit(node) {
+    const requested = Math.round(Number(node && node.maxObjects) || 4);
+    if (requested <= 1) return 1;
+    return requested <= 4 ? 4 : 8;
+}
+
+function getMaterialShaderGraphObjectDataQueryKey(node) {
+    const source = String(node && node.source || 'Tag').trim().toLowerCase();
+    const query = source === 'object'
+        ? String(node && node.object || '').trim()
+        : String(node && node.tag || '').trim();
+    return `${source}:${query.toLowerCase()}:${getMaterialShaderGraphObjectDataLimit(node)}`;
+}
+
+function resolveMaterialShaderGraphObjectDataTargets(engine, node, elapsedTime = 0) {
+    if (!engine || !node || !Array.isArray(engine.gameObjects)) return [];
+    const source = String(node.source || 'Tag').trim().toLowerCase();
+    const query = source === 'object'
+        ? String(node.object || '').trim()
+        : String(node.tag || '').trim();
+    if (!query) return [];
+
+    const stamp = Number.isFinite(Number(elapsedTime)) ? Number(elapsedTime) : 0;
+    let cache = MATERIAL_SHADER_GRAPH_OBJECT_DATA_CACHE_BY_ENGINE.get(engine);
+    if (!cache || cache.stamp !== stamp || cache.objectCount !== engine.gameObjects.length) {
+        cache = { stamp, objectCount: engine.gameObjects.length, queries: new Map() };
+        MATERIAL_SHADER_GRAPH_OBJECT_DATA_CACHE_BY_ENGINE.set(engine, cache);
+    }
+    const queryKey = getMaterialShaderGraphObjectDataQueryKey(node);
+    if (cache.queries.has(queryKey)) return cache.queries.get(queryKey);
+
+    const normalizedQuery = query.toLowerCase();
+    const limit = getMaterialShaderGraphObjectDataLimit(node);
+    const matches = [];
+    for (let index = 0; index < engine.gameObjects.length && matches.length < limit; index += 1) {
+        const target = engine.gameObjects[index];
+        if (!target || target.enabled === false || !target.mesh) continue;
+        let matched = false;
+        if (source === 'object') {
+            matched = String(target.uuid || '') === query
+                || String(target.name || '').trim().toLowerCase() === normalizedQuery;
+        } else {
+            matched = Array.isArray(target.tags) && target.tags.some((tag) => (
+                String(tag || '').trim().toLowerCase() === normalizedQuery
+            ));
+        }
+        if (matched) matches.push(target);
+    }
+    cache.queries.set(queryKey, matches);
+    return matches;
+}
+
+function resolveMaterialShaderGraphRuntimeObjectDataValues(node, runtimeContext = null) {
+    const context = runtimeContext && typeof runtimeContext === 'object' ? runtimeContext : {};
+    const overrides = context.objectDataValuesByNodeId;
+    const nodeId = String(node && node.id || '');
+    const override = overrides instanceof Map
+        ? overrides.get(nodeId)
+        : (overrides && typeof overrides === 'object' ? overrides[nodeId] : null);
+    if (override) return override;
+
+    const targets = resolveMaterialShaderGraphObjectDataTargets(context.engine, node, context.elapsedTime);
+    const target = targets[0] || null;
+    const position = target ? getMaterialShaderGraphWorldPositionArray(target) : [0, 0, 0];
+    const velocity = target ? (getMaterialShaderGraphPhysicsVelocityArray(target) || [0, 0, 0]) : [0, 0, 0];
+    return {
+        Position: position,
+        Velocity: velocity,
+        Speed: Math.hypot(velocity[0], velocity[1], velocity[2]),
+        Scale: target ? getMaterialShaderGraphWorldScaleArray(target) : [1, 1, 1],
+        Radius: target ? getMaterialShaderGraphObjectRadius(target, node, context.THREE || null) : 0,
+        Count: targets.length,
+        Objects: targets.length
+    };
+}
+
+function getMaterialShaderGraphObjectRoot(object) {
+    return object && object.mesh ? object.mesh : object;
+}
+
+function getMaterialShaderGraphWorldPositionArray(object) {
+    const root = getMaterialShaderGraphObjectRoot(object);
+    const elements = root && root.matrixWorld && root.matrixWorld.elements;
+    if (elements && elements.length >= 16) {
+        return [Number(elements[12]) || 0, Number(elements[13]) || 0, Number(elements[14]) || 0];
+    }
+    const position = root && root.position;
+    return [Number(position && position.x) || 0, Number(position && position.y) || 0, Number(position && position.z) || 0];
+}
+
+function getMaterialShaderGraphWorldScaleArray(object) {
+    const root = getMaterialShaderGraphObjectRoot(object);
+    const elements = root && root.matrixWorld && root.matrixWorld.elements;
+    if (elements && elements.length >= 16) {
+        return [
+            Math.hypot(Number(elements[0]) || 0, Number(elements[1]) || 0, Number(elements[2]) || 0),
+            Math.hypot(Number(elements[4]) || 0, Number(elements[5]) || 0, Number(elements[6]) || 0),
+            Math.hypot(Number(elements[8]) || 0, Number(elements[9]) || 0, Number(elements[10]) || 0)
+        ];
+    }
+    const scale = root && root.scale;
+    return [Number(scale && scale.x) || 1, Number(scale && scale.y) || 1, Number(scale && scale.z) || 1];
+}
+
+function getMaterialShaderGraphObjectRadius(object, sourceNode, THREERef = null) {
+    const baseRadius = Math.max(0, Number(sourceNode && sourceNode.radius) || 0);
+    const radiusMode = String(sourceNode && sourceNode.radiusMode || 'Bounds').trim().toLowerCase();
+    if (radiusMode === 'fixed') return baseRadius;
+
+    const worldScale = getMaterialShaderGraphWorldScaleArray(object);
+    const maxWorldScale = Math.max(Math.abs(worldScale[0]), Math.abs(worldScale[1]), Math.abs(worldScale[2]), 0.000001);
+    if (radiusMode === 'object scale') return baseRadius * maxWorldScale;
+
+    const root = getMaterialShaderGraphObjectRoot(object);
+    if (!root || (typeof root !== 'object' && typeof root !== 'function')) return baseRadius * maxWorldScale;
+    let cached = MATERIAL_SHADER_GRAPH_OBJECT_RADIUS_CACHE.get(root);
+    if (!cached) {
+        let localRadius = null;
+        if (THREERef && typeof THREERef.Box3 === 'function' && typeof THREERef.Sphere === 'function') {
+            try {
+                const bounds = new THREERef.Box3().setFromObject(root);
+                if (!bounds.isEmpty()) {
+                    const sphere = bounds.getBoundingSphere(new THREERef.Sphere());
+                    if (Number.isFinite(sphere.radius) && sphere.radius > 0.000001) {
+                        localRadius = sphere.radius / maxWorldScale;
+                    }
+                }
+            } catch (_error) {
+                localRadius = null;
+            }
+        }
+        if (!Number.isFinite(localRadius)) return baseRadius * maxWorldScale;
+        cached = { localRadius: Math.max(0, localRadius) };
+        MATERIAL_SHADER_GRAPH_OBJECT_RADIUS_CACHE.set(root, cached);
+    }
+    return cached.localRadius * maxWorldScale;
+}
+
+function getMaterialShaderGraphPhysicsVelocityArray(object) {
+    const body = object && object.body;
+    if (!body || typeof body.linvel !== 'function') return null;
+    try {
+        const velocity = body.linvel();
+        if (!velocity) return null;
+        return [Number(velocity.x) || 0, Number(velocity.y) || 0, Number(velocity.z) || 0];
+    } catch (_error) {
+        return null;
+    }
+}
+
+function getMaterialShaderGraphTrackedVelocity(object, position, elapsedTime, trackers) {
+    const physicsVelocity = getMaterialShaderGraphPhysicsVelocityArray(object);
+    const objectId = String(object && object.uuid || object && object.name || 'object');
+    const previous = trackers[objectId] || null;
+    let velocity = physicsVelocity || [0, 0, 0];
+    if (!physicsVelocity && previous) {
+        const delta = Number(elapsedTime) - Number(previous.time);
+        if (delta > 0.000001) {
+            velocity = [
+                (position[0] - previous.position[0]) / delta,
+                (position[1] - previous.position[1]) / delta,
+                (position[2] - previous.position[2]) / delta
+            ];
+        }
+    }
+    trackers[objectId] = { position: [...position], time: elapsedTime };
+    return velocity;
+}
+
+export function updateMaterialShaderGraphObjectDataUniforms(material, object = null, camera = null, renderer = null, programHandle = null, options = {}) {
+    if (!material || !material.userData) return false;
+    const backend = material.userData._shaderGraphGpuBackend;
+    const graphProgram = backend && backend.program;
+    if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
+    const dataUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'objectData');
+    if (dataUniforms.length === 0) return false;
+
+    const elapsedTime = Number.isFinite(Number(options.elapsedTime))
+        ? Number(options.elapsedTime)
+        : (Number(material.userData._shaderGraphWaterRippleTime) || 0);
+    const state = material.userData._shaderGraphObjectDataState || { nodes: {} };
+    material.userData._shaderGraphObjectDataState = state;
+    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    const valuesByNodeId = new Map();
+
+    dataUniforms.forEach((uniform) => {
+        const sourceNode = getMaterialShaderGraphRuntimeNode(material, uniform.nodeId);
+        if (!sourceNode || normalizeShaderNodeType(sourceNode.type) !== 'getObjectData') return;
+        const nodeId = String(sourceNode.id || 'object-data');
+        let valuesBySocket = valuesByNodeId.get(nodeId);
+        if (!valuesBySocket) {
+            const targets = resolveMaterialShaderGraphObjectDataTargets(options.engine, sourceNode, elapsedTime);
+            const target = targets[0] || null;
+            const nodeState = state.nodes[nodeId] || { trackers: {} };
+            const position = target ? getMaterialShaderGraphWorldPositionArray(target) : [0, 0, 0];
+            const velocity = target ? getMaterialShaderGraphTrackedVelocity(target, position, elapsedTime, nodeState.trackers) : [0, 0, 0];
+            valuesBySocket = {
+                Position: position,
+                Velocity: velocity,
+                Speed: Math.hypot(velocity[0], velocity[1], velocity[2]),
+                Scale: target ? getMaterialShaderGraphWorldScaleArray(target) : [1, 1, 1],
+                Radius: target ? getMaterialShaderGraphObjectRadius(target, sourceNode, options.THREE || null) : 0,
+                Count: targets.length,
+                Objects: targets.length
+            };
+            state.nodes[nodeId] = nodeState;
+            valuesByNodeId.set(nodeId, valuesBySocket);
+        }
+        const rawValue = valuesBySocket[uniform.shaderGraphSocket] ?? valuesBySocket[uniform.key];
+        if (rawValue === undefined) return;
+        const nextValue = createShaderGraphGpuUniformValue(
+            { ...uniform, value: rawValue },
+            options.THREE || null,
+            { ...options, material, object }
+        );
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
+    });
+
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
+function getMaterialShaderGraphWaterRippleNodes(material) {
+    const graph = material && material.userData && material.userData.shaderGraph;
+    return (graph && Array.isArray(graph.nodes) ? graph.nodes : []).filter((node) => (
+        node && normalizeShaderNodeType(node.type) === 'waterRipple'
+    ));
+}
+
+function getMaterialShaderGraphWaterRippleState(material, create = false) {
+    if (!material) return null;
+    material.userData = material.userData || {};
+    let state = material.userData._shaderGraphWaterRippleState;
+    if (!state && create) {
+        state = { nodes: {} };
+        material.userData._shaderGraphWaterRippleState = state;
+    }
+    if (state && (!state.nodes || typeof state.nodes !== 'object')) state.nodes = {};
+    return state || null;
+}
+
+function createMaterialShaderGraphRuntimeEvaluationContext(graph, runtimeContext = {}) {
+    return {
+        graph,
+        nodesById: new Map((Array.isArray(graph && graph.nodes) ? graph.nodes : []).map((node) => [node && node.id, node])),
+        links: Array.isArray(graph && graph.links) ? graph.links : [],
+        stack: [],
+        cache: new Map(),
+        dependenciesByKey: new Map(),
+        dependencyFrames: [],
+        outputDependencies: {},
+        diagnostics: [],
+        runtimeContext: { ...runtimeContext }
+    };
+}
+
+function getMaterialShaderGraphWaterRippleLinkedInputKeys(material, node) {
+    const graph = getMaterialShaderGraphRuntimeGraph(material);
+    if (!graph || !Array.isArray(graph.links)) return new Set();
+    const nodeId = String(node && node.id || '');
+    return new Set(graph.links
+        .filter((link) => link && String(link.to || '') === nodeId)
+        .map((link) => String(link.toSocket || '')));
+}
+
+function getMaterialShaderGraphWaterRippleDataCapacity(material, node) {
+    const linkedInputs = getMaterialShaderGraphWaterRippleLinkedInputKeys(material, node);
+    return linkedInputs.has('Total Limit')
+        ? MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES
+        : getMaterialShaderGraphWaterRippleTotalLimit(node);
+}
+
+function getMaterialShaderGraphWaterRippleRuntimeScalar(result, fallback) {
+    if (result && result.kind === 'vector') {
+        const vector = getVectorResultValue(result, [0, 0, 0]);
+        return Math.hypot(vector[0], vector[1], vector[2]);
+    }
+    const scalar = coerceShaderGraphResult(result, 'float');
+    return getFloatResultValue(scalar, fallback);
+}
+
+function evaluateMaterialShaderGraphWaterRippleInputs(material, node, runtimeContext = {}) {
+    const values = {};
+    const graph = getMaterialShaderGraphRuntimeGraph(material);
+    const linkedInputs = getMaterialShaderGraphWaterRippleLinkedInputKeys(material, node);
+    let context = null;
+    MATERIAL_SHADER_GRAPH_WATER_RIPPLE_SCALAR_INPUTS.forEach((spec) => {
+        const configured = Number(node && node[spec.key]);
+        const fallback = Number.isFinite(configured) ? configured : spec.fallback;
+        let value = fallback;
+        if (linkedInputs.has(spec.socket) && graph) {
+            context = context || createMaterialShaderGraphRuntimeEvaluationContext(graph, runtimeContext);
+            const runtimeNode = context.nodesById.get(node && node.id) || node;
+            const linkedResult = getLinkedInputValue(context, runtimeNode, spec.socket, makeFloatResult(fallback, fallback));
+            value = getMaterialShaderGraphWaterRippleRuntimeScalar(linkedResult, fallback);
+        }
+        value = Math.max(spec.min, value);
+        if (Number.isFinite(spec.max)) value = Math.min(spec.max, value);
+        if (spec.integer) value = Math.round(value);
+        values[spec.key] = value;
+    });
+    return values;
+}
+
+function normalizeMaterialShaderGraphWaterRipplePosition(position) {
+    if (Array.isArray(position)) {
+        return [Number(position[0]) || 0, Number(position[1]) || 0, Number(position[2]) || 0];
+    }
+    if (position && typeof position === 'object') {
+        return [Number(position.x) || 0, Number(position.y) || 0, Number(position.z) || 0];
+    }
+    return [0, 0, 0];
+}
+
+function getMaterialShaderGraphWaterRippleEndTime(ripple) {
+    if (!ripple) return -Infinity;
+    const speed = Math.max(Number(ripple.speed) || 0, 0.0001);
+    return Number(ripple.startTime)
+        + Math.max(Number(ripple.radius) || 0, 0.0001) / speed
+        + Math.max(Number(ripple.fadeOutDuration) || 0, 0.0001);
+}
+
+function getMaterialShaderGraphWaterRippleCameraPosition(camera) {
+    const elements = camera && camera.matrixWorld && camera.matrixWorld.elements;
+    if (elements && elements.length >= 16) {
+        return [Number(elements[12]) || 0, Number(elements[13]) || 0, Number(elements[14]) || 0];
+    }
+    const position = camera && camera.position;
+    return [Number(position && position.x) || 0, Number(position && position.y) || 0, Number(position && position.z) || 0];
+}
+
+function trimMaterialShaderGraphWaterRippleHistory(nodeState, node, currentTime, camera = null) {
+    if (!nodeState) return false;
+    const source = Array.isArray(nodeState.ripples) ? nodeState.ripples : [];
+    const safeTime = Number(currentTime);
+    let ripples = Number.isFinite(safeTime)
+        ? source.filter((ripple) => getMaterialShaderGraphWaterRippleEndTime(ripple) > safeTime)
+        : [...source];
+    const configuredLimit = Number(nodeState.effectiveTotalLimit);
+    const totalLimit = Number.isFinite(configuredLimit)
+        ? Math.max(1, Math.min(MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES, Math.round(configuredLimit)))
+        : getMaterialShaderGraphWaterRippleTotalLimit(node);
+    if (ripples.length > totalLimit) {
+        const cameraPosition = getMaterialShaderGraphWaterRippleCameraPosition(camera);
+        const keep = new Set(ripples
+            .map((ripple) => ({
+                ripple,
+                distanceSquared: getMaterialShaderGraphDistanceSquared(
+                    normalizeMaterialShaderGraphWaterRipplePosition(ripple.position),
+                    cameraPosition
+                )
+            }))
+            .sort((a, b) => a.distanceSquared - b.distanceSquared)
+            .slice(0, totalLimit)
+            .map((entry) => entry.ripple));
+        ripples = ripples.filter((ripple) => keep.has(ripple));
+    }
+    const changed = ripples.length !== source.length || ripples.some((ripple, index) => ripple !== source[index]);
+    if (changed) {
+        nodeState.ripples = ripples;
+        nodeState.uniformsDirty = true;
+    }
+    return changed;
+}
+
+function appendMaterialShaderGraphWaterRipple(state, node, position, options = {}, fallbackStartTime = 0) {
+    const nodeId = String(node && node.id || 'water-ripple');
+    const nodeState = state.nodes[nodeId] || { ripples: [] };
+    const ripples = Array.isArray(nodeState.ripples) ? nodeState.ripples : [];
+    const finiteOption = (key, fallback, minimum) => {
+        const requested = Number(options && options[key]);
+        const configured = Number(node && node[key]);
+        const value = Number.isFinite(requested) ? requested : (Number.isFinite(configured) ? configured : fallback);
+        return Math.max(minimum, value);
+    };
+    const requestedStartTime = Number(options && options.startTime);
+    const ripple = {
+        position: normalizeMaterialShaderGraphWaterRipplePosition(position),
+        startTime: Number.isFinite(requestedStartTime) ? requestedStartTime : fallbackStartTime,
+        radius: finiteOption('radius', 3, 0.0001),
+        strength: finiteOption('strength', 0.25, 0),
+        frequency: finiteOption('frequency', 2, 0.0001),
+        speed: finiteOption('speed', 2, 0.0001),
+        falloff: finiteOption('falloff', 2, 0.0001),
+        fadeInDuration: finiteOption('fadeInDuration', 0.08, 0.0001),
+        fadeOutDuration: finiteOption('fadeOutDuration', 1, 0.0001)
+    };
+    ripples.push(ripple);
+    nodeState.ripples = ripples;
+    trimMaterialShaderGraphWaterRippleHistory(nodeState, node, ripple.startTime, options.camera || null);
+    nodeState.uniformsDirty = true;
+    state.nodes[nodeId] = nodeState;
+    return nodeState;
+}
+
+function getMaterialShaderGraphWaterRippleObjectDataNode(material, rippleNode) {
+    const graph = getMaterialShaderGraphRuntimeGraph(material);
+    if (!graph || !Array.isArray(graph.links)) return null;
+    const link = graph.links.find((entry) => (
+        entry
+        && String(entry.to || '') === String(rippleNode && rippleNode.id || '')
+        && String(entry.toSocket || '') === 'Objects'
+    ));
+    if (!link) return null;
+    const sourceNode = getMaterialShaderGraphRuntimeNode(material, link.from);
+    return sourceNode && normalizeShaderNodeType(sourceNode.type) === 'getObjectData' ? sourceNode : null;
+}
+
+function getMaterialShaderGraphRenderOwner(object) {
+    let current = object;
+    while (current) {
+        if (current.userData && current.userData.gameObject) return current.userData.gameObject;
+        current = current.parent || null;
+    }
+    return null;
+}
+
+function normalizeMaterialShaderGraphDirection(direction, fallback = [0, 1, 0]) {
+    const length = Math.hypot(direction[0], direction[1], direction[2]);
+    if (length <= 0.000001) return [...fallback];
+    return [direction[0] / length, direction[1] / length, direction[2] / length];
+}
+
+function getMaterialShaderGraphWaterSurfaceNormal(object, axisName) {
+    const axis = String(axisName || 'World Y').trim().toLowerCase();
+    if (axis === 'world x') return [1, 0, 0];
+    if (axis === 'world z') return [0, 0, 1];
+    if (axis === 'world y') return [0, 1, 0];
+
+    const elements = object && object.matrixWorld && object.matrixWorld.elements;
+    if (!elements || elements.length < 16) {
+        if (axis === 'local x') return [1, 0, 0];
+        if (axis === 'local z') return [0, 0, 1];
+        return [0, 1, 0];
+    }
+    const offset = axis === 'local x' ? 0 : (axis === 'local z' ? 8 : 4);
+    return normalizeMaterialShaderGraphDirection([
+        Number(elements[offset]) || 0,
+        Number(elements[offset + 1]) || 0,
+        Number(elements[offset + 2]) || 0
+    ]);
+}
+
+function dotMaterialShaderGraphVector3(a, b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function projectMaterialShaderGraphPointToPlane(position, planeOrigin, planeNormal) {
+    const offset = [
+        position[0] - planeOrigin[0],
+        position[1] - planeOrigin[1],
+        position[2] - planeOrigin[2]
+    ];
+    const distance = dotMaterialShaderGraphVector3(offset, planeNormal);
+    return {
+        distance,
+        position: [
+            position[0] - planeNormal[0] * distance,
+            position[1] - planeNormal[1] * distance,
+            position[2] - planeNormal[2] * distance
+        ]
+    };
+}
+
+function getMaterialShaderGraphDistanceSquared(a, b) {
+    const x = a[0] - b[0];
+    const y = a[1] - b[1];
+    const z = a[2] - b[2];
+    return x * x + y * y + z * z;
+}
+
+function updateMaterialShaderGraphAutomaticWaterRipples(material, renderObject, options, state) {
+    const engine = options.engine || null;
+    if (!engine || !renderObject) return false;
+    const elapsedTime = Number.isFinite(Number(options.elapsedTime))
+        ? Number(options.elapsedTime)
+        : (Number(material.userData._shaderGraphWaterRippleTime) || 0);
+    const surfacePosition = getMaterialShaderGraphWorldPositionArray(renderObject);
+    const surfaceOwner = getMaterialShaderGraphRenderOwner(renderObject);
+    const surfaceKey = String(renderObject.uuid || surfaceOwner && surfaceOwner.uuid || 'water-surface');
+    let emitted = false;
+
+    getMaterialShaderGraphWaterRippleNodes(material).forEach((rippleNode) => {
+        const sourceNode = getMaterialShaderGraphWaterRippleObjectDataNode(material, rippleNode);
+        if (!sourceNode) return;
+        const nodeId = String(rippleNode.id || 'water-ripple');
+        const nodeState = state.nodes[nodeId] || { ripples: [] };
+        nodeState.autoSurfaces = nodeState.autoSurfaces || {};
+        state.nodes[nodeId] = nodeState;
+        const surfaceState = nodeState.autoSurfaces[surfaceKey] || { objects: {}, lastEvaluationTime: null };
+        if (surfaceState.lastEvaluationTime === elapsedTime) return;
+        surfaceState.lastEvaluationTime = elapsedTime;
+
+        const surfaceNormal = getMaterialShaderGraphWaterSurfaceNormal(renderObject, rippleNode.surfaceAxis);
+        const targets = resolveMaterialShaderGraphObjectDataTargets(engine, sourceNode, elapsedTime);
+        const activeTargetIds = new Set();
+
+        targets.forEach((target, targetIndex) => {
+            if (!target || target === surfaceOwner || (surfaceOwner && target.uuid && target.uuid === surfaceOwner.uuid)) return;
+            const targetId = String(target.uuid || target.name || targetIndex);
+            activeTargetIds.add(targetId);
+            const targetPosition = getMaterialShaderGraphWorldPositionArray(target);
+            const objectRadius = getMaterialShaderGraphObjectRadius(target, sourceNode, options.THREE || null);
+            const projected = projectMaterialShaderGraphPointToPlane(targetPosition, surfacePosition, surfaceNormal);
+            const previous = surfaceState.objects[targetId] || null;
+            let targetVelocity = getMaterialShaderGraphPhysicsVelocityArray(target);
+            if (!targetVelocity && previous) {
+                const delta = elapsedTime - Number(previous.time);
+                targetVelocity = delta > 0.000001
+                    ? [
+                        (targetPosition[0] - previous.position[0]) / delta,
+                        (targetPosition[1] - previous.position[1]) / delta,
+                        (targetPosition[2] - previous.position[2]) / delta
+                    ]
+                    : [0, 0, 0];
+            }
+            targetVelocity = targetVelocity || [0, 0, 0];
+            const targetSpeed = Math.hypot(targetVelocity[0], targetVelocity[1], targetVelocity[2]);
+            const objectDataValuesByNodeId = new Map([[
+                String(sourceNode.id || ''),
+                {
+                    Objects: targets.length,
+                    Count: targets.length,
+                    Position: targetPosition,
+                    Velocity: targetVelocity,
+                    Speed: targetSpeed,
+                    Scale: getMaterialShaderGraphWorldScaleArray(target),
+                    Radius: objectRadius
+                }
+            ]]);
+            const runtimeInputs = evaluateMaterialShaderGraphWaterRippleInputs(material, rippleNode, {
+                ...options,
+                engine,
+                material,
+                object: target,
+                camera: options.camera || null,
+                elapsedTime,
+                objectDataValuesByNodeId
+            });
+            nodeState.effectiveTotalLimit = runtimeInputs.totalLimit;
+            nodeState.effectiveInputsTime = elapsedTime;
+            const contactDistance = runtimeInputs.contactDistance;
+            const movementThreshold = runtimeInputs.movementThreshold;
+            const emissionEnabled = runtimeInputs.emitFrequency > 0.000001;
+            const emitInterval = emissionEnabled ? (1 / runtimeInputs.emitFrequency) : Infinity;
+            const sizeInfluence = runtimeInputs.sizeInfluence;
+            const nearSurface = Math.abs(projected.distance) <= objectRadius + contactDistance;
+            const crossedSurface = !!(
+                previous
+                && previous.distance !== 0
+                && projected.distance !== 0
+                && Math.sign(previous.distance) !== Math.sign(projected.distance)
+            );
+            const enteredSurface = nearSurface && !(previous && previous.nearSurface);
+            const movedEnough = !!(
+                nearSurface
+                && previous
+                && previous.lastImpactPosition
+                && getMaterialShaderGraphDistanceSquared(projected.position, previous.lastImpactPosition) >= movementThreshold * movementThreshold
+            );
+            const intervalReady = !previous || elapsedTime - Number(previous.lastImpactTime || 0) >= emitInterval;
+            let impactPosition = projected.position;
+
+            if (crossedSurface && previous) {
+                const denominator = previous.distance - projected.distance;
+                const amount = Math.abs(denominator) > 0.000001
+                    ? Math.max(0, Math.min(1, previous.distance / denominator))
+                    : 1;
+                impactPosition = [
+                    previous.position[0] + (targetPosition[0] - previous.position[0]) * amount,
+                    previous.position[1] + (targetPosition[1] - previous.position[1]) * amount,
+                    previous.position[2] + (targetPosition[2] - previous.position[2]) * amount
+                ];
+                impactPosition = projectMaterialShaderGraphPointToPlane(impactPosition, surfacePosition, surfaceNormal).position;
+            }
+
+            const shouldEmit = emissionEnabled && (crossedSurface || enteredSurface || (movedEnough && intervalReady));
+            const tracker = {
+                position: targetPosition,
+                time: elapsedTime,
+                distance: projected.distance,
+                nearSurface,
+                lastImpactTime: previous ? previous.lastImpactTime : -Infinity,
+                lastImpactPosition: previous ? previous.lastImpactPosition : null
+            };
+            if (shouldEmit) {
+                appendMaterialShaderGraphWaterRipple(state, rippleNode, impactPosition, {
+                    startTime: elapsedTime,
+                    radius: runtimeInputs.radius + objectRadius * sizeInfluence,
+                    strength: runtimeInputs.strength,
+                    frequency: runtimeInputs.frequency,
+                    speed: runtimeInputs.speed,
+                    falloff: runtimeInputs.falloff,
+                    fadeInDuration: runtimeInputs.fadeInDuration,
+                    fadeOutDuration: runtimeInputs.fadeOutDuration,
+                    camera: options.camera || null
+                }, elapsedTime);
+                tracker.lastImpactTime = elapsedTime;
+                tracker.lastImpactPosition = [...impactPosition];
+                emitted = true;
+            }
+            surfaceState.objects[targetId] = tracker;
+        });
+
+        Object.keys(surfaceState.objects).forEach((targetId) => {
+            if (!activeTargetIds.has(targetId)) delete surfaceState.objects[targetId];
+        });
+        nodeState.autoSurfaces[surfaceKey] = surfaceState;
+        state.nodes[nodeId] = nodeState;
+    });
+    return emitted;
+}
+
+/**
+ * Adds a world-space ripple to every Water Ripple node on a material.
+ * A node's configurable total cap keeps the impacts nearest to the camera.
+ */
+export function addMaterialShaderGraphWaterRipple(material, position, options = {}) {
+    if (!material) return 0;
+    const nodes = getMaterialShaderGraphWaterRippleNodes(material);
+    if (nodes.length === 0) return 0;
+    const requestedNodeId = String(options && options.nodeId || '').trim();
+    const targets = requestedNodeId
+        ? nodes.filter((node) => String(node.id || '') === requestedNodeId)
+        : nodes;
+    if (targets.length === 0) return 0;
+
+    const state = getMaterialShaderGraphWaterRippleState(material, true);
+    const fallbackStartTime = Number(material.userData._shaderGraphWaterRippleTime);
+    const startTime = Number.isFinite(fallbackStartTime) ? fallbackStartTime : 0;
+    targets.forEach((node) => {
+        const runtimeInputs = evaluateMaterialShaderGraphWaterRippleInputs(material, node, {
+            ...options,
+            material,
+            elapsedTime: Number.isFinite(Number(options.elapsedTime)) ? Number(options.elapsedTime) : startTime
+        });
+        const nodeId = String(node && node.id || 'water-ripple');
+        const nodeState = state.nodes[nodeId] || { ripples: [], uniformsDirty: true };
+        nodeState.effectiveTotalLimit = runtimeInputs.totalLimit;
+        nodeState.effectiveInputsTime = Number.isFinite(Number(options.elapsedTime)) ? Number(options.elapsedTime) : startTime;
+        state.nodes[nodeId] = nodeState;
+        appendMaterialShaderGraphWaterRipple(state, node, position, { ...runtimeInputs, ...options }, startTime);
+    });
+
+    updateMaterialShaderGraphWaterRippleUniforms(material, null, null, options);
+    material.uniformsNeedUpdate = true;
+    return targets.length;
+}
+
+export function clearMaterialShaderGraphWaterRipples(material, nodeId = '') {
+    const state = getMaterialShaderGraphWaterRippleState(material, false);
+    if (!state) return false;
+    const requestedNodeId = String(nodeId || '').trim();
+    if (requestedNodeId) {
+        if (!Object.prototype.hasOwnProperty.call(state.nodes, requestedNodeId)) return false;
+        if (state.nodes[requestedNodeId].dataTexture && typeof state.nodes[requestedNodeId].dataTexture.dispose === 'function') {
+            state.nodes[requestedNodeId].dataTexture.dispose();
+        }
+        delete state.nodes[requestedNodeId];
+    } else {
+        Object.values(state.nodes).forEach((nodeState) => {
+            if (nodeState && nodeState.dataTexture && typeof nodeState.dataTexture.dispose === 'function') nodeState.dataTexture.dispose();
+        });
+        state.nodes = {};
+    }
+    updateMaterialShaderGraphWaterRippleUniforms(material);
+    if (material) material.uniformsNeedUpdate = true;
+    return true;
+}
+
+function updateMaterialShaderGraphWaterRippleDataTexture(nodeState, node, THREERef = null, capacityOverride = null) {
+    if (!nodeState) return null;
+    const capacity = Number.isFinite(Number(capacityOverride))
+        ? Math.max(1, Math.min(MAX_MATERIAL_SHADER_GRAPH_WATER_RIPPLES, Math.round(Number(capacityOverride))))
+        : getMaterialShaderGraphWaterRippleTotalLimit(node);
+    const width = capacity * 3;
+    if (
+        !nodeState.dataTexture
+        || nodeState.dataTextureWidth !== width
+        || !nodeState.dataTextureData
+        || nodeState.dataTextureData.length !== width * 4
+    ) {
+        if (nodeState.dataTexture && typeof nodeState.dataTexture.dispose === 'function') nodeState.dataTexture.dispose();
+        nodeState.dataTextureData = new Float32Array(width * 4);
+        nodeState.dataTextureWidth = width;
+        if (THREERef && typeof THREERef.DataTexture === 'function') {
+            nodeState.dataTexture = new THREERef.DataTexture(
+                nodeState.dataTextureData,
+                width,
+                1,
+                THREERef.RGBAFormat,
+                THREERef.FloatType
+            );
+            nodeState.dataTexture.minFilter = THREERef.NearestFilter;
+            nodeState.dataTexture.magFilter = THREERef.NearestFilter;
+            nodeState.dataTexture.wrapS = THREERef.ClampToEdgeWrapping;
+            nodeState.dataTexture.wrapT = THREERef.ClampToEdgeWrapping;
+            nodeState.dataTexture.generateMipmaps = false;
+            nodeState.dataTexture.name = `EDGE Water Ripple Data ${String(node && node.id || '')}`;
+        } else {
+            nodeState.dataTexture = null;
+        }
+        nodeState.uniformsDirty = true;
+    }
+
+    if (nodeState.uniformsDirty !== false) {
+        const data = nodeState.dataTextureData;
+        data.fill(0);
+        const ripples = Array.isArray(nodeState.ripples) ? nodeState.ripples.slice(0, capacity) : [];
+        ripples.forEach((ripple, index) => {
+            const position = normalizeMaterialShaderGraphWaterRipplePosition(ripple.position);
+            const offset = index * 12;
+            data[offset] = position[0];
+            data[offset + 1] = position[1];
+            data[offset + 2] = position[2];
+            data[offset + 3] = Number(ripple.startTime) || 0;
+            data[offset + 4] = Number(ripple.radius) || 0;
+            data[offset + 5] = Number(ripple.strength) || 0;
+            data[offset + 6] = Number(ripple.frequency) || 0;
+            data[offset + 7] = Number(ripple.speed) || 0;
+            data[offset + 8] = Number(ripple.falloff) || 0;
+            data[offset + 9] = 1;
+            data[offset + 10] = Math.max(Number(ripple.fadeInDuration) || 0, 0.0001);
+            data[offset + 11] = Math.max(Number(ripple.fadeOutDuration) || 0, 0.0001);
+        });
+        if (nodeState.dataTexture) nodeState.dataTexture.needsUpdate = true;
+        nodeState.uniformValues = {
+            rippleData: nodeState.dataTexture,
+            rippleCount: ripples.length
+        };
+        nodeState.uniformsDirty = false;
+    }
+    return nodeState.uniformValues || { rippleData: nodeState.dataTexture, rippleCount: 0 };
+}
+
+export function updateMaterialShaderGraphWaterRippleUniforms(material, renderer = null, programHandle = null, options = {}) {
+    if (!material || !material.userData) return false;
+    const backend = material.userData._shaderGraphGpuBackend;
+    const graphProgram = backend && backend.program;
+    if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
+    const rippleUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'waterRipple');
+    if (rippleUniforms.length === 0) return false;
+
+    const state = getMaterialShaderGraphWaterRippleState(material, true);
+    updateMaterialShaderGraphAutomaticWaterRipples(material, options.object || null, options, state);
+    const requestedElapsedTime = Number(options.elapsedTime);
+    const currentTime = Number.isFinite(requestedElapsedTime)
+        ? requestedElapsedTime
+        : (Number(material.userData._shaderGraphWaterRippleTime) || 0);
+    getMaterialShaderGraphWaterRippleNodes(material).forEach((node) => {
+        const nodeId = String(node && node.id || 'water-ripple');
+        const nodeState = state.nodes[nodeId] || { ripples: [], uniformsDirty: true };
+        if (nodeState.effectiveInputsTime !== currentTime) {
+            const runtimeInputs = evaluateMaterialShaderGraphWaterRippleInputs(material, node, {
+                ...options,
+                material,
+                object: options.object || null,
+                camera: options.camera || null,
+                elapsedTime: currentTime
+            });
+            nodeState.effectiveTotalLimit = runtimeInputs.totalLimit;
+            nodeState.effectiveInputsTime = currentTime;
+        }
+        trimMaterialShaderGraphWaterRippleHistory(nodeState, node, currentTime, options.camera || null);
+        state.nodes[nodeId] = nodeState;
+    });
+    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    rippleUniforms.forEach((uniform) => {
+        const nodeId = String(uniform.nodeId || 'water-ripple');
+        const nodeState = state.nodes[nodeId] || { ripples: [], uniformsDirty: true };
+        const node = getMaterialShaderGraphRuntimeNode(material, nodeId);
+        const capacity = getMaterialShaderGraphWaterRippleDataCapacity(material, node);
+        const uniformValues = updateMaterialShaderGraphWaterRippleDataTexture(nodeState, node, options.THREE || null, capacity);
+        state.nodes[nodeId] = nodeState;
+        const nextValue = uniformValues[uniform.key];
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
+    });
     material.uniformsNeedUpdate = true;
     return true;
 }
@@ -8796,6 +10047,11 @@ function getNodeUniformSpecs(node) {
             { key: 'flutter', type: 'float', value: Math.max(0, Number.isFinite(Number(node.flutter)) ? Number(node.flutter) : 0.15) }
         ];
     }
+    if (type === 'waterRipple') return [{
+        key: 'linearVelocity',
+        type: 'vec2',
+        value: normalizeShaderGraphVectorUniformValue(node.linearVelocity, 2, [0, 0])
+    }];
     if (type === 'normalMap') return [{
         key: 'strength',
         type: 'float',

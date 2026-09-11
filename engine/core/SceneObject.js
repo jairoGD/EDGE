@@ -252,6 +252,14 @@ export class SceneObject {
         return this._getObjectAPI()?.setMaterialColor(this, slotIndex, color, influence) ?? false;
     }
 
+    addWaterRipple(position, options = {}) {
+        return this._getObjectAPI()?.addWaterRipple(this, position, options) ?? 0;
+    }
+
+    clearWaterRipples(options = {}) {
+        return this._getObjectAPI()?.clearWaterRipples(this, options) ?? 0;
+    }
+
     getMeshes() {
         return this._getObjectAPI()?.getMeshes(this) ?? [];
     }

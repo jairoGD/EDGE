@@ -1604,7 +1604,7 @@ if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeyw
         'getAxisVector', 'isMoving', 'raycast', 'isOnScreen', 'getDistance', 'getAngleBy',
         'setVisibility', 'setActive', 'destroy', 'setDynamics', 'setValue',
         'getVariable', 'setVariable', 'hasVariable', 'setParent', 'clearParent',
-        'lookAt', 'lookAt2D', 'setColor', 'setMaterialColor',
+        'lookAt', 'lookAt2D', 'setColor', 'setMaterialColor', 'addWaterRipple', 'clearWaterRipples',
         'getMesh', 'hasMesh', 'getMeshView', 'getMeshVertices', 'getMeshVertex',
         'getMeshIndices', 'getMeshPolygon', 'setMeshVertex', 'setMeshVertices', 'replaceMesh',
         'playAction', 'stopAction', 'setActionSpeed', 'setActionLoop', 'setActionPlayback',

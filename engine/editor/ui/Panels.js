@@ -21,14 +21,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=57';
+} from '../../shared/MaterialShaderGraph.js?v=67';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=15';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=25';
 import {
     createMaterialShaderColorRampStopId,
     ensureMaterialShaderColorRampStopIds,
@@ -4033,6 +4033,7 @@ function createShaderEditorPanelContent(container, panel) {
         const requiresFullGraphApply = normalizedNodeType === 'normalMap'
             || normalizedNodeType === 'bump'
             || normalizedNodeType === 'vertexColor'
+            || normalizedNodeType === 'waterRipple'
             || normalizedNodeType === 'colorRamp';
         queueShaderGraphPreviewApply({
             autoSave: true,
@@ -4602,6 +4603,62 @@ function createShaderEditorPanelContent(container, panel) {
                 )
             )
         );
+
+        if (control.uiWidget === 'gameObjectSelect' || control.uiWidget === 'tagSelect') {
+            const selectEl = document.createElement('select');
+            Object.assign(selectEl.style, {
+                background: '#181818',
+                color: '#eee',
+                border: '1px solid #333',
+                fontSize: '11px',
+                borderRadius: '3px',
+                height: '24px',
+                outline: 'none',
+                width: '100%',
+                minWidth: '0',
+                boxSizing: 'border-box'
+            });
+            selectEl.disabled = disabled;
+            const currentValue = String(node[control.key] ?? control.value ?? '');
+            const availableOptions = [];
+            if (control.uiWidget === 'gameObjectSelect') {
+                (Array.isArray(window.engineRef && window.engineRef.gameObjects) ? window.engineRef.gameObjects : [])
+                    .filter((entry) => entry && entry.uuid)
+                    .forEach((entry) => availableOptions.push({
+                        value: String(entry.uuid),
+                        label: String(entry.name || entry.uuid)
+                    }));
+            } else {
+                const tags = new Set(Array.isArray(window.projectTags) ? window.projectTags.map(String) : []);
+                (Array.isArray(window.engineRef && window.engineRef.gameObjects) ? window.engineRef.gameObjects : [])
+                    .forEach((entry) => (Array.isArray(entry && entry.tags) ? entry.tags : []).forEach((tag) => tags.add(String(tag))));
+                [...tags].filter(Boolean).sort((a, b) => a.localeCompare(b)).forEach((tag) => {
+                    availableOptions.push({ value: tag, label: tag });
+                });
+            }
+            const emptyOption = document.createElement('option');
+            emptyOption.value = '';
+            emptyOption.textContent = control.uiWidget === 'gameObjectSelect' ? 'Select object' : 'Select tag';
+            selectEl.appendChild(emptyOption);
+            if (currentValue && !availableOptions.some((option) => option.value === currentValue)) {
+                availableOptions.unshift({ value: currentValue, label: currentValue });
+            }
+            availableOptions.forEach((option) => {
+                const optionEl = document.createElement('option');
+                optionEl.value = option.value;
+                optionEl.textContent = option.label;
+                selectEl.appendChild(optionEl);
+            });
+            selectEl.value = currentValue;
+            selectEl.addEventListener('mousedown', (event) => event.stopPropagation());
+            selectEl.onfocus = () => { beforeEdit = snapshotGraph(); };
+            selectEl.onchange = () => {
+                commit(selectEl.value, beforeEdit || snapshotGraph());
+                beforeEdit = null;
+            };
+            root.appendChild(selectEl);
+            return root;
+        }
 
         if (control.uiWidget === 'geometryAttributeSelect' || control.uiWidget === 'vertexColorAttributeSelect') {
             const selectEl = document.createElement('select');

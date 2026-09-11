@@ -25,7 +25,13 @@ This site is modular and page-based, so each topic can evolve independently with
 - [Physics System](/engine/physics)
 - [Prefabs System](/engine/prefabs)
 
-## Logic and Nodes
+## Shader Nodes
+
+- [Shader Nodes Overview](/shader-nodes/index)
+- [Map Range](/shader-nodes/map-range)
+- [Water Ripple](/shader-nodes/water-ripple)
+
+## Logic Nodes
 
 - [Nodes Overview](/nodes/index)
 - [Flow and State Nodes](/nodes/flow)

@@ -3,6 +3,10 @@ import { SceneQueryService } from '../services/SceneQueryService.js?v=4';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
 import { BoneObject } from '../BoneObject.js?v=3';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
+import {
+    addMaterialShaderGraphWaterRipple,
+    clearMaterialShaderGraphWaterRipples
+} from '../../shared/MaterialShaderGraph.js?v=67';
 
 function resolvePhysicsContactArguments(target, tag) {
     const targetIsPythonKeywords = (
@@ -136,6 +140,14 @@ class EdgeMeshView {
 
     setMaterial(materialRef) {
         return this._api._setMeshMaterial(this._target, this._reference, materialRef);
+    }
+
+    addWaterRipple(position, options = {}) {
+        return this._api.addWaterRipple(this._target, position, { ...options, meshReference: this._reference });
+    }
+
+    clearWaterRipples(options = {}) {
+        return this._api.clearWaterRipples(this._target, { ...options, meshReference: this._reference });
     }
 
     getVertex(vertexIndex, options = {}) {
@@ -1550,6 +1562,68 @@ export class ObjectAPI {
 
     setMaterialColor(targetReference, slotIndex, color, influence = 1) {
         return this.setColor(targetReference, slotIndex, color, influence);
+    }
+
+    addWaterRipple(targetReference, position, options = {}) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return 0;
+        const settings = options && typeof options === 'object' ? options : {};
+        const entries = settings.meshReference !== undefined
+            ? [this._resolveMeshEntry(target, settings.meshReference)].filter(Boolean)
+            : this._getMeshEntries(target);
+        const requestedMaterialIndex = Number(settings.materialIndex);
+        const useMaterialIndex = Number.isInteger(requestedMaterialIndex) && requestedMaterialIndex >= 0;
+        const startTime = Number(settings.startTime);
+        const engineTime = this.engine && this.engine.time ? Number(this.engine.time.elapsedTime) : 0;
+        const impactOptions = {
+            ...settings,
+            startTime: Number.isFinite(startTime) ? startTime : (Number.isFinite(engineTime) ? engineTime : 0),
+            elapsedTime: Number.isFinite(startTime) ? startTime : (Number.isFinite(engineTime) ? engineTime : 0),
+            engine: this.engine || null,
+            object: target,
+            camera: settings.camera || (this.engine && this.engine.camera) || null,
+            THREE
+        };
+        delete impactOptions.meshReference;
+        delete impactOptions.materialIndex;
+
+        const visited = new Set();
+        let affectedNodes = 0;
+        entries.forEach((entry) => {
+            const source = entry && entry.node && entry.node.material;
+            const materials = Array.isArray(source) ? source : [source];
+            materials.forEach((material, materialIndex) => {
+                if (!material || visited.has(material)) return;
+                if (useMaterialIndex && materialIndex !== requestedMaterialIndex) return;
+                visited.add(material);
+                affectedNodes += addMaterialShaderGraphWaterRipple(material, position, impactOptions);
+            });
+        });
+        return affectedNodes;
+    }
+
+    clearWaterRipples(targetReference, options = {}) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return 0;
+        const settings = options && typeof options === 'object' ? options : {};
+        const entries = settings.meshReference !== undefined
+            ? [this._resolveMeshEntry(target, settings.meshReference)].filter(Boolean)
+            : this._getMeshEntries(target);
+        const requestedMaterialIndex = Number(settings.materialIndex);
+        const useMaterialIndex = Number.isInteger(requestedMaterialIndex) && requestedMaterialIndex >= 0;
+        const visited = new Set();
+        let clearedMaterials = 0;
+        entries.forEach((entry) => {
+            const source = entry && entry.node && entry.node.material;
+            const materials = Array.isArray(source) ? source : [source];
+            materials.forEach((material, materialIndex) => {
+                if (!material || visited.has(material)) return;
+                if (useMaterialIndex && materialIndex !== requestedMaterialIndex) return;
+                visited.add(material);
+                if (clearMaterialShaderGraphWaterRipples(material, settings.nodeId || '')) clearedMaterials += 1;
+            });
+        });
+        return clearedMaterials;
     }
 
     getColor(targetReference, slotIndex) {
