@@ -866,7 +866,7 @@ class EdgeWidget(Protocol):
     autoFocus: bool
     consumeKeyboardInput: bool
     focused: bool
-    visible: Optional[bool]
+    visible: Optional[bool]  # False hides the widget and prevents pointer interaction.
     enabled: Optional[bool]
     position: EdgeVector2
     x: float

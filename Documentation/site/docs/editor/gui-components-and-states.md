@@ -64,6 +64,8 @@ For interactive widgets (especially buttons), style these states clearly:
 - Hover/Over: pointer is on it.
 - Click/Pressed: user is pressing it.
 - Disabled: widget is visible but cannot be used.
+- Hidden: widget is not rendered and cannot receive pointer interaction. Turning
+  visibility back on makes it eligible for interaction again.
 
 If these states look too similar, players feel the UI is unresponsive.
 

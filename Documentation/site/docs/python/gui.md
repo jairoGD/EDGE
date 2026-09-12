@@ -110,6 +110,17 @@ move = gui.getDirectionalPadState("move_pad")
 gestures = gui.getGesturePadState("camera_gestures")
 ```
 
+Setting `widget.visible = False` hides the widget and prevents it from receiving
+pointer interaction. Set it back to `True` to show it and make it eligible for
+interaction again. Its interface and parent hierarchy must also be visible, and
+the widget must still be enabled and interactive.
+
+```python
+use_button = gui.getWidget("btn_use")
+use_button.visible = False  # Hidden; cannot receive pointer interaction.
+use_button.visible = True   # Visible and eligible for interaction again.
+```
+
 ## Simple Inventory from a Widget Prefab
 
 Design one generic inventory slot in the GUI Editor and save it as a Widget Prefab named `item_test`. Create a Grid Layout with the Logic Name `inventory_widget`, then configure these fields on the prefab root:

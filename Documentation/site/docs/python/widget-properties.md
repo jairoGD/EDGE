@@ -71,6 +71,11 @@ if panel is not None:
     panel.visible = True
 ```
 
+`widget.visible = False` hides the widget and prevents pointer interaction with
+it. Setting it to `True` shows it and restores interaction eligibility, provided
+its interface and parent hierarchy are visible and the widget remains enabled
+and interactive.
+
 ## Slider
 
 | What you need | Python |

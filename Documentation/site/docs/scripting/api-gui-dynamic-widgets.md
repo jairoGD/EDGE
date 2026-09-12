@@ -48,7 +48,7 @@ Returns a normalized widget reference object (or `null`), which can be used in o
 - `height` *(number)*: The height of the widget.
 - `parent` / `parentRef` *(string | ref)*: The `id`, `logicName`, `name`, or widget reference object of the parent. The new widget will be attached as a child.
 - `interfaceName` / `interfaceRef` *(string)*: Used if `parent` is not provided. Attaches the widget directly to the specified GUI Interface (e.g., `'HUD'`).
-- `visible` *(boolean)*: Whether the widget is visible upon creation. Default is `true`.
+- `visible` *(boolean)*: Whether the widget is rendered and eligible for pointer interaction upon creation. A hidden widget cannot receive pointer events. Default is `true`.
 - `enabled` *(boolean)*: Whether the widget accepts interaction (e.g., clicks). Default is `true`.
 - `pivot` *(number[])*: An array representing the normalized pivot point. Example: `[0.5, 0.5]` for center alignment.
 
@@ -91,7 +91,7 @@ Sets specific colors using Hexadecimal strings, RGB, or web color names. Common 
 *Example:* `gui.setWidgetColor(myButton, 'backgroundColor', '#2f70dc');`
 
 ### Live widget properties
-Assign `position`, `size`, `rotation`, `scale`, `pivot`, `opacity`, `visible`, `enabled`, `interactive`, `text`, `value`, `checked`, `activeTabIndex`, or `activeOptionIndex` directly. Use `gui.setWidgetColor()` for colors and `gui.applyDataToWidget()` for fields such as `minValue` and `maxValue`.
+Assign `position`, `size`, `rotation`, `scale`, `pivot`, `opacity`, `visible`, `enabled`, `interactive`, `text`, `value`, `checked`, `activeTabIndex`, or `activeOptionIndex` directly. Setting `visible` to `false` hides the widget and prevents pointer interaction until it is set back to `true`. Use `gui.setWidgetColor()` for colors and `gui.applyDataToWidget()` for fields such as `minValue` and `maxValue`.
 
 ---
 

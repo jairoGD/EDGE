@@ -1842,7 +1842,7 @@ interface EdgeWidget {
   consumeKeyboardInput: boolean;
   /** Text Input only: true while its real input element owns keyboard focus. */
   readonly focused: boolean;
-  /** Live visibility state. */
+  /** Live visibility state. When false, the widget is hidden and cannot receive pointer interaction. */
   visible?: boolean;
   /** Live enabled state. */
   enabled?: boolean;

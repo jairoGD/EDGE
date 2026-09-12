@@ -109,6 +109,17 @@ Related helpers are `getInterfaceCount()`, `isInterfaceVisible()`, `getWidgetCou
 - `gui.setWidgetStyleState(ref, state)` provides visual-state suggestions: `normal`, `over`, `click`, `idle`, `on`, and `off`.
 - `gui.setWidgetColor(ref, field, color)`, `gui.setWidgetClass(ref, className)`, and `gui.animateWidget(ref, options)` handle presentation operations beyond direct fields.
 
+Setting `widget.visible = false` hides the widget and prevents it from receiving
+pointer interaction. Set it back to `true` to show it and make it eligible for
+interaction again. Its interface and parent hierarchy must also be visible, and
+the widget must still be enabled and interactive.
+
+```js
+const useButton = gui.getWidget('btn_use');
+useButton.visible = false; // Hidden; cannot receive pointer interaction.
+useButton.visible = true;  // Visible and eligible for interaction again.
+```
+
 ## Widget Values and Layout
 
 The script equivalent of the **GET WIDGET VALUE** and **SET WIDGET VALUE** Logic Nodes is:
