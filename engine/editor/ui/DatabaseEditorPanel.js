@@ -1,7 +1,15 @@
 import { DATABASE_FIELD_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
+import {
+    parseDatabaseDocument,
+    serializeDatabaseDocument
+} from '../../shared/DatabaseDocument.js?v=1';
 import { extractScriptFunctionNames } from '../../shared/ScriptAttachment.js?v=1';
 
 export const DATABASE_FUNCTION_SCRIPT_EXTENSIONS = Object.freeze(['.js', '.mjs', '.cjs', '.py']);
+export const DATABASE_EDITOR_FIELD_TYPES = Object.freeze([
+    ...DATABASE_FIELD_TYPES,
+    'Format'
+]);
 
 export function isSupportedDatabaseFunctionScriptPath(scriptPath) {
     const normalizedPath = String(scriptPath || '').trim().toLowerCase();
@@ -162,7 +170,7 @@ function cloneValue(value) {
 
 function normalizeFieldType(type) {
     const normalized = String(type || '').trim();
-    return DATABASE_FIELD_TYPES.includes(normalized) ? normalized : 'String';
+    return DATABASE_EDITOR_FIELD_TYPES.includes(normalized) ? normalized : 'String';
 }
 
 function defaultValueForType(type) {
@@ -209,6 +217,33 @@ function defaultValueForType(type) {
         default:
             return '';
     }
+}
+
+function implicitDefaultValueForField(field) {
+    const fieldType = normalizeFieldType(field && field.type);
+    if (fieldType !== 'Format') return defaultValueForType(fieldType);
+
+    const value = {};
+    normalizeSchema(field && field.formatSchema).forEach((nestedField) => {
+        value[nestedField.name] = cloneValue(defaultValueForField(nestedField));
+    });
+    return value;
+}
+
+function valuesEqual(left, right) {
+    if (Object.is(left, right)) return true;
+    try {
+        return JSON.stringify(left) === JSON.stringify(right);
+    } catch (_error) {
+        return false;
+    }
+}
+
+function defaultValueForField(field) {
+    if (field && Object.prototype.hasOwnProperty.call(field, 'fallback')) {
+        return cloneValue(normalizeValueForField(field.fallback, field));
+    }
+    return implicitDefaultValueForField(field);
 }
 
 function normalizeValueForType(value, type) {
@@ -262,6 +297,8 @@ function normalizeValueForType(value, type) {
             return Array.isArray(value) ? cloneValue(value) : [];
         case 'Object':
             return isPlainObject(value) ? cloneValue(value) : {};
+        case 'Format':
+            return isPlainObject(value) ? cloneValue(value) : {};
         case 'JSON':
         case 'Any':
             return value === undefined ? null : cloneValue(value);
@@ -287,6 +324,24 @@ function normalizeValueForType(value, type) {
         default:
             return value === null || value === undefined ? '' : String(value);
     }
+}
+
+function normalizeValueForField(value, field) {
+    const fieldType = normalizeFieldType(field && field.type);
+    if (fieldType !== 'Format') return normalizeValueForType(value, fieldType);
+
+    const source = isPlainObject(value) ? value : {};
+    const formatSchema = normalizeSchema(field && field.formatSchema);
+    if (!formatSchema.length) return {};
+
+    const normalized = {};
+    formatSchema.forEach((nestedField) => {
+        const nestedValue = Object.prototype.hasOwnProperty.call(source, nestedField.name)
+            ? source[nestedField.name]
+            : defaultValueForField(nestedField);
+        normalized[nestedField.name] = normalizeValueForField(nestedValue, nestedField);
+    });
+    return normalized;
 }
 
 function inferFieldType(value) {
@@ -335,34 +390,25 @@ function mergeFieldType(currentType, nextType) {
     return current;
 }
 
-function parseDatabaseContent(content) {
-    const raw = String(content || '').trim();
-    if (!raw) return [];
-
-    let parsed = null;
-    try {
-        parsed = JSON.parse(raw);
-    } catch (_jsonError) {
-        try {
-            parsed = Function('"use strict"; return (' + raw + ');')();
-        } catch (evalError) {
-            throw new Error(`Invalid database syntax: ${evalError.message}`);
-        }
-    }
-
-    if (!Array.isArray(parsed)) {
-        throw new Error('Database file must contain an array.');
-    }
-
-    return parsed.map((entry, index) => {
+function normalizeDatabaseItems(items) {
+    return (Array.isArray(items) ? items : []).map((entry, index) => {
         if (isPlainObject(entry)) return { ...entry };
         if (entry === null || entry === undefined) return { id: index };
         return { id: index, value: entry };
     });
 }
 
-function serializeDatabaseItems(items) {
-    return JSON.stringify(Array.isArray(items) ? items : [], null, 2);
+function readDatabaseContent(content) {
+    try {
+        const document = parseDatabaseDocument(content);
+        return {
+            items: normalizeDatabaseItems(document.items),
+            schema: normalizeSchema(document.schema),
+            legacy: document.legacy
+        };
+    } catch (error) {
+        throw new Error(`Invalid database syntax: ${error.message}`);
+    }
 }
 
 function ensureSequentialIds(items) {
@@ -433,10 +479,18 @@ function normalizeSchema(schema) {
         const rawName = String(field && field.name ? field.name : '').trim();
         if (!rawName || isReservedDatabaseFieldName(rawName) || usedNames.has(rawName)) return;
         usedNames.add(rawName);
-        normalized.push({
+        const normalizedField = {
             name: rawName,
             type: normalizeFieldType(field.type)
-        });
+        };
+        if (normalizedField.type === 'Format') {
+            normalizedField.format = String(field.format || field.database || '').trim().replace(/\\/g, '/');
+            normalizedField.formatSchema = normalizeSchema(field.formatSchema);
+        }
+        normalizedField.fallback = Object.prototype.hasOwnProperty.call(field, 'fallback')
+            ? normalizeValueForField(field.fallback, normalizedField)
+            : implicitDefaultValueForField(normalizedField);
+        normalized.push(normalizedField);
     });
 
     return normalized;
@@ -452,10 +506,10 @@ function normalizeItemsToSchema(state) {
 
         state.schema.forEach((field) => {
             if (!Object.prototype.hasOwnProperty.call(item, field.name)) {
-                item[field.name] = defaultValueForType(field.type);
+                item[field.name] = defaultValueForField(field);
                 return;
             }
-            item[field.name] = normalizeValueForType(item[field.name], field.type);
+            item[field.name] = normalizeValueForField(item[field.name], field);
         });
 
         Object.keys(item).forEach((key) => {
@@ -578,7 +632,7 @@ async function saveDatabaseState(state) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             path: state.openFilePath,
-            content: serializeDatabaseItems(state.items)
+            content: serializeDatabaseDocument(state.items, state.schema)
         })
     });
 
@@ -674,6 +728,229 @@ function createSelectOption(value, label, options = {}) {
     return option;
 }
 
+function styleDatabaseValueInput(input, options = {}) {
+    Object.assign(input.style, {
+        width: '100%',
+        minWidth: '0',
+        minHeight: options.multiline ? '64px' : '32px',
+        padding: '6px 8px',
+        color: 'var(--editor-text)',
+        background: 'var(--editor-surface-1)',
+        border: '1px solid var(--editor-border)',
+        boxSizing: 'border-box',
+        fontFamily: options.code ? 'Consolas, Monaco, monospace' : 'inherit',
+        fontSize: '11px'
+    });
+}
+
+function createDatabaseFallbackEditor(field, value, onCommit) {
+    const fieldType = normalizeFieldType(field && field.type);
+    const normalizedValue = normalizeValueForField(value, field);
+    const commit = (nextValue) => onCommit(normalizeValueForField(nextValue, field));
+
+    if (fieldType === 'Boolean') {
+        const wrap = document.createElement('label');
+        Object.assign(wrap.style, {
+            minHeight: '32px',
+            display: 'flex',
+            alignItems: 'center',
+            padding: '0 8px',
+            border: '1px solid var(--editor-border)',
+            background: 'var(--editor-surface-1)'
+        });
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = !!normalizedValue;
+        input.onchange = () => commit(input.checked);
+        wrap.appendChild(input);
+        return wrap;
+    }
+
+    if (fieldType === 'Color') {
+        const wrap = document.createElement('div');
+        Object.assign(wrap.style, { display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr)', gap: '6px' });
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.value = normalizedValue;
+        styleDatabaseValueInput(colorInput);
+        const textInput = document.createElement('input');
+        textInput.type = 'text';
+        textInput.value = normalizedValue;
+        styleDatabaseValueInput(textInput);
+        const applyColor = (nextColor) => {
+            const normalizedColor = normalizeValueForType(nextColor, 'Color');
+            colorInput.value = normalizedColor;
+            textInput.value = normalizedColor;
+            commit(normalizedColor);
+        };
+        colorInput.onchange = () => applyColor(colorInput.value);
+        textInput.onchange = () => applyColor(textInput.value);
+        wrap.appendChild(colorInput);
+        wrap.appendChild(textInput);
+        return wrap;
+    }
+
+    if (fieldType === 'Vector2' || fieldType === 'Vector3') {
+        const axes = fieldType === 'Vector2' ? ['x', 'y'] : ['x', 'y', 'z'];
+        const vector = normalizeValueForType(normalizedValue, fieldType);
+        const wrap = document.createElement('div');
+        Object.assign(wrap.style, {
+            display: 'grid',
+            gridTemplateColumns: `repeat(${axes.length}, minmax(0, 1fr))`,
+            gap: '6px'
+        });
+        axes.forEach((axis) => {
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.step = '0.01';
+            input.value = String(vector[axis]);
+            input.title = axis.toUpperCase();
+            styleDatabaseValueInput(input);
+            input.onchange = () => {
+                vector[axis] = Number.isFinite(Number(input.value)) ? Number(input.value) : 0;
+                commit(vector);
+            };
+            wrap.appendChild(input);
+        });
+        return wrap;
+    }
+
+    if (fieldType === 'Format') {
+        const wrap = document.createElement('div');
+        Object.assign(wrap.style, {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            padding: '7px',
+            border: '1px solid var(--editor-border)',
+            background: 'var(--editor-surface-1)'
+        });
+        const formatSchema = normalizeSchema(field && field.formatSchema);
+        if (!formatSchema.length) {
+            const empty = document.createElement('div');
+            empty.textContent = 'Choose a format database first.';
+            Object.assign(empty.style, { color: 'var(--editor-text-soft)', fontSize: '10px' });
+            wrap.appendChild(empty);
+            return wrap;
+        }
+
+        const formatValue = normalizeValueForField(normalizedValue, field);
+        formatSchema.forEach((nestedField) => {
+            const row = document.createElement('div');
+            Object.assign(row.style, {
+                display: 'grid',
+                gridTemplateColumns: '100px minmax(0, 1fr)',
+                gap: '6px',
+                alignItems: 'start'
+            });
+            const label = document.createElement('div');
+            label.textContent = nestedField.name;
+            Object.assign(label.style, {
+                minHeight: '32px',
+                display: 'flex',
+                alignItems: 'center',
+                padding: '0 7px',
+                color: 'var(--editor-text)',
+                background: 'var(--editor-surface-2)',
+                border: '1px solid var(--editor-border)',
+                boxSizing: 'border-box',
+                fontSize: '10px'
+            });
+            row.appendChild(label);
+            row.appendChild(createDatabaseFallbackEditor(
+                nestedField,
+                formatValue[nestedField.name],
+                (nextNestedValue) => {
+                    formatValue[nestedField.name] = nextNestedValue;
+                    commit(formatValue);
+                }
+            ));
+            wrap.appendChild(row);
+        });
+        return wrap;
+    }
+
+    if (fieldType === 'Array' || fieldType === 'Object' || fieldType === 'JSON' || fieldType === 'Any' || fieldType === 'Func') {
+        const textarea = document.createElement('textarea');
+        textarea.value = JSON.stringify(normalizedValue, null, 2);
+        textarea.rows = 3;
+        styleDatabaseValueInput(textarea, { multiline: true, code: true });
+        const applyJson = () => {
+            try {
+                const parsed = JSON.parse(textarea.value || 'null');
+                textarea.style.borderColor = 'var(--editor-border)';
+                commit(parsed);
+            } catch (_error) {
+                textarea.style.borderColor = 'var(--editor-danger)';
+            }
+        };
+        textarea.onchange = applyJson;
+        textarea.onblur = () => {
+            if (textarea.style.borderColor === 'var(--editor-danger)') {
+                textarea.value = JSON.stringify(normalizedValue, null, 2);
+                textarea.style.borderColor = 'var(--editor-border)';
+            }
+        };
+        return textarea;
+    }
+
+    if (fieldType === 'Text') {
+        const textarea = document.createElement('textarea');
+        textarea.value = String(normalizedValue ?? '');
+        textarea.rows = 3;
+        styleDatabaseValueInput(textarea, { multiline: true });
+        textarea.onchange = () => commit(textarea.value);
+        return textarea;
+    }
+
+    const config = getAssetFieldConfig(fieldType);
+    const input = document.createElement('input');
+    input.type = fieldType === 'Float' || fieldType === 'Int'
+        ? 'number'
+        : (fieldType === 'Date' ? 'date' : (fieldType === 'Time' ? 'time' : (fieldType === 'DateTime' ? 'datetime-local' : (fieldType === 'URL' ? 'url' : 'text'))));
+    if (fieldType === 'Float') input.step = '0.01';
+    if (fieldType === 'Int') input.step = '1';
+    input.value = String(normalizedValue ?? '');
+    input.placeholder = config ? config.placeholder : '';
+    styleDatabaseValueInput(input);
+    input.onchange = () => commit(input.value);
+    if (!config) return input;
+
+    const wrap = document.createElement('div');
+    Object.assign(wrap.style, { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 34px 34px', gap: '6px' });
+    wrap.appendChild(input);
+    const browseBtn = createSmallButton('...');
+    browseBtn.title = `Pick fallback ${config.label || fieldType}`;
+    browseBtn.onclick = () => {
+        const windowRef = getWindowRef();
+        if (!windowRef || typeof windowRef.showPicker !== 'function') return;
+        const rootPath = getFieldAssetRoot(config);
+        windowRef.showPicker(config.title || `Select ${fieldType}`, rootPath, (pickedPath) => {
+            if (!pickedPath) return;
+            const normalizedPath = normalizePath(pickedPath);
+            if (!isPathInsideRoot(normalizedPath, rootPath)) {
+                showToast(`Only files inside ${config.folder || 'the project'} can be selected.`, 'warning');
+                return;
+            }
+            const extensions = Array.isArray(config.extensions) ? config.extensions : null;
+            if (extensions && !extensions.some((extension) => normalizedPath.toLowerCase().endsWith(extension))) {
+                showToast(`Select a valid ${config.label || fieldType} file.`, 'warning');
+                return;
+            }
+            const nextPath = fieldType === 'Prefab'
+                ? toCategoryRelativePath(normalizedPath, config.folder)
+                : toProjectRelativePath(normalizedPath);
+            commit(nextPath);
+        }, config.extensions || null, { rootPath });
+    };
+    wrap.appendChild(browseBtn);
+    const clearBtn = createSmallButton('×');
+    clearBtn.title = 'Clear fallback';
+    clearBtn.onclick = () => commit('');
+    wrap.appendChild(clearBtn);
+    return wrap;
+}
+
 export function resolveProjectFileReadPath(scriptPath) {
     const normalized = normalizePath(scriptPath).replace(/^\/+/, '');
     if (!normalized) return '';
@@ -683,6 +960,46 @@ export function resolveProjectFileReadPath(scriptPath) {
         ? normalized
         : `scripts/${normalized}`;
     return projectRoot ? `${projectRoot}/${relativePath}` : relativePath;
+}
+
+export function resolveProjectAssetReadPath(assetPath) {
+    const normalized = normalizePath(assetPath).replace(/^\/+/, '');
+    if (!normalized) return '';
+    if (/^[A-Za-z]:\//.test(normalized) || normalized.startsWith('/')) return normalizePath(assetPath);
+    const projectRoot = getProjectRootPath();
+    return projectRoot ? `${projectRoot}/${normalized}` : normalized;
+}
+
+async function loadDatabaseSchema(databasePath) {
+    const windowRef = getWindowRef();
+    const readPath = resolveProjectAssetReadPath(databasePath);
+    if (!windowRef || typeof windowRef.fetch !== 'function' || !readPath) return [];
+
+    const response = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(readPath) + '&t=' + Date.now());
+    if (!response.ok) throw new Error(await response.text());
+    const database = readDatabaseContent(await response.text());
+    return database.legacy ? inferSchema(database.items) : database.schema;
+}
+
+async function refreshFormatSchemas(state, expectedFilePath = state && state.openFilePath) {
+    if (!state || !Array.isArray(state.schema)) return false;
+    let changed = false;
+
+    for (const field of state.schema) {
+        if (normalizeFieldType(field && field.type) !== 'Format' || !field.format) continue;
+        try {
+            const nextSchema = normalizeSchema(await loadDatabaseSchema(field.format));
+            if (state.openFilePath !== expectedFilePath) return false;
+            if (JSON.stringify(nextSchema) === JSON.stringify(normalizeSchema(field.formatSchema))) continue;
+            field.formatSchema = nextSchema;
+            changed = true;
+        } catch (error) {
+            console.warn(`Failed to refresh format database "${field.format}":`, error);
+        }
+    }
+
+    if (changed && state.openFilePath === expectedFilePath) normalizeItemsToSchema(state);
+    return changed;
 }
 
 async function loadScriptFunctionNames(scriptPath) {
@@ -719,6 +1036,7 @@ function createMainEditorState(panel) {
         schema: Array.isArray(panel.state.schema) ? panel.state.schema : [],
         selectedIndex: Number.isInteger(panel.state.selectedIndex) ? panel.state.selectedIndex : 0,
         searchTerm: typeof panel.state.searchTerm === 'string' ? panel.state.searchTerm : '',
+        collapsedFormats: isPlainObject(panel.state.collapsedFormats) ? panel.state.collapsedFormats : {},
         dirty: panel.state.dirty === true,
         loadError: typeof panel.state.loadError === 'string' ? panel.state.loadError : ''
     });
@@ -732,6 +1050,12 @@ function validateFieldRename(state, fieldIndex, nextName) {
     if (duplicateIndex !== -1) return { valid: false, message: `Field "${trimmed}" already exists.` };
     return { valid: true, name: trimmed };
 }
+
+export {
+    defaultValueForField as createDefaultDatabaseFieldValue,
+    normalizeSchema as normalizeDatabaseSchema,
+    normalizeValueForField as normalizeDatabaseFieldValue
+};
 
 function renderDatabaseEditorPanel(panel) {
     const windowRef = getWindowRef();
@@ -962,7 +1286,7 @@ function renderDatabaseEditorPanel(panel) {
         });
     };
 
-    const renderFieldEditor = (field, item) => {
+    const renderFieldEditor = (field, item, fieldPath = field.name) => {
         const row = document.createElement('div');
         Object.assign(row.style, {
             display: 'grid',
@@ -987,7 +1311,7 @@ function renderDatabaseEditorPanel(panel) {
         const value = item[field.name];
         const fieldType = normalizeFieldType(field.type);
         const commitFieldValue = (nextValue, { refresh = true } = {}) => {
-            item[field.name] = normalizeValueForType(nextValue, fieldType);
+            item[field.name] = normalizeValueForField(nextValue, field);
             markDirty();
             if (refresh) renderItemList();
         };
@@ -1236,6 +1560,96 @@ function renderDatabaseEditorPanel(panel) {
             funcWrap.appendChild(clearBtn);
 
             control = funcWrap;
+        } else if (fieldType === 'Format') {
+            const formatWrap = document.createElement('div');
+            Object.assign(formatWrap.style, {
+                display: 'flex',
+                flexDirection: 'column',
+                border: '1px solid var(--editor-border)',
+                background: 'var(--editor-surface-2)'
+            });
+
+            const formatPath = String(field.format || '').trim();
+            const formatSchema = normalizeSchema(field.formatSchema);
+            const collapseKey = String(fieldPath || field.name);
+            const isCollapsed = state.collapsedFormats[collapseKey] === true;
+            const toggleButton = document.createElement('button');
+            toggleButton.type = 'button';
+            toggleButton.setAttribute('aria-expanded', String(!isCollapsed));
+            toggleButton.title = isCollapsed ? 'Expand format fields' : 'Collapse format fields';
+            Object.assign(toggleButton.style, {
+                width: '100%',
+                minHeight: '34px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '7px',
+                padding: '7px 9px',
+                border: '0',
+                borderBottom: isCollapsed ? '0' : '1px solid var(--editor-border)',
+                color: 'var(--editor-text)',
+                background: 'var(--editor-surface-3)',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontSize: '11px'
+            });
+            const arrow = document.createElement('span');
+            arrow.textContent = isCollapsed ? '▶' : '▼';
+            arrow.style.fontSize = '9px';
+            toggleButton.appendChild(arrow);
+            const headerText = document.createElement('span');
+            headerText.textContent = formatPath ? `Format: ${formatPath}` : 'Format: not selected';
+            Object.assign(headerText.style, {
+                minWidth: '0',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap'
+            });
+            toggleButton.appendChild(headerText);
+            toggleButton.onclick = () => {
+                state.collapsedFormats[collapseKey] = !isCollapsed;
+                renderDetailPane();
+            };
+            formatWrap.appendChild(toggleButton);
+
+            if (!isCollapsed && !formatPath) {
+                const empty = document.createElement('div');
+                empty.textContent = 'Choose a .db format in Edit Fields.';
+                Object.assign(empty.style, {
+                    padding: '8px',
+                    color: 'var(--editor-text-soft)',
+                    fontSize: '11px'
+                });
+                formatWrap.appendChild(empty);
+            } else if (!isCollapsed && !formatSchema.length) {
+                const empty = document.createElement('div');
+                empty.textContent = `${formatPath} has no custom fields.`;
+                Object.assign(empty.style, {
+                    padding: '8px',
+                    color: 'var(--editor-text-soft)',
+                    fontSize: '11px'
+                });
+                formatWrap.appendChild(empty);
+            } else if (!isCollapsed) {
+                const nestedFields = document.createElement('div');
+                Object.assign(nestedFields.style, {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    padding: '8px'
+                });
+
+                const formattedValue = normalizeValueForField(value, field);
+                item[field.name] = formattedValue;
+                formatSchema.forEach((nestedField) => {
+                    nestedFields.appendChild(renderFieldEditor(
+                        nestedField,
+                        formattedValue,
+                        `${collapseKey}.${nestedField.name}`
+                    ));
+                });
+                formatWrap.appendChild(nestedFields);
+            }
+            control = formatWrap;
         } else if (fieldType === 'Array' || fieldType === 'Object' || fieldType === 'JSON' || fieldType === 'Any') {
             const textarea = document.createElement('textarea');
             textarea.value = JSON.stringify(value, null, 2);
@@ -1530,7 +1944,7 @@ function renderDatabaseEditorPanel(panel) {
             name: `Item ${nextId}`
         };
         state.schema.forEach((field) => {
-            nextItem[field.name] = cloneValue(defaultValueForType(field.type));
+            nextItem[field.name] = cloneValue(defaultValueForField(field));
         });
         state.items.push(nextItem);
         state.selectedIndex = state.items.length - 1;
@@ -1584,15 +1998,22 @@ function renderDatabaseEditorPanel(panel) {
             }
 
             const content = await response.text();
-            state.items = parseDatabaseContent(content);
+            const database = readDatabaseContent(content);
+            state.items = database.items;
             ensureSequentialIds(state.items);
-            state.schema = inferSchema(state.items);
+            state.schema = database.legacy ? inferSchema(state.items) : database.schema;
             normalizeItemsToSchema(state);
             state.selectedIndex = state.items.length ? Math.max(0, Math.min(state.selectedIndex, state.items.length - 1)) : 0;
             state.searchTerm = '';
             state.dirty = false;
             state.loadError = '';
             renderAll();
+            refreshFormatSchemas(state, normalizedPath).then((changed) => {
+                if (!changed || runtime.activeEditorPanel !== panel || state.openFilePath !== normalizedPath) return;
+                state.dirty = true;
+                renderAll();
+                showToast('Format fields were updated from their databases.', 'info');
+            });
         } catch (error) {
             console.error('Failed to load database:', error);
             state.items = [];
@@ -1707,6 +2128,20 @@ function renderDatabaseFieldsPanel(panel) {
         refreshViews();
     };
 
+    const updateFieldFallback = (state, field, nextFallback) => {
+        const previousFallback = cloneValue(defaultValueForField(field));
+        field.fallback = cloneValue(normalizeValueForField(nextFallback, field));
+        const normalizedFallback = cloneValue(defaultValueForField(field));
+        state.items.forEach((item) => {
+            if (!item || typeof item !== 'object') return;
+            if (!Object.prototype.hasOwnProperty.call(item, field.name)
+                || valuesEqual(item[field.name], previousFallback)) {
+                item[field.name] = cloneValue(normalizedFallback);
+            }
+        });
+        refreshViews();
+    };
+
     const renderFields = () => {
         const state = getActiveState();
         content.innerHTML = '';
@@ -1765,7 +2200,7 @@ function renderDatabaseFieldsPanel(panel) {
                 background: 'var(--editor-surface-1)',
                 border: '1px solid var(--editor-border)'
             });
-            DATABASE_FIELD_TYPES.forEach((type) => {
+            DATABASE_EDITOR_FIELD_TYPES.forEach((type) => {
                 const option = document.createElement('option');
                 option.value = type;
                 option.textContent = type;
@@ -1773,10 +2208,22 @@ function renderDatabaseFieldsPanel(panel) {
                 typeSelect.appendChild(option);
             });
             typeSelect.addEventListener('change', () => {
+                const previousType = normalizeFieldType(field.type);
                 field.type = normalizeFieldType(typeSelect.value);
+                delete field.fallback;
+                if (field.type === 'Format') {
+                    field.format = '';
+                    field.formatSchema = [];
+                } else {
+                    delete field.format;
+                    delete field.formatSchema;
+                }
+                field.fallback = cloneValue(implicitDefaultValueForField(field));
                 state.items.forEach((item) => {
                     if (!item || typeof item !== 'object') return;
-                    item[field.name] = normalizeValueForType(item[field.name], field.type);
+                    item[field.name] = previousType === 'Format' || field.type === 'Format'
+                        ? cloneValue(defaultValueForField(field))
+                        : normalizeValueForField(item[field.name], field);
                 });
                 refreshViews();
             });
@@ -1810,7 +2257,7 @@ function renderDatabaseFieldsPanel(panel) {
                     if (!item || typeof item !== 'object') return;
                     const currentValue = item[previousName];
                     delete item[previousName];
-                    item[nextName] = currentValue !== undefined ? currentValue : cloneValue(defaultValueForType(field.type));
+                    item[nextName] = currentValue !== undefined ? currentValue : cloneValue(defaultValueForField(field));
                 });
 
                 field.name = nextName;
@@ -1819,6 +2266,137 @@ function renderDatabaseFieldsPanel(panel) {
 
             row.appendChild(typeSelect);
             row.appendChild(nameInput);
+
+            if (normalizeFieldType(field.type) === 'Format') {
+                const formatPicker = document.createElement('div');
+                Object.assign(formatPicker.style, {
+                    gridColumn: '1 / -1',
+                    display: 'grid',
+                    gridTemplateColumns: '130px minmax(0, 1fr) 34px 34px',
+                    gap: '8px',
+                    alignItems: 'center'
+                });
+
+                const formatLabel = document.createElement('div');
+                formatLabel.textContent = 'Format';
+                Object.assign(formatLabel.style, {
+                    minHeight: '32px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    padding: '0 8px',
+                    color: 'var(--editor-text)',
+                    background: 'var(--editor-surface-3)',
+                    border: '1px solid var(--editor-border)',
+                    boxSizing: 'border-box',
+                    fontSize: '11px'
+                });
+                formatPicker.appendChild(formatLabel);
+
+                const formatInput = document.createElement('input');
+                formatInput.type = 'text';
+                formatInput.readOnly = true;
+                formatInput.value = String(field.format || '');
+                formatInput.placeholder = 'Choose a .db file...';
+                Object.assign(formatInput.style, {
+                    width: '100%',
+                    minWidth: '0',
+                    minHeight: '32px',
+                    padding: '6px 8px',
+                    color: 'var(--editor-text)',
+                    background: 'var(--editor-surface-1)',
+                    border: '1px solid var(--editor-border)',
+                    boxSizing: 'border-box',
+                    fontSize: '11px'
+                });
+                formatPicker.appendChild(formatInput);
+
+                const browseFormatBtn = createSmallButton('...');
+                browseFormatBtn.title = 'Choose the database that defines this format';
+                browseFormatBtn.onclick = () => {
+                    if (!windowRef || typeof windowRef.showPicker !== 'function') return;
+                    const config = DATABASE_ASSET_FIELD_CONFIGS.Database;
+                    const rootPath = getFieldAssetRoot(config);
+                    windowRef.showPicker('Select Format Database', rootPath, async (pickedPath) => {
+                        if (!pickedPath) return;
+                        const normalizedPickedPath = normalizePath(pickedPath);
+                        if (!isPathInsideRoot(normalizedPickedPath, rootPath) || !normalizedPickedPath.toLowerCase().endsWith('.db')) {
+                            showToast('Select a .db file inside the project others folder.', 'warning');
+                            return;
+                        }
+                        if (normalizePath(state.openFilePath).toLowerCase() === normalizedPickedPath.toLowerCase()) {
+                            showToast('A database cannot use itself as a format.', 'warning');
+                            return;
+                        }
+
+                        const nextFormatPath = toProjectRelativePath(normalizedPickedPath);
+                        browseFormatBtn.disabled = true;
+                        formatInput.value = 'Loading format...';
+                        try {
+                            const nextFormatSchema = normalizeSchema(await loadDatabaseSchema(nextFormatPath));
+                            field.format = nextFormatPath;
+                            field.formatSchema = nextFormatSchema;
+                            field.fallback = normalizeValueForField(field.fallback, field);
+                            state.items.forEach((item) => {
+                                if (!item || typeof item !== 'object') return;
+                                item[field.name] = normalizeValueForField(item[field.name], field);
+                            });
+                            refreshViews();
+                            if (!nextFormatSchema.length) {
+                                showToast('The selected database has no custom fields yet.', 'warning');
+                            }
+                        } catch (error) {
+                            formatInput.value = String(field.format || '');
+                            browseFormatBtn.disabled = false;
+                            showToast(`Failed to read format database: ${error.message}`, 'error');
+                        }
+                    }, ['.db'], { rootPath });
+                };
+                formatPicker.appendChild(browseFormatBtn);
+
+                const clearFormatBtn = createSmallButton('×');
+                clearFormatBtn.title = 'Clear format';
+                clearFormatBtn.onclick = () => {
+                    field.format = '';
+                    field.formatSchema = [];
+                    field.fallback = {};
+                    state.items.forEach((item) => {
+                        if (!item || typeof item !== 'object') return;
+                        item[field.name] = {};
+                    });
+                    refreshViews();
+                };
+                formatPicker.appendChild(clearFormatBtn);
+                row.appendChild(formatPicker);
+            }
+
+            const fallbackRow = document.createElement('div');
+            Object.assign(fallbackRow.style, {
+                gridColumn: '1 / -1',
+                display: 'grid',
+                gridTemplateColumns: '130px minmax(0, 1fr)',
+                gap: '8px',
+                alignItems: 'start'
+            });
+            const fallbackLabel = document.createElement('div');
+            fallbackLabel.textContent = 'Fallback';
+            Object.assign(fallbackLabel.style, {
+                minHeight: '32px',
+                display: 'flex',
+                alignItems: 'center',
+                padding: '0 8px',
+                color: 'var(--editor-text)',
+                background: 'var(--editor-surface-3)',
+                border: '1px solid var(--editor-border)',
+                boxSizing: 'border-box',
+                fontSize: '11px'
+            });
+            fallbackRow.appendChild(fallbackLabel);
+            fallbackRow.appendChild(createDatabaseFallbackEditor(
+                field,
+                defaultValueForField(field),
+                (nextFallback) => updateFieldFallback(state, field, nextFallback)
+            ));
+            row.appendChild(fallbackRow);
 
             row.oncontextmenu = (event) => {
                 if (!windowRef || typeof windowRef.showContextMenu !== 'function') return;
@@ -1857,12 +2435,13 @@ function renderDatabaseFieldsPanel(panel) {
 
         const nextField = {
             name: createDefaultFieldName(state.schema),
-            type: 'String'
+            type: 'String',
+            fallback: ''
         };
         state.schema.push(nextField);
         state.items.forEach((item) => {
             if (!item || typeof item !== 'object') return;
-            item[nextField.name] = defaultValueForType(nextField.type);
+            item[nextField.name] = defaultValueForField(nextField);
         });
         refreshViews();
     };

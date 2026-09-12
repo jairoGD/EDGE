@@ -722,7 +722,10 @@ interface LogicAPIInternal {
   /** Loads a .dialogue asset using a path relative to the project others folder. */
   loadDialogue(dialoguePath: string): Promise<Record<string, any>>;
 
-  /** Loads an EDGE .db asset. The path is relative to others and .db is optional. */
+  /**
+   * Loads mutable rows from an EDGE .db asset. Format fields are nested objects.
+   * The path is relative to others and .db is optional. Mutations are runtime-only.
+   */
   loadDatabase(databasePath: string, forceReload?: boolean): Promise<Record<string, any>[]>;
 
   /** Preloads a prefab and its runtime assets. The path is relative to prefabs and .prefab is optional. */

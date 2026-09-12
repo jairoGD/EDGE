@@ -1,6 +1,7 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
 import { getScriptTemplate, getScriptTemplates } from '../templates/ScriptTemplateCatalog.js?v=2';
+import { serializeDatabaseDocument } from '../../shared/DatabaseDocument.js?v=1';
 
 export function createProjectAssetCreationController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -434,7 +435,7 @@ def update():
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     path: fullPath,
-                    content: '[]'
+                    content: serializeDatabaseDocument([], [])
                 })
             });
 

@@ -1,3 +1,5 @@
+import { extractDatabaseItems } from '../../shared/DatabaseDocument.js?v=1';
+
 export class DataNodeExecutionService {
     constructor(engine) {
         this.engine = engine;
@@ -533,16 +535,11 @@ export class DataNodeExecutionService {
     }
 
     _parseDatabaseContent(raw) {
-        const text = String(raw || '').trim();
-        if (!text) return [];
-        let parsed = null;
         try {
-            parsed = JSON.parse(text);
-        } catch (_jsonError) {
-            parsed = Function('"use strict"; return (' + text + ');')();
+            return extractDatabaseItems(raw);
+        } catch (_error) {
+            return [];
         }
-        if (!Array.isArray(parsed)) return [];
-        return parsed;
     }
 
     _handleGetDatabase(node, runtime) {

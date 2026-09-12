@@ -12,6 +12,7 @@ This site is modular and page-based, so each topic can evolve independently with
 ## Core Docs
 
 - [Editor Overview and Workflow](/editor/overview)
+- [Database Editor](/editor/database-editor)
 - [Logic Editor Concepts](/editor/logic-editor)
 - [Action Editor](/editor/action-editor)
 - [GUI Editor Overview](/editor/gui-editor-overview)

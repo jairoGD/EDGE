@@ -7,7 +7,7 @@ import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=13';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=7';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
-import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=7';
+import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=8';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=4';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=11';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';

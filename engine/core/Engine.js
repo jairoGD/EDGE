@@ -43,8 +43,9 @@ import { PrefabActor } from './PrefabActor.js?v=105';
 import { Empty } from './Empty.js?v=111';
 import { Speaker } from './Speaker.js?v=3';
 import { Text3D } from './Text3D.js?v=15';
+import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
 import { Terrain } from './Terrain.js?v=31';
-import { LogicRunner } from './LogicRunner.js?v=271';
+import { LogicRunner } from './LogicRunner.js?v=272';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
@@ -9076,15 +9077,7 @@ export class Engine {
             absolutePath,
             async (res) => {
                 const text = await res.text();
-                const content = String(text || '').trim();
-                if (!content) return [];
-                let parsed = null;
-                try {
-                    parsed = JSON.parse(content);
-                } catch (_jsonError) {
-                    parsed = Function('"use strict"; return (' + content + ');')();
-                }
-                return Array.isArray(parsed) ? parsed : [];
+                return extractDatabaseItems(text);
             },
             { forceReload }
         );

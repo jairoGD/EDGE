@@ -104,7 +104,17 @@ Project-wide variables accessible across systems.
 Supported types include `Float`, `Int`, `String`, `Boolean`, `Array`, `Object`, `Vector2`, `Vector3`, and `Prefab`.
 You can also mark variables for save/load and debug visibility.
 
-## Database Editor: Function Fields
+## Database Editor
+
+The Database Editor creates typed `.db` assets for items, enemies, abilities,
+statistics, and other structured gameplay data. It supports per-field fallbacks,
+project asset references, Python or JavaScript function references, and reusable
+nested structures through the `Format` field type.
+
+See [Database Editor](/editor/database-editor) for the complete creation workflow,
+all supported field types, detailed Format behavior, and Python access examples.
+
+### Function Fields
 
 The `Func` field type stores a project script path together with one top-level
 function name. Its picker supports JavaScript (`.js`, `.mjs`, `.cjs`) and Python

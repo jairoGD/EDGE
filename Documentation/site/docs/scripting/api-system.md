@@ -386,6 +386,10 @@ The path is relative to the project's `others` folder, so neither `others/` nor
 the `.db` extension is required. Subfolders are supported. The optional second
 positional argument bypasses the asset cache when set to `True`.
 
+Rows are mutable in memory. Fields created with the Database Editor's `Format`
+type are returned as ordinary nested dictionaries; they need no internal getter
+or additional load call. Runtime mutations do not rewrite the `.db` asset.
+
 ```python
 async def load_items():
     items = await logic.loadDatabase("item_db")
@@ -393,6 +397,9 @@ async def load_items():
 
     fresh_items = await logic.loadDatabase("databases/item_db", True)
 ```
+
+See [Database Editor](/editor/database-editor) for every supported field type,
+fallback behavior, the complete `Format` workflow, and Python read/write examples.
 
 ### `logic.loadDialogue(dialoguePath)`
 
