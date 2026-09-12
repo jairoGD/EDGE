@@ -44,7 +44,7 @@ import {
     buildGUIOutlinerRangeSelection,
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
-import { createGUI3DViewerService } from '../../core/GUI3DViewerService.js?v=3';
+import { createGUI3DViewerService } from '../../core/GUI3DViewerService.js?v=4';
 
 const GUI_EDITOR_VERSION = 'v96';
 const CONTEXT_SUBMENU_CLOSE_DELAY_MS = 180;

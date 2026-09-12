@@ -67,6 +67,7 @@ test('3D Viewer is wired through the editor, runtime and one shared WebGL render
     assert.match(service, /setActive\(active = true\)/);
     assert.match(service, /normalizeSceneAnimationMode/);
     assert.match(service, /startSceneActionLoad\(entry\)/);
+    assert.match(service, /if \(entry\.loadState !== 'ready'\) return;/);
     assert.match(service, /const mirrorSceneAnimation = normalizeSceneAnimationMode/);
     assert.match(service, /if \(mirrorSceneAnimation && index > 0\)/);
     assert.match(service, /clamp\(widget\.viewerPanX, -10, 10, 0\) \* radius/);
@@ -132,6 +133,46 @@ test('scene-backed 3D Viewer keeps scene appearance without overwriting a specif
     assert.equal(positionCopies, 1);
     assert.equal(quaternionCopies, 1);
     assert.equal(scaleCopies, 1);
+    service.dispose();
+});
+
+test('scene-backed 3D Viewer waits for its configured action before becoming render-ready', async () => {
+    const { GUI3DViewerService } = await loadEsmModuleFromRepo('engine/core/GUI3DViewerService.js');
+    const service = new GUI3DViewerService();
+    let resolveClip;
+    const clip = { name: 'idle' };
+    service.loadActionClip = () => new Promise((resolve) => { resolveClip = resolve; });
+    service.configureAnimation = (entry, loadedClip) => {
+        assert.equal(loadedClip, clip);
+        entry.action = { isRunning: () => true };
+    };
+    service.requestFrame = () => {};
+
+    const entry = {
+        widget: {
+            viewerSceneAnimationMode: 'action',
+            actionPath: 'actions/hero/idle.action'
+        },
+        visualGeneration: 2,
+        sceneActionLoadingGeneration: -1,
+        visualRoot: {},
+        action: null,
+        canvas: { isConnected: true },
+        loadState: 'ready',
+        error: '',
+        needsRender: false
+    };
+
+    const loading = service.startSceneActionLoad(entry);
+    assert.equal(entry.loadState, 'loading');
+    assert.equal(entry.action, null);
+
+    resolveClip(clip);
+    await loading;
+
+    assert.equal(entry.loadState, 'ready');
+    assert.ok(entry.action);
+    assert.equal(entry.needsRender, true);
     service.dispose();
 });
 

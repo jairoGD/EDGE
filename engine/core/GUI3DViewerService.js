@@ -422,21 +422,27 @@ export class GUI3DViewerService {
         if (entry.sceneActionLoadingGeneration === generation) return;
         const visualRoot = entry.visualRoot;
         entry.sceneActionLoadingGeneration = generation;
-        this.loadActionClip(actionPath, visualRoot).then((clip) => {
+        entry.loadState = 'loading';
+        return this.loadActionClip(actionPath, visualRoot).then((clip) => {
             if (
                 entry.visualGeneration !== generation
                 || entry.visualRoot !== visualRoot
                 || !entry.canvas?.isConnected
             ) return;
             this.configureAnimation(entry, clip);
+            entry.loadState = entry.action ? 'ready' : 'error';
+            if (!entry.action) {
+                entry.error = `Could not start ${actionPath}.`;
+                return;
+            }
             entry.error = '';
             entry.needsRender = true;
         }).catch((error) => {
             if (entry.visualGeneration !== generation || entry.visualRoot !== visualRoot) return;
             entry.error = error?.message || `Could not play ${actionPath}.`;
+            entry.loadState = 'error';
             console.warn('[GUI3DViewer]', entry.error);
         }).finally(() => {
-            if (entry.visualGeneration === generation) entry.sceneActionLoadingGeneration = -1;
             this.requestFrame();
         });
     }
@@ -470,7 +476,9 @@ export class GUI3DViewerService {
             entry.sourceObject = sourceObject;
             entry.modelGroup.add(entry.visualRoot);
             this.frameVisual(entry);
-            entry.loadState = 'ready';
+            const waitsForAction = normalizeSceneAnimationMode(entry.widget?.viewerSceneAnimationMode) === 'action'
+                && !!normalizePath(entry.widget?.actionPath);
+            entry.loadState = waitsForAction ? 'loading' : 'ready';
             entry.error = '';
             this.startSceneActionLoad(entry);
         }
@@ -700,6 +708,10 @@ export class GUI3DViewerService {
                 keepAnimating = true;
                 continuous = true;
             }
+            // A scene-backed viewer configured with a specific .action keeps
+            // its output canvas clear until that clip has loaded and started.
+            // This prevents the bind/T-pose from flashing for a few frames.
+            if (entry.loadState !== 'ready') return;
             if (entry.mixer && entry.widget?.animationPlaying !== false) {
                 this.syncAnimationSettings(entry);
                 const speed = clamp(entry.widget?.animationSpeed, 0, 100, 1);
