@@ -26,7 +26,7 @@ export const GUI_API_METHODS = Object.freeze([
     'getGridLayoutWidgetChildCount', 'getGridLayoutWidgetChildByIndex', 'getGridLayoutWidgetChildByName',
     'set3DViewerWidgetModel', 'set3DViewerWidgetSceneObject', 'set3DViewerWidgetAnimation',
     'set3DViewerWidgetAnimationSpeed', 'set3DViewerWidgetLoop', 'set3DViewerWidgetPlayback',
-    'setSpriteWidgetAnimation', 'setSpriteWidgetTexture', 'setSpriteWidgetFrameRange', 'setSpriteWidgetAnimationFps',
+    'setSpriteWidgetAnimation', 'setSpriteWidgetTexture', 'setSpriteWidgetSimpleTexture', 'setSpriteWidgetFrameRange', 'setSpriteWidgetAnimationFps',
     'setSpriteWidgetLoop', 'setSpriteWidgetFlip', 'getSpriteWidgetCurrentFrame', 'setSpriteWidgetFrame', 'stopSpriteWidgetAnimation',
     'setSpriteWidgetPlayback', 'getProgressBarWidgetPercent', 'setProgressBarWidgetPercent', 'getProgressBarWidgetFillEnd',
     'setProgressBarWidgetMin', 'setProgressBarWidgetMax',

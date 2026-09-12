@@ -1543,6 +1543,13 @@ export class LogicAPI {
         return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTexture(ref, normalizedPath) : false;
     }
 
+    setSpriteWidgetSimpleTexture(ref, texturePath) {
+        const normalizedPath = typeof this.engine?.normalizeTextureAssetPath === 'function'
+            ? this.engine.normalizeTextureAssetPath(texturePath)
+            : texturePath;
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetSimpleTexture(ref, normalizedPath) : false;
+    }
+
     setSpriteWidgetFrameRange(ref, animationName, startFrame, endFrame) {
         return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationFrameRange(ref, animationName, startFrame, endFrame) : false;
     }

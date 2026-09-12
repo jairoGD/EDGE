@@ -345,7 +345,7 @@ of resetting unconditionally to the beginning.
   can be read, assigned, or cleared without rebuilding the GUI.
 - Tabs: selection is the zero-based `gui.getWidget(ref).activeTabIndex`.
 - Dropdown: selection is the zero-based `activeOptionIndex`; `-1` means none.
-- Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.
+- Sprite: `gui.setSpriteWidgetSimpleTexture(ref, texturePath)` (or the equivalent `setSpriteWidgetTexture`) overrides the Inspector's Composite layers while the path is non-empty. Pass `""` to show those layers again. Animation, frame/FPS/loop/flip, and playback controls apply to the simple texture.
 - 3D Viewer: switch between a `.model` asset and a live scene object, then use
   the scene animation or a separate `.action`. See
   [3D Viewer Widget](/editor/3d-viewer).

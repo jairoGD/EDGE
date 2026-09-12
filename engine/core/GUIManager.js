@@ -4018,7 +4018,7 @@ export class GUIManager {
         if (!viewport || !root || !trackSlot || !track || !thumb || !buttonStart || !buttonStartFill || !buttonStartGlyphBorder || !buttonStartGlyph || !buttonEnd || !buttonEndFill || !buttonEndGlyphBorder || !buttonEndGlyph) return;
 
         const metrics = this.getPanelScrollbarDragMetrics(record);
-        const enabled = this.isWidgetPointerInteractive(record?.widget);
+        const enabled = record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(record.widget);
         const visuals = this.resolvePanelScrollbarVisualStyle(record.widget);
         if (!metrics) {
             root.style.display = 'none';
@@ -5178,8 +5178,9 @@ export class GUIManager {
 
     applySpriteWidgetStyles(record) {
         const { widget, contentElement } = record;
+        const simpleTexturePath = String(widget?.texturePath || '').trim();
         const spriteLayers = getWidgetColorTextureLayers(widget, 'spriteLayers');
-        if (spriteLayers.length > 0) {
+        if (!simpleTexturePath && spriteLayers.length > 0) {
             this.animatedButtonRecords.delete(record);
             this.animatedDefaultButtonScaleRecords.delete(record);
             this.animatedSpriteWidgetRecords.delete(record);
@@ -6216,7 +6217,10 @@ export class GUIManager {
         if (!scrollViewport || !scrollContent) return;
 
         const behavior = resolvePanelScrollbarBehavior(record?.widget?.panelScrollbarSide, 'none');
-        const enabled = !!record?.widget?.enabled;
+        // This also runs after renderWidget's final style pass. Respect the
+        // pointer policy here: an explicit `auto` on either internal container
+        // overrides an Xray/non-interactive wrapper's `none` and blocks clicks.
+        const enabled = record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(record.widget);
         const root = record?.panelScrollRoot;
 
         scrollViewport.style.position = 'absolute';
@@ -9481,6 +9485,7 @@ export class GUIManager {
             else pivot[1] = clamp(safeValue, 0, 1);
             widget.pivot = normalizeWidgetPivot(pivot, widget.pivot);
         } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.TEXT) {
+            if (String(widget.text ?? '') === safeTextValue) return true;
             widget.text = safeTextValue;
         } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.VALUE) {
             const rangeState = this.getWidgetRangeState(widget, 0, 1, safeValue);
@@ -11668,6 +11673,7 @@ export class GUIManager {
         const record = this.resolveWidgetRecord(ref);
         const nextText = text == null ? '' : String(text);
         if (record) {
+            if (String(record.widget.text ?? '') === nextText) return true;
             record.widget.text = nextText;
             this.applyWidgetStyles(record);
             return true;
@@ -11675,6 +11681,7 @@ export class GUIManager {
 
         const widget = this.resolveWidgetInAsset(ref);
         if (widget) {
+            if (String(widget.text ?? '') === nextText) return true;
             widget.text = nextText;
             return true;
         }
@@ -12238,6 +12245,10 @@ export class GUIManager {
         }
 
         return this.refreshSpriteWidgetTarget(target);
+    }
+
+    setSpriteWidgetSimpleTexture(ref, texturePath = '') {
+        return this.setSpriteWidgetTexture(ref, texturePath);
     }
 
     setSpriteWidgetActiveAnimation(ref, animationRef = '', options = {}) {

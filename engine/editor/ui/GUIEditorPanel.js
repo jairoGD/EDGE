@@ -4921,8 +4921,9 @@ class GUIEditorPanelController {
     }
 
     applySpriteWidgetPreviewStyle(wrapper, widget) {
+        const simpleTexturePath = String(widget?.texturePath || '').trim();
         const spriteLayers = this.getWidgetColorTextureLayers(widget, 'spriteLayers');
-        if (spriteLayers.length > 0) {
+        if (!simpleTexturePath && spriteLayers.length > 0) {
             wrapper.style.display = 'block';
             wrapper.style.padding = '0';
             wrapper.style.overflow = 'visible';
@@ -7932,39 +7933,33 @@ class GUIEditorPanelController {
     }
 
     createSpriteLayerEditorConfig(widget) {
-        const config = this.createWidgetColorLayerEditorConfig(widget.id, 'spriteLayers', 'Sprite');
-        if (!config) return null;
-        const baseGetLayers = config.getLayers;
-        config.getLayers = () => {
-            const layers = baseGetLayers();
-            if (layers.length > 0 || !widget.texturePath) return layers;
-            const activeAnimation = this.getSpriteWidgetActiveAnimation(widget);
-            const columns = Math.max(1, Number(widget.spriteSheetColumns) || 1);
-            const rows = Math.max(1, Number(widget.spriteSheetRows) || 1);
-            return [sanitizeColorTextureLayerForEditor({
-                texturePath: widget.texturePath,
-                blendMode: 'normal',
-                animateTexture: !!widget.animateTexture,
-                spriteColumns: columns,
-                spriteRows: rows,
-                spritePlayback: activeAnimation?.loop === false ? 'fixed' : 'loop',
-                spriteFps: activeAnimation?.fps || 8,
-                spriteFrame: Math.max(0, (activeAnimation?.startFrame || 1) - 1),
-                spriteStartFrame: Math.max(0, (activeAnimation?.startFrame || 1) - 1),
-                spriteEndFrame: Math.max(0, (activeAnimation?.endFrame || columns * rows) - 1)
-            }, 0)];
-        };
-        return config;
+        return this.createWidgetColorLayerEditorConfig(widget.id, 'spriteLayers', 'Sprite');
     }
 
-    commitSpriteAppearancePatch(widgetId, label, patch) {
+    commitSpriteAppearancePatch(widgetId, label, patch, rerenderInspector = false) {
         this.recordEditorMutation(`GUI: Sprite ${label}`, () => {
             this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, patch);
         });
         this.renderStage();
+        if (rerenderInspector) this.renderInspector();
     }
 
     appendSpriteVisualControls(widget, body) {
+        const simpleTextureBlock = this.createInspectorSubgroup('Texture', { marginBottom: '7px' });
+        const simpleTexturePicker = this.createCompactTexturePickerField(
+            'Texture',
+            widget.texturePath || '',
+            (value) => this.commitSpriteAppearancePatch(widget.id, 'Simple Texture', { texturePath: value || '' }, true)
+        );
+        simpleTexturePicker.firstElementChild?.remove();
+        simpleTextureBlock.body.appendChild(this.compactifyField(simpleTexturePicker, { marginBottom: '4px' }));
+        simpleTextureBlock.body.appendChild(createElement('div', {
+            color: '#8f9db7',
+            fontSize: '10px',
+            lineHeight: '1.35'
+        }, 'Overrides the Composite layers while set. Clear it to render the layers again.'));
+        body.appendChild(simpleTextureBlock.container);
+
         const layersBlock = this.createInspectorSubgroup('Composite', { marginBottom: '7px' });
         const layerConfig = this.createSpriteLayerEditorConfig(widget);
         const layerField = this.createColorField('Base Color', widget.backgroundColor || 'transparent', (value) => {
@@ -9083,6 +9078,7 @@ class GUIEditorPanelController {
     createSpriteWidgetEditor(widgetId) {
         const widget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
         const sheet = this.getSpriteWidgetSheet(widget);
+        const simpleTexturePath = String(sheet.texturePath || '').trim();
         const totalFrames = Math.max(1, sheet.columns * sheet.rows);
         const animateTexture = !!widget?.animateTexture;
         const animations = this.getSpriteWidgetAnimations(widget);
@@ -9129,15 +9125,11 @@ class GUIEditorPanelController {
         };
 
         const spriteLayers = this.getWidgetColorTextureLayers(widget, 'spriteLayers');
-        if (spriteLayers.length > 0) {
+        if (spriteLayers.length > 0 && !simpleTexturePath) {
             return group;
         }
 
-        const setupBlock = this.createInspectorSubgroup('Texture And Playback', { marginBottom: animateTexture ? '7px' : '0' });
-        setupBlock.body.appendChild(this.compactifyField(this.createCompactTexturePickerField('Texture', sheet.texturePath, (value) => {
-            updateSpriteWidget('GUI: Sprite Texture', { texturePath: value || '' });
-        }), { marginBottom: '6px' }));
-
+        const setupBlock = this.createInspectorSubgroup('Playback', { marginBottom: animateTexture ? '7px' : '0' });
         setupBlock.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Animate', animateTexture, (checked) => {
             if (checked && animations.length === 0) {
                 const defaultAnimation = this.normalizeSpriteWidgetAnimation({

@@ -133,7 +133,13 @@ For `sprite` widgets, runtime control supports:
 - animation selection and playback
 - frame control (set/get frame, frame range, fps)
 - loop and flip
-- sprite texture swap (`SET SPRITE`)
+- simple sprite texture swap (`SET SPRITE` or `gui.setSpriteWidgetSimpleTexture(...)`)
+
+The **Texture** picker appears above **Composite** in the Sprite
+Inspector. When it contains a texture, that texture is displayed instead of the
+Base Color Texture Layers. The layers remain saved; clear Texture to show
+the composite again. This makes Simple Texture a good fit for runtime-swapped
+inventory icons while Composite remains available for layered visual effects.
 
 ## 3D Viewer Widgets at Runtime
 

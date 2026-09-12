@@ -409,12 +409,28 @@ Sprite-specific runtime controls are methods because changing animation/frame
 state requires more work than assigning a plain field:
 
 ```python
-gui.setSpriteWidgetTexture("portrait", "textures/gui/portrait.png")
+# Simple Texture is an override: while it has a path, it is drawn instead of
+# the Base Color Composite layers configured in the Inspector.
+gui.setSpriteWidgetSimpleTexture("portrait", "textures/gui/portrait.png")
 gui.setSpriteWidgetAnimation("portrait", "idle")
 frame = gui.getSpriteWidgetCurrentFrame("portrait", "idle")
 gui.setSpriteWidgetFrame("portrait", 3)
 gui.setSpriteWidgetPlayback("portrait", True)
+
+# Remove the override and show the original Composite layers again.
+gui.setSpriteWidgetSimpleTexture("portrait", "")
 ```
+
+The Sprite Inspector exposes **Texture** above **Composite**. Use Texture for a
+normal image or sprite sheet that scripts will replace frequently,
+such as an inventory or equipment icon. Use Composite when the Sprite needs
+multiple Texture Layers, colors, blend modes, or independent layer animation.
+The layers are preserved while Texture is active and reappear as soon as
+the simple path is cleared.
+
+`gui.setSpriteWidgetTexture(...)` remains available and has the same behavior as
+`gui.setSpriteWidgetSimpleTexture(...)`. The longer name makes the precedence
+explicit in new code.
 
 Sprite and Mask still expose common layout/visibility properties. Their image
 and sprite-sheet Inspector fields can be read through appearance properties as
@@ -450,7 +466,7 @@ Common appearance paths for every widget are `color`, `backgroundColor`,
 | Button | `buttonStates`, `appearanceMode`, `clickScale`, typography fields |
 | Label | `fontSize`, `fontWeight`, `fontPath`, `textAlign`, text shadow/stroke fields |
 | Panel / Grid layouts | `panelScrollbarTrackColor`, `panelScrollbarThumbColor`, scrollbar style fields |
-| Sprite / Mask | `texturePath`, `flipX`, `flipY`, `spriteSheetColumns`, `spriteSheetRows`, `spriteAnimations` |
+| Sprite / Mask | `texturePath` (Sprite Simple Texture), `flipX`, `flipY`, `spriteSheetColumns`, `spriteSheetRows`, `spriteAnimations` |
 | 3D Viewer | `viewerFov`, `viewerPadding`, `viewerAutoRotate`, lighting fields, `viewerRenderFps`, `viewerRenderScale`, `viewerMaxResolution` |
 | Slider | `fillColor`, `handleColor`, `sliderHandleSize`, `sliderHandleRadius`, handle border/shadow fields |
 | Progress Bar | `fillColor` |

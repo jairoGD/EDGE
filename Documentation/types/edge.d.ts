@@ -1044,6 +1044,8 @@ interface LogicAPIInternal {
   set3DViewerWidgetPlayback(ref: EdgeWidgetRef, isPlaying: boolean): boolean;
   setSpriteWidgetAnimation(ref: EdgeWidgetRef, animationName: string): any;
   setSpriteWidgetTexture(ref: EdgeWidgetRef, texturePath: string): any;
+  /** Sets the simple texture override. Pass an empty path to render the Sprite's Composite layers again. */
+  setSpriteWidgetSimpleTexture(ref: EdgeWidgetRef, texturePath: string): any;
   setSpriteWidgetFrameRange(ref: EdgeWidgetRef, animationName: string, startFrame: number, endFrame: number): any;
   setSpriteWidgetAnimationFps(ref: EdgeWidgetRef, animationName: string, fps: number): any;
   setSpriteWidgetLoop(ref: EdgeWidgetRef, animationName: string, loop: boolean): any;
@@ -1110,7 +1112,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
   | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getDirectionalPadState' | 'getDirectionalPadX' | 'getDirectionalPadY' | 'getGesturePadState' | 'getGesturePadDragX' | 'getGesturePadDragY' | 'getGesturePadPanX' | 'getGesturePadPanY' | 'getGesturePadZoom' | 'getGesturePadRotation' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
   | 'set3DViewerWidgetModel' | 'set3DViewerWidgetSceneObject' | 'set3DViewerWidgetAnimation' | 'set3DViewerWidgetAnimationSpeed' | 'set3DViewerWidgetLoop' | 'set3DViewerWidgetPlayback'
-  | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
+  | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetSimpleTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
   | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
   | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
 > & {
