@@ -48,6 +48,28 @@ export function createDataInspectorBindingController(options = {}) {
         return ['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE'].includes(shape) ? shape : 'LINE';
     }
 
+    function normalizeBoneShapeMultiplier(rawValue) {
+        const value = Number(rawValue);
+        return Math.max(0.05, Math.min(10, Number.isFinite(value) ? value : 1));
+    }
+
+    function createBoneShapeOverrides(owner, boneName, patch = {}) {
+        const currentOverrides = Array.isArray(owner?.boneShapeOverrides) ? owner.boneShapeOverrides : [];
+        const current = currentOverrides.find((entry) => entry?.boneName === boneName) || {};
+        const shape = normalizeBoneShape(patch.shape === undefined ? current.shape : patch.shape);
+        const nextOverrides = currentOverrides
+            .filter((entry) => entry?.boneName !== boneName)
+            .map((entry) => ({ ...entry }));
+        if (shape === 'LINE') return nextOverrides;
+        nextOverrides.push({
+            boneName,
+            shape,
+            thickness: normalizeBoneShapeMultiplier(patch.thickness === undefined ? current.thickness : patch.thickness),
+            length: normalizeBoneShapeMultiplier(patch.length === undefined ? current.length : patch.length)
+        });
+        return nextOverrides;
+    }
+
     function executePropertyChange(obj, property, nextValue) {
         if (!obj) return false;
         const history = getHistory();
@@ -165,13 +187,23 @@ export function createDataInspectorBindingController(options = {}) {
             boneShapeSelect.addEventListener('change', () => {
                 const owner = obj.parent;
                 const nextShape = normalizeBoneShape(boneShapeSelect.value);
-                const nextOverrides = (Array.isArray(owner.boneShapeOverrides) ? owner.boneShapeOverrides : [])
-                    .filter((entry) => entry?.boneName !== obj.name)
-                    .map((entry) => ({ ...entry }));
-                if (nextShape !== 'LINE') nextOverrides.push({ boneName: obj.name, shape: nextShape });
+                const nextOverrides = createBoneShapeOverrides(owner, obj.name, { shape: nextShape });
                 executePropertyChange(owner, 'boneShapeOverrides', nextOverrides);
             });
         }
+
+        const bindBoneShapeSizeInput = (id, property) => {
+            const input = document.getElementById(id);
+            if (!input || !isVirtual || obj.type !== 'Bone' || !obj.parent) return;
+            input.addEventListener('change', () => {
+                const value = normalizeBoneShapeMultiplier(input.value);
+                input.value = value.toFixed(2);
+                const nextOverrides = createBoneShapeOverrides(obj.parent, obj.name, { [property]: value });
+                executePropertyChange(obj.parent, 'boneShapeOverrides', nextOverrides);
+            });
+        };
+        bindBoneShapeSizeInput('inspector-bone-shape-thickness', 'thickness');
+        bindBoneShapeSizeInput('inspector-bone-shape-length', 'length');
 
         if (isLockedVirtual) return;
 

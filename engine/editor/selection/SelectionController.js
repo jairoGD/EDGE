@@ -77,7 +77,9 @@ export function normalizeBoneShapeOverrides(overrides) {
         const boneName = String(entry?.boneName || '').trim();
         const shape = String(entry?.shape || '').trim().toUpperCase();
         if (!boneName || !EDITOR_BONE_SHAPES.has(shape)) return;
-        const normalized = { boneName, shape };
+        const thickness = Math.max(0.05, Math.min(10, Number(entry?.thickness) || 1));
+        const length = Math.max(0.05, Math.min(10, Number(entry?.length) || 1));
+        const normalized = { boneName, shape, thickness, length };
         if (indexesByName.has(boneName)) result[indexesByName.get(boneName)] = normalized;
         else {
             indexesByName.set(boneName, result.length);
@@ -90,7 +92,7 @@ export function normalizeBoneShapeOverrides(overrides) {
 function getBoneShapeSignature(owner) {
     return normalizeBoneShapeOverrides(owner?.boneShapeOverrides)
         .sort((a, b) => a.boneName.localeCompare(b.boneName))
-        .map((entry) => `${entry.boneName}:${entry.shape}`)
+        .map((entry) => `${entry.boneName}:${entry.shape}:${entry.thickness}:${entry.length}`)
         .join('|');
 }
 
@@ -195,6 +197,13 @@ export function createSelectionController(options = {}) {
         } else if (typeof entry.disconnectedHelper?.material?.dispose === 'function') {
             entry.disconnectedHelper.material.dispose();
         }
+        if (entry.terminalHelper?.parent) entry.terminalHelper.parent.remove(entry.terminalHelper);
+        if (typeof entry.terminalHelper?.geometry?.dispose === 'function') entry.terminalHelper.geometry.dispose();
+        if (Array.isArray(entry.terminalHelper?.material)) {
+            entry.terminalHelper.material.forEach((material) => material?.dispose?.());
+        } else if (typeof entry.terminalHelper?.material?.dispose === 'function') {
+            entry.terminalHelper.material.dispose();
+        }
         if (entry.shapeGroup?.parent) entry.shapeGroup.parent.remove(entry.shapeGroup);
         if (typeof entry.shapeGroup?.traverse === 'function') {
             entry.shapeGroup.traverse((node) => {
@@ -240,6 +249,19 @@ export function createSelectionController(options = {}) {
         return new THREERef.Vector3(0, localLength, 0);
     }
 
+    function createTerminalBoneLocalEnd(bone) {
+        const start = bone.getWorldPosition(new THREERef.Vector3());
+        const parentPosition = bone.parent.getWorldPosition(new THREERef.Vector3());
+        const worldLength = start.distanceTo(parentPosition);
+        let localLength = worldLength;
+        if (typeof bone.getWorldScale === 'function') {
+            const worldScale = bone.getWorldScale(new THREERef.Vector3());
+            const axisScale = Math.abs(Number(worldScale?.y));
+            localLength = worldLength / (Number.isFinite(axisScale) && axisScale > 1e-6 ? axisScale : 1);
+        }
+        return new THREERef.Vector3(0, localLength, 0);
+    }
+
     function getBoneShapeSpan(bone, mesh) {
         if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
         const start = bone.getWorldPosition(new THREERef.Vector3());
@@ -269,14 +291,19 @@ export function createSelectionController(options = {}) {
 
         const { start, end } = getBoneShapeSpan(bone, mesh);
         const direction = end.clone().sub(start);
-        const length = Math.max(0.08, direction.length());
+        const baseLength = Math.max(0.08, direction.length());
         if (direction.lengthSq() < 1e-8) direction.set(0, 1, 0);
         else direction.normalize();
 
         const shape = mesh.userData.editorBoneShape;
-        const thickness = Math.max(0.07, Math.min(0.5, length * 0.28));
+        const lengthMultiplier = Math.max(0.05, Math.min(10, Number(mesh.userData.editorBoneLength) || 1));
+        const thicknessMultiplier = Math.max(0.05, Math.min(10, Number(mesh.userData.editorBoneThickness) || 1));
+        const length = baseLength * lengthMultiplier;
+        const baseThickness = Math.max(0.07, Math.min(0.5, baseLength * 0.28));
+        const thickness = baseThickness * thicknessMultiplier;
+        const displayEnd = start.clone().add(direction.clone().multiplyScalar(length));
         mesh.quaternion.identity();
-        mesh.position.copy(start).add(end).multiplyScalar(0.5);
+        mesh.position.copy(start).add(displayEnd).multiplyScalar(0.5);
         mesh.quaternion.setFromUnitVectors(new THREERef.Vector3(0, 1, 0), direction);
         if (shape === 'TORUS') {
             const torusDiameter = 1.24;
@@ -319,6 +346,8 @@ export function createSelectionController(options = {}) {
             mesh.userData.editorBoneOwner = owner;
             mesh.userData.editorBone = bone;
             mesh.userData.editorBoneShape = override.shape;
+            mesh.userData.editorBoneThickness = override.thickness;
+            mesh.userData.editorBoneLength = override.length;
             mesh.userData.editorBoneFallbackLocalEnd = createBoneShapeFallbackLocalEnd(bone);
             mesh.userData.updateEditorBoneShape = () => updateBoneShapeMesh(mesh);
             mesh.onBeforeRender = mesh.userData.updateEditorBoneShape;
@@ -393,6 +422,70 @@ export function createSelectionController(options = {}) {
         return dashedHelper;
     }
 
+    function createTerminalBoneHelper(owner, bones) {
+        if (!Array.isArray(bones) || bones.length === 0) return null;
+        if (typeof THREERef.LineSegments !== 'function'
+            || typeof THREERef.BufferGeometry !== 'function'
+            || typeof THREERef.Float32BufferAttribute !== 'function'
+            || typeof THREERef.LineBasicMaterial !== 'function') return null;
+
+        const entries = bones.map((bone) => ({
+            bone,
+            localEnd: createTerminalBoneLocalEnd(bone)
+        }));
+        const geometry = new THREERef.BufferGeometry();
+        const position = new THREERef.Float32BufferAttribute(entries.length * 2 * 3, 3);
+        const color = new THREERef.Float32BufferAttribute(entries.length * 2 * 3, 3);
+        entries.forEach((_entry, index) => {
+            color.setXYZ(index * 2, 0, 0, 1);
+            color.setXYZ((index * 2) + 1, 0, 1, 0);
+        });
+        geometry.setAttribute('position', position);
+        geometry.setAttribute('color', color);
+        const material = new THREERef.LineBasicMaterial({
+            vertexColors: true,
+            depthTest: false,
+            depthWrite: false,
+            transparent: true,
+            opacity: 1,
+            toneMapped: false
+        });
+        const terminalHelper = new THREERef.LineSegments(geometry, material);
+        terminalHelper.name = `EditorTerminalBones_${owner.uuid}`;
+        terminalHelper.renderOrder = 1000;
+        terminalHelper.layers.set(1);
+        terminalHelper.userData.editorBoneOwner = owner;
+        terminalHelper.userData.editorBoneTerminalHelper = true;
+        terminalHelper.userData.editorBoneSegments = entries.map(({ bone }) => ({ parent: bone, child: bone }));
+
+        const start = new THREERef.Vector3();
+        const updateTerminalLines = () => {
+            entries.forEach(({ bone, localEnd }, index) => {
+                if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
+                bone.getWorldPosition(start);
+                let end = null;
+                if (typeof bone.localToWorld === 'function') {
+                    end = bone.localToWorld(localEnd.clone());
+                } else {
+                    end = localEnd.clone();
+                    if (typeof bone.getWorldQuaternion === 'function' && typeof THREERef.Quaternion === 'function') {
+                        end.applyQuaternion(bone.getWorldQuaternion(new THREERef.Quaternion()));
+                    }
+                    end.add(start);
+                }
+                const vertexIndex = index * 2;
+                position.setXYZ(vertexIndex, start.x, start.y, start.z);
+                position.setXYZ(vertexIndex + 1, end.x, end.y, end.z);
+            });
+            position.needsUpdate = true;
+            geometry.boundingSphere = null;
+        };
+        terminalHelper.userData.updateEditorBoneTerminal = updateTerminalLines;
+        terminalHelper.onBeforeRender = updateTerminalLines;
+        updateTerminalLines();
+        return terminalHelper;
+    }
+
     function createEditorBoneHelper(owner) {
         const engine = getEngine();
         if (!owner?.mesh || !engine?.gizmoScene || !modelHasBones(owner.mesh)) return null;
@@ -408,6 +501,12 @@ export function createSelectionController(options = {}) {
             !isBoneRelationshipSpatiallyConnected(relationship.parent, relationship.child)
         ));
         const shapedBoneNames = new Set(normalizeBoneShapeOverrides(owner.boneShapeOverrides).map((entry) => entry.boneName));
+        const terminalBones = helper.bones.filter((bone) => (
+            !shapedBoneNames.has(String(bone?.name || ''))
+            && bone?.parent?.isBone === true
+            && isBoneRelationshipSpatiallyConnected(bone.parent, bone)
+            && findBoneShapeChild(bone) === null
+        ));
         const replacedLineChildren = new Set(disconnectedRelationships.map((relationship) => relationship.child));
         helper.bones.forEach((bone) => {
             if (!shapedBoneNames.has(String(bone?.name || ''))) return;
@@ -435,9 +534,11 @@ export function createSelectionController(options = {}) {
         engine.gizmoScene.add(helper);
         const disconnectedHelper = createDisconnectedBoneRelationshipHelper(owner, disconnectedRelationships);
         if (disconnectedHelper) engine.gizmoScene.add(disconnectedHelper);
+        const terminalHelper = createTerminalBoneHelper(owner, terminalBones);
+        if (terminalHelper) engine.gizmoScene.add(terminalHelper);
         const shapeGroup = createBoneShapeGroup(owner, helper);
         if (shapeGroup) engine.gizmoScene.add(shapeGroup);
-        return { owner, helper, disconnectedHelper, shapeGroup, shapeSignature: getBoneShapeSignature(owner) };
+        return { owner, helper, disconnectedHelper, terminalHelper, shapeGroup, shapeSignature: getBoneShapeSignature(owner) };
     }
 
     function syncEditorBoneHelpers(selectedObjects = getSelectedObjects()) {
@@ -485,6 +586,7 @@ export function createSelectionController(options = {}) {
         return Array.from(helpers.values()).flatMap((entry) => [
             entry.helper,
             entry.disconnectedHelper,
+            entry.terminalHelper,
             ...(Array.isArray(entry.shapeGroup?.children) ? entry.shapeGroup.children : [])
         ]).filter(Boolean);
     }

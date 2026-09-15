@@ -67,9 +67,12 @@ export function createDataInspectorController(options = {}) {
         const supportsRenderMode = obj.type === 'GameObject' || obj.type === 'Text3D' || obj.type === 'Empty' || obj.type === 'PrefabActor' || obj.type === 'Terrain';
         const displayType = obj.type === 'Text3D' ? '3D Text' : obj.type;
         const isBone = isVirtual && obj.type === 'Bone';
-        const boneShape = isBone && Array.isArray(obj.parent?.boneShapeOverrides)
-            ? (obj.parent.boneShapeOverrides.find((entry) => entry?.boneName === obj.name)?.shape || 'LINE')
-            : 'LINE';
+        const boneShapeOverride = isBone && Array.isArray(obj.parent?.boneShapeOverrides)
+            ? (obj.parent.boneShapeOverrides.find((entry) => entry?.boneName === obj.name) || null)
+            : null;
+        const boneShape = String(boneShapeOverride?.shape || 'LINE').toUpperCase();
+        const boneShapeThickness = Math.max(0.05, Math.min(10, Number(boneShapeOverride?.thickness) || 1));
+        const boneShapeLength = Math.max(0.05, Math.min(10, Number(boneShapeOverride?.length) || 1));
 
         const tagBadges = (obj.tags || []).map((tag) => `
             <div class="ins-tag-badge">
@@ -99,6 +102,19 @@ export function createDataInspectorController(options = {}) {
                         <option value="CAPSULE" ${boneShape === 'CAPSULE' ? 'selected' : ''}>Capsule</option>
                         <option value="CONE" ${boneShape === 'CONE' ? 'selected' : ''}>Cone</option>
                     </select>
+                </div>
+                <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px;">
+                    <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 45px;">Size</label>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px; flex: 1; min-width: 0;">
+                        <label title="Shape thickness multiplier" style="display: flex; align-items: center; min-width: 0; border: 1px solid var(--editor-border-strong); background: var(--editor-surface-1);">
+                            <span style="padding: 0 5px; font-size: 9px; color: #ff7272;">T</span>
+                            <input type="number" id="inspector-bone-shape-thickness" value="${boneShapeThickness.toFixed(2)}" min="0.05" max="10" step="0.05" ${boneShape === 'LINE' ? 'disabled' : ''} style="width: 100%; min-width: 0; border: 0; padding: 4px 3px; background: transparent; color: var(--editor-text); font-size: 10px;">
+                        </label>
+                        <label title="Shape length multiplier" style="display: flex; align-items: center; min-width: 0; border: 1px solid var(--editor-border-strong); background: var(--editor-surface-1);">
+                            <span style="padding: 0 5px; font-size: 9px; color: #72d989;">L</span>
+                            <input type="number" id="inspector-bone-shape-length" value="${boneShapeLength.toFixed(2)}" min="0.05" max="10" step="0.05" ${boneShape === 'LINE' ? 'disabled' : ''} style="width: 100%; min-width: 0; border: 0; padding: 4px 3px; background: transparent; color: var(--editor-text); font-size: 10px;">
+                        </label>
+                    </div>
                 </div>
                 ` : ''}
                 <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px;">

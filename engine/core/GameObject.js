@@ -1527,7 +1527,9 @@ export class GameObject extends SceneObject {
                 .filter((entry) => entry && String(entry.boneName || '').trim())
                 .map((entry) => ({
                     boneName: String(entry.boneName).trim(),
-                    shape: String(entry.shape || '').trim().toUpperCase()
+                    shape: String(entry.shape || '').trim().toUpperCase(),
+                    thickness: Math.max(0.05, Math.min(10, Number(entry.thickness) || 1)),
+                    length: Math.max(0.05, Math.min(10, Number(entry.length) || 1))
                 }))
                 .filter((entry) => supportedBoneShapes.has(entry.shape))
             : [];

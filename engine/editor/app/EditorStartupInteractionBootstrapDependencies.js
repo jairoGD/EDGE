@@ -4,11 +4,11 @@ import { createPrefabEditModeController } from '../prefabs/PrefabEditModeControl
 import { createAssetPanelsBootstrapController } from '../assets/AssetPanelsBootstrapController.js?v=3';
 import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=30';
 import { createAssetSidebarController } from '../assets/AssetSidebarController.js?v=12';
-import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=3';
+import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=4';
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=3';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
-import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=17';
-import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=39';
+import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=19';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=40';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=3';
 import {
     DeleteObjectCommand,

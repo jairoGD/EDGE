@@ -209,7 +209,8 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     };
     const detachedControlBone = {
         name: 'Control', isBone: true, parent: rootBone, children: [], position: new Vector3(1, 0.2, 0),
-        getWorldPosition(target) { return target.set(1, 0.2, 0); }
+        getWorldPosition(target) { return target.set(1, 0.2, 0); },
+        localToWorld(target) { return target.add(new Vector3(1, 0.2, 0)); }
     };
     rootBone.children.push(overlappingWristBone, detachedControlBone, childBone);
     assert.equal(findBoneShapeChild(rootBone), childBone);
@@ -233,35 +234,43 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     });
 
     const [helper] = controller.syncEditorBoneHelpers([]);
-    assert.equal(gizmoScene.children.length, 2);
+    assert.equal(gizmoScene.children.length, 3);
     assert.equal(helper.userData.editorBoneOwner, owner);
     assert.equal(helper.userData.editorBoneSegments[0].child, childBone);
     const disconnectedHelper = gizmoScene.children.find((entry) => entry.userData?.editorBoneRelationshipKind === 'DISCONNECTED_INFERRED');
     assert.ok(disconnectedHelper);
     assert.equal(disconnectedHelper.userData.editorBoneSegments.length, 6);
     assert.ok(disconnectedHelper.userData.editorBoneSegments.every((entry) => entry.child === detachedControlBone));
+    const terminalHelper = gizmoScene.children.find((entry) => entry.userData?.editorBoneTerminalHelper === true);
+    assert.ok(terminalHelper);
+    assert.deepEqual(
+        terminalHelper.userData.editorBoneSegments.map((entry) => entry.child),
+        [childBone]
+    );
+    assert.equal(terminalHelper.geometry.getAttribute('position').count, 2);
 
     assert.deepEqual(normalizeBoneShapeOverrides([
         { boneName: 'Child', shape: 'cube' },
-        { boneName: 'Child', shape: 'torus' },
+        { boneName: 'Child', shape: 'torus', thickness: 1.5, length: 0.75 },
         { boneName: 'Root', shape: 'invalid' }
-    ]), [{ boneName: 'Child', shape: 'TORUS' }]);
+    ]), [{ boneName: 'Child', shape: 'TORUS', thickness: 1.5, length: 0.75 }]);
     owner.boneShapeOverrides = [
-        { boneName: 'Root', shape: 'PRISM' },
+        { boneName: 'Root', shape: 'PRISM', thickness: 2, length: 0.5 },
         { boneName: 'Child', shape: 'CUBE' }
     ];
     const pickables = controller.syncEditorBoneHelpers([]);
     const rootShapeMesh = pickables.find((entry) => entry.userData?.editorBoneShape === 'PRISM');
     const shapeMesh = pickables.find((entry) => entry.userData?.editorBoneShape === 'CUBE');
     assert.ok(rootShapeMesh);
-    assert.equal(rootShapeMesh.position.y, 1);
-    assert.equal(rootShapeMesh.shapeScale.y, 2);
+    assert.equal(rootShapeMesh.position.y, 0.5);
+    assert.equal(rootShapeMesh.shapeScale.y, 1);
+    assert.equal(rootShapeMesh.shapeScale.x, 0.8);
     rootBone.rotateYToX = true;
     rootBone.shapeAxisScale = 1.5;
     rootShapeMesh.userData.updateEditorBoneShape();
-    assert.equal(rootShapeMesh.position.x, 1.5);
+    assert.equal(rootShapeMesh.position.x, 0.75);
     assert.equal(rootShapeMesh.position.y, 0);
-    assert.equal(rootShapeMesh.shapeScale.y, 3);
+    assert.equal(rootShapeMesh.shapeScale.y, 1.5);
     assert.equal(rootShapeMesh.shapeDirection.x, 1);
     assert.equal(rootShapeMesh.shapeDirection.y, 0);
     assert.ok(shapeMesh);
@@ -285,6 +294,68 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     assert.equal(helper.disposed, true);
 });
 
+test('Focus Selected frames virtual bones by their world position', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    class Vector3 {
+        constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+        set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    }
+    class Box3 {
+        constructor() { this.empty = true; this.point = null; }
+        setFromObject() { this.empty = true; return this; }
+        isEmpty() { return this.empty; }
+        union(other) {
+            if (!other.isEmpty()) this.expandByPoint(other.point);
+            return this;
+        }
+        expandByPoint(point) {
+            this.empty = false;
+            this.point = new Vector3(point.x, point.y, point.z);
+            return this;
+        }
+    }
+
+    const listeners = [];
+    const windowRef = {
+        THREE: { Box3, Vector3 },
+        editorPreferences: {},
+        addEventListener(type, listener, capture = false) { listeners.push({ type, listener, capture }); },
+        removeEventListener() {}
+    };
+    const documentRef = { activeElement: null, getElementById() { return null; } };
+    let focusedBox = null;
+    const engine = {
+        gameObjects: [],
+        editorCamera: { focus(box) { focusedBox = box; } }
+    };
+    const boneMesh = {
+        updateMatrixWorld() {},
+        getWorldPosition(target) { return target.set(3, 4, 5); }
+    };
+    const virtualBone = { uuid: 'hero_node_finger_tip', type: 'Bone', isVirtual: true, mesh: boneMesh };
+    createEditorHotkeysController({
+        windowRef,
+        documentRef,
+        THREE: { Box3, Vector3 },
+        getEngine: () => engine,
+        getSelectedObjectUUIDs: () => [virtualBone.uuid],
+        getSelectedObjects: () => [virtualBone]
+    });
+
+    const keydown = listeners.find((entry) => entry.type === 'keydown' && entry.capture !== true)?.listener;
+    assert.equal(typeof keydown, 'function');
+    let prevented = false;
+    keydown({
+        code: 'KeyF', key: 'f', timeStamp: 1,
+        shiftKey: false, ctrlKey: false, altKey: false, metaKey: false,
+        preventDefault() { prevented = true; },
+        stopPropagation() {}
+    });
+    assert.equal(prevented, true);
+    assert.ok(focusedBox);
+    assert.deepEqual(focusedBox.point, new Vector3(3, 4, 5));
+});
+
 test('GameObject persists editor bone visibility and viewport selection prioritizes bone helpers', async () => {
     const gameObjectSource = await fs.readFile(path.join(REPO_ROOT, 'engine/core/GameObject.js'), 'utf8');
     const viewportSource = await fs.readFile(path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'), 'utf8');
@@ -296,18 +367,23 @@ test('GameObject persists editor bone visibility and viewport selection prioriti
     assert.match(gameObjectSource, /editorShowBones: this\.editorShowBones/);
     assert.match(gameObjectSource, /this\.editorShowBones = data\.editorShowBones === true/);
     assert.match(gameObjectSource, /boneShapeOverrides: Array\.isArray\(this\.boneShapeOverrides\)/);
+    assert.match(gameObjectSource, /thickness: Math\.max\(0\.05/);
+    assert.match(gameObjectSource, /length: Math\.max\(0\.05/);
     assert.match(viewportSource, /return raycastViewportBone\(event\) \|\| raycastViewportGameObject\(event\)/);
     assert.match(viewportSource, /helper\?\.userData\?\.editorBone/);
     assert.match(viewportSource, /getEditorBoneHelpers/);
     assert.match(historySource, /this\.propertyPath === 'editorShowBones'/);
     assert.match(historySource, /this\.propertyPath === 'boneShapeOverrides'/);
     assert.match(dataInspectorSource, /id="inspector-bone-shape"/);
+    assert.match(dataInspectorSource, /id="inspector-bone-shape-thickness"/);
+    assert.match(dataInspectorSource, /id="inspector-bone-shape-length"/);
     assert.match(dataInspectorSource, />Bone Prism<\/option>/);
     assert.match(dataInspectorSource, />Sphere<\/option>/);
     assert.match(dataInspectorSource, />Cube<\/option>/);
     assert.match(dataInspectorSource, />Torus<\/option>/);
     assert.match(dataInspectorSource, />Capsule<\/option>/);
     assert.match(dataInspectorSource, />Cone<\/option>/);
-    assert.match(dataBindingSource, /entry\?\.boneName !== obj\.name/);
+    assert.match(dataBindingSource, /entry\?\.boneName !== boneName/);
     assert.match(dataBindingSource, /executePropertyChange\(owner, 'boneShapeOverrides', nextOverrides\)/);
+    assert.match(dataBindingSource, /createBoneShapeOverrides/);
 });

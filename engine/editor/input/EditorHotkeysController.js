@@ -17,6 +17,11 @@ export function createEditorHotkeysController(options = {}) {
     const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
     const getLayoutManager = () => (typeof options.getLayoutManager === 'function' ? options.getLayoutManager() : windowRef.layoutMgr);
     const getSelectedObjectUUIDs = () => (typeof options.getSelectedObjectUUIDs === 'function' ? options.getSelectedObjectUUIDs() : []);
+    const getSelectedObjects = () => {
+        if (typeof options.getSelectedObjects === 'function') return options.getSelectedObjects() || [];
+        if (typeof windowRef.getSelectedObjects === 'function') return windowRef.getSelectedObjects() || [];
+        return [];
+    };
     const getSelectedFilePaths = () => (typeof options.getSelectedFilePaths === 'function' ? options.getSelectedFilePaths() : []);
     const getClipboard = () => (typeof options.getClipboard === 'function' ? options.getClipboard() : null);
     const getSingleSelectedUUID = () => (typeof options.getSingleSelectedUUID === 'function' ? options.getSingleSelectedUUID() : null);
@@ -496,17 +501,29 @@ export function createEditorHotkeysController(options = {}) {
         const engine = getEngine();
         if (!engine || !engine.editorCamera || selectedUUIDs.length === 0) return false;
 
+        const resolvedSelection = getSelectedObjects();
+        const selectedObjects = resolvedSelection.length > 0
+            ? resolvedSelection
+            : selectedUUIDs
+                .map((uuid) => engine.gameObjects && engine.gameObjects.find((g) => g.uuid === uuid))
+                .filter(Boolean);
+        if (selectedObjects.length === 0) return false;
+
         const combinedBox = new THREERef.Box3();
         const objectBox = new THREERef.Box3();
         const worldPosition = new THREERef.Vector3();
         let hasTargets = false;
 
-        selectedUUIDs.forEach((uuid) => {
-            const go = engine.gameObjects && engine.gameObjects.find((g) => g.uuid === uuid);
+        selectedObjects.forEach((go) => {
             if (!go || !go.mesh) return;
 
             hasTargets = true;
             go.mesh.updateMatrixWorld(true);
+            if (go.isVirtual === true && go.type === 'Bone') {
+                go.mesh.getWorldPosition(worldPosition);
+                combinedBox.expandByPoint(worldPosition);
+                return;
+            }
             objectBox.setFromObject(go.mesh);
 
             if (!objectBox.isEmpty()) {
@@ -521,6 +538,7 @@ export function createEditorHotkeysController(options = {}) {
         });
 
         if (hasTargets && !combinedBox.isEmpty()) {
+            event.preventDefault();
             engine.editorCamera.focus(combinedBox);
             return true;
         }

@@ -947,6 +947,9 @@ export function createViewportInteractionController(options = {}) {
                 if (typeof helper?.userData?.updateEditorBoneRelationship === 'function') {
                     helper.userData.updateEditorBoneRelationship();
                 }
+                if (typeof helper?.userData?.updateEditorBoneTerminal === 'function') {
+                    helper.userData.updateEditorBoneTerminal();
+                }
                 if (typeof helper?.root?.updateMatrixWorld === 'function') helper.root.updateMatrixWorld(true);
                 if (typeof helper?.updateMatrixWorld === 'function') helper.updateMatrixWorld(true);
                 if (helper?.geometry) helper.geometry.boundingSphere = null;
