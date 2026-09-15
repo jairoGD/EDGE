@@ -66,6 +66,10 @@ export function createDataInspectorController(options = {}) {
         const renderModeValue = String(obj.editorRenderMode || 'Shaded');
         const supportsRenderMode = obj.type === 'GameObject' || obj.type === 'Text3D' || obj.type === 'Empty' || obj.type === 'PrefabActor' || obj.type === 'Terrain';
         const displayType = obj.type === 'Text3D' ? '3D Text' : obj.type;
+        const isBone = isVirtual && obj.type === 'Bone';
+        const boneShape = isBone && Array.isArray(obj.parent?.boneShapeOverrides)
+            ? (obj.parent.boneShapeOverrides.find((entry) => entry?.boneName === obj.name)?.shape || 'LINE')
+            : 'LINE';
 
         const tagBadges = (obj.tags || []).map((tag) => `
             <div class="ins-tag-badge">
@@ -83,6 +87,20 @@ export function createDataInspectorController(options = {}) {
                            ${isVirtual ? 'disabled' : ''}
                            style="flex: 1; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); padding: 4px; font-size: 11px;">
                 </div>
+                ${isBone ? `
+                <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px;">
+                    <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 45px;">Shape</label>
+                    <select id="inspector-bone-shape" style="flex: 1; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); padding: 4px; font-size: 11px;">
+                        <option value="LINE" ${boneShape === 'LINE' ? 'selected' : ''}>Line</option>
+                        <option value="PRISM" ${boneShape === 'PRISM' ? 'selected' : ''}>Bone Prism</option>
+                        <option value="SPHERE" ${boneShape === 'SPHERE' ? 'selected' : ''}>Sphere</option>
+                        <option value="CUBE" ${boneShape === 'CUBE' ? 'selected' : ''}>Cube</option>
+                        <option value="TORUS" ${boneShape === 'TORUS' ? 'selected' : ''}>Torus</option>
+                        <option value="CAPSULE" ${boneShape === 'CAPSULE' ? 'selected' : ''}>Capsule</option>
+                        <option value="CONE" ${boneShape === 'CONE' ? 'selected' : ''}>Cone</option>
+                    </select>
+                </div>
+                ` : ''}
                 <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px;">
                     <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 35px;">Invisible</label>
                     <input type="checkbox" id="inspector-invisible" ${obj.invisible ? 'checked' : ''} style="cursor: pointer;">

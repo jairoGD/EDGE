@@ -489,6 +489,18 @@ export class PropertyChangeCommand {
             this.engine.applyGameObjectMeshVisibilityOverrides(go);
         }
 
+        if (this.propertyPath === 'editorShowBones'
+            && typeof window.refreshEditorBoneHelpers === 'function') {
+            window.refreshEditorBoneHelpers();
+            if (window.refreshInspector) window.refreshInspector();
+        }
+
+        if (this.propertyPath === 'boneShapeOverrides'
+            && typeof window.refreshEditorBoneHelpers === 'function') {
+            window.refreshEditorBoneHelpers();
+            if (window.refreshInspector) window.refreshInspector();
+        }
+
         // 3. UI/Hierarchy Sync
         if (this.propertyPath === 'name') {
             if (this.engine && typeof this.engine.ensureUniqueGameObjectName === 'function') {

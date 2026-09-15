@@ -4,6 +4,96 @@ function isScaleRestrictedType(type) {
     return type === 'Camera' || type === 'GlobalLight' || type === 'DirectionalLight';
 }
 
+export function buildSkeletonHelperBoneSegments(helper) {
+    const bones = Array.isArray(helper?.bones) ? helper.bones : [];
+    return bones
+        .filter((bone) => bone?.parent?.isBone === true)
+        .map((bone) => ({ child: bone, parent: bone.parent }));
+}
+
+export function resolveSkeletonHelperBoneIntersection(helper, intersection) {
+    if (!helper || !intersection) return null;
+    const segments = Array.isArray(helper.userData?.editorBoneSegments)
+        ? helper.userData.editorBoneSegments
+        : buildSkeletonHelperBoneSegments(helper);
+    const vertexIndex = Number(intersection.index);
+    const segment = segments[Math.floor(vertexIndex / 2)];
+    if (!segment) return null;
+
+    const point = intersection.point;
+    if (!point || typeof point.distanceToSquared !== 'function') return segment.child || segment.parent || null;
+    const PointClass = point.constructor;
+    if (typeof PointClass !== 'function') return segment.child || segment.parent || null;
+
+    try {
+        const childPosition = segment.child.getWorldPosition(new PointClass());
+        const parentPosition = segment.parent.getWorldPosition(new PointClass());
+        return point.distanceToSquared(parentPosition) < point.distanceToSquared(childPosition)
+            ? segment.parent
+            : segment.child;
+    } catch (_error) {
+        return segment.child || segment.parent || null;
+    }
+}
+
+const EDITOR_BONE_SHAPES = new Set(['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE']);
+const MIN_BONE_SHAPE_CHILD_OFFSET_SQ = 1e-12;
+const MAX_CONNECTED_BONE_LATERAL_RATIO = 0.1;
+const DISCONNECTED_BONE_DASH_COUNT = 6;
+const DISCONNECTED_BONE_DASH_FILL = 0.58;
+
+export function isBoneRelationshipSpatiallyConnected(parent, child) {
+    if (parent?.isBone !== true || child?.isBone !== true || child.parent !== parent) return false;
+    const x = Number(child.position?.x);
+    const y = Number(child.position?.y);
+    const z = Number(child.position?.z);
+    if (![x, y, z].every(Number.isFinite)) return false;
+    const offsetLength = Math.hypot(x, y, z);
+    if (offsetLength * offsetLength <= MIN_BONE_SHAPE_CHILD_OFFSET_SQ || y <= 0) return false;
+    return Math.hypot(x, z) / offsetLength <= MAX_CONNECTED_BONE_LATERAL_RATIO;
+}
+
+export function findBoneShapeChild(bone) {
+    let bestChild = null;
+    let bestOffsetSq = MIN_BONE_SHAPE_CHILD_OFFSET_SQ;
+    (Array.isArray(bone?.children) ? bone.children : []).forEach((child) => {
+        if (!isBoneRelationshipSpatiallyConnected(bone, child)) return;
+        const x = Number(child.position?.x);
+        const y = Number(child.position?.y);
+        const z = Number(child.position?.z);
+        if (![x, y, z].every(Number.isFinite)) return;
+        const offsetSq = (x * x) + (y * y) + (z * z);
+        if (offsetSq <= bestOffsetSq) return;
+        bestOffsetSq = offsetSq;
+        bestChild = child;
+    });
+    return bestChild;
+}
+
+export function normalizeBoneShapeOverrides(overrides) {
+    const result = [];
+    const indexesByName = new Map();
+    (Array.isArray(overrides) ? overrides : []).forEach((entry) => {
+        const boneName = String(entry?.boneName || '').trim();
+        const shape = String(entry?.shape || '').trim().toUpperCase();
+        if (!boneName || !EDITOR_BONE_SHAPES.has(shape)) return;
+        const normalized = { boneName, shape };
+        if (indexesByName.has(boneName)) result[indexesByName.get(boneName)] = normalized;
+        else {
+            indexesByName.set(boneName, result.length);
+            result.push(normalized);
+        }
+    });
+    return result;
+}
+
+function getBoneShapeSignature(owner) {
+    return normalizeBoneShapeOverrides(owner?.boneShapeOverrides)
+        .sort((a, b) => a.boneName.localeCompare(b.boneName))
+        .map((entry) => `${entry.boneName}:${entry.shape}`)
+        .join('|');
+}
+
 export function createSelectionController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const THREERef = options.THREE || globalThis.THREE;
@@ -83,33 +173,324 @@ export function createSelectionController(options = {}) {
         if (typeof options.clearFileSelection === 'function') options.clearFileSelection();
     }
 
-    function disposeSelectionSkeletonHelper() {
-        const helper = windowRef.selectionSkeletonHelper;
-        if (!helper) return;
-
-        const engine = getEngine();
-        if (engine && engine.gizmoScene) engine.gizmoScene.remove(helper);
-        helper.dispose();
-        windowRef.selectionSkeletonHelper = null;
+    function modelHasBones(root) {
+        if (!root || typeof root.traverse !== 'function') return false;
+        let hasBones = false;
+        root.traverse((node) => {
+            if (node?.isBone === true) hasBones = true;
+        });
+        return hasBones;
     }
 
-    function updateSelectionSkeletonHelper(selectedObjects) {
-        disposeSelectionSkeletonHelper();
+    function disposeEditorBoneHelper(ownerUuid) {
+        const helpers = windowRef.editorSkeletonHelpers;
+        const entry = helpers instanceof Map ? helpers.get(ownerUuid) : null;
+        if (!entry) return;
+        if (entry.helper?.parent) entry.helper.parent.remove(entry.helper);
+        if (typeof entry.helper?.dispose === 'function') entry.helper.dispose();
+        if (entry.disconnectedHelper?.parent) entry.disconnectedHelper.parent.remove(entry.disconnectedHelper);
+        if (typeof entry.disconnectedHelper?.geometry?.dispose === 'function') entry.disconnectedHelper.geometry.dispose();
+        if (Array.isArray(entry.disconnectedHelper?.material)) {
+            entry.disconnectedHelper.material.forEach((material) => material?.dispose?.());
+        } else if (typeof entry.disconnectedHelper?.material?.dispose === 'function') {
+            entry.disconnectedHelper.material.dispose();
+        }
+        if (entry.shapeGroup?.parent) entry.shapeGroup.parent.remove(entry.shapeGroup);
+        if (typeof entry.shapeGroup?.traverse === 'function') {
+            entry.shapeGroup.traverse((node) => {
+                if (node === entry.shapeGroup) return;
+                if (typeof node.geometry?.dispose === 'function') node.geometry.dispose();
+                if (Array.isArray(node.material)) node.material.forEach((material) => material?.dispose?.());
+                else if (typeof node.material?.dispose === 'function') node.material.dispose();
+            });
+        }
+        helpers.delete(ownerUuid);
+        if (windowRef.selectionSkeletonHelper === entry.helper) windowRef.selectionSkeletonHelper = null;
+    }
 
-        if (!selectedObjects || selectedObjects.length !== 1) return;
+    function disposeSelectionSkeletonHelper() {
+        windowRef.selectionSkeletonHelper = null;
+        syncEditorBoneHelpers([]);
+    }
 
-        const selectedObject = selectedObjects[0];
-        if (!selectedObject.isVirtual || selectedObject.type !== 'Bone') return;
+    function createBoneShapeGeometry(shape) {
+        if (shape === 'PRISM') return new THREERef.OctahedronGeometry(0.5, 0);
+        if (shape === 'SPHERE') return new THREERef.SphereGeometry(0.5, 16, 12);
+        if (shape === 'CUBE') return new THREERef.BoxGeometry(1, 1, 1);
+        if (shape === 'TORUS') return new THREERef.TorusGeometry(0.5, 0.12, 10, 24);
+        if (shape === 'CAPSULE') return new THREERef.CapsuleGeometry(0.3, 0.4, 6, 12);
+        if (shape === 'CONE') return new THREERef.ConeGeometry(0.5, 1, 16);
+        return null;
+    }
 
-        const owner = selectedObject.parent;
+    function createBoneShapeFallbackLocalEnd(bone) {
+        let localLength = 0.4;
+        const start = bone.getWorldPosition(new THREERef.Vector3());
+        if (bone?.parent?.isBone === true && typeof bone.parent.getWorldPosition === 'function') {
+            const parentPosition = bone.parent.getWorldPosition(new THREERef.Vector3());
+            const worldLength = Math.max(0.08, start.distanceTo(parentPosition));
+            if (typeof bone.getWorldScale === 'function') {
+                const worldScale = bone.getWorldScale(new THREERef.Vector3());
+                const axisScale = Math.abs(Number(worldScale?.y));
+                localLength = worldLength / (Number.isFinite(axisScale) && axisScale > 1e-6 ? axisScale : 1);
+            } else {
+                localLength = worldLength;
+            }
+        }
+        return new THREERef.Vector3(0, localLength, 0);
+    }
+
+    function getBoneShapeSpan(bone, mesh) {
+        if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
+        const start = bone.getWorldPosition(new THREERef.Vector3());
+        const child = findBoneShapeChild(bone);
+        const localEnd = child?.position && typeof child.position.clone === 'function'
+            ? child.position.clone()
+            : mesh?.userData?.editorBoneFallbackLocalEnd?.clone?.();
+
+        if (localEnd && typeof bone.localToWorld === 'function') {
+            return { start, end: bone.localToWorld(localEnd) };
+        }
+        if (child && typeof child.getWorldPosition === 'function') {
+            return { start, end: child.getWorldPosition(new THREERef.Vector3()) };
+        }
+
+        const fallbackLocalEnd = localEnd || new THREERef.Vector3(0, 0.4, 0);
+        const direction = fallbackLocalEnd.clone();
+        if (typeof bone.getWorldQuaternion === 'function' && typeof THREERef.Quaternion === 'function') {
+            direction.applyQuaternion(bone.getWorldQuaternion(new THREERef.Quaternion()));
+        }
+        return { start, end: start.clone().add(direction) };
+    }
+
+    function updateBoneShapeMesh(mesh) {
+        const bone = mesh?.userData?.editorBone;
+        if (!bone || typeof bone.getWorldPosition !== 'function') return;
+
+        const { start, end } = getBoneShapeSpan(bone, mesh);
+        const direction = end.clone().sub(start);
+        const length = Math.max(0.08, direction.length());
+        if (direction.lengthSq() < 1e-8) direction.set(0, 1, 0);
+        else direction.normalize();
+
+        const shape = mesh.userData.editorBoneShape;
+        const thickness = Math.max(0.07, Math.min(0.5, length * 0.28));
+        mesh.quaternion.identity();
+        mesh.position.copy(start).add(end).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(new THREERef.Vector3(0, 1, 0), direction);
+        if (shape === 'TORUS') {
+            const torusDiameter = 1.24;
+            mesh.scale.set(thickness / torusDiameter, length / torusDiameter, thickness);
+        } else {
+            const widthScale = shape === 'PRISM' ? thickness * 0.8 : thickness;
+            mesh.scale.set(widthScale, length, widthScale);
+        }
+        mesh.updateMatrix();
+        mesh.updateMatrixWorld(true);
+    }
+
+    function createBoneShapeGroup(owner, helper) {
+        const overrides = normalizeBoneShapeOverrides(owner?.boneShapeOverrides);
+        if (overrides.length === 0 || typeof THREERef.Group !== 'function' || typeof THREERef.Mesh !== 'function') return null;
+
+        const bonesByName = new Map((Array.isArray(helper?.bones) ? helper.bones : []).map((bone) => [String(bone?.name || ''), bone]));
+        const group = new THREERef.Group();
+        group.name = `EditorBoneShapes_${owner.uuid}`;
+        group.renderOrder = 1001;
+        group.layers.set(1);
+
+        overrides.forEach((override) => {
+            const bone = bonesByName.get(override.boneName);
+            if (!bone) return;
+            const geometry = createBoneShapeGeometry(override.shape);
+            if (!geometry) return;
+            const material = new THREERef.MeshBasicMaterial({
+                color: 0x4aa3ff,
+                depthTest: false,
+                depthWrite: false,
+                transparent: true,
+                opacity: 0.72,
+                toneMapped: false
+            });
+            const mesh = new THREERef.Mesh(geometry, material);
+            mesh.name = `EditorBoneShape_${override.boneName}`;
+            mesh.renderOrder = 1001;
+            mesh.layers.set(1);
+            mesh.userData.editorBoneOwner = owner;
+            mesh.userData.editorBone = bone;
+            mesh.userData.editorBoneShape = override.shape;
+            mesh.userData.editorBoneFallbackLocalEnd = createBoneShapeFallbackLocalEnd(bone);
+            mesh.userData.updateEditorBoneShape = () => updateBoneShapeMesh(mesh);
+            mesh.onBeforeRender = mesh.userData.updateEditorBoneShape;
+            updateBoneShapeMesh(mesh);
+            group.add(mesh);
+        });
+        return group.children.length > 0 ? group : null;
+    }
+
+    function createDisconnectedBoneRelationshipHelper(owner, relationships) {
+        if (!Array.isArray(relationships) || relationships.length === 0) return null;
+        if (typeof THREERef.LineSegments !== 'function'
+            || typeof THREERef.BufferGeometry !== 'function'
+            || typeof THREERef.Float32BufferAttribute !== 'function'
+            || typeof THREERef.LineBasicMaterial !== 'function') return null;
+
+        const segmentCount = relationships.length * DISCONNECTED_BONE_DASH_COUNT;
+        const geometry = new THREERef.BufferGeometry();
+        const position = new THREERef.Float32BufferAttribute(segmentCount * 2 * 3, 3);
+        geometry.setAttribute('position', position);
+        const material = new THREERef.LineBasicMaterial({
+            color: 0x8ca1b5,
+            depthTest: false,
+            depthWrite: false,
+            transparent: true,
+            opacity: 0.72,
+            toneMapped: false
+        });
+        const dashedHelper = new THREERef.LineSegments(geometry, material);
+        dashedHelper.name = `EditorDisconnectedBoneRelationships_${owner.uuid}`;
+        dashedHelper.renderOrder = 1000;
+        dashedHelper.layers.set(1);
+        dashedHelper.userData.editorBoneOwner = owner;
+        dashedHelper.userData.editorBoneRelationshipKind = 'DISCONNECTED_INFERRED';
+        dashedHelper.userData.editorBoneSegments = relationships.flatMap((relationship) => (
+            Array.from({ length: DISCONNECTED_BONE_DASH_COUNT }, () => relationship)
+        ));
+
+        const start = new THREERef.Vector3();
+        const end = new THREERef.Vector3();
+        const updateRelationshipLines = () => {
+            relationships.forEach((relationship, relationshipIndex) => {
+                relationship.parent.getWorldPosition(start);
+                relationship.child.getWorldPosition(end);
+                const offsetX = end.x - start.x;
+                const offsetY = end.y - start.y;
+                const offsetZ = end.z - start.z;
+                for (let dashIndex = 0; dashIndex < DISCONNECTED_BONE_DASH_COUNT; dashIndex += 1) {
+                    const startT = dashIndex / DISCONNECTED_BONE_DASH_COUNT;
+                    const endT = (dashIndex + DISCONNECTED_BONE_DASH_FILL) / DISCONNECTED_BONE_DASH_COUNT;
+                    const vertexIndex = ((relationshipIndex * DISCONNECTED_BONE_DASH_COUNT) + dashIndex) * 2;
+                    position.setXYZ(
+                        vertexIndex,
+                        start.x + (offsetX * startT),
+                        start.y + (offsetY * startT),
+                        start.z + (offsetZ * startT)
+                    );
+                    position.setXYZ(
+                        vertexIndex + 1,
+                        start.x + (offsetX * endT),
+                        start.y + (offsetY * endT),
+                        start.z + (offsetZ * endT)
+                    );
+                }
+            });
+            position.needsUpdate = true;
+            geometry.boundingSphere = null;
+        };
+        dashedHelper.userData.updateEditorBoneRelationship = updateRelationshipLines;
+        dashedHelper.onBeforeRender = updateRelationshipLines;
+        updateRelationshipLines();
+        return dashedHelper;
+    }
+
+    function createEditorBoneHelper(owner) {
         const engine = getEngine();
-        if (!owner || !owner.mesh || !engine || !engine.gizmoScene) return;
+        if (!owner?.mesh || !engine?.gizmoScene || !modelHasBones(owner.mesh)) return null;
 
         const helper = new THREERef.SkeletonHelper(owner.mesh);
         helper.material.depthTest = false;
+        helper.material.depthWrite = false;
         helper.renderOrder = 1000;
+        helper.layers.set(1);
+        helper.userData.editorBoneOwner = owner;
+        helper.userData.editorBoneSegments = buildSkeletonHelperBoneSegments(helper);
+        const disconnectedRelationships = helper.userData.editorBoneSegments.filter((relationship) => (
+            !isBoneRelationshipSpatiallyConnected(relationship.parent, relationship.child)
+        ));
+        const shapedBoneNames = new Set(normalizeBoneShapeOverrides(owner.boneShapeOverrides).map((entry) => entry.boneName));
+        const replacedLineChildren = new Set(disconnectedRelationships.map((relationship) => relationship.child));
+        helper.bones.forEach((bone) => {
+            if (!shapedBoneNames.has(String(bone?.name || ''))) return;
+            const child = findBoneShapeChild(bone);
+            if (child) replacedLineChildren.add(child);
+        });
+        if (replacedLineChildren.size > 0 && typeof helper.updateMatrixWorld === 'function') {
+            const updateSkeletonLines = helper.updateMatrixWorld.bind(helper);
+            helper.updateMatrixWorld = (force) => {
+                updateSkeletonLines(force);
+                const position = helper.geometry?.getAttribute?.('position');
+                if (!position) return;
+                helper.userData.editorBoneSegments.forEach((segment, segmentIndex) => {
+                    if (!replacedLineChildren.has(segment.child)) return;
+                    const vertexIndex = segmentIndex * 2;
+                    const midX = (position.getX(vertexIndex) + position.getX(vertexIndex + 1)) * 0.5;
+                    const midY = (position.getY(vertexIndex) + position.getY(vertexIndex + 1)) * 0.5;
+                    const midZ = (position.getZ(vertexIndex) + position.getZ(vertexIndex + 1)) * 0.5;
+                    position.setXYZ(vertexIndex, midX, midY, midZ);
+                    position.setXYZ(vertexIndex + 1, midX, midY, midZ);
+                });
+                position.needsUpdate = true;
+            };
+        }
         engine.gizmoScene.add(helper);
-        windowRef.selectionSkeletonHelper = helper;
+        const disconnectedHelper = createDisconnectedBoneRelationshipHelper(owner, disconnectedRelationships);
+        if (disconnectedHelper) engine.gizmoScene.add(disconnectedHelper);
+        const shapeGroup = createBoneShapeGroup(owner, helper);
+        if (shapeGroup) engine.gizmoScene.add(shapeGroup);
+        return { owner, helper, disconnectedHelper, shapeGroup, shapeSignature: getBoneShapeSignature(owner) };
+    }
+
+    function syncEditorBoneHelpers(selectedObjects = getSelectedObjects()) {
+        const engine = getEngine();
+        const helpers = windowRef.editorSkeletonHelpers instanceof Map
+            ? windowRef.editorSkeletonHelpers
+            : new Map();
+        windowRef.editorSkeletonHelpers = helpers;
+
+        const desiredOwners = new Map();
+        (Array.isArray(engine?.gameObjects) ? engine.gameObjects : []).forEach((owner) => {
+            if (owner?.editorShowBones === true && modelHasBones(owner.mesh)) {
+                desiredOwners.set(owner.uuid, owner);
+            }
+        });
+
+        let selectedBoneOwner = null;
+        if (Array.isArray(selectedObjects) && selectedObjects.length === 1) {
+            const selectedObject = selectedObjects[0];
+            if (selectedObject?.isVirtual === true && selectedObject.type === 'Bone' && selectedObject.parent?.mesh) {
+                selectedBoneOwner = selectedObject.parent;
+                desiredOwners.set(selectedBoneOwner.uuid, selectedBoneOwner);
+            }
+        }
+
+        Array.from(helpers.entries()).forEach(([ownerUuid, entry]) => {
+            const desiredOwner = desiredOwners.get(ownerUuid);
+            if (!desiredOwner
+                || entry.owner !== desiredOwner
+                || entry.helper?.root !== desiredOwner.mesh
+                || entry.shapeSignature !== getBoneShapeSignature(desiredOwner)) {
+                disposeEditorBoneHelper(ownerUuid);
+            }
+        });
+
+        desiredOwners.forEach((owner, ownerUuid) => {
+            if (helpers.has(ownerUuid)) return;
+            const entry = createEditorBoneHelper(owner);
+            if (entry) helpers.set(ownerUuid, entry);
+        });
+
+        windowRef.selectionSkeletonHelper = selectedBoneOwner
+            ? (helpers.get(selectedBoneOwner.uuid)?.helper || null)
+            : null;
+        return Array.from(helpers.values()).flatMap((entry) => [
+            entry.helper,
+            entry.disconnectedHelper,
+            ...(Array.isArray(entry.shapeGroup?.children) ? entry.shapeGroup.children : [])
+        ]).filter(Boolean);
+    }
+
+    function updateSelectionSkeletonHelper(selectedObjects) {
+        syncEditorBoneHelpers(selectedObjects);
     }
 
     function disposeSelectionOutlineHelpers() {
@@ -260,6 +641,9 @@ export function createSelectionController(options = {}) {
         selectGameObject,
         disposeSelectionSkeletonHelper,
         updateSelectionSkeletonHelper,
+        syncEditorBoneHelpers,
+        getEditorBoneHelpers: () => syncEditorBoneHelpers(),
+        resolveSkeletonHelperBoneIntersection,
         disposeSelectionOutlineHelpers,
         rebuildSelectionOutlineHelpers,
         updateSelectionOutlineHelper,
@@ -267,6 +651,12 @@ export function createSelectionController(options = {}) {
             windowRef.applySelectionState = applySelectionState;
             windowRef.selectGameObject = selectGameObject;
             windowRef.selectionSkeletonHelper = windowRef.selectionSkeletonHelper || null;
+            windowRef.editorSkeletonHelpers = windowRef.editorSkeletonHelpers instanceof Map
+                ? windowRef.editorSkeletonHelpers
+                : new Map();
+            windowRef.refreshEditorBoneHelpers = syncEditorBoneHelpers;
+            windowRef.getEditorBoneHelpers = () => syncEditorBoneHelpers();
+            windowRef.resolveEditorBoneHelperIntersection = resolveSkeletonHelperBoneIntersection;
             windowRef.selectionOutlineHelperGroup = windowRef.selectionOutlineHelperGroup || null;
             windowRef.selectionOutlineHelpers = Array.isArray(windowRef.selectionOutlineHelpers) ? windowRef.selectionOutlineHelpers : [];
             windowRef.updateSelectionOutlineHelper = updateSelectionOutlineHelper;

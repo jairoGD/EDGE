@@ -26,7 +26,7 @@ import {
     SceneCelestialLayer
 } from './SceneAtmosphericLighting.js?v=9';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=152';
+import { GameObject } from './GameObject.js?v=154';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
@@ -49,7 +49,7 @@ import { LogicRunner } from './LogicRunner.js?v=272';
 import { AssetPreloader } from './AssetPreloader.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
-import { GUIManager } from './GUIManager.js?v=191';
+import { GUIManager } from './GUIManager.js?v=192';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -10357,6 +10357,9 @@ export class Engine {
             this.gameObjects.splice(index, 1);
             this._markGameObjectLookupDirty();
         }
+        if (typeof window !== 'undefined' && typeof window.refreshEditorBoneHelpers === 'function') {
+            window.refreshEditorBoneHelpers();
+        }
 
         if (this.physicsWorld && go.body) {
             const bodyToRemove = go.body;
@@ -11669,6 +11672,9 @@ export class Engine {
         this.discoverMaterialSlots(gameObject, mesh);
         this.replaceGameObjectMesh(gameObject, mesh);
         gameObject.__edgeMeshReplaced = false;
+        if (typeof window !== 'undefined' && typeof window.refreshEditorBoneHelpers === 'function') {
+            window.refreshEditorBoneHelpers();
+        }
         return true;
     }
 

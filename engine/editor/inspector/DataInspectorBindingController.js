@@ -43,6 +43,11 @@ export function createDataInspectorBindingController(options = {}) {
         return 'Shaded';
     }
 
+    function normalizeBoneShape(rawValue) {
+        const shape = String(rawValue || '').trim().toUpperCase();
+        return ['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE'].includes(shape) ? shape : 'LINE';
+    }
+
     function executePropertyChange(obj, property, nextValue) {
         if (!obj) return false;
         const history = getHistory();
@@ -152,6 +157,19 @@ export function createDataInspectorBindingController(options = {}) {
                 if (engine && typeof engine.syncGameObjectEditorRenderMode === 'function') {
                     engine.syncGameObjectEditorRenderMode(obj);
                 }
+            });
+        }
+
+        const boneShapeSelect = document.getElementById('inspector-bone-shape');
+        if (boneShapeSelect && isVirtual && obj.type === 'Bone' && obj.parent) {
+            boneShapeSelect.addEventListener('change', () => {
+                const owner = obj.parent;
+                const nextShape = normalizeBoneShape(boneShapeSelect.value);
+                const nextOverrides = (Array.isArray(owner.boneShapeOverrides) ? owner.boneShapeOverrides : [])
+                    .filter((entry) => entry?.boneName !== obj.name)
+                    .map((entry) => ({ ...entry }));
+                if (nextShape !== 'LINE') nextOverrides.push({ boneName: obj.name, shape: nextShape });
+                executePropertyChange(owner, 'boneShapeOverrides', nextOverrides);
             });
         }
 

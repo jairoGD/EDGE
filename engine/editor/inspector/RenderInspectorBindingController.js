@@ -68,6 +68,12 @@ export function createRenderInspectorBindingController(options = {}) {
                 executePropertyChange(obj, 'runtimeInvisible', modelInvisibleCheckbox.checked);
             });
         }
+        const modelShowBonesCheckbox = document.getElementById('inspector-model-show-bones');
+        if (modelShowBonesCheckbox) {
+            modelShowBonesCheckbox.addEventListener('change', () => {
+                executePropertyChange(obj, 'editorShowBones', modelShowBonesCheckbox.checked);
+            });
+        }
 
         const cloneVisibilityOverrides = () => (Array.isArray(obj.meshVisibilityOverrides)
             ? obj.meshVisibilityOverrides.map((entry) => ({ ...entry }))

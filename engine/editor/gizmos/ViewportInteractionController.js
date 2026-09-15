@@ -1,5 +1,25 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+const EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1.65;
+const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.1;
+
+export function partitionEditorBonePickables(pickables) {
+    const shapes = [];
+    const lines = [];
+    (Array.isArray(pickables) ? pickables : []).forEach((pickable) => {
+        if (pickable?.userData?.editorBoneShape) shapes.push(pickable);
+        else lines.push(pickable);
+    });
+    return { shapes, lines };
+}
+
+export function prioritizeEditorBoneIntersections(shapeIntersections, lineIntersections) {
+    return [
+        ...(Array.isArray(shapeIntersections) ? shapeIntersections : []),
+        ...(Array.isArray(lineIntersections) ? lineIntersections : [])
+    ];
+}
+
 export function createViewportInteractionController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -874,6 +894,89 @@ export function createViewportInteractionController(options = {}) {
             return foundGO;
         }
 
+        function updateEditorBonePickMatrix(shape) {
+            if (typeof shape?.updateMatrix === 'function') shape.updateMatrix();
+            if (typeof shape?.updateWorldMatrix === 'function') shape.updateWorldMatrix(true, false);
+            else if (typeof shape?.updateMatrixWorld === 'function') shape.updateMatrixWorld(true);
+        }
+
+        function intersectEditorBoneShapes(shapes) {
+            if (!Array.isArray(shapes) || shapes.length === 0) return [];
+            const exactIntersections = raycaster.intersectObjects(shapes, false);
+            if (exactIntersections.length > 0) return exactIntersections;
+
+            const inflatedShapes = [];
+            try {
+                shapes.forEach((shape) => {
+                    if (!shape?.scale || typeof shape.scale.clone !== 'function' || typeof shape.scale.set !== 'function') return;
+                    const originalScale = shape.scale.clone();
+                    inflatedShapes.push({ shape, originalScale });
+                    shape.scale.set(
+                        originalScale.x * EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE,
+                        originalScale.y * EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE,
+                        originalScale.z * EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE
+                    );
+                    updateEditorBonePickMatrix(shape);
+                });
+                return raycaster.intersectObjects(inflatedShapes.map((entry) => entry.shape), false);
+            } finally {
+                inflatedShapes.forEach(({ shape, originalScale }) => {
+                    if (typeof shape.scale.copy === 'function') shape.scale.copy(originalScale);
+                    else shape.scale.set(originalScale.x, originalScale.y, originalScale.z);
+                    updateEditorBonePickMatrix(shape);
+                });
+            }
+        }
+
+        function raycastViewportBone(event) {
+            if (!window.engineRef?.gizmoScene) return null;
+            const rayReady = getMouseRay(event);
+            if (rayReady === false) return null;
+
+            const helpers = typeof window.getEditorBoneHelpers === 'function'
+                ? window.getEditorBoneHelpers()
+                : [];
+            if (!Array.isArray(helpers) || helpers.length === 0) return null;
+
+            raycaster.layers.enable(0);
+            raycaster.layers.enable(1);
+            helpers.forEach((helper) => {
+                if (typeof helper?.userData?.updateEditorBoneShape === 'function') {
+                    helper.userData.updateEditorBoneShape();
+                }
+                if (typeof helper?.userData?.updateEditorBoneRelationship === 'function') {
+                    helper.userData.updateEditorBoneRelationship();
+                }
+                if (typeof helper?.root?.updateMatrixWorld === 'function') helper.root.updateMatrixWorld(true);
+                if (typeof helper?.updateMatrixWorld === 'function') helper.updateMatrixWorld(true);
+                if (helper?.geometry) helper.geometry.boundingSphere = null;
+            });
+
+            const { shapes, lines } = partitionEditorBonePickables(helpers);
+            const shapeIntersections = intersectEditorBoneShapes(shapes);
+            const lineIntersections = raycaster.intersectObjects(lines, false);
+            const intersections = prioritizeEditorBoneIntersections(shapeIntersections, lineIntersections);
+            for (const intersection of intersections) {
+                const helper = intersection?.object;
+                const owner = helper?.userData?.editorBoneOwner;
+                const bone = helper?.userData?.editorBone || (
+                    typeof window.resolveEditorBoneHelperIntersection === 'function'
+                        ? window.resolveEditorBoneHelperIntersection(helper, intersection)
+                        : null
+                );
+                if (!owner || !bone || owner.editorUnpickable || owner._editorViewportSuppressed === true) continue;
+                return {
+                    uuid: `${owner.uuid}_node_${bone.name}`,
+                    name: bone.name || 'Bone',
+                    type: 'Bone',
+                    mesh: bone,
+                    isVirtual: true,
+                    parent: owner
+                };
+            }
+            return null;
+        }
+
         function raycastViewportGameObject(event) {
             if (!window.engineRef || !window.engineRef.scene) return null;
             const rayReady = getMouseRay(event);
@@ -894,6 +997,10 @@ export function createViewportInteractionController(options = {}) {
                 return foundGO;
             }
             return null;
+        }
+
+        function raycastViewportSelectable(event) {
+            return raycastViewportBone(event) || raycastViewportGameObject(event);
         }
 
         function maybeOpenViewportObjectContextMenu(event) {
@@ -1187,7 +1294,7 @@ export function createViewportInteractionController(options = {}) {
             const selectRequested = isViewportActionTriggered(event, 'select_object', 'press');
             if (event.button === 2) {
                 if (selectRequested) {
-                    const foundGO = raycastViewportGameObject(event);
+                    const foundGO = raycastViewportSelectable(event);
                     if (foundGO) {
                         if (window.selectGameObject) {
                             window.selectGameObject(foundGO.uuid, event.shiftKey);
@@ -1242,7 +1349,7 @@ export function createViewportInteractionController(options = {}) {
 
             // 2. IF NO GIZMO, CHECK OBJECT INTERSECTION (Left Click Selection)
             if (selectRequested) {
-                const foundGO = raycastViewportGameObject(event);
+                const foundGO = raycastViewportSelectable(event);
                 if (foundGO) {
                     console.log("Viewport Selected (Hierarchy Sync):", foundGO.name, foundGO.uuid);
                     if (window.selectGameObject) {

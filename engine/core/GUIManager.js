@@ -1768,7 +1768,7 @@ export class GUIManager {
             const widgetId = String(current.widget.id || '').trim();
             if (!widgetId || visited.has(widgetId)) break;
             visited.add(widgetId);
-            if (this.isWidgetPointerInteractive(current.widget)) {
+            if (this.isWidgetRecordPointerInteractive(current)) {
                 if (INTERACTIVE_WIDGET_TYPES.has(current.widget.type)) return current;
                 if (
                     isScrollableGUIWidgetType(current.widget.type)
@@ -1832,7 +1832,7 @@ export class GUIManager {
     }
 
     isScrollableRecordAtPoint(record, clientX, clientY) {
-        if (!record?.widget || !this.isWidgetPointerInteractive(record.widget) || !record.panelScrollViewport) return false;
+        if (!this.isWidgetRecordPointerInteractive(record) || !record.panelScrollViewport) return false;
         if (!isScrollableGUIWidgetType(record.widget.type)) return false;
         const behavior = resolvePanelScrollbarBehavior(record.widget.panelScrollbarSide, 'none');
         if (!behavior.enabled || behavior.axis === 'none') return false;
@@ -2395,7 +2395,7 @@ export class GUIManager {
 
     stepPanelScrollbar(record, direction = 1, axis = null) {
         const viewport = record?.panelScrollViewport;
-        if (!record?.widget || !this.isWidgetPointerInteractive(record.widget)) return false;
+        if (!this.isWidgetRecordPointerInteractive(record)) return false;
         if (!viewport) return false;
         const metrics = this.getPanelScrollbarDragMetrics(record);
         if (!metrics || metrics.maxScroll <= 0) return false;
@@ -2424,7 +2424,7 @@ export class GUIManager {
     }
 
     applyWheelToScrollableRecord(record, event = null) {
-        if (!record?.panelScrollViewport || !record?.widget || !this.isWidgetPointerInteractive(record.widget)) return false;
+        if (!record?.panelScrollViewport || !this.isWidgetRecordPointerInteractive(record)) return false;
         const metrics = this.getPanelScrollbarDragMetrics(record);
         if (!metrics || metrics.maxScroll <= 0) return false;
 
@@ -2460,7 +2460,7 @@ export class GUIManager {
 
     applyPanelScrollFromClientPoint(record, clientX, clientY, hit = null) {
         const viewport = record?.panelScrollViewport;
-        if (!record?.widget || !this.isWidgetPointerInteractive(record.widget)) return false;
+        if (!this.isWidgetRecordPointerInteractive(record)) return false;
         if (!viewport) return false;
         const rect = viewport.getBoundingClientRect();
         const resolvedHit = hit || this.getPanelScrollbarHit(record, clientX, clientY);
@@ -2497,7 +2497,7 @@ export class GUIManager {
 
     applyPanelScrollFromDragPayload(payload) {
         const record = payload?.record;
-        if (!record?.widget || !this.isWidgetPointerInteractive(record.widget)) return false;
+        if (!this.isWidgetRecordPointerInteractive(record)) return false;
         if (!record?.panelScrollViewport) return false;
         const viewport = record.panelScrollViewport;
         const point = this.getLockedCursorClientPoint();
@@ -2561,7 +2561,7 @@ export class GUIManager {
     handleLockedCanvasPointerDown(event) {
         if (!this.isPointerLockedToCanvas()) return;
         const record = this.getPointerInteractionRecord(this.getWidgetRecordAtCursor());
-        if (!record || !record.widget || !this.isWidgetPointerInteractive(record.widget)) return;
+        if (!this.isWidgetRecordPointerInteractive(record)) return;
         if (
             isScrollableGUIWidgetType(record.widget.type)
             && resolvePanelScrollbarBehavior(record.widget.panelScrollbarSide, 'none').enabled
@@ -3876,7 +3876,7 @@ export class GUIManager {
         }, { passive: false });
 
         root.addEventListener('wheel', (event) => {
-            if (!this.isWidgetPointerInteractive(record.widget)) return;
+            if (!this.isWidgetRecordPointerInteractive(record)) return;
             const metrics = this.getPanelScrollbarDragMetrics(record);
             if (!metrics || metrics.maxScroll <= 0) return;
             const delta = metrics.axis === 'y'
@@ -3921,23 +3921,23 @@ export class GUIManager {
         });
 
         buttonStart.addEventListener('pointerdown', (event) => {
-            if (!this.isWidgetPointerInteractive(record.widget)) return;
+            if (!this.isWidgetRecordPointerInteractive(record)) return;
             stop(event);
             this.stepPanelScrollbar(record, -1);
         });
         buttonEnd.addEventListener('pointerdown', (event) => {
-            if (!this.isWidgetPointerInteractive(record.widget)) return;
+            if (!this.isWidgetRecordPointerInteractive(record)) return;
             stop(event);
             this.stepPanelScrollbar(record, 1);
         });
         trackSlot.addEventListener('pointerdown', (event) => {
-            if (!this.isWidgetPointerInteractive(record.widget) || event.target === thumb) return;
+            if (!this.isWidgetRecordPointerInteractive(record) || event.target === thumb) return;
             stop(event);
             this.applyPanelScrollFromClientPoint(record, event.clientX, event.clientY);
         });
 
         thumb.addEventListener('pointerdown', (event) => {
-            if (!this.isWidgetPointerInteractive(record.widget)) return;
+            if (!this.isWidgetRecordPointerInteractive(record)) return;
             stop(event);
             const hit = this.getPanelScrollbarHit(record, event.clientX, event.clientY);
             const metrics = hit?.metrics || this.getPanelScrollbarDragMetrics(record);
@@ -4018,7 +4018,7 @@ export class GUIManager {
         if (!viewport || !root || !trackSlot || !track || !thumb || !buttonStart || !buttonStartFill || !buttonStartGlyphBorder || !buttonStartGlyph || !buttonEnd || !buttonEndFill || !buttonEndGlyphBorder || !buttonEndGlyph) return;
 
         const metrics = this.getPanelScrollbarDragMetrics(record);
-        const enabled = record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(record.widget);
+        const enabled = this.isWidgetRecordPointerInteractive(record);
         const visuals = this.resolvePanelScrollbarVisualStyle(record.widget);
         if (!metrics) {
             root.style.display = 'none';
@@ -6220,7 +6220,7 @@ export class GUIManager {
         // This also runs after renderWidget's final style pass. Respect the
         // pointer policy here: an explicit `auto` on either internal container
         // overrides an Xray/non-interactive wrapper's `none` and blocks clicks.
-        const enabled = record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(record.widget);
+        const enabled = this.isWidgetRecordPointerInteractive(record);
         const root = record?.panelScrollRoot;
 
         scrollViewport.style.position = 'absolute';
@@ -6885,7 +6885,7 @@ export class GUIManager {
         this.widgetRecordsById.forEach((record) => {
             if (!record?.widget) return;
             const nextHovered = !!(
-                this.isWidgetPointerInteractive(record.widget)
+                this.isWidgetRecordPointerInteractive(record)
                 && hoveredWidgetIds.has(String(record.widget.id || '').trim())
             );
             record.pointerHovered = nextHovered;
@@ -6998,7 +6998,7 @@ export class GUIManager {
 
     isWidgetHovered(ref) {
         const record = this.resolveWidgetRecord(ref);
-        if (!record?.widget?.enabled || !this.isWidgetPointerInteractive(record.widget)) return false;
+        if (!record?.widget?.enabled || !this.isWidgetRecordPointerInteractive(record)) return false;
         // Runtime records maintain hover through pointerenter/pointerleave on the
         // widget wrapper. This also covers child widgets layered over its content.
         if (Object.prototype.hasOwnProperty.call(record, 'pointerHovered')) {
@@ -7500,6 +7500,14 @@ export class GUIManager {
 
     isWidgetPointerInteractive(widget) {
         return !!(widget && widget.enabled && widget.interactive !== false && !widget.xray);
+    }
+
+    isWidgetRecordPointerInteractive(record) {
+        return !!(
+            record?.widget
+            && record.inheritedPointerInteractive !== false
+            && this.isWidgetPointerInteractive(record.widget)
+        );
     }
 
     renderWidget(guiInterface, widget, containerWidth, containerHeight, forcedLocalRect = null, inheritedPointerInteractive = true) {
@@ -8237,7 +8245,7 @@ export class GUIManager {
 
     applyWidgetPointerPolicy(record) {
         if (!record || !record.widget) return;
-        const acceptsPointer = !!(record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(record.widget));
+        const acceptsPointer = this.isWidgetRecordPointerInteractive(record);
         const pointerValue = acceptsPointer ? 'auto' : 'none';
         if (record.element?.style) record.element.style.pointerEvents = pointerValue;
         if (record.contentElement?.style) record.contentElement.style.pointerEvents = pointerValue;
@@ -8307,7 +8315,7 @@ export class GUIManager {
             element.style.width = `${hasActionBaseWidth ? record.widgetActionBaseWidth : layoutRect.width}px`;
             element.style.height = `${hasActionBaseHeight ? record.widgetActionBaseHeight : layoutRect.height}px`;
             element.style.opacity = String(widget.opacity ?? 1);
-            const acceptsPointer = !!(record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(widget));
+            const acceptsPointer = this.isWidgetRecordPointerInteractive(record);
             element.style.pointerEvents = acceptsPointer ? 'auto' : 'none';
             this.applyWidgetElementTransform(record);
 

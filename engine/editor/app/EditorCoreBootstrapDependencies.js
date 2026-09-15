@@ -1,5 +1,5 @@
 import { initializeEditorContext, getEditorContext, setEditorContextValue } from './EditorContext.js?v=1';
-import { startEditorBootstrap } from './EditorBootstrap.js?v=353';
+import { startEditorBootstrap } from './EditorBootstrap.js?v=355';
 import { createEditorFeedbackController } from '../ui/EditorFeedbackController.js?v=1';
 import { createDebugDisplayController } from '../ui/DebugDisplayController.js?v=56';
 import { createWorkspaceLayoutController } from '../ui/WorkspaceLayoutController.js?v=2';
@@ -26,7 +26,7 @@ import {
 } from '../state/SelectionStore.js?v=1';
 import { createProjectTitleController } from '../project/ProjectTitleController.js?v=1';
 import { createTransformGizmoController } from '../gizmos/TransformGizmoController.js?v=12';
-import { SetTransformCommand, CompositeCommand } from '../history/Commands.js?v=19';
+import { SetTransformCommand, CompositeCommand } from '../history/Commands.js?v=21';
 
 export function getEditorCoreBootstrapDependencies() {
     return {
