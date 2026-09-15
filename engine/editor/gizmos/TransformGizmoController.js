@@ -3,6 +3,7 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
 const CONTEXT_ACTION_SHOW_EVENT = 'editor-context-action';
 const GIZMO_LAYER = 1;
+const TRANSFORM_PRECISION_FACTOR = 0.1;
 
 const WINDOW_STATE_KEYS = [
     'activeGizmo',
@@ -102,6 +103,7 @@ export function createTransformGizmoController(options = {}) {
         multiSelectionProxy: null,
         isSnapEnabled: false,
         modifierSnapActive: false,
+        modifierPrecisionActive: false,
         snapSettings: normalizeSnapSettings()
     };
 
@@ -199,13 +201,21 @@ export function createTransformGizmoController(options = {}) {
         applyStandardControlSettings();
     }
 
+    function setModifierPrecisionActive(active) {
+        state.modifierPrecisionActive = active === true;
+    }
+
     function bindModifierSnapEvents(domElement) {
         if (windowRef.__standardTransformModifierSnapBound) return;
 
         const syncPointerModifier = (event) => {
-            setModifierSnapActive(event && event.shiftKey === true);
+            setModifierSnapActive(event && event.ctrlKey === true);
+            setModifierPrecisionActive(event && event.shiftKey === true);
         };
-        const releasePointerModifier = () => setModifierSnapActive(false);
+        const releasePointerModifier = () => {
+            setModifierSnapActive(false);
+            setModifierPrecisionActive(false);
+        };
 
         if (domElement && typeof domElement.addEventListener === 'function') {
             // Capture makes the snap state available before TransformControls
@@ -217,15 +227,62 @@ export function createTransformGizmoController(options = {}) {
         }
         if (typeof windowRef.addEventListener === 'function') {
             windowRef.addEventListener('keydown', (event) => {
-                if (event && event.key === 'Shift') setModifierSnapActive(true);
+                if (event && event.key === 'Control') setModifierSnapActive(true);
+                if (event && event.key === 'Shift') setModifierPrecisionActive(true);
             }, true);
             windowRef.addEventListener('keyup', (event) => {
-                if (event && event.key === 'Shift') setModifierSnapActive(false);
+                if (event && event.key === 'Control') setModifierSnapActive(false);
+                if (event && event.key === 'Shift') setModifierPrecisionActive(false);
             }, true);
             windowRef.addEventListener('blur', releasePointerModifier);
         }
 
         windowRef.__standardTransformModifierSnapBound = true;
+    }
+
+    function capturePrecisionTransform(target) {
+        if (!target) return null;
+        return {
+            lastRawPosition: target.position.clone(),
+            lastRawQuaternion: target.quaternion.clone(),
+            lastRawScale: target.scale.clone(),
+            appliedPosition: target.position.clone(),
+            appliedQuaternion: target.quaternion.clone(),
+            appliedScale: target.scale.clone()
+        };
+    }
+
+    function applyStandardDragPrecision() {
+        const session = state.dragSession;
+        const target = session && session.precisionTarget;
+        const precision = session && session.precisionState;
+        if (!target || !precision) return;
+
+        const factor = state.modifierPrecisionActive ? TRANSFORM_PRECISION_FACTOR : 1;
+        const rawPosition = target.position.clone();
+        const rawQuaternion = target.quaternion.clone();
+        const rawScale = target.scale.clone();
+
+        precision.appliedPosition.add(
+            rawPosition.clone().sub(precision.lastRawPosition).multiplyScalar(factor)
+        );
+        precision.appliedScale.add(
+            rawScale.clone().sub(precision.lastRawScale).multiplyScalar(factor)
+        );
+
+        const quaternionDelta = precision.lastRawQuaternion.clone().invert().multiply(rawQuaternion);
+        const appliedQuaternionDelta = new THREERef.Quaternion();
+        if (factor < 1) appliedQuaternionDelta.slerp(quaternionDelta, factor);
+        else appliedQuaternionDelta.copy(quaternionDelta);
+        precision.appliedQuaternion.multiply(appliedQuaternionDelta).normalize();
+
+        precision.lastRawPosition.copy(rawPosition);
+        precision.lastRawQuaternion.copy(rawQuaternion);
+        precision.lastRawScale.copy(rawScale);
+        target.position.copy(precision.appliedPosition);
+        target.quaternion.copy(precision.appliedQuaternion);
+        target.scale.copy(precision.appliedScale);
+        target.updateMatrixWorld(true);
     }
 
     function createStandardGizmoAdapter(controls, helper) {
@@ -399,12 +456,15 @@ export function createTransformGizmoController(options = {}) {
         const proxy = state.standardGizmo && state.standardGizmo.target;
         const isMulti = !!(proxy && proxy.name === 'MultiSelectionProxy' && entries.length > 1);
         if (isMulti) proxy.updateMatrixWorld(true);
+        const precisionTarget = isMulti ? proxy : (entries[0] && entries[0].target);
 
         state.dragSession = {
             entries,
             isMulti,
             snapApplied: state.isSnapEnabled || state.modifierSnapActive,
-            proxyStartWorldMatrix: isMulti ? proxy.matrixWorld.clone() : null
+            proxyStartWorldMatrix: isMulti ? proxy.matrixWorld.clone() : null,
+            precisionTarget,
+            precisionState: capturePrecisionTransform(precisionTarget)
         };
         state.startTransform = entries.length === 1
             ? entries[0].startTransform
@@ -499,6 +559,7 @@ export function createTransformGizmoController(options = {}) {
             captureStandardDragSession();
         });
         controls.addEventListener('objectChange', () => {
+            applyStandardDragPrecision();
             applyMultiSelectionDelta();
             syncDraggedObjects();
         });

@@ -7,9 +7,9 @@
 } from '../state/SelectionStore.js?v=1';
 import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=1';
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
-import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=2';
+import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=3';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
-import { createSelectionController } from '../selection/SelectionController.js?v=9';
+import { createSelectionController } from '../selection/SelectionController.js?v=11';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
 import { createAssetWorkspaceController } from '../assets/AssetWorkspaceController.js?v=2';
 import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=10';
@@ -19,8 +19,8 @@ import { createOutlinerRenameController } from '../outliner/OutlinerRenameContro
 import { createOutlinerController } from '../outliner/OutlinerController.js?v=29';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=11';
 import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=26';
-import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=7';
-import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=5';
+import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=8';
+import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=6';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=2';
 import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=3';
 import { createParticleEmitterRenderInspectorController } from '../inspector/ParticleEmitterRenderInspectorController.js?v=5';
@@ -35,7 +35,7 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=1';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=35';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=36';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=3';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=3';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';

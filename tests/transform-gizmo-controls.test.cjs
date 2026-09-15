@@ -102,14 +102,57 @@ test('a completed standard gizmo drag records one undoable and redoable transfor
         clone() { return new Vector3(this.x, this.y, this.z); }
         copy(other) { return this.set(other.x, other.y, other.z); }
         add(other) { this.x += other.x; this.y += other.y; this.z += other.z; return this; }
+        sub(other) { this.x -= other.x; this.y -= other.y; this.z -= other.z; return this; }
         multiplyScalar(value) { this.x *= value; this.y *= value; this.z *= value; return this; }
         distanceToSquared(other) { return (this.x - other.x) ** 2 + (this.y - other.y) ** 2 + (this.z - other.z) ** 2; }
         distanceTo(other) { return Math.sqrt(this.distanceToSquared(other)); }
     }
     class Euler extends Vector3 {}
     class Quaternion {
-        identity() { return this; }
-        copy() { return this; }
+        constructor(x = 0, y = 0, z = 0, w = 1) { this.set(x, y, z, w); }
+        set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+        identity() { return this.set(0, 0, 0, 1); }
+        copy(other) { return this.set(other.x, other.y, other.z, other.w); }
+        clone() { return new Quaternion(this.x, this.y, this.z, this.w); }
+        invert() { this.x *= -1; this.y *= -1; this.z *= -1; return this.normalize(); }
+        multiply(other) {
+            const { x, y, z, w } = this;
+            return this.set(
+                (w * other.x) + (x * other.w) + (y * other.z) - (z * other.y),
+                (w * other.y) - (x * other.z) + (y * other.w) + (z * other.x),
+                (w * other.z) + (x * other.y) - (y * other.x) + (z * other.w),
+                (w * other.w) - (x * other.x) - (y * other.y) - (z * other.z)
+            );
+        }
+        normalize() {
+            const length = Math.hypot(this.x, this.y, this.z, this.w) || 1;
+            return this.set(this.x / length, this.y / length, this.z / length, this.w / length);
+        }
+        slerp(other, factor) {
+            let cosine = (this.x * other.x) + (this.y * other.y) + (this.z * other.z) + (this.w * other.w);
+            const target = other.clone();
+            if (cosine < 0) {
+                cosine *= -1;
+                target.set(-target.x, -target.y, -target.z, -target.w);
+            }
+            if (cosine > 0.9995) {
+                this.x += (target.x - this.x) * factor;
+                this.y += (target.y - this.y) * factor;
+                this.z += (target.z - this.z) * factor;
+                this.w += (target.w - this.w) * factor;
+                return this.normalize();
+            }
+            const angle = Math.acos(cosine);
+            const sinAngle = Math.sin(angle);
+            const fromWeight = Math.sin((1 - factor) * angle) / sinAngle;
+            const toWeight = Math.sin(factor * angle) / sinAngle;
+            return this.set(
+                (this.x * fromWeight) + (target.x * toWeight),
+                (this.y * fromWeight) + (target.y * toWeight),
+                (this.z * fromWeight) + (target.z * toWeight),
+                (this.w * fromWeight) + (target.w * toWeight)
+            );
+        }
     }
     class Matrix4 {
         clone() { return new Matrix4(); }
@@ -191,27 +234,37 @@ test('a completed standard gizmo drag records one undoable and redoable transfor
 
     const controls = controller.state.standardTransformControls;
     assert.equal(controls.translationSnap, null);
-    windowListeners.keydown({ key: 'Shift' });
+    windowListeners.keydown({ key: 'Control' });
     assert.equal(controls.translationSnap, 1);
     assert.equal(controls.rotationSnap, Math.PI / 4);
     assert.equal(controls.scaleSnap, 1);
-    windowListeners.keyup({ key: 'Shift' });
+    windowListeners.keyup({ key: 'Control' });
     assert.equal(controls.translationSnap, null);
+    windowListeners.keydown({ key: 'Shift' });
+    assert.equal(controls.translationSnap, null);
+    assert.equal(controller.state.modifierPrecisionActive, true);
+    windowListeners.keyup({ key: 'Shift' });
+    assert.equal(controller.state.modifierPrecisionActive, false);
 
-    canvasListeners.pointerdown({ shiftKey: true });
+    canvasListeners.pointerdown({ shiftKey: true, ctrlKey: true });
     controls.axis = 'X';
     controls.listeners.mouseDown();
     mesh.position.x = 5;
+    mesh.scale.set(2, 2, 2);
+    mesh.quaternion.set(0, 0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4));
     controls.listeners.objectChange();
-    canvasListeners.pointerup({ shiftKey: true });
+    assert.ok(Math.abs(mesh.quaternion.z - Math.sin(Math.PI / 40)) < 1e-10);
+    assert.ok(Math.abs(mesh.quaternion.w - Math.cos(Math.PI / 40)) < 1e-10);
+    assert.deepEqual([mesh.scale.x, mesh.scale.y, mesh.scale.z], [1.1, 1.1, 1.1]);
+    canvasListeners.pointerup({ shiftKey: true, ctrlKey: true });
     assert.equal(controls.translationSnap, null);
     controls.listeners.mouseUp();
 
     assert.equal(history.undoStack.length, 1);
     assert.equal(dispatchedEvents.some((event) => event.detail && event.detail.action === 'snap'), true);
-    assert.equal(mesh.position.x, 5);
+    assert.equal(mesh.position.x, 0.5);
     history.undo();
     assert.equal(mesh.position.x, 0);
     history.redo();
-    assert.equal(mesh.position.x, 5);
+    assert.equal(mesh.position.x, 0.5);
 });

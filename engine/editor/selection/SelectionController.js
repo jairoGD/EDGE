@@ -41,6 +41,13 @@ const MIN_BONE_SHAPE_CHILD_OFFSET_SQ = 1e-12;
 const MAX_CONNECTED_BONE_LATERAL_RATIO = 0.1;
 const DISCONNECTED_BONE_DASH_COUNT = 6;
 const DISCONNECTED_BONE_DASH_FILL = 0.58;
+const EDITOR_BONE_SHAPE_COLOR = 0x4aa3ff;
+const EDITOR_BONE_SHAPE_SELECTED_COLOR = 0xffa726;
+
+export function isEditorBoneSelected(owner, bone, selectedUUIDs) {
+    if (!owner?.uuid || !bone?.name || !Array.isArray(selectedUUIDs)) return false;
+    return selectedUUIDs.includes(`${owner.uuid}_node_${bone.name}`);
+}
 
 export function isBoneRelationshipSpatiallyConnected(parent, child) {
     if (parent?.isBone !== true || child?.isBone !== true || child.parent !== parent) return false;
@@ -316,6 +323,16 @@ export function createSelectionController(options = {}) {
         mesh.updateMatrixWorld(true);
     }
 
+    function updateBoneShapeSelectionStyle(mesh) {
+        const owner = mesh?.userData?.editorBoneOwner;
+        const bone = mesh?.userData?.editorBone;
+        const selected = isEditorBoneSelected(owner, bone, getSelectedUUIDs());
+        const color = selected ? EDITOR_BONE_SHAPE_SELECTED_COLOR : EDITOR_BONE_SHAPE_COLOR;
+        if (typeof mesh?.material?.color?.setHex === 'function') mesh.material.color.setHex(color);
+        else if (mesh?.material) mesh.material.color = color;
+        if (mesh?.material) mesh.material.opacity = selected ? 0.96 : 0.72;
+    }
+
     function createBoneShapeGroup(owner, helper) {
         const overrides = normalizeBoneShapeOverrides(owner?.boneShapeOverrides);
         if (overrides.length === 0 || typeof THREERef.Group !== 'function' || typeof THREERef.Mesh !== 'function') return null;
@@ -332,7 +349,7 @@ export function createSelectionController(options = {}) {
             const geometry = createBoneShapeGeometry(override.shape);
             if (!geometry) return;
             const material = new THREERef.MeshBasicMaterial({
-                color: 0x4aa3ff,
+                color: EDITOR_BONE_SHAPE_COLOR,
                 depthTest: false,
                 depthWrite: false,
                 transparent: true,
@@ -349,9 +366,12 @@ export function createSelectionController(options = {}) {
             mesh.userData.editorBoneThickness = override.thickness;
             mesh.userData.editorBoneLength = override.length;
             mesh.userData.editorBoneFallbackLocalEnd = createBoneShapeFallbackLocalEnd(bone);
-            mesh.userData.updateEditorBoneShape = () => updateBoneShapeMesh(mesh);
+            mesh.userData.updateEditorBoneShape = () => {
+                updateBoneShapeMesh(mesh);
+                updateBoneShapeSelectionStyle(mesh);
+            };
             mesh.onBeforeRender = mesh.userData.updateEditorBoneShape;
-            updateBoneShapeMesh(mesh);
+            mesh.userData.updateEditorBoneShape();
             group.add(mesh);
         });
         return group.children.length > 0 ? group : null;
@@ -460,6 +480,7 @@ export function createSelectionController(options = {}) {
 
         const start = new THREERef.Vector3();
         const updateTerminalLines = () => {
+            const selectedUUIDs = getSelectedUUIDs();
             entries.forEach(({ bone, localEnd }, index) => {
                 if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
                 bone.getWorldPosition(start);
@@ -476,8 +497,17 @@ export function createSelectionController(options = {}) {
                 const vertexIndex = index * 2;
                 position.setXYZ(vertexIndex, start.x, start.y, start.z);
                 position.setXYZ(vertexIndex + 1, end.x, end.y, end.z);
+                const selected = isEditorBoneSelected(owner, bone, selectedUUIDs);
+                if (selected) {
+                    color.setXYZ(vertexIndex, 1, 0.55, 0.08);
+                    color.setXYZ(vertexIndex + 1, 1, 0.55, 0.08);
+                } else {
+                    color.setXYZ(vertexIndex, 0, 0, 1);
+                    color.setXYZ(vertexIndex + 1, 0, 1, 0);
+                }
             });
             position.needsUpdate = true;
+            color.needsUpdate = true;
             geometry.boundingSphere = null;
         };
         terminalHelper.userData.updateEditorBoneTerminal = updateTerminalLines;
@@ -513,22 +543,40 @@ export function createSelectionController(options = {}) {
             const child = findBoneShapeChild(bone);
             if (child) replacedLineChildren.add(child);
         });
-        if (replacedLineChildren.size > 0 && typeof helper.updateMatrixWorld === 'function') {
+        if (typeof helper.updateMatrixWorld === 'function') {
             const updateSkeletonLines = helper.updateMatrixWorld.bind(helper);
             helper.updateMatrixWorld = (force) => {
                 updateSkeletonLines(force);
                 const position = helper.geometry?.getAttribute?.('position');
-                if (!position) return;
-                helper.userData.editorBoneSegments.forEach((segment, segmentIndex) => {
-                    if (!replacedLineChildren.has(segment.child)) return;
-                    const vertexIndex = segmentIndex * 2;
-                    const midX = (position.getX(vertexIndex) + position.getX(vertexIndex + 1)) * 0.5;
-                    const midY = (position.getY(vertexIndex) + position.getY(vertexIndex + 1)) * 0.5;
-                    const midZ = (position.getZ(vertexIndex) + position.getZ(vertexIndex + 1)) * 0.5;
-                    position.setXYZ(vertexIndex, midX, midY, midZ);
-                    position.setXYZ(vertexIndex + 1, midX, midY, midZ);
-                });
-                position.needsUpdate = true;
+                if (position) {
+                    helper.userData.editorBoneSegments.forEach((segment, segmentIndex) => {
+                        if (!replacedLineChildren.has(segment.child)) return;
+                        const vertexIndex = segmentIndex * 2;
+                        const midX = (position.getX(vertexIndex) + position.getX(vertexIndex + 1)) * 0.5;
+                        const midY = (position.getY(vertexIndex) + position.getY(vertexIndex + 1)) * 0.5;
+                        const midZ = (position.getZ(vertexIndex) + position.getZ(vertexIndex + 1)) * 0.5;
+                        position.setXYZ(vertexIndex, midX, midY, midZ);
+                        position.setXYZ(vertexIndex + 1, midX, midY, midZ);
+                    });
+                    position.needsUpdate = true;
+                }
+
+                const color = helper.geometry?.getAttribute?.('color');
+                if (color) {
+                    const selectedUUIDs = getSelectedUUIDs();
+                    helper.userData.editorBoneSegments.forEach((segment, segmentIndex) => {
+                        const vertexIndex = segmentIndex * 2;
+                        const selected = isEditorBoneSelected(owner, segment.parent, selectedUUIDs);
+                        if (selected) {
+                            color.setXYZ(vertexIndex, 1, 0.55, 0.08);
+                            color.setXYZ(vertexIndex + 1, 1, 0.55, 0.08);
+                        } else {
+                            color.setXYZ(vertexIndex, 0, 0, 1);
+                            color.setXYZ(vertexIndex + 1, 0, 1, 0);
+                        }
+                    });
+                    color.needsUpdate = true;
+                }
             };
         }
         engine.gizmoScene.add(helper);
@@ -738,9 +786,41 @@ export function createSelectionController(options = {}) {
         history.execute(new SelectionCommand(engine, newState, oldState));
     }
 
+    function selectGameObjects(uuids, pushToHistory = true) {
+        clearFileSelection();
+        refreshAssetSelection();
+
+        const oldState = [...getSelectedUUIDs()];
+        const seen = new Set();
+        const newState = (Array.isArray(uuids) ? uuids : [])
+            .filter((uuid) => typeof uuid === 'string' && uuid.length > 0)
+            .filter((uuid) => {
+                if (seen.has(uuid)) return false;
+                seen.add(uuid);
+                return true;
+            });
+
+        const isChanged = JSON.stringify([...oldState].sort()) !== JSON.stringify([...newState].sort());
+        if (!pushToHistory || !isChanged) {
+            applySelectionState(newState);
+            return;
+        }
+
+        const engine = getEngine();
+        const history = getHistory();
+        const SelectionCommand = options.SelectionCommand;
+        if (!engine || !history || !SelectionCommand) {
+            applySelectionState(newState);
+            return;
+        }
+
+        history.execute(new SelectionCommand(engine, newState, oldState));
+    }
+
     const controller = {
         applySelectionState,
         selectGameObject,
+        selectGameObjects,
         disposeSelectionSkeletonHelper,
         updateSelectionSkeletonHelper,
         syncEditorBoneHelpers,
@@ -752,6 +832,7 @@ export function createSelectionController(options = {}) {
         installGlobals() {
             windowRef.applySelectionState = applySelectionState;
             windowRef.selectGameObject = selectGameObject;
+            windowRef.selectGameObjects = selectGameObjects;
             windowRef.selectionSkeletonHelper = windowRef.selectionSkeletonHelper || null;
             windowRef.editorSkeletonHelpers = windowRef.editorSkeletonHelpers instanceof Map
                 ? windowRef.editorSkeletonHelpers

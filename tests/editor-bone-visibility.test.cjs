@@ -94,6 +94,199 @@ test('custom bone shapes are picked before closer skeleton lines', async () => {
     assert.equal(prioritizeEditorBoneIntersections([shapeHit], [closerLineHit])[0], shapeHit);
 });
 
+test('bone picking captures pointerdown before an overlapping transform gizmo', async () => {
+    const source = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'),
+        'utf8'
+    );
+    const priorityRegistration = source.indexOf(
+        "window.addEventListener('pointerdown', handlePriorityBonePointerDown, true)"
+    );
+    const transformControlsGuard = source.indexOf(
+        '// TransformControls handles its pointer event on the canvas before'
+    );
+
+    assert.ok(priorityRegistration >= 0);
+    assert.ok(transformControlsGuard > priorityRegistration);
+    assert.match(source, /const bone = raycastViewportBone\(event, \{ exactShapeOnly: true \}\);/);
+    assert.match(source, /EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1\.08/);
+    assert.match(source, /EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1\.04/);
+    assert.match(source, /exactShapeOnly\s*\? raycaster\.intersectObjects\(shapes, false\)/);
+    assert.match(source, /const lineIntersections = exactShapeOnly\s*\? \[\]/);
+    assert.match(source, /window\.selectGameObject\(bone\.uuid, event\.shiftKey\)/);
+    assert.match(source, /event\.stopImmediatePropagation\?\.\(\)/);
+});
+
+test('viewport marquee selection accepts partial bone overlap from either drag direction', async () => {
+    const {
+        normalizeViewportMarqueeRect,
+        viewportMarqueeRectsOverlap,
+        viewportMarqueeIntersectsSegment
+    } = await loadEsmModuleFromRepo('engine/editor/gizmos/ViewportInteractionController.js');
+
+    const rect = normalizeViewportMarqueeRect(120, 90, 40, 20);
+    assert.deepEqual(rect, { left: 40, top: 20, right: 120, bottom: 90, width: 80, height: 70 });
+    assert.equal(viewportMarqueeIntersectsSegment(rect, { x: 10, y: 55 }, { x: 70, y: 55 }), true);
+    assert.equal(viewportMarqueeIntersectsSegment(rect, { x: 10, y: 10 }, { x: 20, y: 15 }), false);
+    assert.equal(viewportMarqueeIntersectsSegment(rect, { x: 34, y: 55 }, { x: 34, y: 56 }, 6), true);
+    assert.equal(viewportMarqueeRectsOverlap(rect, { left: 115, top: 85, right: 160, bottom: 130 }), true);
+});
+
+test('Alt+A selects only the active armature bones or normal objects when no bone is active', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const listeners = [];
+    let selectedObjects = [];
+    let selectedUUIDs = null;
+    const windowRef = {
+        THREE: {},
+        editorPreferences: {},
+        selectGameObjects(uuids) { selectedUUIDs = uuids; },
+        addEventListener(type, listener, capture = false) { listeners.push({ type, listener, capture }); },
+        removeEventListener() {}
+    };
+    const documentRef = { activeElement: null, getElementById() { return null; } };
+    const armatureNodes = [
+        { name: 'upper_arm_L', isBone: true },
+        { name: 'forearm_L', isBone: true },
+        { name: 'mesh', isMesh: true }
+    ];
+    const owner = {
+        uuid: 'hero',
+        mesh: { traverse(callback) { armatureNodes.forEach(callback); } }
+    };
+    const engine = {
+        gameObjects: [
+            owner,
+            { uuid: 'tree' },
+            { uuid: 'locked', editorUnpickable: true }
+        ]
+    };
+    const layoutMgr = { hoveredPanel: { type: 'viewport' } };
+    createEditorHotkeysController({
+        windowRef,
+        documentRef,
+        THREE: {},
+        getEngine: () => engine,
+        getLayoutManager: () => layoutMgr,
+        getSelectedObjects: () => selectedObjects
+    });
+    const keydown = listeners.find((entry) => entry.type === 'keydown' && entry.capture !== true).listener;
+    const createAltA = () => ({
+        code: 'KeyA', key: 'a', timeStamp: Date.now(), repeat: false,
+        altKey: true, ctrlKey: false, shiftKey: false, metaKey: false,
+        preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}
+    });
+
+    selectedObjects = [{ isVirtual: true, type: 'Bone', parent: owner }];
+    keydown(createAltA());
+    assert.deepEqual(selectedUUIDs, ['hero_node_upper_arm_L', 'hero_node_forearm_L']);
+
+    selectedObjects = [];
+    selectedUUIDs = null;
+    keydown(createAltA());
+    assert.deepEqual(selectedUUIDs, ['hero', 'tree']);
+
+    layoutMgr.hoveredPanel.type = 'inspector';
+    selectedObjects = [{ isVirtual: true, type: 'Bone', parent: owner }];
+    selectedUUIDs = null;
+    keydown(createAltA());
+    assert.deepEqual(selectedUUIDs, ['hero_node_upper_arm_L', 'hero_node_forearm_L']);
+
+    layoutMgr.hoveredPanel.type = 'actioneditor';
+    selectedUUIDs = null;
+    keydown(createAltA());
+    assert.equal(selectedUUIDs, null);
+});
+
+test('multi-bone General inspector applies Shape and Size to every selected bone', async () => {
+    const { createDataInspectorController } = await loadEsmModuleFromRepo('engine/editor/inspector/DataInspectorController.js');
+    const { createDataInspectorBindingController } = await loadEsmModuleFromRepo('engine/editor/inspector/DataInspectorBindingController.js');
+    class Box3 {
+        copy() { return this; }
+        applyMatrix4() { return this; }
+        union() { return this; }
+        getSize(target) { target.x = 0; target.y = 0; target.z = 0; return target; }
+    }
+    class Vector3 {}
+    const owner = {
+        uuid: 'hero',
+        boneShapeOverrides: [
+            { boneName: 'arm_L', shape: 'PRISM', thickness: 2, length: 3 },
+            { boneName: 'forearm_L', shape: 'SPHERE', thickness: 0.5, length: 0.75 }
+        ]
+    };
+    const target = { isObject3D: true, children: [], updateMatrixWorld() {} };
+    const arm = { uuid: 'hero_node_arm_L', name: 'arm_L', type: 'Bone', isVirtual: true, parent: owner, mesh: target };
+    const forearm = { uuid: 'hero_node_forearm_L', name: 'forearm_L', type: 'Bone', isVirtual: true, parent: owner, mesh: target };
+    const dataController = createDataInspectorController({
+        windowRef: {},
+        THREE: { Box3, Vector3, MathUtils: { radToDeg: (value) => value } },
+        createInspectorSection: (title, content) => `<section data-title="${title}">${content}</section>`,
+        getEditorUI: () => ({ header: () => '', input: () => '' })
+    });
+    const html = dataController.buildDataInspectorContent({
+        obj: arm,
+        target,
+        isVirtual: true,
+        selectedBones: [arm, forearm]
+    });
+    assert.match(html, /2 bones selected/);
+    assert.match(html, /<option value="" selected disabled>Mixed<\/option>/);
+    assert.match(html, /placeholder="Mixed"/);
+    assert.doesNotMatch(html, /data-title="Transform"/);
+
+    const controls = new Map();
+    const makeControl = (value) => ({
+        value,
+        listeners: {},
+        addEventListener(type, listener) { this.listeners[type] = listener; }
+    });
+    controls.set('inspector-bone-shape', makeControl('CUBE'));
+    controls.set('inspector-bone-shape-thickness', makeControl('1.25'));
+    controls.set('inspector-bone-shape-length', makeControl(''));
+    const documentRef = { getElementById(id) { return controls.get(id) || null; } };
+    const commands = [];
+    class PropertyChangeCommand {
+        constructor(_engine, _uuid, property, _oldValue, newValue) {
+            this.property = property;
+            this.newValue = newValue;
+        }
+    }
+    const bindingController = createDataInspectorBindingController({
+        windowRef: {},
+        documentRef,
+        THREE: {},
+        PropertyChangeCommand,
+        SetTransformCommand: class {},
+        getEngine: () => ({ gameObjects: [owner] }),
+        getHistory: () => ({
+            execute(command) {
+                commands.push(command);
+                owner[command.property] = command.newValue;
+            }
+        })
+    });
+    bindingController.bindDataInspectorControls({
+        obj: arm,
+        target,
+        isVirtual: true,
+        selectedBones: [arm, forearm]
+    });
+
+    controls.get('inspector-bone-shape').listeners.change();
+    assert.deepEqual(owner.boneShapeOverrides, [
+        { boneName: 'arm_L', shape: 'CUBE', thickness: 2, length: 3 },
+        { boneName: 'forearm_L', shape: 'CUBE', thickness: 0.5, length: 0.75 }
+    ]);
+
+    controls.get('inspector-bone-shape-thickness').listeners.change();
+    assert.deepEqual(owner.boneShapeOverrides, [
+        { boneName: 'arm_L', shape: 'CUBE', thickness: 1.25, length: 3 },
+        { boneName: 'forearm_L', shape: 'CUBE', thickness: 1.25, length: 0.75 }
+    ]);
+    assert.equal(commands.length, 2);
+});
+
 test('selection controller keeps persistent skeleton helpers in sync with Show bones', async () => {
     const {
         createSelectionController,
@@ -220,6 +413,7 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     const owner = { uuid: 'hero', mesh: model, editorShowBones: true };
     const engine = { gameObjects: [owner], gizmoScene };
     const windowRef = {};
+    let selectedUUIDs = [];
     const controller = createSelectionController({
         windowRef,
         THREE: {
@@ -230,7 +424,7 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
         },
         getEngine: () => engine,
         getSelectedObjects: () => [],
-        getSelectedUUIDs: () => []
+        getSelectedUUIDs: () => selectedUUIDs
     });
 
     const [helper] = controller.syncEditorBoneHelpers([]);
@@ -248,6 +442,13 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
         [childBone]
     );
     assert.equal(terminalHelper.geometry.getAttribute('position').count, 2);
+    selectedUUIDs = ['hero_node_Child'];
+    terminalHelper.userData.updateEditorBoneTerminal();
+    assert.deepEqual(
+        Array.from(terminalHelper.geometry.getAttribute('color').array.slice(0, 6)),
+        [1, 0.550000011920929, 0.07999999821186066, 1, 0.550000011920929, 0.07999999821186066]
+    );
+    selectedUUIDs = [];
 
     assert.deepEqual(normalizeBoneShapeOverrides([
         { boneName: 'Child', shape: 'cube' },
@@ -265,6 +466,12 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     assert.equal(rootShapeMesh.position.y, 0.5);
     assert.equal(rootShapeMesh.shapeScale.y, 1);
     assert.equal(rootShapeMesh.shapeScale.x, 0.8);
+    assert.equal(rootShapeMesh.material.color, 0x4aa3ff);
+    selectedUUIDs = ['hero_node_Root'];
+    rootShapeMesh.userData.updateEditorBoneShape();
+    assert.equal(rootShapeMesh.material.color, 0xffa726);
+    assert.equal(rootShapeMesh.material.opacity, 0.96);
+    selectedUUIDs = [];
     rootBone.rotateYToX = true;
     rootBone.shapeAxisScale = 1.5;
     rootShapeMesh.userData.updateEditorBoneShape();
@@ -370,6 +577,9 @@ test('GameObject persists editor bone visibility and viewport selection prioriti
     assert.match(gameObjectSource, /thickness: Math\.max\(0\.05/);
     assert.match(gameObjectSource, /length: Math\.max\(0\.05/);
     assert.match(viewportSource, /return raycastViewportBone\(event\) \|\| raycastViewportGameObject\(event\)/);
+    assert.match(viewportSource, /event\?\.button !== 0 \|\| !event\.ctrlKey/);
+    assert.match(viewportSource, /handleCtrlLeftMouseMarqueeStart/);
+    assert.doesNotMatch(viewportSource, /handleRightMouseMarqueeStart/);
     assert.match(viewportSource, /helper\?\.userData\?\.editorBone/);
     assert.match(viewportSource, /getEditorBoneHelpers/);
     assert.match(historySource, /this\.propertyPath === 'editorShowBones'/);

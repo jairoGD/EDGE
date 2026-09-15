@@ -165,6 +165,7 @@ export function createInspectorBootstrapController(options = {}) {
     const dataInspectorBindingController = createDataInspectorBindingControllerRef({
         THREE,
         windowRef: windowRef,
+        documentRef: documentRef,
         PropertyChangeCommand,
         SetTransformCommand,
         getHistory: () => getHistory(),

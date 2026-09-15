@@ -2,11 +2,12 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
 export function createDataInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
+    const documentRef = options.documentRef || globalThis.document;
     const THREERef = options.THREE || globalThis.THREE;
     const PropertyChangeCommandRef = options.PropertyChangeCommand || windowRef?.PropertyChangeCommand;
     const SetTransformCommandRef = options.SetTransformCommand || windowRef?.SetTransformCommand;
 
-    if (!windowRef || !THREERef || !PropertyChangeCommandRef || !SetTransformCommandRef) return null;
+    if (!windowRef || !documentRef || !THREERef || !PropertyChangeCommandRef || !SetTransformCommandRef) return null;
     if (windowRef.__dataInspectorBindingController) return windowRef.__dataInspectorBindingController;
 
     const getHistory = () => (typeof options.getHistory === 'function' ? options.getHistory() : windowRef.historyRef);
@@ -70,6 +71,22 @@ export function createDataInspectorBindingController(options = {}) {
         return nextOverrides;
     }
 
+    function createBoneShapeOverridesForBones(owner, bones, patch = {}) {
+        let nextOverrides = Array.isArray(owner?.boneShapeOverrides)
+            ? owner.boneShapeOverrides.map((entry) => ({ ...entry }))
+            : [];
+        const boneNames = [...new Set(
+            (Array.isArray(bones) ? bones : [])
+                .filter((bone) => bone?.isVirtual === true && bone.type === 'Bone' && bone.parent === owner)
+                .map((bone) => String(bone.name || '').trim())
+                .filter(Boolean)
+        )];
+        boneNames.forEach((boneName) => {
+            nextOverrides = createBoneShapeOverrides({ boneShapeOverrides: nextOverrides }, boneName, patch);
+        });
+        return nextOverrides;
+    }
+
     function executePropertyChange(obj, property, nextValue) {
         if (!obj) return false;
         const history = getHistory();
@@ -84,7 +101,7 @@ export function createDataInspectorBindingController(options = {}) {
     }
 
     function bindTransformInput({ obj, target, isVirtual = false, id, prop, axis, isDegrees = false }) {
-        const input = document.getElementById(id);
+        const input = documentRef.getElementById(id);
         if (!input || !target || !target[prop]) return;
 
         let startTransform = null;
@@ -137,10 +154,18 @@ export function createDataInspectorBindingController(options = {}) {
         });
     }
 
-    function bindDataInspectorControls({ obj, target, isVirtual = false, isLockedVirtual = false } = {}) {
+    function bindDataInspectorControls({ obj, target, isVirtual = false, isLockedVirtual = false, selectedBones = [] } = {}) {
         if (!obj || !target) return;
 
-        const nameInput = document.getElementById('inspector-name');
+        const editedBones = isVirtual && obj.type === 'Bone' && obj.parent
+            ? [...new Map(
+                [obj, ...(Array.isArray(selectedBones) ? selectedBones : [])]
+                    .filter((bone) => bone?.isVirtual === true && bone.type === 'Bone' && bone.parent === obj.parent)
+                    .map((bone) => [bone.uuid, bone])
+            ).values()]
+            : [];
+
+        const nameInput = documentRef.getElementById('inspector-name');
         if (nameInput && !isVirtual) {
             nameInput.addEventListener('change', () => {
                 const nextValue = String(nameInput.value || '').trim();
@@ -149,7 +174,7 @@ export function createDataInspectorBindingController(options = {}) {
             });
         }
 
-        const invisibleCheckbox = document.getElementById('inspector-invisible');
+        const invisibleCheckbox = documentRef.getElementById('inspector-invisible');
         if (invisibleCheckbox) {
             invisibleCheckbox.addEventListener('change', () => {
                 const changed = executePropertyChange(obj, 'invisible', invisibleCheckbox.checked);
@@ -159,7 +184,7 @@ export function createDataInspectorBindingController(options = {}) {
             });
         }
 
-        const lockCheckbox = document.getElementById('inspector-lock');
+        const lockCheckbox = documentRef.getElementById('inspector-lock');
         if (lockCheckbox && !isVirtual) {
             lockCheckbox.addEventListener('change', () => {
                 const changed = executePropertyChange(obj, 'editorUnpickable', lockCheckbox.checked);
@@ -168,7 +193,7 @@ export function createDataInspectorBindingController(options = {}) {
             });
         }
 
-        const renderModeSelect = document.getElementById('inspector-render-mode');
+        const renderModeSelect = documentRef.getElementById('inspector-render-mode');
         if (renderModeSelect && !isVirtual) {
             renderModeSelect.addEventListener('change', () => {
                 const nextMode = normalizeEditorRenderMode(renderModeSelect.value);
@@ -182,23 +207,23 @@ export function createDataInspectorBindingController(options = {}) {
             });
         }
 
-        const boneShapeSelect = document.getElementById('inspector-bone-shape');
+        const boneShapeSelect = documentRef.getElementById('inspector-bone-shape');
         if (boneShapeSelect && isVirtual && obj.type === 'Bone' && obj.parent) {
             boneShapeSelect.addEventListener('change', () => {
                 const owner = obj.parent;
                 const nextShape = normalizeBoneShape(boneShapeSelect.value);
-                const nextOverrides = createBoneShapeOverrides(owner, obj.name, { shape: nextShape });
+                const nextOverrides = createBoneShapeOverridesForBones(owner, editedBones, { shape: nextShape });
                 executePropertyChange(owner, 'boneShapeOverrides', nextOverrides);
             });
         }
 
         const bindBoneShapeSizeInput = (id, property) => {
-            const input = document.getElementById(id);
+            const input = documentRef.getElementById(id);
             if (!input || !isVirtual || obj.type !== 'Bone' || !obj.parent) return;
             input.addEventListener('change', () => {
                 const value = normalizeBoneShapeMultiplier(input.value);
                 input.value = value.toFixed(2);
-                const nextOverrides = createBoneShapeOverrides(obj.parent, obj.name, { [property]: value });
+                const nextOverrides = createBoneShapeOverridesForBones(obj.parent, editedBones, { [property]: value });
                 executePropertyChange(obj.parent, 'boneShapeOverrides', nextOverrides);
             });
         };
