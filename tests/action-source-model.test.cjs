@@ -117,6 +117,29 @@ test('ActionSource preview writes the composed pose to object and bone channels'
     assert.deepEqual(target.value.map((value) => Number(value.toFixed(6))), [2, 2, 0]);
 
     source.layers.forEach((layer) => { layer.blocks[0].end = 0.5; });
+    target.value = [7, 8, 9];
     applyActionSourceTargetPreview(source, [channel], 0.75, [{ channel, values: [7, 8, 9] }]);
     assert.deepEqual(target.value, [7, 8, 9]);
+});
+
+test('ActionSource preview keeps the live pose when no layer contributes at the current time', async () => {
+    const { applyActionSourceTargetPreview, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = normalizeActionSourceData(makeSource());
+    source.layers.forEach((layer) => { layer.clip.tracks = []; });
+    let writes = 0;
+    const target = { value: [4, 5, 6] };
+    const channel = {
+        name: 'Object.position',
+        write(values) {
+            writes += 1;
+            target.value = values.slice();
+            return true;
+        }
+    };
+
+    const applied = applyActionSourceTargetPreview(source, [channel], 10, [{ channel, values: [0, 0, 0] }]);
+
+    assert.deepEqual(applied, []);
+    assert.equal(writes, 0);
+    assert.deepEqual(target.value, [4, 5, 6]);
 });

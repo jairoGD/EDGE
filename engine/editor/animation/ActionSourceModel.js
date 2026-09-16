@@ -5,7 +5,7 @@ import {
     getTrackStride,
     normalizeActionClipData
 } from './ActionClipModel.js?v=11';
-import { sampleActionTrack } from './ActionTargetBinding.js?v=9';
+import { sampleActionTrack } from './ActionTargetBinding.js?v=10';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
 const ACTION_SOURCE_VERSION = 1;
@@ -294,11 +294,6 @@ export function applyActionSourceTargetPreview(source, channels, time = 0, snaps
     (snapshot || []).forEach((entry) => {
         if (!entry?.channel?.name || !Array.isArray(entry.values)) return;
         baseValues.set(entry.channel.name, entry.values);
-        if (typeof entry.channel.write === 'function') entry.channel.write(entry.values);
-        const updateRoot = typeof entry.channel.updateRoot === 'function'
-            ? entry.channel.updateRoot()
-            : entry.channel.updateRoot;
-        if (updateRoot) updateRoots.add(updateRoot);
     });
     const evaluated = evaluateActionSource(source, time, baseValues);
     const appliedChannels = [];

@@ -848,6 +848,9 @@ export class ActionTimelineView {
         if (!this.model.document) return;
         this.timelineExtent = Math.max(this.timelineExtent, Number(this.model.document.duration) || 0, this.currentTime);
         const metrics = this._getCanvasMetrics();
+        // Keep zoom independent from clip length and channel count. When the
+        // finite browser canvas is exhausted, middle-button pan rebases the
+        // visible time window through timelineStart instead of reducing zoom.
         this.pixelsPerSecond = clamp(this.pixelsPerSecond, MIN_HORIZONTAL_ZOOM, this._getMaximumHorizontalZoom());
         const width = Math.min(metrics.maximumWidth, Math.max(
             metrics.minimumWidth,

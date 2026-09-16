@@ -44,7 +44,10 @@ test('Action asset creation saves a target-neutral empty clip and opens the edit
         userData: '{}'
     });
     assert.deepEqual(loadedDirectories, ['C:/Project/actions']);
-    assert.deepEqual(openedPanels, [['actioneditor', { fixedTitle: 'Action Editor' }]]);
+    assert.deepEqual(openedPanels, [['actioneditor', {
+        fixedTitle: 'Action Editor',
+        openActionPath: 'C:/Project/actions/Movement.action'
+    }]]);
     assert.deepEqual(loadedActions, ['C:/Project/actions/Movement.action']);
 });
 

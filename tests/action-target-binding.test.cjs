@@ -80,10 +80,11 @@ test('Armature channels share one collapsed hierarchy root named after the armat
 
     assert.equal(hierarchy.length, 1);
     assert.equal(hierarchy[0].name, 'HeroArmature');
-    assert.deepEqual(hierarchy[0].tracks.map((track) => track.name), [
+    assert.deepEqual(hierarchy[0].tracks.slice(0, 2).map((track) => track.name), [
         'Head · Rotation',
         'Hand · Position'
     ]);
+    assert.ok(hierarchy[0].tracks.every((track) => !track.name.startsWith('HeroArmature ·')));
 });
 
 test('Action keying sets filter transform channels for only the active object or bone', async () => {
@@ -108,6 +109,51 @@ test('Action keying sets filter transform channels for only the active object or
         filterActionTargetKeyingChannels(channels, 'rotation', ['Head']).map((channel) => channel.name),
         ['Head.quaternion']
     );
+});
+
+test('Action keying targets follow selected bones and only use the object when its root is selected', async () => {
+    const {
+        buildActionTargetChannels,
+        filterActionTargetKeyingChannels,
+        getActionKeyingTargetLabelsForSelection
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const head = transformNode('Head', { isBone: true });
+    const hand = transformNode('Hand', { isBone: true });
+    const armature = withTraverse(transformNode('Armature', { children: [head, hand] }));
+    const descriptor = {
+        kind: 'object',
+        label: 'Hero',
+        object: { uuid: 'hero-id', mesh: armature }
+    };
+    const selectedBoneLabels = getActionKeyingTargetLabelsForSelection(descriptor, [
+        'hero-id_node_Head',
+        'hero-id_node_Hand'
+    ]);
+    const keyedChannels = filterActionTargetKeyingChannels(
+        buildActionTargetChannels(descriptor, { tracks: [] }),
+        'location_rotation_scale',
+        selectedBoneLabels
+    );
+
+    assert.deepEqual(selectedBoneLabels, ['Head', 'Hand']);
+    assert.deepEqual(keyedChannels.map((channel) => channel.name), [
+        'Head.position',
+        'Head.quaternion',
+        'Head.scale',
+        'Hand.position',
+        'Hand.quaternion',
+        'Hand.scale'
+    ]);
+    assert.ok(keyedChannels.every((channel) => !channel.name.startsWith('.')));
+    assert.deepEqual(
+        getActionKeyingTargetLabelsForSelection(descriptor, [
+            'hero-id',
+            'hero-id_node_Head'
+        ]),
+        ['Head']
+    );
+    assert.deepEqual(getActionKeyingTargetLabelsForSelection(descriptor, ['hero-id']), ['Hero']);
+    assert.deepEqual(getActionKeyingTargetLabelsForSelection(descriptor, ['other-id_node_Head']), []);
 });
 
 test('Action targets expose editable GUI widget channels', async () => {

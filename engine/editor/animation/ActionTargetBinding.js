@@ -80,6 +80,30 @@ export function filterActionTargetKeyingChannels(channels, keyingSet = 'location
     });
 }
 
+export function getActionKeyingTargetLabelsForSelection(descriptor, selectedIds = []) {
+    if (descriptor?.kind !== 'object') return [];
+    const objectLabel = normalizeName(descriptor.label) || 'Object';
+    const ownerIds = new Set([
+        descriptor.object?.uuid,
+        descriptor.object?.id,
+        descriptor.object?.mesh?.uuid
+    ].filter((value) => value !== undefined && value !== null).map(String));
+    const selectedBoneNames = [];
+    let rootSelected = false;
+    (Array.isArray(selectedIds) ? selectedIds : []).map(String).forEach((selectedId) => {
+        const markerIndex = selectedId.indexOf('_node_');
+        if (markerIndex >= 0) {
+            const ownerId = selectedId.slice(0, markerIndex);
+            const nodeName = selectedId.slice(markerIndex + '_node_'.length);
+            if (ownerIds.has(ownerId) && nodeName) selectedBoneNames.push(nodeName);
+            return;
+        }
+        if (ownerIds.has(selectedId)) rootSelected = true;
+    });
+    if (selectedBoneNames.length) return Array.from(new Set(selectedBoneNames));
+    return rootSelected ? [objectLabel] : [];
+}
+
 function valueArray(source, property, type) {
     const value = source?.[property];
     if (type === 'vector') return [finiteNumber(value?.x), finiteNumber(value?.y), finiteNumber(value?.z)];

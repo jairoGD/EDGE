@@ -26,10 +26,28 @@ test('Action Editor is registered as a panel with a dedicated factory', () => {
 
 test('Double-clicking an action asset opens and loads the Action Editor', () => {
     const source = read('engine/editor/assets/AssetDirectoryController.js');
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(source, /ext === 'action'/);
     assert.match(source, /openPanel\('actioneditor'/);
+    assert.match(source, /openActionPath: filePath/);
     assert.match(source, /uiActionEditorLoad\(filePath\)/);
+    assert.match(panel, /panel\?\.options\?\.openActionPath/);
+    assert.ok(panel.indexOf('if (startupRequestedPath)') < panel.indexOf('await syncActionFromSelectedObject();'));
+    assert.match(panel, /if \(!startupComplete\) \{\s*startupRequestedPath = normalizedPath;/);
+});
+
+test('Action Editor keeps the evaluated pose through deselection and empty source ranges', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const source = read('engine/editor/animation/ActionSourceModel.js');
+    const noSelectionBranchStart = panel.indexOf('if (!context) {', panel.indexOf('async function syncActionFromSelectedObject'));
+    const noSelectionBranchEnd = panel.indexOf('\n        }', noSelectionBranchStart);
+    const noSelectionBranch = panel.slice(noSelectionBranchStart, noSelectionBranchEnd);
+
+    assert.doesNotMatch(noSelectionBranch, /clearLoadedAction|setBoundTarget/);
+    assert.doesNotMatch(panel, /restoreBoundTargetPreview/);
+    assert.match(panel, /function releaseBoundTargetPreview\(\)/);
+    assert.doesNotMatch(source, /entry\.channel\.write\(entry\.values\)/);
 });
 
 test('Action Editor exposes Dope Sheet, Graph Editor, and key editing controls', () => {
@@ -163,7 +181,8 @@ test('Action Editor keying dropdown defaults to location, rotation, and scale', 
 
     assert.match(panel, /keyingLabel\.append\('Keying'\)/);
     assert.match(panel, /keyingSelect\.value = 'location_rotation_scale'/);
-    assert.match(panel, /filterActionTargetKeyingChannels\(availableChannels, keyingSelect\.value, getActiveKeyingTargetLabels\(\)\)/);
+    assert.match(panel, /getActionKeyingTargetLabelsForSelection\(boundTarget, getSelectedSceneIds\(\)\)/);
+    assert.match(panel, /filterActionTargetKeyingChannels\(availableChannels, keyingSelect\.value, targetLabels\)/);
     assert.match(panel, /timelineView\.setActiveChannelDefinitions\(getKeyingChannels\(\)\)/);
     assert.match(read('engine/editor/animation/ActionTimelineView.js'), /this\.expandedTracks = new Set\(\)/);
     assert.match(panel, /refreshBoundTargetChannels\(false\);\s*\n\s*timelineView\.setCurrentTime\(currentTime\)/);
@@ -259,11 +278,12 @@ test('Action timeline supports wheel zoom and free middle-button pan in both mod
 
     assert.match(timeline, /if \(!allowHorizontalZoom\) return;/);
     assert.match(timeline, /const pointerTime = this\._xToTime\(this\.canvasScroll\.scrollLeft \+ pointerOffset\);/);
-    assert.match(timeline, /this\._timeToX\(pointerTime\) - pointerOffset/);
+    assert.match(timeline, /this\._scrollTimeToViewportOffset\(pointerTime, pointerOffset\)/);
     assert.match(timeline, /event\.button === 1/);
     assert.match(timeline, /kind: 'timeline-pan'/);
     assert.match(timeline, /if \(event\.button === 1\)/);
-    assert.match(timeline, /this\.timelineStart = this\.drag\.startTimelineStart \+ rawScrollLeft \/ this\.pixelsPerSecond/);
+    assert.match(timeline, /const nextTimelineStart = rawScrollLeft < 0/);
+    assert.match(timeline, /rawScrollLeft - maximumScrollLeft/);
     assert.match(timeline, /this\.drag\.startScrollLeft - deltaX/);
     assert.match(timeline, /const valueOffset = \(deltaY \/ viewportHeight\) \* this\.drag\.rangeSpan;/);
     assert.match(timeline, /this\.graphRangeManual = true;/);
@@ -380,7 +400,7 @@ test('Action middle-button pan extends time freely to the left and scrolls right
     view.timelineStart = -2;
     view.timelineExtent = 2;
     view.pixelsPerSecond = 100;
-    view.canvasScroll = { scrollLeft: 0, clientWidth: 500 };
+    view.canvasScroll = { scrollLeft: 0, scrollWidth: 1500, clientWidth: 500 };
     view.canvas = {
         width: 500,
         height: 300,
@@ -421,7 +441,13 @@ test('Action Dope Sheet keeps a stable close zoom limit independent of duration 
     view.rows = Array.from({ length: 80 }, () => ({}));
     view.pixelsPerSecond = 1200;
     view.canvasScroll = { scrollLeft: 0, clientWidth: 1600, clientHeight: 500 };
-    view.renderCanvas = () => {};
+    view.canvas = { width: 0, height: 0, style: {} };
+    view.horizontalViewInitialized = true;
+    view.pendingScrollAdjustment = 0;
+    view.drag = null;
+    view.modalTransform = null;
+    view._drawDopeSheet = () => {};
+    view._drawBoxSelectionOverlay = () => {};
     view._drawRuler = () => {};
 
     view._onTimelineWheel({
@@ -497,7 +523,9 @@ test('Action timeline resets its cached end after final key deletion', async () 
 test('Action Editor resets playback end after completing a keyframe drag', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
-    assert.match(panel, /onChange: \(\) => renderAfterMutation\(\{ resetTimelineEnd: true \}\)/);
+    assert.match(panel, /onChange: \(change = \{\}\) => renderAfterMutation\(\{/);
+    assert.match(panel, /resetTimelineEnd: true/);
+    assert.match(panel, /preserveViewport:/);
 });
 
 test('Action Editor supports vertical timeline zoom and a Dope Sheet summary channel', async () => {

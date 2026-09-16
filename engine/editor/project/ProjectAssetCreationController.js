@@ -272,7 +272,10 @@ export function createProjectAssetCreationController(options = {}) {
             showToast('Action file created: ' + filename, 'success');
             loadDirectory(parentPath);
             if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
-                windowRef.layoutMgr.openPanel('actioneditor', { fixedTitle: 'Action Editor' });
+                windowRef.layoutMgr.openPanel('actioneditor', {
+                    fixedTitle: 'Action Editor',
+                    openActionPath: fullPath
+                });
             }
             if (typeof windowRef.uiActionEditorLoad === 'function') {
                 windowRef.uiActionEditorLoad(fullPath);
@@ -359,7 +362,10 @@ export function createProjectAssetCreationController(options = {}) {
             showToast('Action source created: ' + filename, 'success');
             loadDirectory(parentPath);
             if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
-                windowRef.layoutMgr.openPanel('actioneditor', { fixedTitle: 'Action Editor' });
+                windowRef.layoutMgr.openPanel('actioneditor', {
+                    fixedTitle: 'Action Editor',
+                    openActionPath: fullPath
+                });
             }
             if (typeof windowRef.uiActionEditorLoad === 'function') {
                 windowRef.uiActionEditorLoad(fullPath);

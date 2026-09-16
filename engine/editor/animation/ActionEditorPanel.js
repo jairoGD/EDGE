@@ -11,16 +11,16 @@ import {
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
     isActionSourceData
-} from './ActionSourceModel.js?v=4';
+} from './ActionSourceModel.js?v=5';
 import {
     ACTION_KEYING_SETS,
     applyActionTargetPreview,
     buildActionTargetChannels,
     captureActionTargetState,
     filterActionTargetKeyingChannels,
-    restoreActionTargetState,
+    getActionKeyingTargetLabelsForSelection,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=9';
+} from './ActionTargetBinding.js?v=10';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
@@ -181,6 +181,10 @@ export function createActionEditorPanelContent(panel) {
     let availableChannels = [];
     let actionAssets = [];
     let selectionSyncSerial = 0;
+    let startupComplete = false;
+    let startupRequestedPath = normalizePath(
+        panel?.options?.openActionPath || panel?.state?.openActionPath || ''
+    );
     const targetDescriptors = new Map();
     const toolbarMenus = [];
     const actionAssociations = new ActionEditorAssociationStore({
@@ -436,8 +440,7 @@ export function createActionEditorPanelContent(panel) {
             : Math.max(0, Number(model.document?.duration) || 0);
     }
 
-    function getSelectedObjectContext() {
-        collectTargetDescriptors();
+    function getSelectedSceneIds() {
         const selectedIds = typeof window.getSelectedObjectUUIDs === 'function'
             ? window.getSelectedObjectUUIDs().map(String)
             : [];
@@ -447,6 +450,12 @@ export function createActionEditorPanelContent(panel) {
                 : window.selectedObjectUUID;
             if (selectedUuid) selectedIds.push(String(selectedUuid));
         }
+        return selectedIds;
+    }
+
+    function getSelectedObjectContext() {
+        collectTargetDescriptors();
+        const selectedIds = getSelectedSceneIds();
         const ownerIds = new Set(selectedIds.map((selectedId) => (
             selectedId.includes('_node_') ? selectedId.split('_node_')[0] : selectedId
         )));
@@ -521,7 +530,7 @@ export function createActionEditorPanelContent(panel) {
             if (!shouldDiscard) return false;
         }
         stopPlayback();
-        restoreBoundTargetPreview();
+        releaseBoundTargetPreview();
         currentPath = '';
         model = new ActionClipModel();
         availableChannels = [];
@@ -542,10 +551,8 @@ export function createActionEditorPanelContent(panel) {
         if (serial !== selectionSyncSerial) return false;
         const context = getSelectedObjectContext();
         if (!context) {
-            if (!model.isDirty) {
-                await clearLoadedAction({ confirmDiscard: false });
-                setBoundTarget('', { silent: true });
-            }
+            // Keep the current action and its evaluated pose while the object is
+            // temporarily deselected (for example while changing selected bones).
             syncActionSelectValue();
             return false;
         }
@@ -613,7 +620,6 @@ export function createActionEditorPanelContent(panel) {
 
     function commitLayerChange(callback, options = {}) {
         stopPlayback();
-        restoreBoundTargetPreview();
         const changed = callback();
         if (!changed) return false;
         refreshBoundTargetChannels(false);
@@ -799,25 +805,8 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
-    function restoreBoundTargetPreview() {
-        if (boundTarget?.kind === 'widget') {
-            if (isSourceMode() && boundTargetPreviewSnapshot) {
-                restoreActionTargetState(boundTargetPreviewSnapshot);
-                boundTargetPreviewSnapshot = null;
-            }
-            let refreshed = false;
-            getVisibleGUIEditorControllers().forEach((controller) => {
-                if (typeof controller.renderStage !== 'function') return;
-                controller.renderStage();
-                refreshed = true;
-            });
-            return refreshed;
-        }
-        if (!boundTargetPreviewSnapshot) return false;
-        const restored = restoreActionTargetState(boundTargetPreviewSnapshot) > 0;
+    function releaseBoundTargetPreview() {
         boundTargetPreviewSnapshot = null;
-        if (restored) scheduleObjectPreviewRender();
-        return restored;
     }
 
     function ensureBoundTargetPreviewSnapshot() {
@@ -859,7 +848,6 @@ export function createActionEditorPanelContent(panel) {
             return true;
         }
         if (!hasVisibleViewport()) {
-            restoreBoundTargetPreview();
             return false;
         }
         ensureBoundTargetPreviewSnapshot();
@@ -954,7 +942,7 @@ export function createActionEditorPanelContent(panel) {
                 return false;
             }
         }
-        if ((candidate?.key || '') !== previousKey) restoreBoundTargetPreview();
+        if ((candidate?.key || '') !== previousKey) releaseBoundTargetPreview();
         boundTargetKey = candidate?.key || '';
         boundTarget = candidate;
         refreshBoundTargetChannels((candidate?.key || '') !== previousKey);
@@ -988,6 +976,9 @@ export function createActionEditorPanelContent(panel) {
     }
 
     function getActiveKeyingTargetLabels() {
+        if (boundTarget?.kind === 'object') {
+            return getActionKeyingTargetLabelsForSelection(boundTarget, getSelectedSceneIds());
+        }
         const activeChannels = timelineView.getActiveChannelDefinitions();
         const activeTargetLabels = Array.from(new Set(activeChannels
             .map((channel) => channel?.targetLabel)
@@ -1001,9 +992,13 @@ export function createActionEditorPanelContent(panel) {
     function getKeyingChannels() {
         if (!timelineView) return [];
         const activeChannels = timelineView.getActiveChannelDefinitions();
-        return keyingSelect.value === 'available'
-            ? activeChannels
-            : filterActionTargetKeyingChannels(availableChannels, keyingSelect.value, getActiveKeyingTargetLabels());
+        const targetLabels = getActiveKeyingTargetLabels();
+        if (keyingSelect.value !== 'available') {
+            return filterActionTargetKeyingChannels(availableChannels, keyingSelect.value, targetLabels);
+        }
+        if (boundTarget?.kind !== 'object') return activeChannels;
+        const selectedTargets = new Set(targetLabels);
+        return activeChannels.filter((channel) => selectedTargets.has(channel?.targetLabel));
     }
 
     function syncTimelineKeyingChannels() {
@@ -1218,7 +1213,7 @@ export function createActionEditorPanelContent(panel) {
                 throw new Error('Invalid animation file: expected .action tracks or .actionsrc layers.');
             }
             if (serial !== loadingSerial) return false;
-            restoreBoundTargetPreview();
+            releaseBoundTargetPreview();
             currentPath = normalizedPath;
             model = sourceFile ? new ActionSourceModel(data) : new ActionClipModel(data);
             await ensureEditorTargetsLoaded();
@@ -1281,7 +1276,6 @@ export function createActionEditorPanelContent(panel) {
 
     function renderAfterMutation(options = {}) {
         stopPlayback();
-        restoreBoundTargetPreview();
         refreshBoundTargetChannels(false);
         if (options.resetTimelineEnd === true) {
             timelineView?.resetTimelineEnd({
@@ -1305,7 +1299,6 @@ export function createActionEditorPanelContent(panel) {
     revertButton.addEventListener('click', async () => {
         if (!model.isDirty || !await confirmAction('Revert Action', 'Revert all unsaved edits?')) return;
         stopPlayback();
-        restoreBoundTargetPreview();
         model.restoreOriginal();
         refreshBoundTargetChannels(false);
         createTimeline();
@@ -1470,8 +1463,17 @@ export function createActionEditorPanelContent(panel) {
     };
     window.addEventListener('keydown', onKeyDown, true);
 
-    const loadHandler = (path) => loadAction(path);
+    const loadHandler = (path) => {
+        const normalizedPath = normalizePath(path);
+        if (!normalizedPath) return Promise.resolve(false);
+        if (!startupComplete) {
+            startupRequestedPath = normalizedPath;
+            return Promise.resolve(true);
+        }
+        return loadAction(normalizedPath);
+    };
     const onSelectedObjectChanged = () => {
+        if (!startupComplete) return;
         syncActionFromSelectedObject().catch((error) => {
             console.error('[ActionEditor] Failed to follow selected object:', error);
         });
@@ -1480,7 +1482,10 @@ export function createActionEditorPanelContent(panel) {
     window.uiActionEditorLoad = loadHandler;
     window.uiOpenActionEditor = (path) => {
         if (window.layoutMgr && typeof window.layoutMgr.openPanel === 'function') {
-            window.layoutMgr.openPanel('actioneditor', { fixedTitle: 'Action Editor' });
+            window.layoutMgr.openPanel('actioneditor', {
+                fixedTitle: 'Action Editor',
+                openActionPath: normalizePath(path)
+            });
         }
         if (path && typeof window.uiActionEditorLoad === 'function') window.uiActionEditorLoad(path);
     };
@@ -1488,10 +1493,16 @@ export function createActionEditorPanelContent(panel) {
     setTimeout(async () => {
         await actionAssociations.load();
         await refreshActionAssets();
-        const followedSelection = await syncActionFromSelectedObject();
-        if (!followedSelection && panel?.state?.openActionPath) {
-            await loadAction(panel.state.openActionPath);
+        if (startupRequestedPath) {
+            while (startupRequestedPath) {
+                const requestedPath = startupRequestedPath;
+                startupRequestedPath = '';
+                await loadAction(requestedPath);
+            }
+        } else {
+            await syncActionFromSelectedObject();
         }
+        startupComplete = true;
         updateUi();
     }, 0);
 
@@ -1501,7 +1512,7 @@ export function createActionEditorPanelContent(panel) {
             window.cancelAnimationFrame(objectPreviewRenderFrame);
             objectPreviewRenderFrame = null;
         }
-        restoreBoundTargetPreview();
+        releaseBoundTargetPreview();
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);

@@ -2501,7 +2501,8 @@ export function createAssetDirectoryController(options = {}) {
                     if (ext === 'action' || ext === 'actionsrc') {
                         if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
                             windowRef.layoutMgr.openPanel('actioneditor', {
-                                fixedTitle: 'Action Editor'
+                                fixedTitle: 'Action Editor',
+                                openActionPath: filePath
                             });
                         }
                         if (typeof windowRef.uiActionEditorLoad === 'function') {
