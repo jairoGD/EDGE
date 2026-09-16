@@ -3,7 +3,7 @@ import {
     getTrackComponents,
     getTrackInterpolation,
     getTrackStride
-} from './ActionClipModel.js?v=7';
+} from './ActionClipModel.js?v=11';
 import {
     getActionCurveControlPoint,
     hasActionCurveHandles
@@ -15,6 +15,9 @@ const KEY_HIT_RADIUS = 8;
 const HANDLE_HIT_RADIUS = 7;
 const MAX_CANVAS_DIMENSION = 32760;
 const MAX_CANVAS_AREA = 16_777_216;
+const MIN_HORIZONTAL_ZOOM = 35;
+const MIN_MAX_HORIZONTAL_ZOOM = 2400;
+const MAX_ZOOM_PIXELS_PER_FRAME = 96;
 const GRAPH_COLORS = ['#ff6b6b', '#67d47b', '#62a8ff', '#d78cff', '#f7c45c', '#52d4d8'];
 
 function clamp(value, minimum, maximum) {
@@ -43,6 +46,17 @@ function niceTimeStep(pixelsPerSecond) {
     return candidates.find((step) => step * pixelsPerSecond >= 65) || 10;
 }
 
+function minimumKeyTime(clip) {
+    let minimum = 0;
+    (clip?.tracks || []).forEach((track) => {
+        (track.times || []).forEach((time) => {
+            const numericTime = Number(time);
+            if (Number.isFinite(numericTime)) minimum = Math.min(minimum, numericTime);
+        });
+    });
+    return minimum;
+}
+
 function formatNumber(value) {
     const absolute = Math.abs(value);
     if (absolute >= 1000 || (absolute > 0 && absolute < 0.001)) return value.toExponential(2);
@@ -56,8 +70,12 @@ export class ActionTimelineView {
         this.mode = options.mode === 'graph' ? 'graph' : 'dope';
         this.fps = Math.max(1, Number(options.fps) || 60);
         this.snap = options.snap !== false;
+        this.snapStep = Math.max(0.01, Number(options.snapStep) || 1);
         this.currentTime = 0;
         this.timelineExtent = Math.max(0, Number(model.document?.duration) || 0);
+        this.timelineStart = minimumKeyTime(model.document) - Math.max(2, 120 / this.fps);
+        this.horizontalViewInitialized = false;
+        this.pendingScrollAdjustment = 0;
         this.pixelsPerSecond = 180;
         this.rowHeight = ROW_HEIGHT;
         this.expandedTargets = new Set();
@@ -68,10 +86,15 @@ export class ActionTimelineView {
         this.channelRowsByKey = new Map();
         this.rows = [];
         this.drag = null;
+        this.boxSelectArmed = false;
+        this.boxSelectionMode = null;
+        this.modalTransform = null;
+        this.lastPointerPoint = null;
         this.resizeRenderFrame = null;
         this.graphRange = { minimum: -1, maximum: 1, scale: 1 };
         this.graphRangeManual = false;
         this.onSelectionChange = options.onSelectionChange || (() => {});
+        this.onActiveChannelsChange = options.onActiveChannelsChange || (() => {});
         this.onChange = options.onChange || (() => {});
         this.onCurrentTimeChange = options.onCurrentTimeChange || (() => {});
         this.onScrubStart = options.onScrubStart || (() => {});
@@ -136,7 +159,13 @@ export class ActionTimelineView {
         this.canvas.addEventListener('pointerup', (event) => this._onPointerUp(event));
         this.canvas.addEventListener('pointercancel', () => this._cancelDrag());
         this.canvas.addEventListener('auxclick', (event) => {
-            if (this.mode === 'graph' && event.button === 1) event.preventDefault();
+            if (event.button === 1) event.preventDefault();
+        });
+        this.canvas.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            if (this.modalTransform || this.boxSelectArmed || this.drag?.kind === 'box-select') {
+                this.cancelModalOperation();
+            }
         });
         this.canvas.addEventListener('wheel', (event) => this._onTimelineWheel(event, true), { passive: false });
         this.treeScroll.addEventListener('wheel', (event) => this._onTimelineWheel(event, false), { passive: false });
@@ -160,7 +189,7 @@ export class ActionTimelineView {
 
     resetHierarchyState() {
         const hierarchy = buildActionHierarchy(this.model.document, this.availableChannels);
-        this.expandedTargets = new Set(hierarchy[0] ? [hierarchy[0].id] : []);
+        this.expandedTargets = new Set();
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
         this.graphRangeManual = false;
@@ -206,15 +235,49 @@ export class ActionTimelineView {
         this.renderCanvas();
     }
 
+    setSnapStep(step) {
+        this.snapStep = Math.max(0.01, Number(step) || 1);
+        if (this.snap) this.setCurrentTime(this.currentTime);
+        else this.renderCanvas();
+    }
+
     setSnap(enabled) {
         this.snap = enabled === true;
         if (this.snap) this.setCurrentTime(this.currentTime);
     }
 
+    _getSnapInterval() {
+        return Math.max(0.01, Number(this.snapStep) || 1) / Math.max(1, Number(this.fps) || 60);
+    }
+
+    _getTimelineStart() {
+        return Number.isFinite(this.timelineStart) ? this.timelineStart : 0;
+    }
+
+    _timeToX(time) {
+        return (Number(time) - this._getTimelineStart()) * this.pixelsPerSecond;
+    }
+
+    _xToTime(x) {
+        return Number(x) / this.pixelsPerSecond + this._getTimelineStart();
+    }
+
+    _ensureTimelineStart(time) {
+        const numericTime = Number(time);
+        if (!Number.isFinite(numericTime) || numericTime >= this._getTimelineStart()) return false;
+        const previousOriginX = this._timeToX(0);
+        this.timelineStart = numericTime - Math.max(2, 120 / this.fps);
+        if (this.horizontalViewInitialized) {
+            this.pendingScrollAdjustment += this._timeToX(0) - previousOriginX;
+        }
+        return true;
+    }
+
     _snapTime(time) {
         const value = Number(time) || 0;
         if (!this.snap) return value;
-        let snappedTime = Math.round(value * this.fps) / this.fps;
+        const interval = this._getSnapInterval();
+        let snappedTime = Math.round(value / interval) * interval;
         let closestDistance = Math.abs(value - snappedTime);
         (this.model.document?.tracks || []).forEach((track) => {
             (track.times || []).forEach((keyTime) => {
@@ -232,7 +295,8 @@ export class ActionTimelineView {
 
     setCurrentTime(time, options = {}) {
         const nextTime = options.snap === false ? (Number(time) || 0) : this._snapTime(time);
-        this.currentTime = Math.max(0, nextTime);
+        this.currentTime = nextTime;
+        if (!this.drag && !this.modalTransform) this._ensureTimelineStart(this.currentTime);
         this.timelineExtent = Math.max(this.timelineExtent, this.currentTime);
         this.renderCanvas();
         this.onCurrentTimeChange(this.currentTime);
@@ -247,9 +311,24 @@ export class ActionTimelineView {
     resetTimelineEnd(options = {}) {
         const duration = Math.max(0, Number(this.model.document?.duration) || 0);
         const shouldClamp = options.clampCurrentTime === true && this.currentTime > duration;
+        const preserveViewport = options.preserveViewport === true;
+        const viewportLeftTime = preserveViewport
+            ? this._xToTime(this.canvasScroll.scrollLeft)
+            : null;
+        const viewportRightTime = preserveViewport
+            ? this._xToTime(this.canvasScroll.scrollLeft + Math.max(1, this.canvasScroll.clientWidth))
+            : null;
         if (shouldClamp) this.currentTime = duration;
-        this.timelineExtent = Math.max(duration, this.currentTime);
+        this.timelineExtent = Math.max(
+            duration,
+            this.currentTime,
+            preserveViewport && Number.isFinite(viewportRightTime) ? viewportRightTime : 0
+        );
         this.renderCanvas();
+        if (preserveViewport && Number.isFinite(viewportLeftTime)) {
+            this.canvasScroll.scrollLeft = Math.max(0, this._timeToX(viewportLeftTime));
+            this._drawRuler();
+        }
         if (shouldClamp) this.onCurrentTimeChange(this.currentTime);
     }
 
@@ -257,7 +336,7 @@ export class ActionTimelineView {
         const clipDuration = Math.max(0, Number(this.model.document?.duration) || 0);
         const extent = Math.max(this.timelineExtent || 0, clipDuration, this.currentTime || 0);
         const trailingDuration = Math.max(2, 120 / this.fps);
-        const duration = Math.max(extent + trailingDuration, 1 / this.fps);
+        const duration = Math.max(extent + trailingDuration - this._getTimelineStart(), 1 / this.fps);
         const minimumWidth = Math.max(1, (Number(this.canvasScroll.clientWidth) || 1) - 2);
         const rowHeight = Math.max(1, Number(this.rowHeight) || ROW_HEIGHT);
         const requestedHeight = this.mode === 'dope'
@@ -273,6 +352,38 @@ export class ActionTimelineView {
             Math.floor(MAX_CANVAS_AREA / height)
         ));
         return { duration, minimumWidth, height, maximumWidth };
+    }
+
+    _getMaximumHorizontalZoom() {
+        return Math.max(MIN_MAX_HORIZONTAL_ZOOM, this.fps * MAX_ZOOM_PIXELS_PER_FRAME);
+    }
+
+    _getMaximumScrollLeft() {
+        const contentWidth = Math.max(
+            Number(this.canvasScroll.scrollWidth) || 0,
+            Number(this.canvas?.width) || 0,
+            Number(this.canvasScroll.clientWidth) || 1
+        );
+        return Math.max(0, contentWidth - Math.max(1, Number(this.canvasScroll.clientWidth) || 1));
+    }
+
+    _scrollTimeToViewportOffset(time, viewportOffset) {
+        const offset = clamp(Number(viewportOffset) || 0, 0, Math.max(1, Number(this.canvasScroll.clientWidth) || 1));
+        let desiredScrollLeft = this._timeToX(time) - offset;
+        let maximumScrollLeft = this._getMaximumScrollLeft();
+        let timelineShift = 0;
+        if (desiredScrollLeft < 0) timelineShift = desiredScrollLeft / this.pixelsPerSecond;
+        else if (desiredScrollLeft > maximumScrollLeft) {
+            timelineShift = (desiredScrollLeft - maximumScrollLeft) / this.pixelsPerSecond;
+        }
+        if (timelineShift) {
+            this.timelineStart = this._getTimelineStart() + timelineShift;
+            this.renderCanvas();
+            desiredScrollLeft = this._timeToX(time) - offset;
+            maximumScrollLeft = this._getMaximumScrollLeft();
+        }
+        this.canvasScroll.scrollLeft = clamp(desiredScrollLeft, 0, maximumScrollLeft);
+        this._drawRuler();
     }
 
     _onTimelineWheel(event, allowHorizontalZoom) {
@@ -303,15 +414,33 @@ export class ActionTimelineView {
         if (!allowHorizontalZoom) return;
         event.preventDefault();
         const oldPixelsPerSecond = this.pixelsPerSecond;
-        const leftEdgeTime = this.canvasScroll.scrollLeft / oldPixelsPerSecond;
+        const viewportRect = this.canvasScroll.getBoundingClientRect?.();
+        const viewportWidth = Math.max(1, Number(this.canvasScroll.clientWidth) || 1);
+        const pointerOffset = Number.isFinite(event.clientX) && viewportRect
+            ? clamp(event.clientX - viewportRect.left, 0, viewportWidth)
+            : viewportWidth / 2;
+        const pointerTime = this._xToTime(this.canvasScroll.scrollLeft + pointerOffset);
         const zoomFactor = Math.exp(-event.deltaY * 0.0015);
-        const metrics = this._getCanvasMetrics();
-        const maximumZoom = Math.min(1200, metrics.maximumWidth / metrics.duration);
-        const minimumZoom = Math.min(35, maximumZoom);
-        this.pixelsPerSecond = clamp(oldPixelsPerSecond * zoomFactor, minimumZoom, maximumZoom);
+        const maximumZoom = this._getMaximumHorizontalZoom();
+        this.pixelsPerSecond = clamp(oldPixelsPerSecond * zoomFactor, MIN_HORIZONTAL_ZOOM, maximumZoom);
         this.renderCanvas();
-        this.canvasScroll.scrollLeft = Math.max(0, leftEdgeTime * this.pixelsPerSecond);
-        this._drawRuler();
+        this._scrollTimeToViewportOffset(pointerTime, pointerOffset);
+    }
+
+    toggleSelectAllKeys() {
+        const allKeys = [];
+        (this.model.document?.tracks || []).forEach((track, trackIndex) => {
+            (track.times || []).forEach((_time, keyIndex) => {
+                allKeys.push({ trackIndex, keyIndex, componentIndex: null });
+            });
+        });
+        const selectedKeys = new Set((this.model.selection || []).map((ref) => `${ref.trackIndex}:${ref.keyIndex}`));
+        const allSelected = allKeys.length > 0
+            && allKeys.every((ref) => selectedKeys.has(`${ref.trackIndex}:${ref.keyIndex}`));
+        this.model.setSelection(allSelected ? [] : allKeys);
+        this.onSelectionChange(this.model.selection);
+        this.renderCanvas();
+        return this.model.selection;
     }
 
     frameSelection() {
@@ -320,8 +449,153 @@ export class ActionTimelineView {
         const times = selected.map((ref) => this.model.document?.tracks?.[ref.trackIndex]?.times?.[ref.keyIndex]).filter(Number.isFinite);
         if (!times.length) return;
         const center = (Math.min(...times) + Math.max(...times)) / 2;
-        this.canvasScroll.scrollLeft = Math.max(0, center * this.pixelsPerSecond - this.canvasScroll.clientWidth / 2);
+        this.canvasScroll.scrollLeft = Math.max(0, this._timeToX(center) - this.canvasScroll.clientWidth / 2);
         this._drawRuler();
+    }
+
+    startBoxSelection(options = {}) {
+        if (this.modalTransform || this.drag || this.boxSelectArmed) return false;
+        this.boxSelectArmed = true;
+        this.boxSelectionMode = {
+            additive: options.additive === true,
+            subtract: options.subtract === true
+        };
+        this.canvas.classList.add('is-box-selecting');
+        this.renderCanvas();
+        return true;
+    }
+
+    startMoveSelection() {
+        return this._startModalTransform('move');
+    }
+
+    startScaleSelection() {
+        return this._startModalTransform('scale');
+    }
+
+    startDuplicateSelection() {
+        return this._startModalTransform('duplicate');
+    }
+
+    _startModalTransform(kind) {
+        if (this.drag || this.modalTransform || this.boxSelectArmed) return false;
+        const refs = (this.model.selection || []).map((ref) => ({ ...ref }));
+        if (!refs.length) return false;
+        const times = refs
+            .map((ref) => Number(this.model.document?.tracks?.[ref.trackIndex]?.times?.[ref.keyIndex]))
+            .filter(Number.isFinite);
+        if (!times.length) return false;
+        const minimumTime = Math.min(...times);
+        const maximumTime = Math.max(...times);
+        if (kind === 'scale' && maximumTime - minimumTime < 1e-9) return false;
+        if (!this.model.beginTransaction()) return false;
+        const fallbackPoint = {
+            x: this._timeToX((minimumTime + maximumTime) / 2),
+            y: Math.max(0, Number(this.canvas.height) || 0) / 2
+        };
+        this.modalTransform = {
+            kind,
+            refs,
+            startPoint: this.lastPointerPoint ? { ...this.lastPointerPoint } : fallbackPoint,
+            pivotTime: (minimumTime + maximumTime) / 2,
+            referencePixels: Math.max(80, (maximumTime - minimumTime) * this.pixelsPerSecond),
+            moved: false
+        };
+        if (kind === 'duplicate') {
+            let duplicateSelection = [];
+            this.model.previewTransaction((clip) => {
+                duplicateSelection = this.model.duplicateKeys(refs, clip);
+            });
+            if (!duplicateSelection.length) {
+                this.model.cancelTransaction();
+                this.modalTransform = null;
+                return false;
+            }
+            this.model.setSelection(duplicateSelection);
+            this.onSelectionChange(this.model.selection);
+            this.render();
+        }
+        this.canvas.classList.add('is-modal-transform');
+        return true;
+    }
+
+    _previewModalTransform(point) {
+        if (!this.modalTransform) return false;
+        const operation = this.modalTransform;
+        const deltaX = point.x - operation.startPoint.x;
+        let nextSelection = [];
+        if (operation.kind === 'scale') {
+            const factor = Math.max(0.001, 1 + deltaX / operation.referencePixels);
+            this.model.previewTransaction((clip) => {
+                nextSelection = this.model.scaleKeys(operation.refs, factor, operation.pivotTime, {
+                    snapInterval: this._getSnapInterval(),
+                    snap: this.snap
+                }, clip);
+            });
+        } else if (operation.kind === 'duplicate') {
+            const deltaTime = deltaX / this.pixelsPerSecond;
+            this.model.previewTransaction((clip) => {
+                const duplicateRefs = this.model.duplicateKeys(operation.refs, clip);
+                nextSelection = this.model.moveKeys(duplicateRefs, deltaTime, {
+                    snapInterval: this._getSnapInterval(),
+                    snap: this.snap
+                }, clip);
+            });
+        } else {
+            const deltaTime = deltaX / this.pixelsPerSecond;
+            this.model.previewTransaction((clip) => {
+                nextSelection = this.model.moveKeys(operation.refs, deltaTime, {
+                    snapInterval: this._getSnapInterval(),
+                    snap: this.snap
+                }, clip);
+            });
+        }
+        operation.moved = operation.moved || Math.abs(deltaX) >= 1;
+        this.model.setSelection(nextSelection);
+        this.onSelectionChange(this.model.selection);
+        this.render();
+        return true;
+    }
+
+    confirmModalOperation() {
+        if (!this.modalTransform) return false;
+        const operation = this.modalTransform;
+        const shouldCommit = operation.moved || operation.kind === 'duplicate';
+        const changed = shouldCommit ? this.model.commitTransaction() : this.model.cancelTransaction();
+        this.modalTransform = null;
+        this.canvas.classList.remove('is-modal-transform');
+        if (changed && shouldCommit) this.onChange({ kind: operation.kind });
+        this.onSelectionChange(this.model.selection);
+        this.render();
+        return true;
+    }
+
+    cancelModalOperation() {
+        if (this.modalTransform) {
+            this.model.cancelTransaction();
+            this.modalTransform = null;
+            this.canvas.classList.remove('is-modal-transform');
+            this.onSelectionChange(this.model.selection);
+            this.render();
+            return true;
+        }
+        if (this.boxSelectArmed || this.drag?.kind === 'box-select') {
+            const pointerId = this.drag?.pointerId;
+            this.boxSelectArmed = false;
+            this.boxSelectionMode = null;
+            this.drag = null;
+            this.canvas.classList.remove('is-box-selecting');
+            if (Number.isFinite(pointerId) && this.canvas.hasPointerCapture?.(pointerId)) {
+                this.canvas.releasePointerCapture(pointerId);
+            }
+            this.renderCanvas();
+            return true;
+        }
+        if (this.drag?.kind === 'keys' || this.drag?.kind === 'handle') {
+            this._cancelDrag();
+            return true;
+        }
+        return false;
     }
 
     getSelectedTrackIndices() {
@@ -343,6 +617,17 @@ export class ActionTimelineView {
             if (definition?.name) definitionsByName.set(definition.name, definition);
         });
         return Array.from(definitionsByName.values());
+    }
+
+    setActiveChannelDefinitions(definitions = []) {
+        const names = new Set((definitions || []).map((definition) => definition?.name).filter(Boolean));
+        this.activeChannels.clear();
+        this.channelRowsByKey.forEach((row, key) => {
+            if (names.has(row?.channelDefinition?.name)) this.activeChannels.add(key);
+        });
+        this.graphRangeManual = false;
+        this.render();
+        return this.getActiveChannelDefinitions();
     }
 
     _captureActiveChannelTokens() {
@@ -522,7 +807,7 @@ export class ActionTimelineView {
 
             if (row.kind === 'track' && row.trackIndex >= 0) {
                 const interpolation = getTrackInterpolation(this.model.document.tracks[row.trackIndex]);
-                const badge = createElement('span', 'action-timeline-interpolation-badge', interpolation === 'constant' ? 'STEP' : (interpolation === 'smooth' ? 'SMOOTH' : 'LINEAR'));
+                const badge = createElement('span', 'action-timeline-interpolation-badge', interpolation === 'constant' ? 'STEP' : (interpolation === 'smooth' ? 'BEZIER' : 'LINEAR'));
                 element.appendChild(badge);
             }
 
@@ -540,13 +825,17 @@ export class ActionTimelineView {
                     return;
                 }
                 if (row.kind === 'track') {
-                    this._selectTrackChannels(row, event.shiftKey || event.ctrlKey || event.metaKey);
+                    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+                    this._selectTrackChannels(row, additive);
+                    this.onActiveChannelsChange({ row, additive });
                     this.onSelectionChange(this.model.selection);
                     this.render();
                     return;
                 }
                 if (row.kind === 'component') {
-                    this._selectComponentChannel(row, event.shiftKey || event.ctrlKey || event.metaKey);
+                    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+                    this._selectComponentChannel(row, additive);
+                    this.onActiveChannelsChange({ row, additive });
                     this.onSelectionChange(this.model.selection);
                     this.render();
                 }
@@ -559,8 +848,7 @@ export class ActionTimelineView {
         if (!this.model.document) return;
         this.timelineExtent = Math.max(this.timelineExtent, Number(this.model.document.duration) || 0, this.currentTime);
         const metrics = this._getCanvasMetrics();
-        const maximumZoom = Math.min(1200, metrics.maximumWidth / metrics.duration);
-        this.pixelsPerSecond = Math.min(this.pixelsPerSecond, maximumZoom);
+        this.pixelsPerSecond = clamp(this.pixelsPerSecond, MIN_HORIZONTAL_ZOOM, this._getMaximumHorizontalZoom());
         const width = Math.min(metrics.maximumWidth, Math.max(
             metrics.minimumWidth,
             Math.ceil(metrics.duration * this.pixelsPerSecond)
@@ -570,9 +858,49 @@ export class ActionTimelineView {
         if (this.canvas.height !== height) this.canvas.height = height;
         this.canvas.style.width = `${width}px`;
         this.canvas.style.height = `${height}px`;
+        if (!this.horizontalViewInitialized) {
+            this.canvasScroll.scrollLeft = Math.max(0, this._timeToX(0));
+            this.horizontalViewInitialized = true;
+        } else if (this.pendingScrollAdjustment) {
+            this.canvasScroll.scrollLeft = Math.max(0, this.canvasScroll.scrollLeft + this.pendingScrollAdjustment);
+            this.pendingScrollAdjustment = 0;
+        }
         if (this.mode === 'graph') this._drawGraph();
         else this._drawDopeSheet();
+        this._drawBoxSelectionOverlay();
         this._drawRuler();
+    }
+
+    _drawBoxSelectionOverlay() {
+        if (this.drag?.kind !== 'box-select' && !this.boxSelectArmed) return;
+        const context = this.canvas.getContext('2d');
+        if (this.boxSelectArmed && this.drag?.kind !== 'box-select') {
+            const point = this.lastPointerPoint;
+            if (!point) return;
+            context.save();
+            context.strokeStyle = 'rgba(235, 238, 244, 0.82)';
+            context.lineWidth = 1;
+            context.setLineDash([4, 4]);
+            context.beginPath();
+            context.moveTo(0, Math.round(point.y) + 0.5);
+            context.lineTo(this.canvas.width, Math.round(point.y) + 0.5);
+            context.moveTo(Math.round(point.x) + 0.5, 0);
+            context.lineTo(Math.round(point.x) + 0.5, this.canvas.height);
+            context.stroke();
+            context.restore();
+            return;
+        }
+        const left = Math.min(this.drag.startPoint.x, this.drag.currentPoint.x);
+        const top = Math.min(this.drag.startPoint.y, this.drag.currentPoint.y);
+        const width = Math.abs(this.drag.currentPoint.x - this.drag.startPoint.x);
+        const height = Math.abs(this.drag.currentPoint.y - this.drag.startPoint.y);
+        context.save();
+        context.fillStyle = 'rgba(86, 139, 216, 0.18)';
+        context.strokeStyle = '#79a9ee';
+        context.lineWidth = 1;
+        context.fillRect(left, top, width, height);
+        context.strokeRect(left + 0.5, top + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+        context.restore();
     }
 
     _drawBackground(context, width, height) {
@@ -580,8 +908,11 @@ export class ActionTimelineView {
         context.fillRect(0, 0, width, height);
         const step = niceTimeStep(this.pixelsPerSecond);
         const minorStep = step / 5;
-        for (let time = 0; time <= width / this.pixelsPerSecond + step; time += minorStep) {
-            const x = Math.round(time * this.pixelsPerSecond) + 0.5;
+        const timelineStart = this._getTimelineStart();
+        const timelineEnd = this._xToTime(width);
+        const firstGridTime = Math.floor(timelineStart / minorStep) * minorStep;
+        for (let time = firstGridTime; time <= timelineEnd + step; time += minorStep) {
+            const x = Math.round(this._timeToX(time)) + 0.5;
             const isMajor = Math.abs((time / step) - Math.round(time / step)) < 0.001;
             context.strokeStyle = isMajor ? '#363a42' : '#25282e';
             context.beginPath();
@@ -606,10 +937,10 @@ export class ActionTimelineView {
         context.textBaseline = 'top';
         const scrollLeft = this.canvasScroll.scrollLeft;
         const step = niceTimeStep(this.pixelsPerSecond);
-        const start = Math.floor((scrollLeft / this.pixelsPerSecond) / step) * step;
-        const end = (scrollLeft + width) / this.pixelsPerSecond + step;
+        const start = Math.floor(this._xToTime(scrollLeft) / step) * step;
+        const end = this._xToTime(scrollLeft + width) + step;
         for (let time = start; time <= end; time += step) {
-            const x = Math.round(time * this.pixelsPerSecond - scrollLeft) + 0.5;
+            const x = Math.round(this._timeToX(time) - scrollLeft) + 0.5;
             context.strokeStyle = '#606672';
             context.beginPath();
             context.moveTo(x, 17);
@@ -619,7 +950,7 @@ export class ActionTimelineView {
             const frame = Math.round(time * this.fps);
             context.fillText(`${frame}f`, x + 4, 3);
         }
-        const currentX = this.currentTime * this.pixelsPerSecond - scrollLeft;
+        const currentX = this._timeToX(this.currentTime) - scrollLeft;
         context.fillStyle = '#ffb84d';
         context.beginPath();
         context.moveTo(currentX - 5, 0);
@@ -655,7 +986,7 @@ export class ActionTimelineView {
                 const centerY = y + this.rowHeight / 2;
                 this._getSummaryKeyGroups().forEach((group) => {
                     const groupSelected = group.refs.some((ref) => selected.has(selectionKey(ref)));
-                    this._drawDiamond(context, group.time * this.pixelsPerSecond, centerY, 5, groupSelected ? '#ffffff' : '#f4b44c');
+                    this._drawDiamond(context, this._timeToX(group.time), centerY, 5, groupSelected ? '#ffffff' : '#f4b44c');
                 });
                 return;
             }
@@ -667,7 +998,7 @@ export class ActionTimelineView {
                 const ref = { trackIndex: row.trackIndex, keyIndex, componentIndex };
                 const isSelected = selected.has(selectionKey(ref))
                     || selected.has(selectionKey({ ...ref, componentIndex: null }));
-                const x = time * this.pixelsPerSecond;
+                const x = this._timeToX(time);
                 const centerY = y + this.rowHeight / 2;
                 const radius = row.kind === 'track' ? 5 : 3.5;
                 context.save();
@@ -786,7 +1117,7 @@ export class ActionTimelineView {
             const color = GRAPH_COLORS[channelIndex % GRAPH_COLORS.length];
             const stride = getTrackStride(channel.track);
             const points = channel.track.times.map((time, keyIndex) => ({
-                x: time * this.pixelsPerSecond,
+                x: this._timeToX(time),
                 y: this._valueToY(Number(channel.track.values[keyIndex * stride + channel.componentIndex]) || 0),
                 keyIndex
             }));
@@ -806,9 +1137,9 @@ export class ActionTimelineView {
                     const controlA = getActionCurveControlPoint(channel.track, index - 1, channel.componentIndex, 'out');
                     const controlB = getActionCurveControlPoint(channel.track, index, channel.componentIndex, 'in');
                     context.bezierCurveTo(
-                        controlA.time * this.pixelsPerSecond,
+                        this._timeToX(controlA.time),
                         this._valueToY(controlA.value),
-                        controlB.time * this.pixelsPerSecond,
+                        this._timeToX(controlB.time),
                         this._valueToY(controlB.value),
                         point.x,
                         point.y
@@ -827,7 +1158,7 @@ export class ActionTimelineView {
                         const visible = direction === 'in' ? point.keyIndex > 0 : point.keyIndex < points.length - 1;
                         if (!visible) return;
                         const control = getActionCurveControlPoint(channel.track, point.keyIndex, channel.componentIndex, direction);
-                        const handleX = control.time * this.pixelsPerSecond;
+                        const handleX = this._timeToX(control.time);
                         const handleY = this._valueToY(control.value);
                         context.strokeStyle = '#f7c45c';
                         context.lineWidth = 1;
@@ -862,7 +1193,7 @@ export class ActionTimelineView {
     }
 
     _drawPlayhead(context, height) {
-        const x = Math.round(this.currentTime * this.pixelsPerSecond) + 0.5;
+        const x = Math.round(this._timeToX(this.currentTime)) + 0.5;
         context.strokeStyle = '#ffb84d';
         context.lineWidth = 1;
         context.beginPath();
@@ -885,7 +1216,7 @@ export class ActionTimelineView {
         if (row?.kind === 'summary') {
             let bestGroup = null;
             this._getSummaryKeyGroups().forEach((group) => {
-                const distance = Math.abs(point.x - group.time * this.pixelsPerSecond);
+                const distance = Math.abs(point.x - this._timeToX(group.time));
                 if (distance <= KEY_HIT_RADIUS && (!bestGroup || distance < bestGroup.distance)) {
                     bestGroup = { distance, refs: group.refs };
                 }
@@ -897,7 +1228,7 @@ export class ActionTimelineView {
         if (!track) return null;
         let best = null;
         track.times.forEach((time, keyIndex) => {
-            const distance = Math.abs(point.x - time * this.pixelsPerSecond);
+            const distance = Math.abs(point.x - this._timeToX(time));
             if (distance <= KEY_HIT_RADIUS && (!best || distance < best.distance)) {
                 best = {
                     distance,
@@ -917,7 +1248,7 @@ export class ActionTimelineView {
         this._getGraphChannels().forEach((channel) => {
             const stride = getTrackStride(channel.track);
             channel.track.times.forEach((time, keyIndex) => {
-                const x = time * this.pixelsPerSecond;
+                const x = this._timeToX(time);
                 const value = Number(channel.track.values[keyIndex * stride + channel.componentIndex]) || 0;
                 const y = this._valueToY(value);
                 const distance = Math.hypot(point.x - x, point.y - y);
@@ -927,6 +1258,81 @@ export class ActionTimelineView {
             });
         });
         return best?.ref || null;
+    }
+
+    _collectBoxSelectionRefs(startPoint, endPoint) {
+        const left = Math.min(startPoint.x, endPoint.x);
+        const right = Math.max(startPoint.x, endPoint.x);
+        const top = Math.min(startPoint.y, endPoint.y);
+        const bottom = Math.max(startPoint.y, endPoint.y);
+        const refs = [];
+        const seen = new Set();
+        const addRef = (ref) => {
+            const key = selectionKey(ref);
+            if (seen.has(key)) return;
+            seen.add(key);
+            refs.push(ref);
+        };
+
+        if (this.mode === 'graph') {
+            this._getGraphChannels().forEach((channel) => {
+                const stride = getTrackStride(channel.track);
+                channel.track.times.forEach((time, keyIndex) => {
+                    const x = this._timeToX(time);
+                    const value = Number(channel.track.values[keyIndex * stride + channel.componentIndex]) || 0;
+                    const y = this._valueToY(value);
+                    if (x < left || x > right || y < top || y > bottom) return;
+                    addRef({ trackIndex: channel.trackIndex, keyIndex, componentIndex: channel.componentIndex });
+                });
+            });
+            return refs;
+        }
+
+        this.rows.forEach((row, rowIndex) => {
+            const y = rowIndex * this.rowHeight + this.rowHeight / 2;
+            if (y < top || y > bottom) return;
+            if (row.kind === 'summary') {
+                this._getSummaryKeyGroups().forEach((group) => {
+                    const x = this._timeToX(group.time);
+                    if (x < left || x > right) return;
+                    group.refs.forEach(addRef);
+                });
+                return;
+            }
+            if (row.kind !== 'track' && row.kind !== 'component') return;
+            const track = this.model.document?.tracks?.[row.trackIndex];
+            (track?.times || []).forEach((time, keyIndex) => {
+                const x = this._timeToX(time);
+                if (x < left || x > right) return;
+                addRef({ trackIndex: row.trackIndex, keyIndex, componentIndex: null });
+            });
+        });
+        return refs;
+    }
+
+    _finishBoxSelection() {
+        if (this.drag?.kind !== 'box-select') return false;
+        const drag = this.drag;
+        const boxedRefs = this._collectBoxSelectionRefs(drag.startPoint, drag.currentPoint);
+        const boxedKeys = new Set(boxedRefs.map(selectionKey));
+        let nextSelection = boxedRefs;
+        if (drag.subtract) {
+            nextSelection = drag.baseSelection.filter((ref) => !boxedKeys.has(selectionKey(ref)));
+        } else if (drag.additive) {
+            const existing = new Set(drag.baseSelection.map(selectionKey));
+            nextSelection = [...drag.baseSelection, ...boxedRefs.filter((ref) => !existing.has(selectionKey(ref)))];
+        }
+        this.model.setSelection(nextSelection);
+        this.drag = null;
+        this.boxSelectArmed = false;
+        this.boxSelectionMode = null;
+        this.canvas.classList.remove('is-box-selecting');
+        if (Number.isFinite(drag.pointerId) && this.canvas.hasPointerCapture?.(drag.pointerId)) {
+            this.canvas.releasePointerCapture(drag.pointerId);
+        }
+        this.onSelectionChange(this.model.selection);
+        this.renderCanvas();
+        return true;
     }
 
     _findGraphHandleHit(point) {
@@ -942,7 +1348,7 @@ export class ActionTimelineView {
                     if (!visible) return;
                     const control = getActionCurveControlPoint(channel.track, keyIndex, channel.componentIndex, direction);
                     const distance = Math.hypot(
-                        point.x - control.time * this.pixelsPerSecond,
+                        point.x - this._timeToX(control.time),
                         point.y - this._valueToY(control.value)
                     );
                     if (distance <= HANDLE_HIT_RADIUS && (!best || distance < best.distance)) {
@@ -955,14 +1361,46 @@ export class ActionTimelineView {
     }
 
     _onPointerDown(event) {
-        if (this.mode === 'graph' && event.button === 1) {
+        if (this.boxSelectArmed) {
+            if (event.button === 2) {
+                this.cancelModalOperation();
+                event.preventDefault();
+                return;
+            }
+            if (event.button !== 0) return;
+            const point = this._eventCanvasPoint(event);
+            this.lastPointerPoint = point;
+            this.drag = {
+                kind: 'box-select',
+                pointerId: event.pointerId,
+                startPoint: point,
+                currentPoint: point,
+                baseSelection: (this.model.selection || []).map((ref) => ({ ...ref })),
+                additive: this.boxSelectionMode?.additive === true,
+                subtract: this.boxSelectionMode?.subtract === true
+            };
+            this.boxSelectArmed = false;
+            this.canvas.setPointerCapture(event.pointerId);
+            this.renderCanvas();
+            event.preventDefault();
+            return;
+        }
+        if (this.modalTransform) {
+            if (event.button === 0) this.confirmModalOperation();
+            else if (event.button === 2) this.cancelModalOperation();
+            else return;
+            event.preventDefault();
+            return;
+        }
+        if (event.button === 1) {
             const rangeSpan = Math.max(1e-6, this.graphRange.maximum - this.graphRange.minimum);
             this.drag = {
-                kind: 'graph-pan',
+                kind: 'timeline-pan',
                 pointerId: event.pointerId,
                 startClientX: event.clientX,
                 startClientY: event.clientY,
                 startScrollLeft: this.canvasScroll.scrollLeft,
+                startTimelineStart: this._getTimelineStart(),
                 startRange: { ...this.graphRange },
                 rangeSpan
             };
@@ -973,6 +1411,7 @@ export class ActionTimelineView {
         }
         if (event.button !== 0) return;
         const point = this._eventCanvasPoint(event);
+        this.lastPointerPoint = point;
         const handleHit = this.mode === 'graph' ? this._findGraphHandleHit(point) : null;
         if (handleHit) {
             this.model.beginTransaction();
@@ -991,7 +1430,7 @@ export class ActionTimelineView {
         if (!hit) {
             this.model.setSelection([]);
             this.onSelectionChange(this.model.selection);
-            this._startScrub(event, point.x / this.pixelsPerSecond, this.canvas);
+            this._startScrub(event, this._xToTime(point.x), this.canvas);
             return;
         }
 
@@ -1012,7 +1451,10 @@ export class ActionTimelineView {
             this.renderCanvas();
             return;
         }
-        this.model.beginTransaction();
+        if (!this.model.beginTransaction()) {
+            this.renderCanvas();
+            return;
+        }
         this.drag = {
             kind: 'keys',
             pointerId: event.pointerId,
@@ -1027,36 +1469,65 @@ export class ActionTimelineView {
     }
 
     _onPointerMove(event) {
-        if (!this.drag || this.drag.pointerId !== event.pointerId) return;
-        if (this.drag.kind === 'graph-pan') {
-            const deltaX = event.clientX - this.drag.startClientX;
-            const deltaY = event.clientY - this.drag.startClientY;
-            const desiredScrollLeft = Math.max(0, this.drag.startScrollLeft - deltaX);
-            const viewportWidth = Math.max(1, this.canvasScroll.clientWidth);
-            const requiredDuration = (desiredScrollLeft + viewportWidth) / this.pixelsPerSecond;
-            if (requiredDuration > this.timelineExtent) {
-                this.timelineExtent = requiredDuration;
-                this.renderCanvas();
-            }
-            this.canvasScroll.scrollLeft = desiredScrollLeft;
-
-            const viewportHeight = Math.max(1, this.canvas.getBoundingClientRect().height);
-            const valueOffset = (deltaY / viewportHeight) * this.drag.rangeSpan;
-            const minimum = this.drag.startRange.minimum + valueOffset;
-            const maximum = this.drag.startRange.maximum + valueOffset;
-            this.graphRangeManual = true;
-            this.graphRange = {
-                minimum,
-                maximum,
-                scale: this.canvas.height / Math.max(1e-6, maximum - minimum)
-            };
+        const point = this._eventCanvasPoint(event);
+        this.lastPointerPoint = point;
+        if (this.modalTransform) {
+            this._previewModalTransform(point);
+            event.preventDefault();
+            return;
+        }
+        if (this.boxSelectArmed) {
+            this.renderCanvas();
+            return;
+        }
+        if (this.drag?.kind === 'box-select') {
+            this.drag.currentPoint = point;
             this.renderCanvas();
             event.preventDefault();
             return;
         }
-        const point = this._eventCanvasPoint(event);
+        if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+        if (this.drag.kind === 'timeline-pan') {
+            const deltaX = event.clientX - this.drag.startClientX;
+            const deltaY = event.clientY - this.drag.startClientY;
+            const rawScrollLeft = this.drag.startScrollLeft - deltaX;
+            const maximumScrollLeft = this._getMaximumScrollLeft();
+            const desiredScrollLeft = clamp(rawScrollLeft, 0, maximumScrollLeft);
+            const nextTimelineStart = rawScrollLeft < 0
+                ? this.drag.startTimelineStart + rawScrollLeft / this.pixelsPerSecond
+                : (rawScrollLeft > maximumScrollLeft
+                    ? this.drag.startTimelineStart + (rawScrollLeft - maximumScrollLeft) / this.pixelsPerSecond
+                    : this.drag.startTimelineStart);
+            if (this.timelineStart !== nextTimelineStart) {
+                this.timelineStart = nextTimelineStart;
+                this.renderCanvas();
+            }
+            const viewportWidth = Math.max(1, this.canvasScroll.clientWidth);
+            const requiredEndTime = this._xToTime(desiredScrollLeft + viewportWidth);
+            if (requiredEndTime > this.timelineExtent) {
+                this.timelineExtent = requiredEndTime;
+                this.renderCanvas();
+            }
+            this.canvasScroll.scrollLeft = desiredScrollLeft;
+
+            if (this.mode === 'graph') {
+                const viewportHeight = Math.max(1, this.canvas.getBoundingClientRect().height);
+                const valueOffset = (deltaY / viewportHeight) * this.drag.rangeSpan;
+                const minimum = this.drag.startRange.minimum + valueOffset;
+                const maximum = this.drag.startRange.maximum + valueOffset;
+                this.graphRangeManual = true;
+                this.graphRange = {
+                    minimum,
+                    maximum,
+                    scale: this.canvas.height / Math.max(1e-6, maximum - minimum)
+                };
+            }
+            this.renderCanvas();
+            event.preventDefault();
+            return;
+        }
         if (this.drag.kind === 'scrub') {
-            this.setCurrentTime(point.x / this.pixelsPerSecond);
+            this.setCurrentTime(this._xToTime(point.x));
             event.preventDefault();
             return;
         }
@@ -1074,7 +1545,7 @@ export class ActionTimelineView {
             const maximumTime = this.drag.direction === 'in'
                 ? keyTime
                 : Number(sourceTrack.times[keyIndex + 1] ?? keyTime);
-            const handleTime = clamp(point.x / this.pixelsPerSecond, minimumTime, maximumTime);
+            const handleTime = clamp(this._xToTime(point.x), minimumTime, maximumTime);
             const handleValue = this._yToValue(point.y);
             this.drag.moved = true;
             this.model.previewTransaction((clip) => {
@@ -1099,7 +1570,7 @@ export class ActionTimelineView {
         let nextSelection = [];
         this.model.previewTransaction((clip) => {
             nextSelection = this.model.moveKeys(this.drag.refs, deltaTime, {
-                fps: this.fps,
+                snapInterval: this._getSnapInterval(),
                 snap: this.snap,
                 valueDelta
             }, clip);
@@ -1111,7 +1582,13 @@ export class ActionTimelineView {
 
     _onPointerUp(event) {
         if (!this.drag || this.drag.pointerId !== event.pointerId) return;
-        if (this.drag.kind === 'graph-pan') {
+        if (this.drag.kind === 'box-select') {
+            this.drag.currentPoint = this._eventCanvasPoint(event);
+            this._finishBoxSelection();
+            event.preventDefault();
+            return;
+        }
+        if (this.drag.kind === 'timeline-pan') {
             this.drag = null;
             this.canvas.classList.remove('is-panning');
             if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
@@ -1125,10 +1602,11 @@ export class ActionTimelineView {
             event.preventDefault();
             return;
         }
-        const changed = this.drag.moved ? this.model.commitTransaction() : this.model.cancelTransaction();
+        const completedDrag = this.drag;
+        const changed = completedDrag.moved ? this.model.commitTransaction() : this.model.cancelTransaction();
         this.drag = null;
         if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
-        if (changed) this.onChange();
+        if (changed) this.onChange({ kind: completedDrag.kind });
         this.onSelectionChange(this.model.selection);
         this.render();
     }
@@ -1136,8 +1614,13 @@ export class ActionTimelineView {
     _cancelDrag() {
         if (!this.drag) return;
         if (this.drag.kind === 'keys' || this.drag.kind === 'handle') this.model.cancelTransaction();
+        if (this.drag.kind === 'box-select') {
+            this.boxSelectArmed = false;
+            this.boxSelectionMode = null;
+        }
         this.drag = null;
         this.canvas.classList.remove('is-panning');
+        this.canvas.classList.remove('is-box-selecting');
         this.render();
     }
 
@@ -1156,7 +1639,7 @@ export class ActionTimelineView {
     _rulerEventTime(event) {
         const rect = this.ruler.getBoundingClientRect();
         const localX = clamp(event.clientX - rect.left, 0, rect.width);
-        return (this.canvasScroll.scrollLeft + localX) / this.pixelsPerSecond;
+        return this._xToTime(this.canvasScroll.scrollLeft + localX);
     }
 
     _onRulerPointerDown(event) {
@@ -1171,6 +1654,7 @@ export class ActionTimelineView {
     }
 
     destroy() {
+        this.cancelModalOperation();
         this._cancelDrag();
         if (this.resizeObserver) this.resizeObserver.disconnect();
         if (this.resizeRenderFrame !== null && typeof cancelAnimationFrame === 'function') {

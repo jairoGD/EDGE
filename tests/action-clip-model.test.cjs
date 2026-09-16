@@ -41,13 +41,83 @@ test('ActionClipModel moves keys transactionally and supports undo', async () =>
     const refs = [{ trackIndex: 0, keyIndex: 1, componentIndex: null }];
 
     model.beginTransaction();
-    model.previewTransaction((clip) => model.moveKeys(refs, 0.25, { fps: 60, snap: true }, clip));
+    model.previewTransaction((clip) => model.moveKeys(refs, 0.25, { snapInterval: 1 / 60, snap: true }, clip));
     model.commitTransaction();
 
     assert.deepEqual(model.document.tracks[0].times, [0, 0.75, 1]);
     assert.equal(model.isDirty, true);
     assert.equal(model.undo(), true);
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+});
+
+test('ActionClipModel permits inserting, moving, and pasting keys before frame zero', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+
+    assert.equal(model.insertKeyframes([{ name: '.opacity', type: 'number', values: [0.5] }], -1), true);
+    assert.deepEqual(model.document.tracks[2].times, [-1]);
+
+    const firstPositionKey = [{ trackIndex: 0, keyIndex: 0, componentIndex: null }];
+    model.beginTransaction();
+    model.previewTransaction((clip) => model.moveKeys(firstPositionKey, -0.5, {
+        snap: true,
+        snapInterval: 0.25
+    }, clip));
+    assert.equal(model.commitTransaction(), true);
+    assert.equal(model.document.tracks[0].times[0], -0.5);
+
+    model.setSelection([{ trackIndex: 0, keyIndex: 0, componentIndex: null }]);
+    model.copyKeys();
+    assert.equal(model.pasteKeys(-2), true);
+    assert.equal(model.document.tracks[0].times[0], -2);
+    assert.equal(model.document.duration, 1);
+});
+
+test('ActionClipModel scales selected keys in time around their midpoint', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const clip = makeClip();
+    clip.tracks[0].edgeBezierHandles = [
+        null,
+        { in: [{ time: -0.1, value: 0 }, null, null], out: [{ time: 0.2, value: 1 }, null, null] },
+        null
+    ];
+    const model = new ActionClipModel(clip);
+    const refs = [
+        { trackIndex: 0, keyIndex: 0, componentIndex: null },
+        { trackIndex: 0, keyIndex: 1, componentIndex: null },
+        { trackIndex: 0, keyIndex: 2, componentIndex: null }
+    ];
+
+    model.beginTransaction();
+    let nextSelection = [];
+    model.previewTransaction((document) => {
+        nextSelection = model.scaleKeys(refs, 2, 0.5, { snapInterval: 1 / 60, snap: true }, document);
+    });
+    model.setSelection(nextSelection);
+    assert.equal(model.commitTransaction(), true);
+
+    assert.deepEqual(model.document.tracks[0].times, [-0.5, 0.5, 1.5]);
+    assert.equal(model.document.tracks[0].edgeBezierHandles[1].in[0].time, -0.2);
+    assert.equal(model.document.tracks[0].edgeBezierHandles[1].out[0].time, 0.4);
+    assert.equal(model.selection.length, 3);
+});
+
+test('ActionClipModel restores key selection indices when a modal edit is cancelled', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+    const originalSelection = [{ trackIndex: 0, keyIndex: 0, componentIndex: null }];
+    model.setSelection(originalSelection);
+    model.beginTransaction();
+    let movedSelection = [];
+    model.previewTransaction((document) => {
+        movedSelection = model.moveKeys(originalSelection, 2, { snapInterval: 1 / 60, snap: true }, document);
+    });
+    model.setSelection(movedSelection);
+
+    assert.notDeepEqual(model.selection, originalSelection);
+    assert.equal(model.cancelTransaction(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+    assert.deepEqual(model.selection, originalSelection);
 });
 
 test('ActionClipModel shrinks duration when the final keyframe moves earlier', async () => {
@@ -60,7 +130,7 @@ test('ActionClipModel shrinks duration when the final keyframe moves earlier', a
     const finalKey = [{ trackIndex: 0, keyIndex: 1, componentIndex: null }];
 
     model.beginTransaction();
-    model.previewTransaction((clip) => model.moveKeys(finalKey, -1, { fps: 60, snap: true }, clip));
+    model.previewTransaction((clip) => model.moveKeys(finalKey, -1, { snapInterval: 1 / 60, snap: true }, clip));
     assert.equal(model.commitTransaction(), true);
 
     assert.deepEqual(model.document.tracks[0].times, [0, 1]);
@@ -78,6 +148,25 @@ test('ActionClipModel copies, pastes, and deletes complete key values', async ()
     assert.deepEqual(model.document.tracks[0].values.slice(-3), [1, 2, 3]);
     assert.equal(model.deleteKeys(), true);
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+});
+
+test('ActionClipModel duplicates selected keys as independently movable copies', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+    const sourceRefs = [{ trackIndex: 0, keyIndex: 1, componentIndex: null }];
+
+    model.beginTransaction();
+    let duplicateRefs = [];
+    model.previewTransaction((clip) => {
+        duplicateRefs = model.duplicateKeys(sourceRefs, clip);
+        duplicateRefs = model.moveKeys(duplicateRefs, 0.25, { snapInterval: 1 / 60, snap: true }, clip);
+    });
+    model.setSelection(duplicateRefs);
+    assert.equal(model.commitTransaction(), true);
+
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 0.75, 1]);
+    assert.deepEqual(model.document.tracks[0].values.slice(6, 9), [1, 2, 3]);
+    assert.deepEqual(model.selection, [{ trackIndex: 0, keyIndex: 2, componentIndex: null }]);
 });
 
 test('ActionClipModel shrinks duration after deleting the final keyframe', async () => {
@@ -216,6 +305,7 @@ test('ActionClipModel inserts and replaces sampled target keyframes transactiona
     assert.deepEqual(model.document.tracks[0], {
         name: '.position',
         type: 'vector',
+        interpolation: 2302,
         times: [0.5],
         values: [1, 2, 3]
     });
@@ -224,4 +314,17 @@ test('ActionClipModel inserts and replaces sampled target keyframes transactiona
     assert.deepEqual(model.document.tracks[0].values, [4, 5, 6]);
     assert.equal(model.undo(), true);
     assert.deepEqual(model.document.tracks[0].values, [1, 2, 3]);
+});
+
+test('ActionClipModel keeps new quaternion tracks linear while numeric transforms default to Bezier', async () => {
+    const { ActionClipModel, getTrackInterpolation } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({ name: 'Transform defaults', duration: 0, tracks: [] });
+
+    model.insertKeyframes([
+        { name: '.position', type: 'vector', values: [1, 2, 3] },
+        { name: '.quaternion', type: 'quaternion', values: [0, 0, 0, 1] }
+    ], 0);
+
+    assert.equal(getTrackInterpolation(model.document.tracks[0]), 'smooth');
+    assert.equal(getTrackInterpolation(model.document.tracks[1]), 'linear');
 });

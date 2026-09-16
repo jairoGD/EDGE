@@ -743,6 +743,11 @@ export function createSelectionController(options = {}) {
         updateSelectionSkeletonHelper(selectedObjects);
         rebuildSelectionOutlineHelpers(selectedObjects);
         updateSelectionOutlineHelper();
+        if (typeof windowRef.dispatchEvent === 'function' && typeof windowRef.CustomEvent === 'function') {
+            windowRef.dispatchEvent(new windowRef.CustomEvent('edge-object-selection-changed', {
+                detail: { uuids: [...getSelectedUUIDs()] }
+            }));
+        }
     }
 
     function selectGameObject(uuid, shiftKey = false, pushToHistory = true) {

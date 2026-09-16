@@ -2,7 +2,7 @@
 import { createEditorRuntimeHooksController } from '../ui/EditorRuntimeHooksController.js?v=2';
 import { createPrefabEditModeController } from '../prefabs/PrefabEditModeController.js?v=9';
 import { createAssetPanelsBootstrapController } from '../assets/AssetPanelsBootstrapController.js?v=3';
-import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=30';
+import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=31';
 import { createAssetSidebarController } from '../assets/AssetSidebarController.js?v=12';
 import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=4';
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=3';

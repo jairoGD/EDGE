@@ -1,0 +1,43 @@
+const assert = require('node:assert/strict');
+const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+test('Action editor associations store project-relative action paths outside runtime data', async () => {
+    const {
+        ActionEditorAssociationStore,
+        normalizeActionEditorAssociations,
+        resolveProjectActionPath,
+        toProjectRelativeActionPath
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionEditorAssociationStore.js');
+
+    const root = 'C:/Projects/Demo';
+    const actionPath = 'C:/Projects/Demo/actions/Walk.actionsrc';
+    assert.equal(toProjectRelativeActionPath(root, actionPath), 'actions/Walk.actionsrc');
+    assert.equal(resolveProjectActionPath(root, 'actions/Walk.actionsrc'), actionPath);
+    assert.deepEqual(normalizeActionEditorAssociations({
+        objectActions: {
+            hero: 'actions/Walk.actionsrc',
+            invalid: 'scripts/player.js'
+        }
+    }).objectActions, { hero: 'actions/Walk.actionsrc' });
+
+    let savedPayload = null;
+    const fetchMock = async (url, options = {}) => {
+        if (String(url).startsWith('/fs/read?')) {
+            return {
+                ok: true,
+                async text() {
+                    return JSON.stringify({ objectActions: { hero: 'actions/Idle.action' } });
+                }
+            };
+        }
+        savedPayload = JSON.parse(options.body);
+        return { ok: true };
+    };
+    const store = new ActionEditorAssociationStore({ fetch: fetchMock, getProjectRoot: () => root });
+    await store.load();
+    assert.equal(store.get('hero'), 'C:/Projects/Demo/actions/Idle.action');
+    assert.equal(await store.set('hero', actionPath), true);
+    assert.equal(savedPayload.path, 'C:/Projects/Demo/.edge-editor/action-bindings.json');
+    assert.equal(JSON.parse(savedPayload.content).objectActions.hero, 'actions/Walk.actionsrc');
+});

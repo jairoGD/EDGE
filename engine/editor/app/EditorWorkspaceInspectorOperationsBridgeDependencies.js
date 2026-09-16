@@ -9,7 +9,7 @@ import { createSelectionHelpersController } from '../selection/SelectionHelpersC
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
 import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=3';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
-import { createSelectionController } from '../selection/SelectionController.js?v=12';
+import { createSelectionController } from '../selection/SelectionController.js?v=13';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
 import { createAssetWorkspaceController } from '../assets/AssetWorkspaceController.js?v=2';
 import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=10';
@@ -33,7 +33,7 @@ import { createPhysicsInspectorBindingController } from '../inspector/PhysicsIns
 import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=9';
 import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=6';
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
-import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=1';
+import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
 import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=36';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=3';
@@ -54,7 +54,7 @@ import { createFilePickerController } from '../ui/FilePickerController.js?v=11';
 import { createProjectWorkflowBootstrapController } from '../project/ProjectWorkflowBootstrapController.js?v=29';
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
-import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=9';
+import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=10';
 import { createProjectImportController } from '../project/ProjectImportController.js?v=36';
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=10';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=9';

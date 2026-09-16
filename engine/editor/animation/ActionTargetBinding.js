@@ -1,4 +1,4 @@
-import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=7';
+import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=11';
 import {
     hasActionCurveHandles,
     sampleActionCurveSegment
@@ -24,6 +24,23 @@ const WIDGET_PROPERTIES = Object.freeze([
     { property: 'enabled', label: 'Enabled', type: 'bool' }
 ]);
 
+export const ACTION_KEYING_SETS = Object.freeze([
+    { value: 'available', label: 'Available' },
+    { value: 'location', label: 'Location' },
+    { value: 'rotation', label: 'Rotation' },
+    { value: 'scale', label: 'Scale' },
+    { value: 'location_rotation', label: 'Location & Rotation' },
+    { value: 'location_scale', label: 'Location & Scale' },
+    { value: 'rotation_scale', label: 'Rotation & Scale' },
+    { value: 'location_rotation_scale', label: 'Location, Rotation & Scale' }
+]);
+
+const KEYING_SET_PROPERTIES = Object.freeze({
+    location: new Set(['position', 'x', 'y']),
+    rotation: new Set(['quaternion', 'rotation']),
+    scale: new Set(['scale', 'scalex', 'scaley'])
+});
+
 function normalizeName(value) {
     return String(value || '').trim();
 }
@@ -47,6 +64,20 @@ function trackTarget(trackName) {
     const name = normalizeName(trackName);
     const separator = name.lastIndexOf('.');
     return separator > 0 ? name.slice(0, separator).replace(/^\./, '') : '';
+}
+
+export function filterActionTargetKeyingChannels(channels, keyingSet = 'location_rotation_scale', targetLabels = []) {
+    const source = Array.isArray(channels) ? channels : [];
+    if (keyingSet === 'available') return source.slice();
+    const groups = String(keyingSet || '').split('_').filter((group) => KEYING_SET_PROPERTIES[group]);
+    const properties = new Set(groups.flatMap((group) => Array.from(KEYING_SET_PROPERTIES[group])));
+    const targets = new Set((targetLabels || []).map((label) => normalizeName(label)).filter(Boolean));
+    return source.filter((channel) => {
+        const targetLabel = normalizeName(channel?.targetLabel);
+        if (targets.size && !targets.has(targetLabel)) return false;
+        const property = normalizeName(channel?.property || trackProperty(channel?.name)).toLowerCase();
+        return properties.has(property);
+    });
 }
 
 function valueArray(source, property, type) {
@@ -189,6 +220,13 @@ function resolveObjectTrackSource(descriptor, trackName) {
 function buildObjectChannels(descriptor, clip) {
     const root = descriptor?.object?.mesh || descriptor?.object || null;
     if (!root) return [];
+    const objectNodes = collectObjectNodes(root);
+    const bones = objectNodes.filter((node) => node?.isBone === true || String(node?.type || '') === 'Bone');
+    const objectLabel = normalizeName(descriptor.label) || 'Object';
+    const rootBone = bones.find((bone) => !(bone.parent?.isBone === true || String(bone.parent?.type || '') === 'Bone')) || bones[0];
+    const armatureLabel = bones.length
+        ? (normalizeName(rootBone?.parent?.name) || normalizeName(root.name) || objectLabel || 'Armature')
+        : '';
     const channels = [];
     const usedNames = new Set();
     const sourceKeys = new Set();
@@ -197,7 +235,14 @@ function buildObjectChannels(descriptor, clip) {
         usedNames.add(name);
         const sourceKey = `${source?.uuid || source?.name || targetLabel}:${definition.property}`;
         sourceKeys.add(sourceKey);
-        channels.push(makeChannel(name, definition.label, definition.type, source, definition.property, targetLabel, root));
+        const channel = makeChannel(name, definition.label, definition.type, source, definition.property, targetLabel, root);
+        if (armatureLabel) {
+            channel.groupLabel = armatureLabel;
+            channel.hierarchyLabel = source?.isBone === true || String(source?.type || '') === 'Bone'
+                ? `${targetLabel} · ${definition.label}`
+                : definition.label;
+        }
+        channels.push(channel);
     };
     const addGenerated = (name, definition, source, targetLabel) => {
         const sourceKey = `${source?.uuid || source?.name || targetLabel}:${definition.property}`;
@@ -212,11 +257,9 @@ function buildObjectChannels(descriptor, clip) {
         `.${definition.property}`,
         definition,
         root,
-        normalizeName(descriptor.label) || 'Object'
+        objectLabel
     ));
-    collectObjectNodes(root)
-        .filter((node) => node?.isBone === true || String(node?.type || '') === 'Bone')
-        .forEach((bone) => {
+    bones.forEach((bone) => {
             const boneName = normalizeName(bone.name);
             if (!boneName) return;
             OBJECT_PROPERTIES.slice(0, 3).forEach((definition) => addGenerated(

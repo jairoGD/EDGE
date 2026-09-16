@@ -1,0 +1,122 @@
+const assert = require('node:assert/strict');
+const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+function makeSource() {
+    return {
+        assetType: 'edge-action-source',
+        version: 1,
+        name: 'Layered Motion',
+        fps: 30,
+        layers: [
+            {
+                id: 'base',
+                name: 'Base',
+                blendMode: 'override',
+                weight: 1,
+                clip: {
+                    name: 'Base',
+                    duration: 1,
+                    tracks: [{
+                        name: 'Object.position',
+                        type: 'vector',
+                        times: [0, 1],
+                        values: [0, 0, 0, 2, 0, 0]
+                    }]
+                },
+                blocks: [{ id: 'base-block', type: 'keyframes', start: 0, end: null, sourceStart: 0, timeScale: 1 }]
+            },
+            {
+                id: 'detail',
+                name: 'Detail',
+                blendMode: 'additive',
+                weight: 0.5,
+                referencePose: { 'Object.position': [0, 0, 0] },
+                clip: {
+                    name: 'Detail',
+                    duration: 1,
+                    tracks: [{
+                        name: 'Object.position',
+                        type: 'vector',
+                        times: [0, 1],
+                        values: [0, 0, 0, 0, 4, 0]
+                    }]
+                },
+                blocks: [{ id: 'detail-block', type: 'keyframes', start: 0, end: null, sourceStart: 0, timeScale: 1 }]
+            }
+        ],
+        constraints: []
+    };
+}
+
+test('ActionSource normalizes non-destructive layers and builds a binding clip', async () => {
+    const { normalizeActionSourceData, buildActionSourceBindingClip } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = normalizeActionSourceData(makeSource());
+    const bindingClip = buildActionSourceBindingClip(source);
+
+    assert.equal(source.assetType, 'edge-action-source');
+    assert.equal(source.version, 1);
+    assert.equal(source.layers.length, 2);
+    assert.equal(source.duration, 1);
+    assert.equal(bindingClip.tracks.length, 1);
+    assert.equal(bindingClip.tracks[0].name, 'Object.position');
+});
+
+test('ActionSource evaluates override and additive layers together', async () => {
+    const { evaluateActionSource, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = normalizeActionSourceData(makeSource());
+    const values = evaluateActionSource(source, 1, new Map([['Object.position', [10, 0, 0]]]));
+
+    assert.deepEqual(values.get('Object.position').map((value) => Number(value.toFixed(6))), [2, 2, 0]);
+    source.layers[1].muted = true;
+    assert.deepEqual(evaluateActionSource(source, 1).get('Object.position'), [2, 0, 0]);
+});
+
+test('ActionSourceModel edits the active layer and supports source-wide undo', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+
+    assert.equal(model.activeLayer.name, 'Base');
+    const added = model.addLayer('Upper Body');
+    assert.equal(model.layers.length, 3);
+    assert.equal(model.activeLayerId, added.id);
+    assert.equal(model.insertKeyframes([{ name: 'Object.position', type: 'vector', values: [4, 5, 6] }], 0.5), true);
+    assert.equal(model.document.tracks[0].times[0], 0.5);
+    assert.equal(model.undo(), true);
+    assert.equal(model.document.tracks.length, 0);
+    assert.equal(model.undo(), true);
+    assert.equal(model.layers.length, 2);
+});
+
+test('ActionSourceModel keeps a clicked key selected when a drag transaction is cancelled', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    const selection = [{ trackIndex: 0, keyIndex: 1, componentIndex: null }];
+
+    model.setSelection(selection);
+    assert.equal(model.beginTransaction(), true);
+    assert.equal(model.cancelTransaction(), true);
+
+    assert.deepEqual(model.selection, selection);
+});
+
+test('ActionSource preview writes the composed pose to object and bone channels', async () => {
+    const { applyActionSourceTargetPreview, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = normalizeActionSourceData(makeSource());
+    const target = { value: [0, 0, 0] };
+    const channel = {
+        name: 'Object.position',
+        write(values) {
+            target.value = values.slice();
+            return true;
+        }
+    };
+    const applied = applyActionSourceTargetPreview(source, [channel], 1, [{ channel, values: [0, 0, 0] }]);
+
+    assert.equal(applied.length, 1);
+    assert.deepEqual(target.value.map((value) => Number(value.toFixed(6))), [2, 2, 0]);
+
+    source.layers.forEach((layer) => { layer.blocks[0].end = 0.5; });
+    applyActionSourceTargetPreview(source, [channel], 0.75, [{ channel, values: [7, 8, 9] }]);
+    assert.deepEqual(target.value, [7, 8, 9]);
+});

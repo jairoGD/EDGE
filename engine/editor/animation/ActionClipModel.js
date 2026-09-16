@@ -4,7 +4,6 @@ const INTERPOLATION_DISCRETE = 2300;
 const INTERPOLATION_LINEAR = 2301;
 const INTERPOLATION_SMOOTH = 2302;
 const DEFAULT_FPS = 60;
-const MIN_KEY_TIME = 0;
 const TIME_EPSILON = 1e-6;
 
 export const ACTION_INTERPOLATIONS = Object.freeze({
@@ -125,7 +124,7 @@ export function buildActionHierarchy(clip, availableChannels = []) {
     (clip?.tracks || []).forEach((track, trackIndex) => {
         const binding = parseTrackBinding(track.name);
         const channel = availableByName.get(track.name) || null;
-        const targetName = channel?.targetLabel || binding.target;
+        const targetName = channel?.groupLabel || channel?.targetLabel || binding.target;
         let target = targetMap.get(targetName);
         if (!target) {
             target = { id: `target:${targetName}`, name: targetName, tracks: [] };
@@ -135,7 +134,7 @@ export function buildActionHierarchy(clip, availableChannels = []) {
         target.tracks.push({
             id: `track:${trackIndex}`,
             trackIndex,
-            name: binding.propertyLabel,
+            name: channel?.hierarchyLabel || binding.propertyLabel,
             binding,
             channel,
             components: getTrackComponents(track).map((name, componentIndex) => ({
@@ -150,7 +149,7 @@ export function buildActionHierarchy(clip, availableChannels = []) {
     (availableChannels || []).forEach((channel, channelIndex) => {
         if (!channel?.name || existingNames.has(channel.name)) return;
         const binding = parseTrackBinding(channel.name);
-        const targetName = channel.targetLabel || binding.target;
+        const targetName = channel.groupLabel || channel.targetLabel || binding.target;
         let target = targetMap.get(targetName);
         if (!target) {
             target = { id: `target:${targetName}`, name: targetName, tracks: [] };
@@ -168,7 +167,7 @@ export function buildActionHierarchy(clip, availableChannels = []) {
             trackIndex: -1,
             virtual: true,
             channel,
-            name: channel.label || binding.propertyLabel,
+            name: channel.hierarchyLabel || channel.label || binding.propertyLabel,
             binding,
             components: getTrackComponents(virtualTrack).map((name, componentIndex) => ({
                 id: `virtual-component:${channelIndex}:${componentIndex}`,
@@ -364,7 +363,8 @@ export class ActionClipModel {
         if (!this.document || this.transaction) return false;
         this.transaction = {
             before: cloneActionClipData(this.document),
-            signature: documentSignature(this.document)
+            signature: documentSignature(this.document),
+            selection: cloneActionClipData(this.selection)
         };
         return true;
     }
@@ -388,7 +388,9 @@ export class ActionClipModel {
 
     cancelTransaction() {
         if (!this.transaction) return false;
-        this.document = cloneActionClipData(this.transaction.before);
+        const transaction = this.transaction;
+        this.document = cloneActionClipData(transaction.before);
+        this.selection = normalizeKeyRefs(transaction.selection);
         this.transaction = null;
         return true;
     }
@@ -401,7 +403,7 @@ export class ActionClipModel {
     moveKeys(refs, deltaTime, options = {}, clip = this.document) {
         if (!clip) return [];
         const normalizedRefs = normalizeKeyRefs(refs);
-        const fps = Math.max(1, finiteNumber(options.fps, DEFAULT_FPS));
+        const snapInterval = Math.max(TIME_EPSILON, finiteNumber(options.snapInterval, 1 / DEFAULT_FPS));
         const shouldSnap = options.snap === true;
         const valueDelta = finiteNumber(options.valueDelta);
         const refsByTrack = new Map();
@@ -420,8 +422,8 @@ export class ActionClipModel {
                 const selected = selectedIndices.has(keyIndex);
                 let nextTime = finiteNumber(time);
                 if (selected) {
-                    nextTime = Math.max(MIN_KEY_TIME, nextTime + finiteNumber(deltaTime));
-                    if (shouldSnap) nextTime = Math.round(nextTime * fps) / fps;
+                    nextTime += finiteNumber(deltaTime);
+                    if (shouldSnap) nextTime = Math.round(nextTime / snapInterval) * snapInterval;
                 }
                 const values = track.values.slice(keyIndex * stride, (keyIndex + 1) * stride);
                 if (selected && Math.abs(valueDelta) > 0) {
@@ -450,6 +452,125 @@ export class ActionClipModel {
                 if (!entry.selected) return;
                 const matchingRefs = trackRefs.filter((ref) => ref.keyIndex === entry.originalIndex);
                 matchingRefs.forEach((ref) => nextSelection.push({
+                    trackIndex,
+                    keyIndex,
+                    componentIndex: ref.componentIndex
+                }));
+            });
+        });
+        updateClipDurationAfterEdit(clip);
+        return normalizeKeyRefs(nextSelection);
+    }
+
+    duplicateKeys(refs = this.selection, clip = this.document) {
+        if (!clip) return [];
+        const normalizedRefs = normalizeKeyRefs(refs);
+        const refsByTrack = new Map();
+        normalizedRefs.forEach((ref) => {
+            if (!refsByTrack.has(ref.trackIndex)) refsByTrack.set(ref.trackIndex, []);
+            refsByTrack.get(ref.trackIndex).push(ref);
+        });
+
+        const duplicateSelection = [];
+        refsByTrack.forEach((trackRefs, trackIndex) => {
+            const track = clip.tracks?.[trackIndex];
+            if (!track) return;
+            const stride = getTrackStride(track);
+            const selectedIndices = new Set(trackRefs.map((ref) => ref.keyIndex));
+            const entries = [];
+            track.times.forEach((time, keyIndex) => {
+                const source = {
+                    time: finiteNumber(time),
+                    values: track.values.slice(keyIndex * stride, (keyIndex + 1) * stride),
+                    handles: Array.isArray(track.edgeBezierHandles)
+                        ? cloneActionClipData(track.edgeBezierHandles[keyIndex])
+                        : undefined,
+                    originalIndex: keyIndex,
+                    duplicate: false,
+                    order: keyIndex * 2
+                };
+                entries.push(source);
+                if (!selectedIndices.has(keyIndex)) return;
+                entries.push({
+                    ...source,
+                    values: source.values.slice(),
+                    handles: source.handles === undefined ? undefined : cloneActionClipData(source.handles),
+                    duplicate: true,
+                    order: keyIndex * 2 + 1
+                });
+            });
+            entries.sort((left, right) => left.time - right.time || left.order - right.order);
+            track.times = entries.map((entry) => entry.time);
+            track.values = entries.flatMap((entry) => entry.values);
+            if (Array.isArray(track.edgeBezierHandles)) {
+                track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+            }
+            entries.forEach((entry, keyIndex) => {
+                if (!entry.duplicate) return;
+                trackRefs.filter((ref) => ref.keyIndex === entry.originalIndex).forEach((ref) => duplicateSelection.push({
+                    trackIndex,
+                    keyIndex,
+                    componentIndex: ref.componentIndex
+                }));
+            });
+        });
+        updateClipDurationAfterEdit(clip);
+        return normalizeKeyRefs(duplicateSelection);
+    }
+
+    scaleKeys(refs, scaleFactor, pivotTime, options = {}, clip = this.document) {
+        if (!clip) return [];
+        const normalizedRefs = normalizeKeyRefs(refs);
+        const factor = Math.max(0.001, Math.min(1000, finiteNumber(scaleFactor, 1)));
+        const pivot = finiteNumber(pivotTime);
+        const snapInterval = Math.max(TIME_EPSILON, finiteNumber(options.snapInterval, 1 / DEFAULT_FPS));
+        const shouldSnap = options.snap === true;
+        const refsByTrack = new Map();
+        normalizedRefs.forEach((ref) => {
+            if (!refsByTrack.has(ref.trackIndex)) refsByTrack.set(ref.trackIndex, []);
+            refsByTrack.get(ref.trackIndex).push(ref);
+        });
+
+        const nextSelection = [];
+        refsByTrack.forEach((trackRefs, trackIndex) => {
+            const track = clip.tracks[trackIndex];
+            if (!track) return;
+            const stride = getTrackStride(track);
+            const selectedIndices = new Set(trackRefs.map((ref) => ref.keyIndex));
+            const entries = track.times.map((time, keyIndex) => {
+                const selected = selectedIndices.has(keyIndex);
+                let nextTime = finiteNumber(time);
+                if (selected) {
+                    nextTime = pivot + (nextTime - pivot) * factor;
+                    if (shouldSnap) nextTime = Math.round(nextTime / snapInterval) * snapInterval;
+                }
+                const handles = Array.isArray(track.edgeBezierHandles)
+                    ? cloneActionClipData(track.edgeBezierHandles[keyIndex])
+                    : undefined;
+                if (selected && handles) {
+                    ['in', 'out'].forEach((direction) => {
+                        (handles[direction] || []).forEach((handle) => {
+                            if (handle && Number.isFinite(Number(handle.time))) handle.time *= factor;
+                        });
+                    });
+                }
+                return {
+                    time: nextTime,
+                    values: track.values.slice(keyIndex * stride, (keyIndex + 1) * stride),
+                    handles,
+                    selected,
+                    originalIndex: keyIndex
+                };
+            });
+            entries.sort((left, right) => left.time - right.time || left.originalIndex - right.originalIndex);
+            track.times = entries.map((entry) => entry.time);
+            track.values = entries.flatMap((entry) => entry.values);
+            if (Array.isArray(track.edgeBezierHandles)) {
+                track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+            }
+            entries.forEach((entry, keyIndex) => {
+                if (!entry.selected) return;
+                trackRefs.filter((ref) => ref.keyIndex === entry.originalIndex).forEach((ref) => nextSelection.push({
                     trackIndex,
                     keyIndex,
                     componentIndex: ref.componentIndex
@@ -609,7 +730,7 @@ export class ActionClipModel {
                     trackIndex = clip.tracks.length - 1;
                 }
                 const track = clip.tracks[trackIndex];
-                const nextTime = Math.max(MIN_KEY_TIME, finiteNumber(atTime) + finiteNumber(entry.offset));
+                const nextTime = finiteNumber(atTime) + finiteNumber(entry.offset);
                 track.times.push(nextTime);
                 track.values.push(...entry.values);
                 if (entry.handles || Array.isArray(track.edgeBezierHandles)) {
@@ -633,16 +754,20 @@ export class ActionClipModel {
             entry && typeof entry.name === 'string' && entry.name.trim() && Array.isArray(entry.values) && entry.values.length > 0
         ));
         if (!normalizedEntries.length || !this.document) return false;
-        const nextTime = Math.max(MIN_KEY_TIME, finiteNumber(atTime));
+        const nextTime = finiteNumber(atTime);
         return this.mutate((clip) => {
             normalizedEntries.forEach((entry) => {
                 let track = clip.tracks.find((candidate) => candidate.name === entry.name);
                 if (!track) {
+                    const trackType = String(entry.type || 'number').toLowerCase();
                     track = {
                         name: entry.name,
-                        type: String(entry.type || 'number').toLowerCase(),
+                        type: trackType,
                         times: [],
-                        values: []
+                        values: [],
+                        ...(!['bool', 'boolean', 'string', 'quaternion'].includes(trackType)
+                            ? { interpolation: INTERPOLATION_SMOOTH }
+                            : {})
                     };
                     clip.tracks.push(track);
                 }

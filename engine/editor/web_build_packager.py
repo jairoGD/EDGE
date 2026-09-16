@@ -11,6 +11,7 @@ EDGE_PACK_VERSION = 1
 EDGE_PACK_HEADER_SIZE = len(EDGE_PACK_MAGIC) + 4
 EDGE_PACK_CHUNK_SIZE = 1024 * 1024
 EDGE_PACK_IGNORED_DIRECTORIES = {
+    '.edge-editor',
     '.git',
     '.vscode',
     '__pycache__',

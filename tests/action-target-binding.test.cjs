@@ -60,6 +60,56 @@ test('Action targets require matching bone channels for armature actions', async
     });
 });
 
+test('Armature channels share one collapsed hierarchy root named after the armature', async () => {
+    const { buildActionTargetChannels } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const { buildActionHierarchy } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const head = transformNode('Head', { isBone: true });
+    const hand = transformNode('Hand', { isBone: true });
+    const armature = withTraverse(transformNode('HeroArmature', { children: [head, hand] }));
+    const clip = {
+        tracks: [
+            { name: '.bones[Head].quaternion', type: 'quaternion', times: [0], values: [0, 0, 0, 1] },
+            { name: '.bones[Hand].position', type: 'vector', times: [0], values: [0, 0, 0] }
+        ]
+    };
+    const channels = buildActionTargetChannels(
+        { kind: 'object', label: 'Hero', object: { mesh: armature } },
+        clip
+    );
+    const hierarchy = buildActionHierarchy(clip, channels);
+
+    assert.equal(hierarchy.length, 1);
+    assert.equal(hierarchy[0].name, 'HeroArmature');
+    assert.deepEqual(hierarchy[0].tracks.map((track) => track.name), [
+        'Head · Rotation',
+        'Hand · Position'
+    ]);
+});
+
+test('Action keying sets filter transform channels for only the active object or bone', async () => {
+    const {
+        ACTION_KEYING_SETS,
+        buildActionTargetChannels,
+        filterActionTargetKeyingChannels
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const head = transformNode('Head', { isBone: true });
+    const armature = withTraverse(transformNode('Armature', { children: [head] }));
+    const channels = buildActionTargetChannels(
+        { kind: 'object', label: 'Hero', object: { mesh: armature } },
+        { tracks: [] }
+    );
+
+    assert.equal(ACTION_KEYING_SETS.at(-1).value, 'location_rotation_scale');
+    assert.deepEqual(
+        filterActionTargetKeyingChannels(channels, 'location_rotation_scale', ['Hero']).map((channel) => channel.property),
+        ['position', 'quaternion', 'scale']
+    );
+    assert.deepEqual(
+        filterActionTargetKeyingChannels(channels, 'rotation', ['Head']).map((channel) => channel.name),
+        ['Head.quaternion']
+    );
+});
+
 test('Action targets expose editable GUI widget channels', async () => {
     const { buildActionTargetChannels, validateActionTargetCompatibility } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
     const widget = {

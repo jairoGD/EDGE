@@ -17,11 +17,14 @@ class EdgePackPackagerTest(unittest.TestCase):
             project_root = temporary_root / 'project'
             scenes_directory = project_root / 'scenes'
             scripts_directory = project_root / 'scripts'
+            editor_directory = project_root / '.edge-editor'
             scenes_directory.mkdir(parents=True)
             scripts_directory.mkdir(parents=True)
+            editor_directory.mkdir(parents=True)
             (scenes_directory / 'main.scene').write_text('{"ok":true}', encoding='utf-8')
             (scripts_directory / 'main.py').write_text('print(1)', encoding='utf-8')
             (scripts_directory / 'main.js').write_text('console.log(1)', encoding='utf-8')
+            (editor_directory / 'action-bindings.json').write_text('{"editorOnly":true}', encoding='utf-8')
 
             destination = temporary_root / 'build' / 'project.edgepack'
             result = build_edgepack(project_root, destination, xor_key_hex)
