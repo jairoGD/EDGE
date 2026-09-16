@@ -89,6 +89,116 @@ test('pressing W, E, or R twice starts its cursor-bound transform without key-re
     assert.deepEqual(modalModes, ['translate', 'rotate']);
 });
 
+test('Dynamic mode replaces W/E/R modes with Blender-style G/R/S modal transforms', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const modalModes = [];
+    const constrainedAxes = [];
+    const excludedAxes = [];
+    const rawAxes = [];
+    let modalActive = false;
+    let activeMode = null;
+    let confirms = 0;
+    let cancels = 0;
+    const harness = createHotkeyHarness({
+        windowRef: {
+            isDynamicTransformMode: true,
+            startViewportModalTransform(mode) {
+                modalModes.push(mode);
+                modalActive = true;
+                activeMode = mode;
+                return true;
+            },
+            isViewportModalTransformActive() { return modalActive; },
+            getViewportModalTransformMode() { return activeMode; },
+            setViewportModalTransformAxisRaw(axis) { rawAxes.push(axis); return true; },
+            setViewportModalTransformAxis(axis) { constrainedAxes.push(axis); },
+            setViewportModalTransformAxisExclusion(axis) { excludedAxes.push(axis); },
+            confirmViewportModalTransform() { confirms += 1; modalActive = false; activeMode = null; },
+            cancelViewportModalTransform() { cancels += 1; modalActive = false; activeMode = null; }
+        }
+    });
+    const standardModes = [];
+    createEditorHotkeysController({
+        windowRef: harness.windowRef,
+        documentRef: harness.documentRef,
+        THREE: {},
+        setMode(mode) { standardModes.push(mode); }
+    });
+    const keydown = harness.getKeydown();
+
+    const moveEvent = createKeyEvent('KeyG', 100);
+    keydown(moveEvent);
+    keydown(createKeyEvent('KeyX', 110));
+    keydown(createKeyEvent('KeyY', 120, { shiftKey: true }));
+    keydown(createKeyEvent('Enter', 130));
+    keydown(createKeyEvent('KeyR', 200));
+    keydown(createKeyEvent('KeyR', 205));
+    keydown(createKeyEvent('Escape', 210));
+    keydown(createKeyEvent('KeyS', 300));
+    keydown(createKeyEvent('Enter', 310));
+    const legacyMove = createKeyEvent('KeyW', 400);
+    const legacyRotate = createKeyEvent('KeyE', 410);
+    keydown(legacyMove);
+    keydown(legacyRotate);
+
+    assert.deepEqual(modalModes, ['translate', 'rotate', 'scale']);
+    assert.deepEqual(constrainedAxes, ['X']);
+    assert.deepEqual(excludedAxes, ['Z']);
+    assert.deepEqual(rawAxes, ['ROTATE_TRACKBALL']);
+    assert.equal(confirms, 2);
+    assert.equal(cancels, 1);
+    assert.deepEqual(standardModes, []);
+    assert.equal(moveEvent.defaultPrevented, true);
+    assert.equal(legacyMove.defaultPrevented, true);
+    assert.equal(legacyRotate.defaultPrevented, true);
+});
+
+test('viewport numpad shortcuts switch axis views, orbit by 15 degrees, and toggle projection', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const axisViews = [];
+    const orbitSteps = [];
+    let projectionToggles = 0;
+    const activeCamera = {};
+    const editorCamera = {
+        camera: activeCamera,
+        setAxisView(view) { axisViews.push(view); return true; },
+        orbitByDegrees(horizontal, vertical) { orbitSteps.push([horizontal, vertical]); return true; },
+        toggleProjection() { projectionToggles += 1; return true; }
+    };
+    const engine = { camera: activeCamera, editorCamera };
+    const harness = createHotkeyHarness();
+    createEditorHotkeysController({
+        windowRef: harness.windowRef,
+        documentRef: harness.documentRef,
+        THREE: {},
+        getEngine: () => engine,
+        getLayoutManager: () => ({ hoveredPanel: { type: 'viewport' } })
+    });
+    const keydown = harness.getKeydown();
+
+    keydown(createKeyEvent('Numpad1', 100));
+    keydown(createKeyEvent('Numpad1', 110, { ctrlKey: true }));
+    keydown(createKeyEvent('Numpad3', 120));
+    keydown(createKeyEvent('Numpad3', 130, { ctrlKey: true }));
+    keydown(createKeyEvent('Numpad7', 140));
+    keydown(createKeyEvent('Numpad7', 150, { ctrlKey: true }));
+    keydown(createKeyEvent('Numpad2', 160));
+    keydown(createKeyEvent('Numpad8', 170));
+    keydown(createKeyEvent('Numpad4', 180));
+    keydown(createKeyEvent('Numpad6', 190));
+    keydown(createKeyEvent('Numpad5', 200));
+
+    assert.deepEqual(axisViews, ['front', 'back', 'right', 'left', 'top', 'bottom']);
+    assert.deepEqual(orbitSteps, [[0, 15], [0, -15], [-15, 0], [15, 0]]);
+    assert.equal(projectionToggles, 1);
+
+    harness.documentRef.activeElement = { tagName: 'INPUT', isContentEditable: false };
+    keydown(createKeyEvent('Numpad1', 300));
+    keydown(createKeyEvent('Numpad5', 310));
+    assert.equal(axisViews.length, 6);
+    assert.equal(projectionToggles, 1);
+});
+
 test('Shift+W/E/R resets every selected bone component to bind pose in one history command', async () => {
     const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
     const makeBone = (name, values) => ({
@@ -251,4 +361,26 @@ test('viewport orbital rotation follows clockwise cursor motion and crosses the 
         (-179 * Math.PI) / 180
     );
     assert.ok(Math.abs(seamDelta - ((2 * Math.PI) / 180)) < 1e-10);
+});
+
+test('double-click bone hierarchy collection includes every parented descendant', async () => {
+    const rawSource = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'),
+        'utf8'
+    );
+    assert.match(rawSource, /window\.addEventListener\('dblclick', handleBoneDoubleClick, true\)/);
+    assert.match(rawSource, /isPriorityBoneDoubleClick\(event, bone\)/);
+    const source = rawSource.replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const moduleUrl = `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`;
+    const { collectBoneDescendantSelectionUUIDs } = await import(moduleUrl);
+
+    const distantGrandchild = { name: 'DistantTip', isBone: true, position: { y: 100 }, children: [] };
+    const child = { name: 'Child', isBone: true, position: { y: 40 }, children: [distantGrandchild] };
+    const intermediary = { name: 'BoneContainer', isBone: false, children: [child] };
+    const root = { name: 'Root', isBone: true, children: [intermediary] };
+
+    assert.deepEqual(
+        collectBoneDescendantSelectionUUIDs('hero', root),
+        ['hero_node_Root', 'hero_node_Child', 'hero_node_DistantTip']
+    );
 });

@@ -163,11 +163,11 @@ export function createSelectionController(options = {}) {
         }
     }
 
-    function setMode(mode) {
+    function setMode(mode, setModeOptions = {}) {
         if (typeof options.setMode === 'function') {
-            options.setMode(mode);
+            options.setMode(mode, setModeOptions);
         } else if (windowRef.setMode) {
-            windowRef.setMode(mode);
+            windowRef.setMode(mode, setModeOptions);
         }
     }
 
@@ -730,7 +730,7 @@ export function createSelectionController(options = {}) {
             const object = editableObjects[0];
             const currentMode = typeof options.getCurrentMode === 'function' ? options.getCurrentMode() : windowRef.currentMode;
             if (currentMode === 'scale' && isScaleRestrictedType(object.type)) {
-                setMode('translate');
+                setMode('translate', { preserveDynamic: windowRef.isDynamicTransformMode === true });
             }
             updateGizmoWithTarget(object.mesh || object);
         } else {

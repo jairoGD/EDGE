@@ -50,6 +50,53 @@ test('scene gizmos use the official three.js TransformControls', async () => {
     assert.match(source, /controls\.setScaleSnap/);
 });
 
+test('viewport toolbar exposes a gizmo-free Dynamic transform mode', async () => {
+    const [html, gizmoSource, viewportSource] = await Promise.all([
+        read('index.html'),
+        read('engine/editor/gizmos/TransformGizmoController.js'),
+        read('engine/editor/gizmos/ViewportInteractionController.js')
+    ]);
+
+    assert.match(html, /id="btn-dynamic"[^>]*onclick="setMode\('dynamic'\)"/);
+    assert.match(gizmoSource, /isDynamicTransformMode: false/);
+    assert.match(gizmoSource, /state\.standardGizmo\.visible = false/);
+    assert.match(viewportSource, /preserveDynamic: window\.isDynamicTransformMode === true/);
+    assert.match(viewportSource, /if \(window\.isDynamicTransformMode === true\)/);
+    assert.match(viewportSource, /axis === 'ROTATE_TRACKBALL'/);
+    assert.match(viewportSource, /TRACKBALL_ROTATION_RADIANS_PER_PIXEL = 0\.006/);
+    assert.match(viewportSource, /clientX - trackballRotateState\.startClientX/);
+    assert.match(viewportSource, /cameraRightWorld/);
+    assert.match(viewportSource, /cameraUpWorld/);
+    assert.match(viewportSource, /function setTargetWorldPosition\(target, worldPosition\)/);
+    assert.match(viewportSource, /target\.parent\.worldToLocal\(nextLocalPosition\)/);
+    assert.match(viewportSource, /function setTargetWorldQuaternion\(target, worldQuaternion\)/);
+    assert.match(viewportSource, /nextLocalQuaternion\.premultiply\(parentWorldQuaternion\.invert\(\)\)/);
+    assert.match(viewportSource, /applyWorldRotationToSelection\(window\.axisVector, rotationAmount\)/);
+});
+
+test('viewport pivot menu supports active, median, and individual origins for bones', async () => {
+    const [html, gizmoSource, viewportSource] = await Promise.all([
+        read('index.html'),
+        read('engine/editor/gizmos/TransformGizmoController.js'),
+        read('engine/editor/gizmos/ViewportInteractionController.js')
+    ]);
+    assert.match(html, /id="btn-transform-pivot"/);
+    assert.match(html, /data-pivot-mode="active"/);
+    assert.match(html, /data-pivot-mode="median"/);
+    assert.match(html, /data-pivot-mode="individual"/);
+    assert.match(gizmoSource, /transformPivotMode: 'median'/);
+    assert.match(gizmoSource, /selectedObjects\[selectedObjects\.length - 1\]/);
+    assert.match(gizmoSource, /session\.pivotMode === 'individual'/);
+    assert.match(gizmoSource, /startLocalPosition: target\.position\.clone\(\)/);
+    assert.match(gizmoSource, /resolveInheritedWorldPosition\(entry\)/);
+    assert.match(gizmoSource, /rotationDelta\.clone\(\)\.multiply\(resolveInheritedWorldQuaternion\(entry\)\)/);
+    assert.match(gizmoSource, /sort\(\(a, b\) => a\.hierarchyDepth - b\.hierarchyDepth\)/);
+    assert.match(viewportSource, /window\.transformPivotMode === 'individual'/);
+    assert.match(viewportSource, /parent\.localToWorld\(localPosition\.clone\(\)\)/);
+    assert.match(viewportSource, /resolveInheritedWorldQuaternion\(/);
+    assert.match(viewportSource, /setTargetWorldTransform\(/);
+});
+
 test('standard gizmo owns pointer transforms without the legacy drag math running too', async () => {
     const source = await read('engine/editor/gizmos/ViewportInteractionController.js');
 

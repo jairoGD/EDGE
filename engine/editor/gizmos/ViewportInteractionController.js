@@ -10,6 +10,30 @@ const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.04;
 const VIEWPORT_MARQUEE_START_DISTANCE_PX = 5;
 const VIEWPORT_MARQUEE_BONE_PADDING_PX = 6;
 const VIEWPORT_TRANSFORM_PRECISION_FACTOR = 0.1;
+// Dynamic R,R trackball sensitivity. Increase/decrease this value to tune it.
+const TRACKBALL_ROTATION_RADIANS_PER_PIXEL = 0.006;
+
+export function collectBoneDescendantSelectionUUIDs(ownerUuid, rootBone) {
+    if (typeof ownerUuid !== 'string' || !ownerUuid || !rootBone) return [];
+    const result = [];
+    const seenNodes = new Set();
+    const seenUUIDs = new Set();
+    const pending = [rootBone];
+    while (pending.length > 0) {
+        const node = pending.shift();
+        if (!node || seenNodes.has(node)) continue;
+        seenNodes.add(node);
+        if (node.isBone === true && typeof node.name === 'string' && node.name) {
+            const uuid = `${ownerUuid}_node_${node.name}`;
+            if (!seenUUIDs.has(uuid)) {
+                seenUUIDs.add(uuid);
+                result.push(uuid);
+            }
+        }
+        if (Array.isArray(node.children)) pending.push(...node.children);
+    }
+    return result;
+}
 
 export function getViewportOrbitPointerAngle(clientX, clientY, pivotClientX, pivotClientY) {
     return Math.atan2(Number(clientY) - Number(pivotClientY), Number(clientX) - Number(pivotClientX));
@@ -176,11 +200,26 @@ export function createViewportInteractionController(options = {}) {
         pivotWorld: new THREE.Vector3(),
         entries: []
     };
+    const trackballRotateState = {
+        active: false,
+        startClientX: 0,
+        startClientY: 0,
+        pivotWorld: new THREE.Vector3(),
+        cameraRightWorld: new THREE.Vector3(1, 0, 0),
+        cameraUpWorld: new THREE.Vector3(0, 1, 0),
+        entries: []
+    };
     const priorityBonePointerState = {
         active: false,
         clientX: 0,
         clientY: 0,
         timeStamp: 0
+    };
+    const priorityBoneClickState = {
+        uuid: '',
+        clientX: 0,
+        clientY: 0,
+        timeStamp: -Infinity
     };
 
     if (!raycaster) return null;
@@ -919,7 +958,9 @@ export function createViewportInteractionController(options = {}) {
         function restoreTransformGizmosAfterModal() {
             if (!modalTransformState.gizmosHidden) return;
             syncActiveGizmoFromMode();
-            if (window.activeGizmo && window.activeGizmo.target) {
+            if (window.isDynamicTransformMode === true) {
+                setTransformGizmosVisible(false);
+            } else if (window.activeGizmo && window.activeGizmo.target) {
                 window.activeGizmo.visible = true;
                 if (typeof window.activeGizmo.updatePosition === 'function') {
                     window.activeGizmo.updatePosition(window.isLocal);
@@ -974,6 +1015,8 @@ export function createViewportInteractionController(options = {}) {
             window.dragRotationAxisWorld = null;
             centerRotateState.active = false;
             centerRotateState.entries = [];
+            trackballRotateState.active = false;
+            trackballRotateState.entries = [];
             if (window.currentMode === 'rotate' && (axis === 'X' || axis === 'Y' || axis === 'Z')) {
                 const baseAxis = new THREE.Vector3(
                     axis === 'X' ? 1 : 0,
@@ -1035,6 +1078,8 @@ export function createViewportInteractionController(options = {}) {
                                 mesh,
                                 parent: mesh.parent || null,
                                 hierarchyDepth,
+                                startLocalPos: mesh.position.clone(),
+                                startLocalQuat: mesh.quaternion.clone(),
                                 startWorldPos,
                                 startWorldQuat
                             };
@@ -1046,6 +1091,42 @@ export function createViewportInteractionController(options = {}) {
             if (rayReady !== false) {
                 configureActiveDragPlane();
                 raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+            }
+            if (window.currentMode === 'rotate' && axis === 'ROTATE_TRACKBALL' && rayReady !== false) {
+                trackballRotateState.active = true;
+                trackballRotateState.startClientX = Number(seedEvent.clientX) || 0;
+                trackballRotateState.startClientY = Number(seedEvent.clientY) || 0;
+                window.activeGizmo.target.getWorldPosition(trackballRotateState.pivotWorld);
+                const cameraQuaternion = new THREE.Quaternion();
+                window.engineRef.camera.getWorldQuaternion(cameraQuaternion);
+                trackballRotateState.cameraRightWorld.set(1, 0, 0).applyQuaternion(cameraQuaternion).normalize();
+                trackballRotateState.cameraUpWorld.set(0, 1, 0).applyQuaternion(cameraQuaternion).normalize();
+                trackballRotateState.entries = getTransformableSelectedObjects()
+                    .filter((go) => go && go.mesh)
+                    .map((go) => {
+                        const mesh = go.mesh;
+                        const startWorldPos = new THREE.Vector3();
+                        const startWorldQuat = new THREE.Quaternion();
+                        mesh.getWorldPosition(startWorldPos);
+                        mesh.getWorldQuaternion(startWorldQuat);
+                        let hierarchyDepth = 0;
+                        let ancestor = mesh.parent;
+                        while (ancestor) {
+                            hierarchyDepth += 1;
+                            ancestor = ancestor.parent;
+                        }
+                        return {
+                            go,
+                            mesh,
+                            parent: mesh.parent || null,
+                            hierarchyDepth,
+                            startLocalPos: mesh.position.clone(),
+                            startLocalQuat: mesh.quaternion.clone(),
+                            startWorldPos,
+                            startWorldQuat
+                        };
+                    })
+                    .sort((a, b) => a.hierarchyDepth - b.hierarchyDepth);
             }
             return true;
         }
@@ -1101,16 +1182,34 @@ export function createViewportInteractionController(options = {}) {
             if (viewForwardWorld.lengthSq() < 1e-10) return false;
             const qDelta = new THREE.Quaternion().setFromAxisAngle(viewForwardWorld, rotationAngle);
             const parentWorldQuat = new THREE.Quaternion();
+            const individualOrigins = window.transformPivotMode === 'individual'
+                && centerRotateState.entries.length > 1;
 
             centerRotateState.entries.forEach((entry) => {
                 if (!entry || !entry.mesh) return;
                 const mesh = entry.mesh;
 
-                const nextWorldQuat = qDelta.clone().multiply(entry.startWorldQuat);
-                const nextWorldPos = entry.startWorldPos.clone()
-                    .sub(centerRotateState.pivotWorld)
-                    .applyQuaternion(qDelta)
-                    .add(centerRotateState.pivotWorld);
+                const nextWorldQuat = qDelta.clone().multiply(
+                    individualOrigins
+                        ? resolveInheritedWorldQuaternion(
+                            mesh,
+                            entry.parent,
+                            entry.startLocalQuat,
+                            entry.startWorldQuat
+                        )
+                        : entry.startWorldQuat
+                );
+                const nextWorldPos = individualOrigins
+                    ? resolveInheritedWorldPosition(
+                        mesh,
+                        entry.parent,
+                        entry.startLocalPos,
+                        entry.startWorldPos
+                    )
+                    : entry.startWorldPos.clone()
+                        .sub(centerRotateState.pivotWorld)
+                        .applyQuaternion(qDelta)
+                        .add(centerRotateState.pivotWorld);
 
                 if (entry.parent) {
                     entry.parent.updateMatrixWorld(true);
@@ -1129,6 +1228,80 @@ export function createViewportInteractionController(options = {}) {
             if (window.activeGizmo && window.activeGizmo.target) {
                 window.activeGizmo.target.updateMatrixWorld(true);
             }
+            return true;
+        }
+
+        function applyTrackballRotateFromPointer(event, snapEnabled, rotateSnapStep, precisionFactor = 1) {
+            if (!trackballRotateState.active || window.selectedAxis !== 'ROTATE_TRACKBALL') return false;
+            const clientX = Number(event && event.clientX);
+            const clientY = Number(event && event.clientY);
+            if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+
+            let horizontalAngle = (clientX - trackballRotateState.startClientX)
+                * TRACKBALL_ROTATION_RADIANS_PER_PIXEL
+                * precisionFactor;
+            let verticalAngle = (clientY - trackballRotateState.startClientY)
+                * TRACKBALL_ROTATION_RADIANS_PER_PIXEL
+                * precisionFactor;
+            if (snapEnabled) {
+                horizontalAngle = Math.round(horizontalAngle / rotateSnapStep) * rotateSnapStep;
+                verticalAngle = Math.round(verticalAngle / rotateSnapStep) * rotateSnapStep;
+                if (Math.abs(horizontalAngle) > 1e-8 || Math.abs(verticalAngle) > 1e-8) {
+                    markSnapActionApplied();
+                }
+            }
+            if (Math.abs(horizontalAngle) < 1e-8 && Math.abs(verticalAngle) < 1e-8) return true;
+
+            const horizontalRotation = new THREE.Quaternion().setFromAxisAngle(
+                trackballRotateState.cameraUpWorld,
+                horizontalAngle
+            );
+            const verticalRotation = new THREE.Quaternion().setFromAxisAngle(
+                trackballRotateState.cameraRightWorld,
+                verticalAngle
+            );
+            const qDelta = horizontalRotation.multiply(verticalRotation).normalize();
+            const parentWorldQuat = new THREE.Quaternion();
+            const individualOrigins = window.transformPivotMode === 'individual'
+                && trackballRotateState.entries.length > 1;
+            trackballRotateState.entries.forEach((entry) => {
+                if (!entry || !entry.mesh) return;
+                const mesh = entry.mesh;
+                const nextWorldQuat = qDelta.clone().multiply(
+                    individualOrigins
+                        ? resolveInheritedWorldQuaternion(
+                            mesh,
+                            entry.parent,
+                            entry.startLocalQuat,
+                            entry.startWorldQuat
+                        )
+                        : entry.startWorldQuat
+                );
+                const nextWorldPos = individualOrigins
+                    ? resolveInheritedWorldPosition(
+                        mesh,
+                        entry.parent,
+                        entry.startLocalPos,
+                        entry.startWorldPos
+                    )
+                    : entry.startWorldPos.clone()
+                        .sub(trackballRotateState.pivotWorld)
+                        .applyQuaternion(qDelta)
+                        .add(trackballRotateState.pivotWorld);
+
+                if (entry.parent) {
+                    entry.parent.updateMatrixWorld(true);
+                    mesh.position.copy(entry.parent.worldToLocal(nextWorldPos.clone()));
+                    entry.parent.getWorldQuaternion(parentWorldQuat);
+                    mesh.quaternion.copy(parentWorldQuat.clone().invert().multiply(nextWorldQuat));
+                } else {
+                    mesh.position.copy(nextWorldPos);
+                    mesh.quaternion.copy(nextWorldQuat);
+                }
+                mesh.updateMatrixWorld(true);
+            });
+
+            window.activeGizmo.target.updateMatrixWorld(true);
             return true;
         }
 
@@ -1171,6 +1344,173 @@ export function createViewportInteractionController(options = {}) {
             const dy = Number(event.clientY) - metrics.centerClientY;
             const distPx = Math.hypot(dx, dy);
             return distPx <= (metrics.radiusPx * 0.9);
+        }
+
+        function captureWorldTransformEntries(objects = getTransformableSelectedObjects()) {
+            return (Array.isArray(objects) ? objects : [])
+                .map((object) => {
+                    const target = object && (object.mesh || object);
+                    if (!target
+                        || typeof target.getWorldPosition !== 'function'
+                        || typeof target.getWorldQuaternion !== 'function') return null;
+                    target.updateMatrixWorld(true);
+                    const worldPosition = new THREE.Vector3();
+                    const worldQuaternion = new THREE.Quaternion();
+                    const worldScale = new THREE.Vector3();
+                    target.getWorldPosition(worldPosition);
+                    target.getWorldQuaternion(worldQuaternion);
+                    target.getWorldScale(worldScale);
+                    let hierarchyDepth = 0;
+                    let ancestor = target.parent;
+                    while (ancestor) {
+                        hierarchyDepth += 1;
+                        ancestor = ancestor.parent;
+                    }
+                    return {
+                        object,
+                        target,
+                        parent: target.parent || null,
+                        hierarchyDepth,
+                        localPosition: target.position.clone(),
+                        localQuaternion: target.quaternion.clone(),
+                        localScale: target.scale.clone(),
+                        worldPosition,
+                        worldQuaternion,
+                        worldScale
+                    };
+                })
+                .filter(Boolean)
+                .sort((a, b) => a.hierarchyDepth - b.hierarchyDepth);
+        }
+
+        function resolveInheritedWorldPosition(target, parent, localPosition, fallbackWorldPosition) {
+            if (parent && localPosition && typeof parent.localToWorld === 'function') {
+                parent.updateMatrixWorld(true);
+                return parent.localToWorld(localPosition.clone());
+            }
+            if (fallbackWorldPosition && typeof fallbackWorldPosition.clone === 'function') {
+                return fallbackWorldPosition.clone();
+            }
+            if (target && typeof target.getWorldPosition === 'function') {
+                return target.getWorldPosition(new THREE.Vector3());
+            }
+            return new THREE.Vector3();
+        }
+
+        function resolveInheritedWorldQuaternion(target, parent, localQuaternion, fallbackWorldQuaternion) {
+            if (localQuaternion && typeof localQuaternion.clone === 'function') {
+                const quaternion = localQuaternion.clone();
+                if (parent && typeof parent.getWorldQuaternion === 'function') {
+                    parent.updateMatrixWorld(true);
+                    const parentWorldQuaternion = new THREE.Quaternion();
+                    parent.getWorldQuaternion(parentWorldQuaternion);
+                    quaternion.premultiply(parentWorldQuaternion);
+                }
+                return quaternion.normalize();
+            }
+            if (fallbackWorldQuaternion && typeof fallbackWorldQuaternion.clone === 'function') {
+                return fallbackWorldQuaternion.clone();
+            }
+            if (target && typeof target.getWorldQuaternion === 'function') {
+                return target.getWorldQuaternion(new THREE.Quaternion());
+            }
+            return new THREE.Quaternion();
+        }
+
+        function setTargetWorldPosition(target, worldPosition) {
+            if (!target || !worldPosition) return;
+            const nextLocalPosition = worldPosition.clone();
+            if (target.parent && typeof target.parent.worldToLocal === 'function') {
+                target.parent.updateMatrixWorld(true);
+                target.parent.worldToLocal(nextLocalPosition);
+            }
+            target.position.copy(nextLocalPosition);
+            target.updateMatrixWorld(true);
+        }
+
+        function setTargetWorldQuaternion(target, worldQuaternion) {
+            if (!target || !worldQuaternion) return;
+            const nextLocalQuaternion = worldQuaternion.clone();
+            if (target.parent && typeof target.parent.getWorldQuaternion === 'function') {
+                target.parent.updateMatrixWorld(true);
+                const parentWorldQuaternion = new THREE.Quaternion();
+                target.parent.getWorldQuaternion(parentWorldQuaternion);
+                nextLocalQuaternion.premultiply(parentWorldQuaternion.invert());
+            }
+            target.quaternion.copy(nextLocalQuaternion.normalize());
+            target.updateMatrixWorld(true);
+        }
+
+        function setTargetWorldTransform(target, worldPosition, worldQuaternion, worldScale) {
+            if (!target || !worldPosition || !worldQuaternion || !worldScale) return;
+            const worldMatrix = new THREE.Matrix4().compose(
+                worldPosition,
+                worldQuaternion,
+                worldScale
+            );
+            const localMatrix = worldMatrix;
+            if (target.parent && target.parent.matrixWorld) {
+                target.parent.updateMatrixWorld(true);
+                localMatrix.premultiply(target.parent.matrixWorld.clone().invert());
+            }
+            localMatrix.decompose(target.position, target.quaternion, target.scale);
+            target.updateMatrixWorld(true);
+        }
+
+        function translateTargetInWorld(target, worldDelta) {
+            if (!target || !worldDelta) return new THREE.Vector3();
+            target.updateMatrixWorld(true);
+            const beforeWorld = new THREE.Vector3();
+            target.getWorldPosition(beforeWorld);
+            const desiredWorld = beforeWorld.clone().add(worldDelta);
+            setTargetWorldPosition(target, desiredWorld);
+            const afterWorld = new THREE.Vector3();
+            target.getWorldPosition(afterWorld);
+            return afterWorld.sub(beforeWorld);
+        }
+
+        function applyWorldRotationToSelection(axisWorld, rotationAmount) {
+            if (!axisWorld || axisWorld.lengthSq() < 1e-12 || Math.abs(rotationAmount) < 1e-12) return;
+            const target = window.activeGizmo && window.activeGizmo.target;
+            if (!target) return;
+
+            const entries = captureWorldTransformEntries();
+            const isMultiSelection = target.name === 'MultiSelectionProxy' && entries.length > 1;
+            const individualOrigins = isMultiSelection && window.transformPivotMode === 'individual';
+            const pivotWorld = new THREE.Vector3();
+            target.getWorldPosition(pivotWorld);
+            const qDelta = new THREE.Quaternion().setFromAxisAngle(axisWorld.clone().normalize(), rotationAmount);
+
+            entries.forEach((entry) => {
+                const nextWorldQuaternion = qDelta.clone().multiply(
+                    individualOrigins
+                        ? resolveInheritedWorldQuaternion(
+                            entry.target,
+                            entry.parent,
+                            entry.localQuaternion,
+                            entry.worldQuaternion
+                        )
+                        : entry.worldQuaternion
+                );
+                const nextWorldPosition = individualOrigins
+                    ? resolveInheritedWorldPosition(
+                        entry.target,
+                        entry.parent,
+                        entry.localPosition,
+                        entry.worldPosition
+                    )
+                    : (isMultiSelection
+                        ? entry.worldPosition.clone().sub(pivotWorld).applyQuaternion(qDelta).add(pivotWorld)
+                        : entry.worldPosition);
+                setTargetWorldPosition(entry.target, nextWorldPosition);
+                setTargetWorldQuaternion(entry.target, nextWorldQuaternion);
+            });
+
+            if (isMultiSelection) {
+                const proxyWorldQuaternion = new THREE.Quaternion();
+                target.getWorldQuaternion(proxyWorldQuaternion);
+                setTargetWorldQuaternion(target, qDelta.clone().multiply(proxyWorldQuaternion));
+            }
         }
 
         function applyCapturedTransform(target, capturedData) {
@@ -1341,6 +1681,34 @@ export function createViewportInteractionController(options = {}) {
             return raycastViewportBone(event) || raycastViewportGameObject(event);
         }
 
+        function selectBoneHierarchy(boneSelection, additive = false) {
+            if (!boneSelection || boneSelection.type !== 'Bone' || !boneSelection.mesh) return false;
+            const ownerUuid = boneSelection.parent && boneSelection.parent.uuid;
+            const hierarchyUUIDs = collectBoneDescendantSelectionUUIDs(ownerUuid, boneSelection.mesh);
+            if (hierarchyUUIDs.length === 0) return false;
+            const clickedUUID = typeof boneSelection.uuid === 'string' && boneSelection.uuid
+                ? boneSelection.uuid
+                : hierarchyUUIDs[0];
+            const orderedHierarchy = [
+                ...hierarchyUUIDs.filter((uuid) => uuid !== clickedUUID),
+                clickedUUID
+            ];
+            const hierarchySet = new Set(orderedHierarchy);
+            const existingSelection = additive
+                ? getSelectedObjectUUIDs().filter((uuid) => !hierarchySet.has(uuid))
+                : [];
+            // Keep the double-clicked bone last so it remains the Active Element.
+            const nextSelection = [...existingSelection, ...orderedHierarchy];
+            if (typeof window.selectGameObjects === 'function') {
+                window.selectGameObjects(nextSelection, true);
+            } else if (typeof window.applySelectionState === 'function') {
+                window.applySelectionState(nextSelection);
+            } else {
+                return false;
+            }
+            return true;
+        }
+
         function maybeOpenViewportObjectContextMenu(event) {
             if (!rightClickContextState.active) return false;
 
@@ -1433,6 +1801,8 @@ export function createViewportInteractionController(options = {}) {
             window.dragRotationAxisWorld = null;
             centerRotateState.active = false;
             centerRotateState.entries = [];
+            trackballRotateState.active = false;
+            trackballRotateState.entries = [];
             if (applyChanges && window.dragContextAction && window.dragContextAction.snapApplied) {
                 const snapSettings = (typeof window.getSnapSettings === 'function')
                     ? (window.getSnapSettings() || null)
@@ -1459,14 +1829,18 @@ export function createViewportInteractionController(options = {}) {
             if (!modalTransformState.active) return false;
             hideTransformGizmosForModal();
             const axis = String(axisToken || '').trim().toUpperCase();
-            if (!['X', 'Y', 'Z', 'XY', 'XZ', 'YZ', 'XYZ', 'SCREEN', 'ROTATE_CENTER'].includes(axis)) return false;
+            if (!['X', 'Y', 'Z', 'XY', 'XZ', 'YZ', 'XYZ', 'SCREEN', 'ROTATE_CENTER', 'ROTATE_TRACKBALL'].includes(axis)) return false;
             modalTransformState.axis = axis;
             window.selectedAxis = axis;
 
-            if (window.isDragging && window.currentMode === 'rotate' && axis === 'ROTATE_CENTER') {
+            if (window.isDragging
+                && window.currentMode === 'rotate'
+                && (axis === 'ROTATE_CENTER' || axis === 'ROTATE_TRACKBALL')) {
                 const seedEvent = resolveViewportSeedEvent();
                 if (!seedEvent) return false;
-                const started = beginActiveDragOnAxis('ROTATE_CENTER', seedEvent);
+                const originalStartTransform = window.startTransform;
+                const started = beginActiveDragOnAxis(axis, seedEvent);
+                window.startTransform = originalStartTransform;
                 if (!started) return false;
                 updateModalAxisGuide();
                 return true;
@@ -1557,7 +1931,9 @@ export function createViewportInteractionController(options = {}) {
                 confirmModalTransform();
             }
 
-            if (typeof window.setMode === 'function') window.setMode(normalizedMode);
+            if (typeof window.setMode === 'function') {
+                window.setMode(normalizedMode, { preserveDynamic: window.isDynamicTransformMode === true });
+            }
             syncActiveGizmoFromMode();
             if (!window.activeGizmo || !window.activeGizmo.target) return false;
 
@@ -1623,6 +1999,25 @@ export function createViewportInteractionController(options = {}) {
         };
         window.addEventListener('mousedown', handleCtrlLeftMouseMarqueeStart, true);
 
+        const handleBoneDoubleClick = (event) => {
+            if (event?.button !== 0
+                || event.ctrlKey
+                || modalTransformState.active
+                || !isEventInsideViewport(event)
+                || !isViewportActionTriggered(event, 'select_object', 'press')) return;
+
+            const bone = raycastViewportBone(event);
+            if (!bone || !selectBoneHierarchy(bone, event.shiftKey)) return;
+
+            rememberViewportPointerEvent(event);
+            // This capture listener runs before TransformControls, so conventional
+            // gizmos cannot swallow the hierarchy-selection double click.
+            event.preventDefault?.();
+            event.stopImmediatePropagation?.();
+            event.stopPropagation?.();
+        };
+        window.addEventListener('dblclick', handleBoneDoubleClick, true);
+
         function matchesPriorityBonePointerDown(event) {
             if (!priorityBonePointerState.active || !event) return false;
             const elapsed = Number(event.timeStamp) - priorityBonePointerState.timeStamp;
@@ -1633,6 +2028,26 @@ export function createViewportInteractionController(options = {}) {
                 && Math.abs(Number(event.clientY) - priorityBonePointerState.clientY) <= 1;
             priorityBonePointerState.active = false;
             return matches;
+        }
+
+        function isPriorityBoneDoubleClick(event, bone) {
+            if (Number(event?.detail) >= 2) return true;
+            const uuid = String(bone?.uuid || '');
+            const clientX = Number(event?.clientX) || 0;
+            const clientY = Number(event?.clientY) || 0;
+            const timeStamp = Number(event?.timeStamp) || 0;
+            const isDouble = uuid !== ''
+                && priorityBoneClickState.uuid === uuid
+                && (timeStamp - priorityBoneClickState.timeStamp) >= 0
+                && (timeStamp - priorityBoneClickState.timeStamp) <= 450
+                && Math.abs(clientX - priorityBoneClickState.clientX) <= 5
+                && Math.abs(clientY - priorityBoneClickState.clientY) <= 5;
+
+            priorityBoneClickState.uuid = isDouble ? '' : uuid;
+            priorityBoneClickState.clientX = clientX;
+            priorityBoneClickState.clientY = clientY;
+            priorityBoneClickState.timeStamp = isDouble ? -Infinity : timeStamp;
+            return isDouble;
         }
 
         const handlePriorityBonePointerDown = (event) => {
@@ -1651,7 +2066,9 @@ export function createViewportInteractionController(options = {}) {
             priorityBonePointerState.clientX = Number(event.clientX) || 0;
             priorityBonePointerState.clientY = Number(event.clientY) || 0;
             priorityBonePointerState.timeStamp = Number(event.timeStamp) || 0;
-            if (typeof window.selectGameObject === 'function') {
+            if (isPriorityBoneDoubleClick(event, bone) && selectBoneHierarchy(bone, event.shiftKey)) {
+                // The selected hierarchy includes the double-clicked bone itself.
+            } else if (typeof window.selectGameObject === 'function') {
                 window.selectGameObject(bone.uuid, event.shiftKey);
             }
 
@@ -1749,7 +2166,12 @@ export function createViewportInteractionController(options = {}) {
                 const foundGO = raycastViewportSelectable(event);
                 if (foundGO) {
                     console.log("Viewport Selected (Hierarchy Sync):", foundGO.name, foundGO.uuid);
-                    if (window.selectGameObject) {
+                    if (Number(event.detail) >= 2
+                        && foundGO.type === 'Bone'
+                        && selectBoneHierarchy(foundGO, event.shiftKey)) {
+                        event.preventDefault?.();
+                        event.stopPropagation?.();
+                    } else if (window.selectGameObject) {
                         window.selectGameObject(foundGO.uuid, event.shiftKey);
                     }
                     return;
@@ -1937,6 +2359,10 @@ export function createViewportInteractionController(options = {}) {
             if (window.currentMode === 'rotate') {
                 let rotationAmount = 0;
 
+                if (window.selectedAxis === 'ROTATE_TRACKBALL') {
+                    if (!applyTrackballRotateFromPointer(event, snapEnabled, rotateSnapStep, precisionFactor)) return;
+                    return;
+                }
                 if (window.selectedAxis === 'XYZ' || window.selectedAxis === 'ROTATE_CENTER') {
                     if (!applyCenterRotateFromPointer(event, snapEnabled, rotateSnapStep, precisionFactor)) return;
                     return;
@@ -1949,9 +2375,11 @@ export function createViewportInteractionController(options = {}) {
                     rotationAmount = -orbitDelta;
                 } else {
                     const axisDir = window.axisVector.clone().normalize();
+                    const targetWorldPosition = new THREE.Vector3();
+                    window.activeGizmo.target.getWorldPosition(targetWorldPosition);
                     const toCamera = new THREE.Vector3().subVectors(
                         window.engineRef.camera.position,
-                        window.activeGizmo.target.position
+                        targetWorldPosition
                     ).normalize();
                     const facingSign = axisDir.dot(toCamera) >= 0 ? 1 : -1;
                     rotationAmount = -orbitDelta * facingSign;
@@ -1979,40 +2407,18 @@ export function createViewportInteractionController(options = {}) {
                 if (Math.abs(rotationAmount) < 1e-8) return;
                 if (snapEnabled) markSnapActionApplied();
 
-                window.activeGizmo.target.rotateOnWorldAxis(window.axisVector.normalize(), rotationAmount);
-
-                // Multi-selection Propagator - Rotation
-                if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
-                    const selected = getTransformableSelectedObjects();
-                    const pivot = window.activeGizmo.target.position;
-                    const axis = window.axisVector; // Already normalized line above
-
-                    selected.forEach(go => {
-                        // 1. Rotate Orientation
-                        go.mesh.rotateOnWorldAxis(axis, rotationAmount);
-
-                        // 2. Orbit Position around Pivot
-                        const worldPos = new THREE.Vector3();
-                        go.mesh.getWorldPosition(worldPos);
-
-                        const relative = worldPos.sub(pivot);
-                        relative.applyAxisAngle(axis, rotationAmount);
-                        const newWorldPos = pivot.clone().add(relative);
-
-                        // Convert back to local space if parented
-                        if (go.mesh.parent) {
-                            go.mesh.parent.worldToLocal(newWorldPos);
-                        }
-                        go.mesh.position.copy(newWorldPos);
-                    });
-                }
+                applyWorldRotationToSelection(window.axisVector, rotationAmount);
 
             } else {
                 // The moveAmount is calculated here for constrained movement, but not used for XYZ or XZ plane
                 // const moveAmount = window.worldDelta.dot(window.axisVector.normalize());
 
                 if (window.currentMode === 'translate') {
-                    const previousTargetPosition = window.activeGizmo.target.position.clone();
+                    const isMultiSelection = window.activeGizmo.target.name === 'MultiSelectionProxy'
+                        && getSelectedObjectUUIDs().length > 1;
+                    const selectedWorldEntries = isMultiSelection
+                        ? captureWorldTransformEntries()
+                        : [];
                     let moveVector;
                     if (window.selectedAxis === 'XYZ') {
                         // SCREEN-SPACE PAN: Use full 3D world delta
@@ -2069,22 +2475,30 @@ export function createViewportInteractionController(options = {}) {
                         }
                     }
 
-                    window.activeGizmo.target.position.add(moveVector);
-
-                    const appliedMoveVector = window.activeGizmo.target.position.clone().sub(previousTargetPosition);
+                    const appliedMoveVector = translateTargetInWorld(window.activeGizmo.target, moveVector);
 
                     // Multi-selection Propagator - Translate
-                    if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
-                        const selected = getTransformableSelectedObjects();
-                        selected.forEach(go => {
-                            if (go.mesh) {
-                                // Apply the same final movement (after snapping) to all selected objects
-                                go.mesh.position.add(appliedMoveVector);
-                            }
+                    if (isMultiSelection) {
+                        selectedWorldEntries.forEach((entry) => {
+                            setTargetWorldPosition(
+                                entry.target,
+                                entry.worldPosition.clone().add(appliedMoveVector)
+                            );
                         });
                     }
                 }
                 else if (window.currentMode === 'scale') {
+                    const isMultiSelection = window.activeGizmo.target.name === 'MultiSelectionProxy'
+                        && getSelectedObjectUUIDs().length > 1;
+                    const selectedWorldEntries = isMultiSelection
+                        ? captureWorldTransformEntries()
+                        : [];
+                    const pivotWorld = new THREE.Vector3();
+                    const pivotWorldQuaternion = new THREE.Quaternion();
+                    if (isMultiSelection) {
+                        window.activeGizmo.target.getWorldPosition(pivotWorld);
+                        window.activeGizmo.target.getWorldQuaternion(pivotWorldQuaternion);
+                    }
                     // Capture previous scale to calculate ratio
                     const prevScale = window.activeGizmo.target.scale.clone();
 
@@ -2154,42 +2568,37 @@ export function createViewportInteractionController(options = {}) {
                     }
 
                     // Multi-selection Propagator - Scale
-                    if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
-                        const selected = getTransformableSelectedObjects();
-                        const pivot = window.activeGizmo.target.position;
-                        const scaleIndividually = !!window.isLocal;
-
+                    if (isMultiSelection) {
+                        const scaleIndividually = window.transformPivotMode === 'individual';
                         // Calculate ratios (avoid div by zero, default to 1)
                         const rx = (prevScale.x === 0) ? 1 : (window.activeGizmo.target.scale.x / prevScale.x);
                         const ry = (prevScale.y === 0) ? 1 : (window.activeGizmo.target.scale.y / prevScale.y);
                         const rz = (prevScale.z === 0) ? 1 : (window.activeGizmo.target.scale.z / prevScale.z);
+                        const scaleRatio = new THREE.Vector3(rx, ry, rz);
+                        const inversePivotQuaternion = pivotWorldQuaternion.clone().invert();
 
-                        selected.forEach(go => {
+                        selectedWorldEntries.forEach((entry) => {
+                            const go = entry.object;
                             // IGNORE NON-SCALABLE OBJECTS
                             if (go.type === 'Camera' || go.type === 'GlobalLight' || go.type === 'DirectionalLight') return;
-
-                            // 1. Scale Dimensions
-                            go.mesh.scale.x *= rx;
-                            go.mesh.scale.y *= ry;
-                            go.mesh.scale.z *= rz;
-
-                            // Local multi-scale: each object scales around its own origin.
-                            if (scaleIndividually) return;
-
-                            // 2. Repo offset from pivot
-                            const worldPos = new THREE.Vector3();
-                            go.mesh.getWorldPosition(worldPos);
-                            const relative = worldPos.sub(pivot);
-
-                            relative.x *= rx;
-                            relative.y *= ry;
-                            relative.z *= rz;
-
-                            const newWorldPos = pivot.clone().add(relative);
-                            if (go.mesh.parent) {
-                                go.mesh.parent.worldToLocal(newWorldPos);
+                            if (scaleIndividually) {
+                                entry.target.position.copy(entry.localPosition);
+                                entry.target.scale.copy(entry.localScale).multiply(scaleRatio);
+                                entry.target.updateMatrixWorld(true);
+                                return;
                             }
-                            go.mesh.position.copy(newWorldPos);
+                            const nextWorldPosition = entry.worldPosition.clone()
+                                .sub(pivotWorld)
+                                .applyQuaternion(inversePivotQuaternion)
+                                .multiply(scaleRatio)
+                                .applyQuaternion(pivotWorldQuaternion)
+                                .add(pivotWorld);
+                            setTargetWorldTransform(
+                                entry.target,
+                                nextWorldPosition,
+                                entry.worldQuaternion,
+                                entry.worldScale.clone().multiply(scaleRatio)
+                            );
                         });
                     }
                 }
@@ -2264,6 +2673,7 @@ export function createViewportInteractionController(options = {}) {
         setModalAxisExclusion: (axisToken) => setModalAxisExclusion(axisToken),
         openViewportContextMenuFromKeyboard: (triggerEvent = null) => openViewportContextMenuFromKeyboard(triggerEvent),
         isModalTransformActive: () => modalTransformState.active === true,
+        getModalTransformMode: () => modalTransformState.mode,
         installGlobals() {
             windowRef.captureTransform = captureTransform;
             windowRef.startViewportModalTransform = (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent);
@@ -2274,6 +2684,7 @@ export function createViewportInteractionController(options = {}) {
             windowRef.setViewportModalTransformAxisExclusion = (axisToken) => setModalAxisExclusion(axisToken);
             windowRef.openViewportObjectContextMenuFromKey = (triggerEvent = null) => openViewportContextMenuFromKeyboard(triggerEvent);
             windowRef.isViewportModalTransformActive = () => modalTransformState.active === true;
+            windowRef.getViewportModalTransformMode = () => modalTransformState.mode;
             return controller;
         }
     };

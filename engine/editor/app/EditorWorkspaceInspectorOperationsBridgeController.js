@@ -1,5 +1,5 @@
 ﻿import { createEditorWorkspaceSelectionStateController } from './EditorWorkspaceSelectionStateController.js?v=1';
-import { wireEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapWiringController.js?v=2';
+import { wireEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapWiringController.js?v=3';
 import { wireEditorInspectorFacade } from './EditorInspectorWiringController.js?v=2';
 import { wireEditorOperations } from './EditorOperationsWiringController.js?v=2';
 

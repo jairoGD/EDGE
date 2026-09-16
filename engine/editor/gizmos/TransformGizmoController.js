@@ -4,6 +4,12 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 const CONTEXT_ACTION_SHOW_EVENT = 'editor-context-action';
 const GIZMO_LAYER = 1;
 const TRANSFORM_PRECISION_FACTOR = 0.1;
+const TRANSFORM_PIVOT_MODES = new Set(['active', 'median', 'individual']);
+const TRANSFORM_PIVOT_LABELS = {
+    active: 'Active Element',
+    median: 'Median Point',
+    individual: 'Individual Origins'
+};
 
 const WINDOW_STATE_KEYS = [
     'activeGizmo',
@@ -11,8 +17,10 @@ const WINDOW_STATE_KEYS = [
     'rotationGizmo',
     'scaleGizmo',
     'currentMode',
+    'isDynamicTransformMode',
     'isDragging',
     'isLocal',
+    'transformPivotMode',
     'selectedAxis',
     'startTransform',
     'dragPlane',
@@ -91,8 +99,10 @@ export function createTransformGizmoController(options = {}) {
         transformHelper: null,
         dragSession: null,
         currentMode: 'translate',
+        isDynamicTransformMode: false,
         isDragging: false,
         isLocal: false,
+        transformPivotMode: 'median',
         selectedAxis: null,
         startTransform: null,
         dragPlane: new THREERef.Plane(),
@@ -158,13 +168,91 @@ export function createTransformGizmoController(options = {}) {
         applyStandardControlSettings();
     }
 
+    function closeTransformPivotMenu() {
+        const menu = documentRef.getElementById('transform-pivot-menu');
+        const button = documentRef.getElementById('btn-transform-pivot');
+        if (menu) menu.classList.remove('is-open');
+        if (button) button.setAttribute('aria-expanded', 'false');
+    }
+
+    function syncTransformPivotToolbar() {
+        const mode = TRANSFORM_PIVOT_MODES.has(state.transformPivotMode)
+            ? state.transformPivotMode
+            : 'median';
+        const label = TRANSFORM_PIVOT_LABELS[mode];
+        const button = documentRef.getElementById('btn-transform-pivot');
+        if (button) {
+            button.setAttribute('title', `Pivot Point: ${label}`);
+            button.setAttribute('aria-label', `Pivot Point: ${label}`);
+            button.style.setProperty(
+                '--toolbar-gizmo-icon',
+                `url('engine/editor/ui/icons/pivot-${mode}.svg')`
+            );
+        }
+
+        const menu = documentRef.getElementById('transform-pivot-menu');
+        if (!menu || typeof menu.querySelectorAll !== 'function') return;
+        menu.querySelectorAll('[data-pivot-mode]').forEach((option) => {
+            const active = option.dataset.pivotMode === mode;
+            option.classList.toggle('is-active', active);
+            option.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+    }
+
+    function toggleTransformPivotMenu(event = null) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        const menu = documentRef.getElementById('transform-pivot-menu');
+        const button = documentRef.getElementById('btn-transform-pivot');
+        if (!menu) return false;
+        const open = !menu.classList.contains('is-open');
+        menu.classList.toggle('is-open', open);
+        if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        return open;
+    }
+
+    function setTransformPivotMode(mode) {
+        const normalized = String(mode || '').trim().toLowerCase();
+        if (!TRANSFORM_PIVOT_MODES.has(normalized)) return state.transformPivotMode;
+        state.transformPivotMode = normalized;
+        syncTransformPivotToolbar();
+        closeTransformPivotMenu();
+        updateGizmoVisibility();
+        if (typeof windowRef.dispatchEvent === 'function') {
+            windowRef.dispatchEvent(new CustomEvent('editor-transform-pivot-changed', {
+                detail: { mode: normalized }
+            }));
+        }
+        return state.transformPivotMode;
+    }
+
+    function bindTransformPivotMenuEvents() {
+        if (windowRef.__transformPivotMenuEventsBound) return;
+        if (typeof documentRef.addEventListener === 'function') {
+            documentRef.addEventListener('pointerdown', (event) => {
+                const control = event?.target?.closest?.('.viewport-pivot-control');
+                if (!control) closeTransformPivotMenu();
+            });
+            documentRef.addEventListener('keydown', (event) => {
+                if (event?.key === 'Escape') closeTransformPivotMenu();
+            });
+        }
+        windowRef.__transformPivotMenuEventsBound = true;
+    }
+
     function refreshTransformToolbarButtons() {
         const buttons = [
             documentRef.getElementById('btn-translate'),
             documentRef.getElementById('btn-rotate'),
-            documentRef.getElementById('btn-scale')
+            documentRef.getElementById('btn-scale'),
+            documentRef.getElementById('btn-dynamic')
         ];
         buttons.forEach((button) => button && button.classList.remove('active'));
+
+        const dynamicButton = documentRef.getElementById('btn-dynamic');
+        if (dynamicButton) {
+            dynamicButton.setAttribute('aria-pressed', state.isDynamicTransformMode ? 'true' : 'false');
+            if (state.isDynamicTransformMode) dynamicButton.classList.add('active');
+        }
 
         const snapButton = documentRef.getElementById('btn-snap');
         if (snapButton) {
@@ -173,6 +261,8 @@ export function createTransformGizmoController(options = {}) {
         }
 
         syncLocalSpaceToolbarButton();
+        syncTransformPivotToolbar();
+        if (state.isDynamicTransformMode) return;
         if (getTransformableSelection().length === 0) return;
 
         const activeId = state.currentMode === 'rotate'
@@ -379,6 +469,7 @@ export function createTransformGizmoController(options = {}) {
         gizmo.setMode(state.currentMode);
         gizmo.attach(targetMesh);
         applyStandardControlSettings();
+        if (state.isDynamicTransformMode) gizmo.visible = false;
     }
 
     function updateGizmoForMultiSelection(selectedObjects) {
@@ -394,6 +485,8 @@ export function createTransformGizmoController(options = {}) {
             if (engine && engine.scene) engine.scene.add(state.multiSelectionProxy);
         }
 
+        const activeObject = selectedObjects[selectedObjects.length - 1] || null;
+        const activeTarget = activeObject && (activeObject.mesh || activeObject);
         const worldPosition = new THREERef.Vector3();
         const average = new THREERef.Vector3();
         let validCount = 0;
@@ -411,13 +504,18 @@ export function createTransformGizmoController(options = {}) {
         }
 
         average.multiplyScalar(1 / validCount);
-        state.multiSelectionProxy.position.copy(average);
+        if (state.transformPivotMode === 'active'
+            && activeTarget
+            && typeof activeTarget.getWorldPosition === 'function') {
+            activeTarget.getWorldPosition(state.multiSelectionProxy.position);
+        } else {
+            state.multiSelectionProxy.position.copy(average);
+        }
         state.multiSelectionProxy.scale.set(1, 1, 1);
         state.multiSelectionProxy.quaternion.identity();
         if (state.isLocal) {
-            const firstTarget = selectedObjects[0] && (selectedObjects[0].mesh || selectedObjects[0]);
-            if (firstTarget && typeof firstTarget.getWorldQuaternion === 'function') {
-                firstTarget.getWorldQuaternion(state.multiSelectionProxy.quaternion);
+            if (activeTarget && typeof activeTarget.getWorldQuaternion === 'function') {
+                activeTarget.getWorldQuaternion(state.multiSelectionProxy.quaternion);
             }
         }
         state.multiSelectionProxy.updateMatrixWorld(true);
@@ -437,6 +535,9 @@ export function createTransformGizmoController(options = {}) {
         } else {
             updateGizmoWithTarget(null);
         }
+        if (state.isDynamicTransformMode && state.standardGizmo) {
+            state.standardGizmo.visible = false;
+        }
         refreshTransformToolbarButtons();
     }
 
@@ -445,24 +546,54 @@ export function createTransformGizmoController(options = {}) {
         const entries = selectedObjects.map((object) => {
             const target = object.mesh || object;
             target.updateMatrixWorld(true);
+            const startWorldPosition = new THREERef.Vector3();
+            const startWorldQuaternion = new THREERef.Quaternion();
+            const startWorldScale = new THREERef.Vector3();
+            target.matrixWorld.decompose(startWorldPosition, startWorldQuaternion, startWorldScale);
+            let hierarchyDepth = 0;
+            let ancestor = target.parent;
+            while (ancestor) {
+                hierarchyDepth += 1;
+                ancestor = ancestor.parent;
+            }
             return {
                 object,
                 target,
                 startTransform: captureTransform(object),
-                startWorldMatrix: target.matrixWorld.clone()
+                startLocalPosition: target.position.clone(),
+                startLocalQuaternion: target.quaternion.clone(),
+                startLocalScale: target.scale.clone(),
+                startWorldMatrix: target.matrixWorld.clone(),
+                startWorldPosition,
+                startWorldQuaternion,
+                startWorldScale,
+                hierarchyDepth
             };
-        }).filter((entry) => entry.startTransform);
+        })
+            .filter((entry) => entry.startTransform)
+            .sort((a, b) => a.hierarchyDepth - b.hierarchyDepth);
 
         const proxy = state.standardGizmo && state.standardGizmo.target;
         const isMulti = !!(proxy && proxy.name === 'MultiSelectionProxy' && entries.length > 1);
         if (isMulti) proxy.updateMatrixWorld(true);
         const precisionTarget = isMulti ? proxy : (entries[0] && entries[0].target);
 
+        const proxyStartWorldPosition = new THREERef.Vector3();
+        const proxyStartWorldQuaternion = new THREERef.Quaternion();
+        const proxyStartWorldScale = new THREERef.Vector3(1, 1, 1);
+        if (isMulti) {
+            proxy.matrixWorld.decompose(proxyStartWorldPosition, proxyStartWorldQuaternion, proxyStartWorldScale);
+        }
+
         state.dragSession = {
             entries,
             isMulti,
+            pivotMode: state.transformPivotMode,
             snapApplied: state.isSnapEnabled || state.modifierSnapActive,
             proxyStartWorldMatrix: isMulti ? proxy.matrixWorld.clone() : null,
+            proxyStartWorldPosition,
+            proxyStartWorldQuaternion,
+            proxyStartWorldScale,
             precisionTarget,
             precisionState: capturePrecisionTransform(precisionTarget)
         };
@@ -481,10 +612,68 @@ export function createTransformGizmoController(options = {}) {
         const deltaMatrix = proxy.matrixWorld.clone().multiply(inverseStart);
         const parentInverse = new THREERef.Matrix4();
         const localMatrix = new THREERef.Matrix4();
+        const desiredWorldMatrix = new THREERef.Matrix4();
+        const individualOrigins = session.pivotMode === 'individual';
+        const currentProxyPosition = new THREERef.Vector3();
+        const currentProxyQuaternion = new THREERef.Quaternion();
+        const currentProxyScale = new THREERef.Vector3();
+        proxy.matrixWorld.decompose(currentProxyPosition, currentProxyQuaternion, currentProxyScale);
+        const translationDelta = currentProxyPosition.clone().sub(session.proxyStartWorldPosition);
+        const rotationDelta = currentProxyQuaternion.clone()
+            .multiply(session.proxyStartWorldQuaternion.clone().invert())
+            .normalize();
+        const scaleRatio = new THREERef.Vector3(
+            Math.abs(session.proxyStartWorldScale.x) > 1e-8 ? currentProxyScale.x / session.proxyStartWorldScale.x : 1,
+            Math.abs(session.proxyStartWorldScale.y) > 1e-8 ? currentProxyScale.y / session.proxyStartWorldScale.y : 1,
+            Math.abs(session.proxyStartWorldScale.z) > 1e-8 ? currentProxyScale.z / session.proxyStartWorldScale.z : 1
+        );
+
+        const resolveInheritedWorldPosition = (entry) => {
+            const position = entry.startLocalPosition.clone();
+            if (entry.target.parent && typeof entry.target.parent.localToWorld === 'function') {
+                entry.target.parent.updateMatrixWorld(true);
+                return entry.target.parent.localToWorld(position);
+            }
+            return position;
+        };
+
+        const resolveInheritedWorldQuaternion = (entry) => {
+            const quaternion = entry.startLocalQuaternion.clone();
+            if (entry.target.parent && typeof entry.target.parent.getWorldQuaternion === 'function') {
+                entry.target.parent.updateMatrixWorld(true);
+                const parentWorldQuaternion = new THREERef.Quaternion();
+                entry.target.parent.getWorldQuaternion(parentWorldQuaternion);
+                quaternion.premultiply(parentWorldQuaternion);
+            }
+            return quaternion.normalize();
+        };
 
         session.entries.forEach((entry) => {
             const target = entry.target;
-            const newWorldMatrix = deltaMatrix.clone().multiply(entry.startWorldMatrix);
+            let newWorldMatrix;
+            if (individualOrigins && state.currentMode === 'translate') {
+                desiredWorldMatrix.compose(
+                    entry.startWorldPosition.clone().add(translationDelta),
+                    entry.startWorldQuaternion,
+                    entry.startWorldScale
+                );
+                newWorldMatrix = desiredWorldMatrix;
+            } else if (individualOrigins && state.currentMode === 'rotate') {
+                desiredWorldMatrix.compose(
+                    resolveInheritedWorldPosition(entry),
+                    rotationDelta.clone().multiply(resolveInheritedWorldQuaternion(entry)),
+                    entry.startWorldScale
+                );
+                newWorldMatrix = desiredWorldMatrix;
+            } else if (individualOrigins && state.currentMode === 'scale') {
+                target.position.copy(entry.startLocalPosition);
+                target.quaternion.copy(entry.startLocalQuaternion);
+                target.scale.copy(entry.startLocalScale).multiply(scaleRatio);
+                target.updateMatrixWorld(true);
+                return;
+            } else {
+                newWorldMatrix = deltaMatrix.clone().multiply(entry.startWorldMatrix);
+            }
             if (target.parent) {
                 target.parent.updateMatrixWorld(true);
                 parentInverse.copy(target.parent.matrixWorld).invert();
@@ -571,9 +760,34 @@ export function createTransformGizmoController(options = {}) {
         });
     }
 
-    function setMode(mode) {
+    function setDynamicMode(enabled = true) {
         const engine = getEngine();
-        if (!engine || !['translate', 'rotate', 'scale'].includes(mode)) return;
+        if (!engine) return false;
+
+        state.isDynamicTransformMode = enabled === true;
+        state.activeGizmo = state.standardGizmo;
+        applyStandardControlSettings();
+        updateGizmoVisibility();
+        if (state.isDynamicTransformMode && state.standardGizmo) {
+            state.standardGizmo.visible = false;
+        }
+        refreshTransformToolbarButtons();
+        if (typeof windowRef.dispatchEvent === 'function') {
+            windowRef.dispatchEvent(new CustomEvent('editor-transform-mode-changed', {
+                detail: {
+                    mode: state.isDynamicTransformMode ? 'dynamic' : state.currentMode,
+                    dynamic: state.isDynamicTransformMode
+                }
+            }));
+        }
+        return state.isDynamicTransformMode;
+    }
+
+    function setMode(mode, setModeOptions = {}) {
+        const engine = getEngine();
+        if (!engine) return;
+        if (mode === 'dynamic') return setDynamicMode(true);
+        if (!['translate', 'rotate', 'scale'].includes(mode)) return;
 
         if (mode === 'scale') {
             const singleSelected = getSingleSelectedUUID();
@@ -586,13 +800,21 @@ export function createTransformGizmoController(options = {}) {
             }
         }
 
+        const preserveDynamic = setModeOptions && setModeOptions.preserveDynamic === true;
+        if (!preserveDynamic) state.isDynamicTransformMode = false;
         state.currentMode = mode;
         state.activeGizmo = state.standardGizmo;
         applyStandardControlSettings();
         refreshTransformToolbarButtons();
         updateGizmoVisibility();
         if (typeof windowRef.dispatchEvent === 'function') {
-            windowRef.dispatchEvent(new CustomEvent('editor-transform-mode-changed', { detail: { mode } }));
+            windowRef.dispatchEvent(new CustomEvent('editor-transform-mode-changed', {
+                detail: {
+                    mode: state.isDynamicTransformMode ? 'dynamic' : mode,
+                    transformMode: mode,
+                    dynamic: state.isDynamicTransformMode
+                }
+            }));
         }
     }
 
@@ -659,7 +881,11 @@ export function createTransformGizmoController(options = {}) {
         windowRef.updateGizmoForMultiSelection = updateGizmoForMultiSelection;
         windowRef.refreshTransformToolbarButtons = refreshTransformToolbarButtons;
         windowRef.setMode = setMode;
+        windowRef.setDynamicTransformMode = setDynamicMode;
         windowRef.toggleLocal = toggleLocal;
+        windowRef.toggleTransformPivotMenu = toggleTransformPivotMenu;
+        windowRef.setTransformPivotMode = setTransformPivotMode;
+        windowRef.getTransformPivotMode = () => state.transformPivotMode;
         windowRef.toggleSnap = toggleSnap;
         windowRef.getSnapSettings = getSnapSettings;
         windowRef.updateSnapSettings = updateSnapSettings;
@@ -699,6 +925,7 @@ export function createTransformGizmoController(options = {}) {
         engine.gizmoScene.add(helper);
         bindStandardControlEvents(controls);
         bindModifierSnapEvents(domElement);
+        bindTransformPivotMenuEvents();
         applyStandardControlSettings();
         wrapEngineUpdate(engine);
         wrapCreateGameObject(engine);
@@ -711,7 +938,11 @@ export function createTransformGizmoController(options = {}) {
         initGizmos,
         refreshTransformToolbarButtons,
         setMode,
+        setDynamicMode,
         toggleLocal,
+        toggleTransformPivotMenu,
+        setTransformPivotMode,
+        getTransformPivotMode: () => state.transformPivotMode,
         toggleSnap,
         getSnapSettings,
         updateSnapSettings,

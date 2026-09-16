@@ -60,7 +60,7 @@
         updateGizmoWithTarget: (target) => windowRef.updateGizmoWithTarget && windowRef.updateGizmoWithTarget(target),
         updateGizmoForMultiSelection: (objects) => windowRef.updateGizmoForMultiSelection && windowRef.updateGizmoForMultiSelection(objects),
         refreshTransformToolbarButtons: () => windowRef.refreshTransformToolbarButtons && windowRef.refreshTransformToolbarButtons(),
-        setMode: (mode) => windowRef.setMode && windowRef.setMode(mode),
+        setMode: (...args) => windowRef.setMode && windowRef.setMode(...args),
         SelectionCommand,
         clearFileSelection: () => selectionState.clearFileSelection(),
         getProjectRoot: () => windowRef.projectRoot,

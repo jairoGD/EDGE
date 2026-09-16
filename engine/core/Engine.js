@@ -36,7 +36,7 @@ import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=10
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=12';
-import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
+import { EditorCamera } from '../editor/camera/EditorCamera.js?v=112';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
 import { LogicAPI } from './api/LogicAPI.js?v=77';
 import { PrefabActor } from './PrefabActor.js?v=105';
@@ -300,6 +300,8 @@ export class Engine {
         this.useMipmaps = options.useMipmaps !== undefined ? options.useMipmaps : true;
         this.useInterfaceMipmaps = options.useInterfaceMipmaps !== undefined ? options.useInterfaceMipmaps : true;
         this.isPlaying = false;
+        this.editorViewportDisplayMode = 'shaded';
+        this._editorViewportDisplayMaterials = null;
         this.gravity = -9.8; // User can change this in Scene settings
         this.projectRoot = window.projectRoot || null;
         this.runtimeConsoleBridge = getRuntimeConsoleBridge({
@@ -613,7 +615,18 @@ export class Engine {
                 typeof window !== 'undefined' && window.editorPreferences
                     ? window.editorPreferences.viewportNavigation
                     : null
-            )
+            ),
+            onCameraChanged: (nextCamera, previousCamera) => {
+                if (this.camera !== previousCamera) return false;
+                this.camera = nextCamera;
+                this.camera.layers.enable(GIZMO_LAYER);
+                this._syncActiveCameraDependencies();
+                if (this.postProcessComposer && this.postProcessRenderPass) {
+                    this._rebuildPostProcessPassChain();
+                }
+                this.onResize();
+                return true;
+            }
         });
         this.camera.layers.enable(GIZMO_LAYER); // Show gizmos in editor camera
 
@@ -8149,6 +8162,121 @@ export class Engine {
         this._updatePostProcessPerFrame();
         this.postProcessComposer.render();
     }
+
+    _normalizeEditorViewportDisplayMode(mode) {
+        const token = String(mode || '').trim().toLowerCase();
+        if (token === 'solid') return 'solid';
+        if (token === 'wireframe' || token === 'wire') return 'wireframe';
+        return 'shaded';
+    }
+
+    setEditorViewportDisplayMode(mode) {
+        this.editorViewportDisplayMode = this._normalizeEditorViewportDisplayMode(mode);
+        return this.editorViewportDisplayMode;
+    }
+
+    getEditorViewportDisplayMode() {
+        return this._normalizeEditorViewportDisplayMode(this.editorViewportDisplayMode);
+    }
+
+    _createProceduralEditorMatcapTexture(size = 128) {
+        const dimension = Math.max(16, Math.floor(Number(size) || 128));
+        const data = new Uint8Array(dimension * dimension * 4);
+        const light = new THREE.Vector3(-0.45, 0.6, 0.66).normalize();
+        const highlight = new THREE.Vector3(-0.32, 0.42, 0.85).normalize();
+
+        for (let y = 0; y < dimension; y++) {
+            const ny = 1 - ((y + 0.5) / dimension) * 2;
+            for (let x = 0; x < dimension; x++) {
+                const nx = ((x + 0.5) / dimension) * 2 - 1;
+                const radiusSquared = Math.min(1, nx * nx + ny * ny);
+                const nz = Math.sqrt(Math.max(0, 1 - radiusSquared));
+                const diffuse = Math.max(0, nx * light.x + ny * light.y + nz * light.z);
+                const specular = Math.pow(Math.max(0, nx * highlight.x + ny * highlight.y + nz * highlight.z), 28);
+                const rim = Math.pow(1 - nz, 2);
+                const shade = THREE.MathUtils.clamp(0.27 + diffuse * 0.57 + specular * 0.28 + rim * 0.12, 0, 1);
+                const offset = (y * dimension + x) * 4;
+                data[offset] = Math.round(218 * shade);
+                data[offset + 1] = Math.round(225 * shade);
+                data[offset + 2] = Math.round(235 * shade);
+                data[offset + 3] = 255;
+            }
+        }
+
+        const texture = new THREE.DataTexture(data, dimension, dimension, THREE.RGBAFormat, THREE.UnsignedByteType);
+        texture.name = 'EDGE Procedural Editor Matcap';
+        texture.minFilter = THREE.LinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.generateMipmaps = false;
+        if ('colorSpace' in texture) texture.colorSpace = THREE.SRGBColorSpace;
+        if ('encoding' in texture && THREE.sRGBEncoding !== undefined) texture.encoding = THREE.sRGBEncoding;
+        texture.needsUpdate = true;
+        return texture;
+    }
+
+    _ensureEditorViewportDisplayMaterials() {
+        if (this._editorViewportDisplayMaterials) return this._editorViewportDisplayMaterials;
+
+        const matcap = this._createProceduralEditorMatcapTexture();
+        const solid = new THREE.MeshMatcapMaterial({
+            color: 0xffffff,
+            matcap,
+            side: THREE.DoubleSide,
+            fog: false
+        });
+        solid.name = 'EDGE Editor Solid View';
+        solid.toneMapped = false;
+
+        const wireframe = new THREE.MeshBasicMaterial({
+            color: 0xc8d2df,
+            wireframe: true,
+            side: THREE.DoubleSide,
+            fog: false
+        });
+        wireframe.name = 'EDGE Editor Wireframe View';
+        wireframe.toneMapped = false;
+
+        this._editorViewportDisplayMaterials = { matcap, solid, wireframe };
+        return this._editorViewportDisplayMaterials;
+    }
+
+    _prepareEditorViewportDisplayOverrides() {
+        const mode = this.getEditorViewportDisplayMode();
+        if (!this.isEditorMode || this.isPlaying || mode === 'shaded') return [];
+
+        const materials = this._ensureEditorViewportDisplayMaterials();
+        const overrideMaterial = mode === 'wireframe' ? materials.wireframe : materials.solid;
+        const records = [];
+        const visited = new Set();
+
+        (Array.isArray(this.gameObjects) ? this.gameObjects : []).forEach((go) => {
+            this._collectOwnedRenderableNodes(go).forEach((node) => {
+                if (!node || visited.has(node) || !node.material) return;
+                visited.add(node);
+                records.push({ node, property: 'material', value: node.material });
+                node.material = overrideMaterial;
+            });
+
+            if (!go || !go.mesh || typeof go.mesh.traverse !== 'function') return;
+            go.mesh.traverse((node) => {
+                if (!node || visited.has(node) || !(node.isPoints || node.isSprite)) return;
+                if (node.userData?.isHelper || this._isInsideForeignGameObjectSubtree(go, node)) return;
+                visited.add(node);
+                records.push({ node, property: 'visible', value: node.visible });
+                node.visible = false;
+            });
+        });
+
+        return records;
+    }
+
+    _restoreEditorViewportDisplayOverrides(records = []) {
+        for (let index = records.length - 1; index >= 0; index--) {
+            const record = records[index];
+            if (record && record.node) record.node[record.property] = record.value;
+        }
+    }
+
     render() {
         if (this.isEditorMode && this._editorViewportVisible === false) return;
         if (window.isPilotingCamera && window.pilotCameraTarget) {
@@ -8200,7 +8328,12 @@ export class Engine {
         this._updateLayerSceneColorUniformsForFrame();
         this._updateLayerOpticsSceneCaptureUniformsForFrame();
         this._clearMainRenderTarget();
-        this._renderMainScene();
+        const editorViewportDisplayOverrides = this._prepareEditorViewportDisplayOverrides();
+        try {
+            this._renderMainScene();
+        } finally {
+            this._restoreEditorViewportDisplayOverrides(editorViewportDisplayOverrides);
+        }
 
         // Render gizmos only when not playing inside editor.
         // Runtime in-editor play should hide gizmos/helpers.
@@ -8415,7 +8548,13 @@ export class Engine {
             // Important: Scene cameras use fixed aspect but projection matrix still needs updating when viewport size changes
             // Actually, for fixed aspect, projection matrix only depends on fov, near, far, and its *own* aspect, not window's.
             // But we update it here just to be safe.
-            this.camera.updateProjectionMatrix();
+            if (this.editorCamera
+                && this.editorCamera.camera === this.camera
+                && typeof this.editorCamera.setProjectionAspect === 'function') {
+                this.editorCamera.setProjectionAspect(this._renderViewportRect.aspect);
+            } else {
+                this.camera.updateProjectionMatrix();
+            }
         }
 
         const ppSize = this._getPostProcessViewportSize();

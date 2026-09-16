@@ -650,6 +650,13 @@ const refreshDebugPanel = () => {
         colliderToggle.checked = !!(window.engineRef && window.engineRef.debugDrawer && window.engineRef.debugDrawer.enabled);
     }
 
+    const viewportDisplaySelect = document.getElementById('sel-viewport-display-mode');
+    if (viewportDisplaySelect) {
+        viewportDisplaySelect.value = window.engineRef && typeof window.engineRef.getEditorViewportDisplayMode === 'function'
+            ? window.engineRef.getEditorViewportDisplayMode()
+            : 'shaded';
+    }
+
     const statsToggle = document.getElementById('chk-show-engine-stats');
     if (statsToggle) statsToggle.checked = !!(window.engineRef && window.engineRef.showFPS);
 };

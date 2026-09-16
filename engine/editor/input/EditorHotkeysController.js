@@ -290,6 +290,10 @@ export function createEditorHotkeysController(options = {}) {
         const tag = activeElement.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
         if (activeElement.isContentEditable) return true;
+        const role = typeof activeElement.getAttribute === 'function'
+            ? String(activeElement.getAttribute('role') || '').toLowerCase()
+            : '';
+        if (role === 'textbox' || role === 'spinbutton' || role === 'combobox') return true;
         return false;
     }
 
@@ -317,6 +321,77 @@ export function createEditorHotkeysController(options = {}) {
             history.redo();
             return true;
         }
+        return false;
+    }
+
+    function handleDynamicTransformHotkeys(event) {
+        if (windowRef.isDynamicTransformMode !== true) return false;
+        if (event.repeat === true || event.ctrlKey || event.altKey || event.metaKey) return false;
+
+        const code = String(event.code || '').trim();
+        const modalActive = typeof windowRef.isViewportModalTransformActive === 'function'
+            && windowRef.isViewportModalTransformActive() === true;
+        const consume = () => {
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+        };
+
+        if (modalActive && (code === 'Enter' || code === 'NumpadEnter')) {
+            if (typeof windowRef.confirmViewportModalTransform === 'function') {
+                windowRef.confirmViewportModalTransform();
+            }
+            return consume();
+        }
+        if (modalActive && code === 'Escape') {
+            if (typeof windowRef.cancelViewportModalTransform === 'function') {
+                windowRef.cancelViewportModalTransform();
+            }
+            return consume();
+        }
+
+        if (modalActive && (code === 'KeyX' || code === 'KeyY' || code === 'KeyZ')) {
+            // EDGE/Three.js is Y-up while Blender 2.7x is Z-up. Keep the
+            // Blender keys spatially familiar: Z is vertical and Y is depth.
+            const axis = {
+                KeyX: 'X',
+                KeyY: 'Z',
+                KeyZ: 'Y'
+            }[code];
+            if (event.shiftKey && typeof windowRef.setViewportModalTransformAxisExclusion === 'function') {
+                windowRef.setViewportModalTransformAxisExclusion(axis);
+            } else if (!event.shiftKey && typeof windowRef.setViewportModalTransformAxis === 'function') {
+                windowRef.setViewportModalTransformAxis(axis);
+            }
+            return consume();
+        }
+
+        if (modalActive
+            && code === 'KeyR'
+            && typeof windowRef.getViewportModalTransformMode === 'function'
+            && windowRef.getViewportModalTransformMode() === 'rotate') {
+            if (typeof windowRef.setViewportModalTransformAxisRaw === 'function') {
+                windowRef.setViewportModalTransformAxisRaw('ROTATE_TRACKBALL');
+            }
+            return consume();
+        }
+
+        const modeByCode = {
+            KeyG: 'translate',
+            KeyS: 'scale',
+            KeyR: 'rotate'
+        };
+        const requestedMode = modeByCode[code];
+        if (requestedMode) {
+            if (!event.shiftKey && typeof windowRef.startViewportModalTransform === 'function') {
+                windowRef.startViewportModalTransform(requestedMode, event);
+            }
+            return consume();
+        }
+
+        // W/E are deliberately inert while Dynamic is active. R is handled
+        // above as Blender-style rotate instead of the standard scale shortcut.
+        if (!event.shiftKey && (code === 'KeyW' || code === 'KeyE')) return consume();
         return false;
     }
 
@@ -409,7 +484,7 @@ export function createEditorHotkeysController(options = {}) {
                 ? windowRef.isViewportModalTransformActive() === true
                 : false;
             if (!started && !modalActive) return false;
-            return windowRef.setViewportModalTransformAxisRaw('ROTATE_CENTER') === true;
+            return windowRef.setViewportModalTransformAxisRaw('ROTATE_TRACKBALL') === true;
         };
         if (isViewportHotkeyActionTriggered(event, 'modal_rotate_trackball', 'press')) {
             event.preventDefault();
@@ -674,6 +749,46 @@ export function createEditorHotkeysController(options = {}) {
             ? String(layoutMgr.hoveredPanel.type || '').toLowerCase()
             : '';
         return hoveredType === 'viewport';
+    }
+
+    function handleNumpadViewHotkeys(event) {
+        if (!isViewportPanelHovered() || event.altKey || event.metaKey || event.shiftKey) return false;
+        if (typeof windowRef.isViewportModalTransformActive === 'function'
+            && windowRef.isViewportModalTransformActive() === true) return false;
+
+        const engine = getEngine();
+        const editorCamera = engine && engine.editorCamera;
+        if (!editorCamera || engine.camera !== editorCamera.camera) return false;
+
+        const code = String(event.code || '').trim();
+        const axisViews = {
+            Numpad1: event.ctrlKey ? 'back' : 'front',
+            Numpad3: event.ctrlKey ? 'left' : 'right',
+            Numpad7: event.ctrlKey ? 'bottom' : 'top'
+        };
+        const orbitSteps = {
+            Numpad2: [0, 15],
+            Numpad4: [-15, 0],
+            Numpad6: [15, 0],
+            Numpad8: [0, -15]
+        };
+
+        let handled = false;
+        if (axisViews[code] && event.repeat !== true && typeof editorCamera.setAxisView === 'function') {
+            handled = editorCamera.setAxisView(axisViews[code]) === true;
+        } else if (orbitSteps[code] && !event.ctrlKey && typeof editorCamera.orbitByDegrees === 'function') {
+            handled = editorCamera.orbitByDegrees(...orbitSteps[code]) === true;
+        } else if (code === 'Numpad5'
+            && !event.ctrlKey
+            && event.repeat !== true
+            && typeof editorCamera.toggleProjection === 'function') {
+            handled = editorCamera.toggleProjection() === true;
+        }
+
+        if (!handled) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
     }
 
     function handleSelectAll(event) {
@@ -1136,6 +1251,8 @@ export function createEditorHotkeysController(options = {}) {
         if (handleStopEmbeddedGameHotkey(event)) return;
         if (isTypingInInput()) return;
         if (shouldBlockForViewportNavigation(event)) return;
+        if (handleNumpadViewHotkeys(event)) return;
+        if (handleDynamicTransformHotkeys(event)) return;
         if (handleModalTransformHotkeys(event)) return;
         if (handleViewportContextMenuHotkey(event)) return;
 

@@ -290,6 +290,12 @@ export class EditorCamera {
         this.getNavigationPreferences = typeof options.getNavigationPreferences === 'function'
             ? options.getNavigationPreferences
             : null;
+        this.onCameraChanged = typeof options.onCameraChanged === 'function'
+            ? options.onCameraChanged
+            : null;
+        this._perspectiveCamera = camera && camera.isPerspectiveCamera ? camera : null;
+        this._orthographicCamera = camera && camera.isOrthographicCamera ? camera : null;
+        this._orthographicHalfHeight = 1;
 
         // Current State (Rendered)
         this.target = new THREE.Vector3(0, 0, 0);
@@ -396,6 +402,124 @@ export class EditorCamera {
     _updateSpherical() {
         const offset = new THREE.Vector3().copy(this.camera.position).sub(this.target);
         this.spherical.setFromVector3(offset);
+    }
+
+    _copyCameraView(source, target) {
+        if (!source || !target) return;
+        target.position.copy(source.position);
+        target.quaternion.copy(source.quaternion);
+        target.up.copy(source.up);
+        target.name = source.name;
+        target.layers.mask = source.layers.mask;
+        target.userData = { ...(source.userData || {}) };
+        target.updateMatrixWorld(true);
+    }
+
+    _replaceCamera(nextCamera) {
+        if (!nextCamera || nextCamera === this.camera) return true;
+        const previousCamera = this.camera;
+        if (this.onCameraChanged && this.onCameraChanged(nextCamera, previousCamera) === false) {
+            return false;
+        }
+        this.camera = nextCamera;
+        return true;
+    }
+
+    setProjectionAspect(aspect) {
+        const safeAspect = Math.max(0.01, Number(aspect) || 1);
+        if (this.camera.isOrthographicCamera) {
+            const halfHeight = Math.max(0.0001, Number(this._orthographicHalfHeight) || 1);
+            this.camera.left = -halfHeight * safeAspect;
+            this.camera.right = halfHeight * safeAspect;
+            this.camera.top = halfHeight;
+            this.camera.bottom = -halfHeight;
+            // Kept as metadata so a later perspective toggle preserves the viewport ratio.
+            this.camera.aspect = safeAspect;
+        } else {
+            this.camera.aspect = safeAspect;
+        }
+        this.camera.updateProjectionMatrix();
+    }
+
+    toggleProjection() {
+        const current = this.camera;
+        const aspect = Math.max(0.01, Number(current.aspect) || 1);
+
+        if (current.isOrthographicCamera) {
+            const next = this._perspectiveCamera || new THREE.PerspectiveCamera(75, aspect, current.near, current.far);
+            next.aspect = aspect;
+            this._copyCameraView(current, next);
+            if (!this._replaceCamera(next)) return false;
+            const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(next.fov) || 75));
+            const perspectiveZoom = Math.max(0.0001, Number(next.zoom) || 1);
+            const matchingDistance = this._orthographicHalfHeight * perspectiveZoom / Math.tan(verticalFov * 0.5);
+            this.sphericalEnd.radius = Math.max(this.minDistance, Math.min(this.maxDistance, matchingDistance));
+            this.spherical.radius = this.sphericalEnd.radius;
+            this.update(0);
+            next.updateProjectionMatrix();
+            return true;
+        }
+
+        if (!current.isPerspectiveCamera) return false;
+        const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(current.fov) || 75));
+        const distance = Math.max(this.minDistance, Number(this.sphericalEnd.radius) || Number(this.spherical.radius) || 1);
+        const perspectiveZoom = Math.max(0.0001, Number(current.zoom) || 1);
+        this._orthographicHalfHeight = Math.max(0.0001, distance * Math.tan(verticalFov * 0.5) / perspectiveZoom);
+
+        const next = this._orthographicCamera || new THREE.OrthographicCamera(
+            -this._orthographicHalfHeight * aspect,
+            this._orthographicHalfHeight * aspect,
+            this._orthographicHalfHeight,
+            -this._orthographicHalfHeight,
+            current.near,
+            current.far
+        );
+        next.near = current.near;
+        next.far = current.far;
+        next.zoom = 1;
+        this._copyCameraView(current, next);
+        this._orthographicCamera = next;
+        this._perspectiveCamera = current;
+        if (!this._replaceCamera(next)) return false;
+        this.setProjectionAspect(aspect);
+        return true;
+    }
+
+    setAxisView(viewName) {
+        const view = String(viewName || '').trim().toLowerCase();
+        const angles = {
+            front: { phi: Math.PI * 0.5, theta: 0 },
+            back: { phi: Math.PI * 0.5, theta: Math.PI },
+            right: { phi: Math.PI * 0.5, theta: Math.PI * 0.5 },
+            left: { phi: Math.PI * 0.5, theta: -Math.PI * 0.5 },
+            top: { phi: 0.000001, theta: 0 },
+            bottom: { phi: Math.PI - 0.000001, theta: 0 }
+        }[view];
+        if (!angles) return false;
+
+        this._cancelSmoothing();
+        this.camera.up.set(0, 1, 0);
+        this.sphericalEnd.phi = angles.phi;
+        this.sphericalEnd.theta = angles.theta;
+        this.spherical.copy(this.sphericalEnd);
+        this.target.copy(this.targetEnd);
+        this.update(0);
+        return true;
+    }
+
+    orbitByDegrees(horizontalDegrees = 0, verticalDegrees = 0) {
+        const horizontal = Number(horizontalDegrees) || 0;
+        const vertical = Number(verticalDegrees) || 0;
+        if (horizontal === 0 && vertical === 0) return false;
+
+        this._cancelSmoothing();
+        this.sphericalEnd.theta += THREE.MathUtils.degToRad(horizontal);
+        this.sphericalEnd.phi += THREE.MathUtils.degToRad(vertical);
+        this.sphericalEnd.phi = Math.max(0.01, Math.min(Math.PI - 0.01, this.sphericalEnd.phi));
+        this.spherical.copy(this.sphericalEnd);
+        this.target.copy(this.targetEnd);
+        this.update(0);
+        return true;
     }
 
     _cancelSmoothing() {
@@ -805,6 +929,13 @@ export class EditorCamera {
         box.getBoundingSphere(boundingSphere);
         const radius = Math.max(0.001, Number(boundingSphere.radius) || 0.001);
 
+        if (this.camera.isOrthographicCamera) {
+            const aspect = Math.max(0.01, Number(this.camera.aspect) || 1);
+            this._orthographicHalfHeight = radius * 1.08 * Math.max(1, 1 / aspect);
+            this.setProjectionAspect(aspect);
+            return;
+        }
+
         const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(this.camera.fov) || 75));
         const horizontalFov = 2 * Math.atan(Math.tan(verticalFov * 0.5) * Math.max(0.1, Number(this.camera.aspect) || 1));
         const limitingFov = Math.max(0.01, Math.min(verticalFov, horizontalFov));
@@ -930,6 +1061,12 @@ export class EditorCamera {
 
         e.preventDefault();
         const zoomFactor = 1.0 + this.zoomSpeed;
+        if (this.camera.isOrthographicCamera) {
+            this._orthographicHalfHeight *= e.deltaY > 0 ? zoomFactor : (1 / zoomFactor);
+            this._orthographicHalfHeight = Math.max(this.minDistance * 0.01, Math.min(this.maxDistance, this._orthographicHalfHeight));
+            this.setProjectionAspect(this.camera.aspect);
+            return;
+        }
         if (e.deltaY > 0) {
             this.sphericalEnd.radius *= zoomFactor;
         } else {

@@ -4144,6 +4144,7 @@
         .gc-input:focus,
         .ins-input:focus,
         .toolbar-number-input:focus,
+        .toolbar-select-input:focus,
         .panel-type-selector:focus {
             background: var(--editor-input-bg-alt);
             border-color: var(--editor-accent);
@@ -4227,6 +4228,17 @@
             font-size: 12px;
         }
 
+        .toolbar-select-input {
+            min-width: 86px;
+            padding: 3px 20px 3px 6px;
+            background: var(--editor-input-bg);
+            color: var(--editor-text);
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 3px;
+            font-size: 11px;
+            cursor: pointer;
+        }
+
         .toolbar-divider {
             width: 1px;
             background: var(--editor-border-strong);
@@ -4271,6 +4283,75 @@
 
         .viewport-transform-controls .tool-btn {
             pointer-events: auto;
+        }
+
+        .viewport-pivot-control {
+            position: relative;
+            width: 38px;
+            pointer-events: auto;
+        }
+
+        .viewport-pivot-menu {
+            display: none;
+            position: absolute;
+            left: calc(100% + 6px);
+            bottom: 0;
+            min-width: 156px;
+            padding: 5px;
+            background: var(--editor-surface-2);
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 4px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+            z-index: 20010;
+        }
+
+        .viewport-pivot-menu.is-open {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .viewport-pivot-menu-title {
+            padding: 4px 7px 6px;
+            color: var(--editor-text-soft);
+            font: 11px sans-serif;
+        }
+
+        .viewport-pivot-option {
+            width: 100%;
+            padding: 6px 8px;
+            border: 0;
+            border-radius: 3px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: transparent;
+            color: var(--editor-text);
+            font: 11px sans-serif;
+            text-align: left;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+
+        .viewport-pivot-option:hover,
+        .viewport-pivot-option.is-active {
+            background: var(--editor-surface-hover);
+        }
+
+        .viewport-pivot-option::before {
+            content: '';
+            width: 7px;
+            height: 7px;
+            flex: 0 0 7px;
+            border: 1px solid var(--editor-text-soft);
+            border-radius: 50%;
+            box-sizing: border-box;
+        }
+
+        .viewport-pivot-option.is-active::before {
+            border-color: var(--editor-accent);
+            background: var(--editor-accent);
+            box-shadow: inset 0 0 0 1px var(--editor-surface-2);
         }
 
         .toolbar-number-input {
@@ -4952,6 +5033,16 @@
                             onclick="event.stopPropagation()" class="menu-check-input">
                         Show Colliders
                     </a>
+                    <a class="menu-input-row" onclick="event.stopPropagation()">
+                        <span class="menu-input-label">Mode</span>
+                        <select id="sel-viewport-display-mode" class="toolbar-select-input"
+                            aria-label="3D View display mode"
+                            onchange="window.setViewportDisplayMode(this.value)">
+                            <option value="shaded" selected>Shaded</option>
+                            <option value="solid">Solid</option>
+                            <option value="wireframe">Wireframe</option>
+                        </select>
+                    </a>
                     <a class="menu-check-row"
                         onclick="document.getElementById('chk-show-engine-stats').click()">
                         <input type="checkbox" id="chk-show-engine-stats" onchange="window.toggleShowFPS()"
@@ -5023,6 +5114,11 @@
                     title="Scale (R)" aria-label="Scale (R)"
                     style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/scale.svg');"><span
                         class="toolbar-gizmo-icon"></span></button>
+                <button class="tool-btn toolbar-gizmo-btn" id="btn-dynamic" onclick="setMode('dynamic')"
+                    title="Dynamic (G: Move, R: Rotate, S: Scale)" aria-label="Dynamic transform mode"
+                    aria-pressed="false"
+                    style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/dynamic.svg');"><span
+                        class="toolbar-gizmo-icon"></span></button>
                 <button class="tool-btn toolbar-gizmo-btn" id="btn-snap" onclick="toggleSnap()"
                     title="Snap (Hold Ctrl)" aria-label="Snap (Hold Ctrl)"
                     style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/snap.svg');"><span
@@ -5035,6 +5131,28 @@
                     style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/global.svg');"><span
                         class="toolbar-gizmo-icon"></span></button>
                 <input type="checkbox" id="chk-local" class="toolbar-local-toggle-input" onchange="toggleLocal()">
+                <div class="viewport-pivot-control">
+                    <button class="tool-btn toolbar-gizmo-btn" id="btn-transform-pivot"
+                        onclick="toggleTransformPivotMenu(event)"
+                        title="Pivot Point: Median Point"
+                        aria-label="Choose transform pivot point"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                        style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/pivot-median.svg');"><span
+                            class="toolbar-gizmo-icon"></span></button>
+                    <div class="viewport-pivot-menu" id="transform-pivot-menu" role="menu" aria-label="Pivot Point">
+                        <div class="viewport-pivot-menu-title">Pivot Point</div>
+                        <button class="viewport-pivot-option" type="button" role="menuitemradio"
+                            data-pivot-mode="active" aria-checked="false"
+                            onclick="setTransformPivotMode('active')">Active Element</button>
+                        <button class="viewport-pivot-option is-active" type="button" role="menuitemradio"
+                            data-pivot-mode="median" aria-checked="true"
+                            onclick="setTransformPivotMode('median')">Median Point</button>
+                        <button class="viewport-pivot-option" type="button" role="menuitemradio"
+                            data-pivot-mode="individual" aria-checked="false"
+                            onclick="setTransformPivotMode('individual')">Individual Origins</button>
+                    </div>
+                </div>
             </div>
         </template>
 
