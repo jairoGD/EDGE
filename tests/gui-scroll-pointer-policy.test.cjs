@@ -113,3 +113,25 @@ test('nested scrollbars cannot intercept clicks through an Xray ancestor after d
         }
     });
 });
+
+test('a scrollable child ignores wheel input while its parent is non-interactive', async () => {
+    await withManager((manager, createWidget) => {
+        const parent = createWidget('panel', {
+            id: 'shop-board', enabled: true, interactive: false, visible: true
+        });
+        const grid = createWidget('grid-layout', {
+            id: 'shop-grid', parentId: parent.id, enabled: true, interactive: true,
+            visible: true, panelScrollbarSide: 'right'
+        });
+        const ui = { id: 'shop', widgets: [parent, grid] };
+        manager.renderWidget(ui, parent, 800, 600);
+
+        const record = manager.widgetRecordsById.get(grid.id);
+        assert.equal(record.inheritedPointerInteractive, false);
+        assert.equal(manager.isScrollableRecordAtPoint(record, 50, 50), false);
+        assert.deepEqual(manager.getScrollableWidgetRecordsFromWheelEvent({
+            target: null, clientX: 50, clientY: 50, deltaY: 40
+        }), []);
+        assert.equal(manager.applyWheelToScrollableRecord(record, { deltaY: 40 }), false);
+    });
+});

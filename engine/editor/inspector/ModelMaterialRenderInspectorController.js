@@ -1,5 +1,14 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+export function modelHasBones(modelRoot) {
+    if (!modelRoot || typeof modelRoot.traverse !== 'function') return false;
+    let hasBones = false;
+    modelRoot.traverse((node) => {
+        if (node?.isBone === true) hasBones = true;
+    });
+    return hasBones;
+}
+
 export function createModelMaterialRenderInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
 
@@ -29,6 +38,7 @@ export function createModelMaterialRenderInspectorController(options = {}) {
         const meshEntries = typeof obj.getMeshes === 'function'
             ? obj.getMeshes()
             : (typeof engine.logic?.getMeshes === 'function' ? engine.logic.getMeshes(obj) : []);
+        const hasBones = modelHasBones(obj.mesh);
         const meshListContent = meshEntries.length > 0
             ? meshEntries.map((mesh) => {
                 const meshName = String(mesh.name || `Mesh ${Number(mesh.index || 0) + 1}`);
@@ -66,6 +76,10 @@ export function createModelMaterialRenderInspectorController(options = {}) {
                 <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
                     <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 35px;">Invisible</label>
                     <input type="checkbox" id="inspector-model-invisible" ${obj.runtimeInvisible ? 'checked' : ''} style="cursor: pointer;" title="Set Visibility Ingame">
+                </div>
+                <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px;">
+                    <label style="font-size: 11px; color:${hasBones ? 'var(--editor-text-soft)' : 'var(--editor-text-muted)'}; min-width: 70px;">Show bones</label>
+                    <input type="checkbox" id="inspector-model-show-bones" ${obj.editorShowBones ? 'checked' : ''} ${hasBones ? '' : 'disabled'} style="cursor: ${hasBones ? 'pointer' : 'not-allowed'};" title="${hasBones ? 'Show the model skeleton in the 3D View' : 'This model has no bones'}">
                 </div>
                 <div style="margin-top:12px;">
                     <button type="button" id="inspector-model-mesh-list-toggle" aria-expanded="false" style="width:100%; display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; border:0; background:transparent; color:var(--editor-text-soft); font-size:11px; cursor:pointer; text-align:left;">

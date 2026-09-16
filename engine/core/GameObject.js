@@ -22,6 +22,7 @@ export class GameObject extends SceneObject {
         this.enabled = true;
         this.invisible = false;
         this.runtimeInvisible = false;
+        this.editorShowBones = false;
         this.editorRenderMode = 'Shaded';
         this.editorUnpickable = false;
         this.meshPath = null; // Path to the 3D model file (e.g., .fbx)
@@ -31,6 +32,7 @@ export class GameObject extends SceneObject {
         this.materialSlotNames = []; // Array of material names from the source model (parallel to materialSlots)
         this.materialUUIDs = []; // Array of material UUIDs (parallel to materialSlots, for rescue)
         this.meshVisibilityOverrides = [];
+        this.boneShapeOverrides = [];
         this.bonePhysics = [];
         this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
         this.activeMaterialSlotIndex = 0; // For UI selection
@@ -1396,6 +1398,7 @@ export class GameObject extends SceneObject {
             type: this.type,
             invisible: this.invisible,
             runtimeInvisible: this.runtimeInvisible,
+            editorShowBones: this.editorShowBones,
             editorRenderMode: this.editorRenderMode,
             editorUnpickable: this.editorUnpickable,
             parentUUID: this.parent ? this.parent.uuid : null,
@@ -1407,6 +1410,9 @@ export class GameObject extends SceneObject {
             materialUUIDs: this.materialUUIDs, // Save UUIDs for rescue
             meshVisibilityOverrides: Array.isArray(this.meshVisibilityOverrides)
                 ? this.meshVisibilityOverrides.map((entry) => ({ ...entry }))
+                : [],
+            boneShapeOverrides: Array.isArray(this.boneShapeOverrides)
+                ? this.boneShapeOverrides.map((entry) => ({ ...entry }))
                 : [],
             bonePhysics: normalizeBonePhysicsSettingsList(this.bonePhysics),
             gpuInstancer: this.gpuInstancer ? this.gpuInstancer.toJSON() : null,
@@ -1497,6 +1503,7 @@ export class GameObject extends SceneObject {
         this.type = data.type || 'GameObject';
         this.invisible = data.invisible !== undefined ? data.invisible : false;
         this.runtimeInvisible = data.runtimeInvisible !== undefined ? data.runtimeInvisible : false;
+        this.editorShowBones = data.editorShowBones === true;
         this.editorRenderMode = data.editorRenderMode || 'Shaded';
         this.editorUnpickable = data.editorUnpickable !== undefined ? data.editorUnpickable : false;
         this.meshPath = data.meshPath || null;
@@ -1513,6 +1520,18 @@ export class GameObject extends SceneObject {
                     name: String(entry.name || ''),
                     visible: entry.visible !== false
                 }))
+            : [];
+        const supportedBoneShapes = new Set(['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE']);
+        this.boneShapeOverrides = Array.isArray(data.boneShapeOverrides)
+            ? data.boneShapeOverrides
+                .filter((entry) => entry && String(entry.boneName || '').trim())
+                .map((entry) => ({
+                    boneName: String(entry.boneName).trim(),
+                    shape: String(entry.shape || '').trim().toUpperCase(),
+                    thickness: Math.max(0.05, Math.min(10, Number(entry.thickness) || 1)),
+                    length: Math.max(0.05, Math.min(10, Number(entry.length) || 1))
+                }))
+                .filter((entry) => supportedBoneShapes.has(entry.shape))
             : [];
         this.bonePhysics = normalizeBonePhysicsSettingsList(data.bonePhysics);
         this.resetBonePhysicsRuntime(false);

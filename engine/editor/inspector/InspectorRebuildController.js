@@ -217,6 +217,36 @@ export function createInspectorRebuildController(options = {}) {
                 if (selectedCount > 1) {
                     syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
                     syncGPUInstanceViewportEditor(null, { windowRef: window, documentRef: document });
+                    const selectedObjects = getSelectedObjects();
+                    const selectedBones = selectedObjects.filter((object) => (
+                        object?.isVirtual === true && object.type === 'Bone' && object.parent?.mesh
+                    ));
+                    const primaryBone = selectedBones[0] || null;
+                    const isSingleArmatureBoneSelection = !!primaryBone
+                        && selectedBones.length === selectedCount
+                        && selectedBones.every((bone) => bone.parent === primaryBone.parent);
+
+                    if (isSingleArmatureBoneSelection) {
+                        window.inspectorTab = 'data';
+                        const html = buildInspectorTabs(true, primaryBone)
+                            + buildDataInspectorContent({
+                                obj: primaryBone,
+                                target: primaryBone.mesh,
+                                isVirtual: true,
+                                isLockedVirtual: false,
+                                selectedBones
+                            });
+                        contentDiv.innerHTML = html;
+                        bindDataInspectorControls({
+                            obj: primaryBone,
+                            target: primaryBone.mesh,
+                            isVirtual: true,
+                            isLockedVirtual: false,
+                            selectedBones
+                        });
+                        return;
+                    }
+
                     const notice = `
                         <div style="margin-top: 10px; font-size: 11px; color: var(--editor-text-soft);">
                             ${selectedCount} objects selected. Scene settings remain available below.

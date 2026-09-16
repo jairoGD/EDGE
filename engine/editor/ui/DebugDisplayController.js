@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { GUIManager } from '../../core/GUIManager.js?v=191';
+import { GUIManager } from '../../core/GUIManager.js?v=192';
 import { clearEditorConsoleOnPlay } from './EditorConsolePreferences.js?v=1';
 
 export function createDebugDisplayController(options = {}) {
@@ -542,6 +542,17 @@ export function createDebugDisplayController(options = {}) {
         refreshDebugPanel();
     }
 
+    function setViewportDisplayMode(mode) {
+        const engine = getEngine();
+        const normalizedMode = engine && typeof engine.setEditorViewportDisplayMode === 'function'
+            ? engine.setEditorViewportDisplayMode(mode)
+            : 'shaded';
+
+        const select = documentRef.getElementById('sel-viewport-display-mode');
+        if (select) select.value = normalizedMode;
+        return normalizedMode;
+    }
+
     function toggleShowFPS() {
         const engine = getEngine();
         if (!engine) return;
@@ -582,6 +593,7 @@ export function createDebugDisplayController(options = {}) {
         windowRef.startEditorSimulation = startEditorSimulation;
         windowRef.stopEditorSimulation = stopEditorSimulation;
         windowRef.togglePhysicsDebug = togglePhysicsDebug;
+        windowRef.setViewportDisplayMode = setViewportDisplayMode;
         windowRef.toggleShowFPS = toggleShowFPS;
         windowRef.updateWindowsMenu = updateWindowsMenu;
     }
@@ -592,6 +604,7 @@ export function createDebugDisplayController(options = {}) {
         stopEditorSimulation,
         toggleSimulation,
         togglePhysicsDebug,
+        setViewportDisplayMode,
         toggleShowFPS,
         updateWindowsMenu,
         syncMainPlayButtonState,

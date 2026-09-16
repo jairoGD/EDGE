@@ -83,6 +83,7 @@ export function createEditorInteractionBootstrapController(options = {}) {
         getEngine: () => getEngine(),
         getLayoutManager: () => getLayoutManager(),
         getSelectedObjectUUIDs: () => getSelectedObjectUUIDs(),
+        getSelectedObjects: () => getSelectedObjects(),
         getSelectedFilePaths: () => getSelectedFilePaths(),
         getClipboard: () => getClipboard(),
         getSingleSelectedUUID: () => getSingleSelectedUUID(),

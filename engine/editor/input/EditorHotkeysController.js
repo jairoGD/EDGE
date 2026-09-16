@@ -17,6 +17,11 @@ export function createEditorHotkeysController(options = {}) {
     const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
     const getLayoutManager = () => (typeof options.getLayoutManager === 'function' ? options.getLayoutManager() : windowRef.layoutMgr);
     const getSelectedObjectUUIDs = () => (typeof options.getSelectedObjectUUIDs === 'function' ? options.getSelectedObjectUUIDs() : []);
+    const getSelectedObjects = () => {
+        if (typeof options.getSelectedObjects === 'function') return options.getSelectedObjects() || [];
+        if (typeof windowRef.getSelectedObjects === 'function') return windowRef.getSelectedObjects() || [];
+        return [];
+    };
     const getSelectedFilePaths = () => (typeof options.getSelectedFilePaths === 'function' ? options.getSelectedFilePaths() : []);
     const getClipboard = () => (typeof options.getClipboard === 'function' ? options.getClipboard() : null);
     const getSingleSelectedUUID = () => (typeof options.getSingleSelectedUUID === 'function' ? options.getSingleSelectedUUID() : null);
@@ -54,6 +59,11 @@ export function createEditorHotkeysController(options = {}) {
     const CompositeCommand = options.CompositeCommand;
     const DuplicateObjectCommand = options.DuplicateObjectCommand;
     const SetTransformCommand = options.SetTransformCommand;
+    const MODE_DOUBLE_PRESS_MAX_GAP_MS = 500;
+    const modePressState = {
+        mode: null,
+        stamp: -Infinity
+    };
     let saveProjectHotkeyInFlight = null;
     const hotkeySequenceState = {
         tokens: [],
@@ -93,6 +103,7 @@ export function createEditorHotkeysController(options = {}) {
         reveal_hidden_all: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) }]),
         toggle_selection_lock_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyL']) }]),
         unlock_selection_lock_all: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) }]),
+        select_all: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyA']) }]),
         duplicate_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) }]),
         delete_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Delete']) }]),
         play_game_external: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyP']) }]),
@@ -279,6 +290,10 @@ export function createEditorHotkeysController(options = {}) {
         const tag = activeElement.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
         if (activeElement.isContentEditable) return true;
+        const role = typeof activeElement.getAttribute === 'function'
+            ? String(activeElement.getAttribute('role') || '').toLowerCase()
+            : '';
+        if (role === 'textbox' || role === 'spinbutton' || role === 'combobox') return true;
         return false;
     }
 
@@ -306,6 +321,77 @@ export function createEditorHotkeysController(options = {}) {
             history.redo();
             return true;
         }
+        return false;
+    }
+
+    function handleDynamicTransformHotkeys(event) {
+        if (windowRef.isDynamicTransformMode !== true) return false;
+        if (event.repeat === true || event.ctrlKey || event.altKey || event.metaKey) return false;
+
+        const code = String(event.code || '').trim();
+        const modalActive = typeof windowRef.isViewportModalTransformActive === 'function'
+            && windowRef.isViewportModalTransformActive() === true;
+        const consume = () => {
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+        };
+
+        if (modalActive && (code === 'Enter' || code === 'NumpadEnter')) {
+            if (typeof windowRef.confirmViewportModalTransform === 'function') {
+                windowRef.confirmViewportModalTransform();
+            }
+            return consume();
+        }
+        if (modalActive && code === 'Escape') {
+            if (typeof windowRef.cancelViewportModalTransform === 'function') {
+                windowRef.cancelViewportModalTransform();
+            }
+            return consume();
+        }
+
+        if (modalActive && (code === 'KeyX' || code === 'KeyY' || code === 'KeyZ')) {
+            // EDGE/Three.js is Y-up while Blender 2.7x is Z-up. Keep the
+            // Blender keys spatially familiar: Z is vertical and Y is depth.
+            const axis = {
+                KeyX: 'X',
+                KeyY: 'Z',
+                KeyZ: 'Y'
+            }[code];
+            if (event.shiftKey && typeof windowRef.setViewportModalTransformAxisExclusion === 'function') {
+                windowRef.setViewportModalTransformAxisExclusion(axis);
+            } else if (!event.shiftKey && typeof windowRef.setViewportModalTransformAxis === 'function') {
+                windowRef.setViewportModalTransformAxis(axis);
+            }
+            return consume();
+        }
+
+        if (modalActive
+            && code === 'KeyR'
+            && typeof windowRef.getViewportModalTransformMode === 'function'
+            && windowRef.getViewportModalTransformMode() === 'rotate') {
+            if (typeof windowRef.setViewportModalTransformAxisRaw === 'function') {
+                windowRef.setViewportModalTransformAxisRaw('ROTATE_TRACKBALL');
+            }
+            return consume();
+        }
+
+        const modeByCode = {
+            KeyG: 'translate',
+            KeyS: 'scale',
+            KeyR: 'rotate'
+        };
+        const requestedMode = modeByCode[code];
+        if (requestedMode) {
+            if (!event.shiftKey && typeof windowRef.startViewportModalTransform === 'function') {
+                windowRef.startViewportModalTransform(requestedMode, event);
+            }
+            return consume();
+        }
+
+        // W/E are deliberately inert while Dynamic is active. R is handled
+        // above as Blender-style rotate instead of the standard scale shortcut.
+        if (!event.shiftKey && (code === 'KeyW' || code === 'KeyE')) return consume();
         return false;
     }
 
@@ -364,6 +450,30 @@ export function createEditorHotkeysController(options = {}) {
             if (typeof windowRef.startViewportModalTransform !== 'function') return false;
             return windowRef.startViewportModalTransform(mode, event) === true;
         };
+        const activateModeOrBeginModal = (mode) => {
+            const stamp = Number(event && event.timeStamp);
+            const eventStamp = Number.isFinite(stamp) ? stamp : Date.now();
+            const isDoublePress = event?.repeat !== true
+                && modePressState.mode === mode
+                && eventStamp >= modePressState.stamp
+                && (eventStamp - modePressState.stamp) <= MODE_DOUBLE_PRESS_MAX_GAP_MS;
+
+            if (event?.repeat !== true) {
+                modePressState.mode = mode;
+                modePressState.stamp = eventStamp;
+            }
+
+            if (isDoublePress && beginModal(mode)) {
+                modePressState.mode = null;
+                modePressState.stamp = -Infinity;
+                event.preventDefault();
+                return true;
+            }
+
+            setMode(mode);
+            event.preventDefault();
+            return true;
+        };
         const beginRotateTrackballModal = () => {
             if (typeof windowRef.startViewportModalTransform !== 'function'
                 || typeof windowRef.setViewportModalTransformAxisRaw !== 'function') {
@@ -374,7 +484,7 @@ export function createEditorHotkeysController(options = {}) {
                 ? windowRef.isViewportModalTransformActive() === true
                 : false;
             if (!started && !modalActive) return false;
-            return windowRef.setViewportModalTransformAxisRaw('ROTATE_CENTER') === true;
+            return windowRef.setViewportModalTransformAxisRaw('ROTATE_TRACKBALL') === true;
         };
         if (isViewportHotkeyActionTriggered(event, 'modal_rotate_trackball', 'press')) {
             event.preventDefault();
@@ -394,16 +504,13 @@ export function createEditorHotkeysController(options = {}) {
         }
 
         if (isViewportHotkeyActionTriggered(event, 'mode_translate', 'press')) {
-            setMode('translate');
-            return true;
+            return activateModeOrBeginModal('translate');
         }
         if (isViewportHotkeyActionTriggered(event, 'mode_rotate', 'press')) {
-            setMode('rotate');
-            return true;
+            return activateModeOrBeginModal('rotate');
         }
         if (isViewportHotkeyActionTriggered(event, 'mode_scale', 'press')) {
-            setMode('scale');
-            return true;
+            return activateModeOrBeginModal('scale');
         }
         return false;
     }
@@ -496,17 +603,29 @@ export function createEditorHotkeysController(options = {}) {
         const engine = getEngine();
         if (!engine || !engine.editorCamera || selectedUUIDs.length === 0) return false;
 
+        const resolvedSelection = getSelectedObjects();
+        const selectedObjects = resolvedSelection.length > 0
+            ? resolvedSelection
+            : selectedUUIDs
+                .map((uuid) => engine.gameObjects && engine.gameObjects.find((g) => g.uuid === uuid))
+                .filter(Boolean);
+        if (selectedObjects.length === 0) return false;
+
         const combinedBox = new THREERef.Box3();
         const objectBox = new THREERef.Box3();
         const worldPosition = new THREERef.Vector3();
         let hasTargets = false;
 
-        selectedUUIDs.forEach((uuid) => {
-            const go = engine.gameObjects && engine.gameObjects.find((g) => g.uuid === uuid);
+        selectedObjects.forEach((go) => {
             if (!go || !go.mesh) return;
 
             hasTargets = true;
             go.mesh.updateMatrixWorld(true);
+            if (go.isVirtual === true && go.type === 'Bone') {
+                go.mesh.getWorldPosition(worldPosition);
+                combinedBox.expandByPoint(worldPosition);
+                return;
+            }
             objectBox.setFromObject(go.mesh);
 
             if (!objectBox.isEmpty()) {
@@ -521,6 +640,7 @@ export function createEditorHotkeysController(options = {}) {
         });
 
         if (hasTargets && !combinedBox.isEmpty()) {
+            event.preventDefault();
             engine.editorCamera.focus(combinedBox);
             return true;
         }
@@ -629,6 +749,94 @@ export function createEditorHotkeysController(options = {}) {
             ? String(layoutMgr.hoveredPanel.type || '').toLowerCase()
             : '';
         return hoveredType === 'viewport';
+    }
+
+    function handleNumpadViewHotkeys(event) {
+        if (!isViewportPanelHovered() || event.altKey || event.metaKey || event.shiftKey) return false;
+        if (typeof windowRef.isViewportModalTransformActive === 'function'
+            && windowRef.isViewportModalTransformActive() === true) return false;
+
+        const engine = getEngine();
+        const editorCamera = engine && engine.editorCamera;
+        if (!editorCamera || engine.camera !== editorCamera.camera) return false;
+
+        const code = String(event.code || '').trim();
+        const axisViews = {
+            Numpad1: event.ctrlKey ? 'back' : 'front',
+            Numpad3: event.ctrlKey ? 'left' : 'right',
+            Numpad7: event.ctrlKey ? 'bottom' : 'top'
+        };
+        const orbitSteps = {
+            Numpad2: [0, 15],
+            Numpad4: [-15, 0],
+            Numpad6: [15, 0],
+            Numpad8: [0, -15]
+        };
+
+        let handled = false;
+        if (axisViews[code] && event.repeat !== true && typeof editorCamera.setAxisView === 'function') {
+            handled = editorCamera.setAxisView(axisViews[code]) === true;
+        } else if (orbitSteps[code] && !event.ctrlKey && typeof editorCamera.orbitByDegrees === 'function') {
+            handled = editorCamera.orbitByDegrees(...orbitSteps[code]) === true;
+        } else if (code === 'Numpad5'
+            && !event.ctrlKey
+            && event.repeat !== true
+            && typeof editorCamera.toggleProjection === 'function') {
+            handled = editorCamera.toggleProjection() === true;
+        }
+
+        if (!handled) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
+    }
+
+    function handleSelectAll(event) {
+        if (!isViewportHotkeyActionTriggered(event, 'select_all', 'press')) return false;
+
+        const layoutMgr = getLayoutManager();
+        const hoveredType = layoutMgr?.hoveredPanel
+            ? String(layoutMgr.hoveredPanel.type || '').toLowerCase()
+            : '';
+        // Dedicated editors may own Alt+A (the Action Editor uses it for playback).
+        // Everywhere else, selection follows the active scene/bone context.
+        if (hoveredType === 'actioneditor') return false;
+
+        const engine = getEngine();
+        if (!Array.isArray(engine?.gameObjects)) return false;
+
+        const selectedObjects = getSelectedObjects();
+        let activeBone = null;
+        for (let index = selectedObjects.length - 1; index >= 0; index -= 1) {
+            const object = selectedObjects[index];
+            if (object?.isVirtual === true && object.type === 'Bone' && object.parent?.mesh) {
+                activeBone = object;
+                break;
+            }
+        }
+
+        let uuids = [];
+        if (activeBone) {
+            const owner = activeBone.parent;
+            owner.mesh.traverse?.((node) => {
+                if (node?.isBone === true && node.name) {
+                    uuids.push(`${owner.uuid}_node_${node.name}`);
+                }
+            });
+        } else {
+            uuids = engine.gameObjects
+                .filter((gameObject) => gameObject
+                    && !gameObject.editorUnpickable
+                    && gameObject._editorViewportSuppressed !== true)
+                .map((gameObject) => gameObject.uuid);
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+        if (typeof windowRef.selectGameObjects === 'function') windowRef.selectGameObjects(uuids, true);
+        else if (typeof windowRef.applySelectionState === 'function') windowRef.applySelectionState(uuids);
+        return true;
     }
 
     function handleStopEmbeddedGameHotkey(event) {
@@ -900,37 +1108,137 @@ export function createEditorHotkeysController(options = {}) {
         return true;
     }
 
+    function transformsMatch(a, b, epsilon = 1e-8) {
+        if (!a || !b) return false;
+        const componentMatches = (left, right) => left && right
+            && Math.abs(left.x - right.x) <= epsilon
+            && Math.abs(left.y - right.y) <= epsilon
+            && Math.abs(left.z - right.z) <= epsilon;
+        return componentMatches(a.position, b.position)
+            && componentMatches(a.rotation, b.rotation)
+            && componentMatches(a.scale, b.scale);
+    }
+
+    function findSkeletonForBone(object) {
+        if (object?.isVirtual !== true || object.type !== 'Bone' || !object.mesh) return null;
+        const ownerRoot = object.parent && object.parent.mesh;
+        if (!ownerRoot || typeof ownerRoot.traverse !== 'function') return null;
+
+        let result = null;
+        ownerRoot.traverse((node) => {
+            const skeleton = node && node.isSkinnedMesh ? node.skeleton : null;
+            if (!result && Array.isArray(skeleton?.bones) && skeleton.bones.includes(object.mesh)) {
+                result = skeleton;
+            }
+        });
+        return result;
+    }
+
+    function captureSelectedBoneRestTransforms(selectedObjects) {
+        const objectsBySkeleton = new Map();
+        selectedObjects.forEach((object) => {
+            const skeleton = findSkeletonForBone(object);
+            if (!skeleton || typeof skeleton.pose !== 'function') return;
+            if (!objectsBySkeleton.has(skeleton)) objectsBySkeleton.set(skeleton, []);
+            objectsBySkeleton.get(skeleton).push(object);
+        });
+
+        const restTransforms = new Map();
+        objectsBySkeleton.forEach((boneObjects, skeleton) => {
+            const bones = Array.isArray(skeleton.bones) ? skeleton.bones.filter(Boolean) : [];
+            const snapshots = bones.map((bone) => ({
+                bone,
+                position: bone.position.clone(),
+                rotation: bone.rotation.clone(),
+                quaternion: bone.quaternion.clone(),
+                scale: bone.scale.clone()
+            }));
+
+            try {
+                skeleton.pose();
+                boneObjects.forEach((object) => {
+                    const restTransform = captureTransform(object);
+                    if (restTransform) restTransforms.set(object, restTransform);
+                });
+            } finally {
+                snapshots.forEach(({ bone, position, rotation, quaternion, scale }) => {
+                    bone.position.copy(position);
+                    bone.rotation.copy(rotation);
+                    bone.quaternion.copy(quaternion);
+                    bone.scale.copy(scale);
+                });
+                bones
+                    .filter((bone) => bone.parent?.isBone !== true)
+                    .forEach((bone) => bone.updateMatrixWorld?.(true));
+            }
+        });
+        return restTransforms;
+    }
+
     function handleTransformReset(event) {
         const resetPosition = isViewportHotkeyActionTriggered(event, 'reset_position', 'press');
         const resetRotation = isViewportHotkeyActionTriggered(event, 'reset_rotation', 'press');
         const resetScale = isViewportHotkeyActionTriggered(event, 'reset_scale', 'press');
         if (!resetPosition && !resetRotation && !resetScale) return false;
 
-        const selectedUUID = getSingleSelectedUUID();
         const engine = getEngine();
         const history = getHistory();
-        if (!selectedUUID || !engine || !history || !SetTransformCommand) return false;
+        if (!engine || !history || !SetTransformCommand) return false;
 
-        const go = engine.gameObjects && engine.gameObjects.find((g) => g.uuid === selectedUUID);
-        if (!go) return false;
+        const selectedObjects = getSelectedObjects().filter((object) => (
+            object
+            && object.type !== 'Terrain'
+            && object.editorTransformLocked !== true
+            && !(object.isVirtual && object.type !== 'Bone')
+        ));
+        if (selectedObjects.length === 0) return false;
 
         event.preventDefault();
 
-        const beforeTransform = captureTransform(go);
-        if (!beforeTransform) return false;
+        const entries = selectedObjects
+            .map((object) => ({ object, before: captureTransform(object) }))
+            .filter((entry) => entry.before);
+        if (entries.length === 0) return false;
 
-        if (resetPosition) go.position.set(0, 0, 0);
-        if (resetRotation) go.rotation.set(0, 0, 0);
-        if (resetScale) go.scale.set(1, 1, 1);
+        const restTransforms = captureSelectedBoneRestTransforms(entries.map((entry) => entry.object));
+        const commands = [];
+        const boneOwners = new Set();
+        entries.forEach(({ object, before }) => {
+            const target = object.mesh || object;
+            const rest = restTransforms.get(object) || null;
+            if (resetPosition) {
+                if (rest) target.position.copy(rest.position);
+                else target.position.set(0, 0, 0);
+            }
+            if (resetRotation) {
+                if (rest) target.rotation.copy(rest.rotation);
+                else target.rotation.set(0, 0, 0);
+            }
+            if (resetScale) {
+                if (rest) target.scale.copy(rest.scale);
+                else target.scale.set(1, 1, 1);
+            }
+            if (typeof target.updateMatrixWorld === 'function') target.updateMatrixWorld(true);
+            if (object.isVirtual === true && object.type === 'Bone' && object.parent?.mesh) {
+                boneOwners.add(object.parent.mesh);
+            }
 
-        const afterTransform = captureTransform(go);
-        if (!afterTransform) return false;
+            const after = captureTransform(object);
+            if (!after || transformsMatch(before, after)) return;
+            commands.push(new SetTransformCommand(engine, object.uuid, before, after));
+        });
+        boneOwners.forEach((ownerMesh) => ownerMesh.updateMatrixWorld?.(true));
 
-        const cmd = new SetTransformCommand(engine, go.uuid, beforeTransform, afterTransform);
-        history.execute(cmd);
+        if (commands.length === 1) {
+            history.execute(commands[0]);
+        } else if (commands.length > 1 && CompositeCommand) {
+            history.execute(new CompositeCommand('Reset Multiple Transforms', commands));
+        } else {
+            commands.forEach((command) => history.execute(command));
+        }
 
         const activeGizmo = getActiveGizmo();
-        if (activeGizmo && activeGizmo.target === go.mesh) {
+        if (activeGizmo && typeof activeGizmo.updatePosition === 'function') {
             activeGizmo.updatePosition(getIsLocal());
         }
         updateInspectorValues();
@@ -943,6 +1251,8 @@ export function createEditorHotkeysController(options = {}) {
         if (handleStopEmbeddedGameHotkey(event)) return;
         if (isTypingInInput()) return;
         if (shouldBlockForViewportNavigation(event)) return;
+        if (handleNumpadViewHotkeys(event)) return;
+        if (handleDynamicTransformHotkeys(event)) return;
         if (handleModalTransformHotkeys(event)) return;
         if (handleViewportContextMenuHotkey(event)) return;
 
@@ -950,6 +1260,7 @@ export function createEditorHotkeysController(options = {}) {
         if (handleSelectedCameraViewShortcut(event)) return;
         if (handleModeHotkeys(event)) return;
         if (handleFocusSelected(event)) return;
+        if (handleSelectAll(event)) return;
         if (handleVisibilityHotkeys(event)) return;
         if (handleViewportSelectionLockHotkeys(event)) return;
         if (handlePlayHotkeys(event)) return;

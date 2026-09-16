@@ -650,6 +650,13 @@ const refreshDebugPanel = () => {
         colliderToggle.checked = !!(window.engineRef && window.engineRef.debugDrawer && window.engineRef.debugDrawer.enabled);
     }
 
+    const viewportDisplaySelect = document.getElementById('sel-viewport-display-mode');
+    if (viewportDisplaySelect) {
+        viewportDisplaySelect.value = window.engineRef && typeof window.engineRef.getEditorViewportDisplayMode === 'function'
+            ? window.engineRef.getEditorViewportDisplayMode()
+            : 'shaded';
+    }
+
     const statsToggle = document.getElementById('chk-show-engine-stats');
     if (statsToggle) statsToggle.checked = !!(window.engineRef && window.engineRef.showFPS);
 };
@@ -797,6 +804,7 @@ const DEFAULT_PREFERENCE_KEYMAP_BINDINGS = Object.freeze({
     reveal_hidden_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) })]),
     toggle_selection_lock_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyL']) })]),
     unlock_selection_lock_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) })]),
+    select_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyA']) })]),
     duplicate_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) })]),
     delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
     play_game_external: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyP']) })]),
@@ -879,6 +887,7 @@ const PREFERENCE_KEYMAP_SECTIONS = Object.freeze([
             Object.freeze({ action: 'reveal_hidden_all', label: 'Reveal Hidden (All)' }),
             Object.freeze({ action: 'toggle_selection_lock_selected', label: 'Toggle Selection Lock (Selected)' }),
             Object.freeze({ action: 'unlock_selection_lock_all', label: 'Unlock Selection Lock (All)' }),
+            Object.freeze({ action: 'select_all', label: 'Select All' }),
             Object.freeze({ action: 'duplicate_selected', label: 'Duplicate Selected' }),
             Object.freeze({ action: 'delete_selected', label: 'Delete Selected' }),
             Object.freeze({ action: 'play_game_external', label: 'Play Game (Window)' }),
@@ -1002,6 +1011,7 @@ const BUILTIN_KEYMAP_PROFILES = Object.freeze([
                 reveal_hidden_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) })]),
                 toggle_selection_lock_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyL']) })]),
                 unlock_selection_lock_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) })]),
+                select_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyA']) })]),
                 duplicate_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) })]),
                 delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
                 reset_position: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyG']) })]),
