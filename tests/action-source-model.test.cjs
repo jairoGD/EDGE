@@ -104,8 +104,12 @@ test('ActionSource preview writes the composed pose to object and bone channels'
     const { applyActionSourceTargetPreview, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const source = normalizeActionSourceData(makeSource());
     const target = { value: [0, 0, 0] };
+    let afterWrites = 0;
+    let afterBatchWrites = 0;
     const channel = {
         name: 'Object.position',
+        afterWrite() { afterWrites += 1; },
+        afterBatchWrite() { afterBatchWrites += 1; },
         write(values) {
             target.value = values.slice();
             return true;
@@ -114,6 +118,8 @@ test('ActionSource preview writes the composed pose to object and bone channels'
     const applied = applyActionSourceTargetPreview(source, [channel], 1, [{ channel, values: [0, 0, 0] }]);
 
     assert.equal(applied.length, 1);
+    assert.equal(afterWrites, 1);
+    assert.equal(afterBatchWrites, 1);
     assert.deepEqual(target.value.map((value) => Number(value.toFixed(6))), [2, 2, 0]);
 
     source.layers.forEach((layer) => { layer.blocks[0].end = 0.5; });

@@ -4,8 +4,8 @@ import {
     cloneActionClipData,
     getTrackStride,
     normalizeActionClipData
-} from './ActionClipModel.js?v=13';
-import { sampleActionTrack } from './ActionTargetBinding.js?v=12';
+} from './ActionClipModel.js?v=14';
+import { sampleActionTrack } from './ActionTargetBinding.js?v=16';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
 const ACTION_SOURCE_VERSION = 1;
@@ -291,6 +291,8 @@ export function applyActionSourceTargetPreview(source, channels, time = 0, snaps
     const channelsByName = new Map((channels || []).map((channel) => [channel.name, channel]));
     const baseValues = new Map();
     const updateRoots = new Set();
+    const afterWrites = new Set();
+    const afterBatchWrites = new Set();
     (snapshot || []).forEach((entry) => {
         if (!entry?.channel?.name || !Array.isArray(entry.values)) return;
         baseValues.set(entry.channel.name, entry.values);
@@ -303,8 +305,12 @@ export function applyActionSourceTargetPreview(source, channels, time = 0, snaps
         appliedChannels.push(channel);
         const updateRoot = typeof channel.updateRoot === 'function' ? channel.updateRoot() : channel.updateRoot;
         if (updateRoot) updateRoots.add(updateRoot);
+        if (typeof channel.afterWrite === 'function') afterWrites.add(channel.afterWrite);
+        if (typeof channel.afterBatchWrite === 'function') afterBatchWrites.add(channel.afterBatchWrite);
     });
     updateRoots.forEach((target) => target?.updateMatrixWorld?.(true));
+    afterWrites.forEach((callback) => callback());
+    afterBatchWrites.forEach((callback) => callback());
     return appliedChannels;
 }
 

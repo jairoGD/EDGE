@@ -156,6 +156,178 @@ test('Action keying targets follow selected bones and only use the object when i
     assert.deepEqual(getActionKeyingTargetLabelsForSelection(descriptor, ['other-id_node_Head']), []);
 });
 
+test('IK handlers expose stable bone-like action channels and key with selected bones', async () => {
+    const {
+        applyActionTargetPreview,
+        buildActionTargetChannels,
+        filterActionTargetKeyingChannels,
+        getActionKeyingTargetLabelsForSelection,
+        validateActionTargetCompatibility
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const hand = transformNode('Hand', { isBone: true });
+    const armature = withTraverse(transformNode('Armature', { children: [hand] }));
+    let targetSyncs = 0;
+    let ikUpdates = 0;
+    const targetHandle = {
+        uuid: 'editor-ik-handle:hero-id:Hand:target',
+        isEditorIKHandle: true,
+        editorIKBoneName: 'Hand',
+        editorIKHandleType: 'target',
+        mesh: transformNode('EditorIKTargetHandle'),
+        syncEditorTransform() { targetSyncs += 1; }
+    };
+    const poleHandle = {
+        uuid: 'editor-ik-handle:hero-id:Hand:pole',
+        isEditorIKHandle: true,
+        editorIKBoneName: 'Hand',
+        editorIKHandleType: 'pole',
+        mesh: transformNode('EditorIKPoleHandle'),
+        syncEditorTransform() {}
+    };
+    const descriptor = {
+        kind: 'object',
+        label: 'Hero',
+        object: { uuid: 'hero-id', mesh: armature },
+        getEditorIKHandles: () => [targetHandle, poleHandle],
+        updateEditorIK() { ikUpdates += 1; }
+    };
+    const clip = {
+        tracks: [
+            { name: '.ik[Hand][target].position', type: 'vector', times: [0], values: [4, 5, 6] },
+            { name: '.ik[Hand][target].quaternion', type: 'quaternion', times: [0], values: [0, 1, 0, 0] }
+        ]
+    };
+    const channels = buildActionTargetChannels(descriptor, clip);
+    const selectedLabels = getActionKeyingTargetLabelsForSelection(descriptor, [
+        'hero-id_node_Hand',
+        targetHandle.uuid
+    ]);
+
+    assert.deepEqual(selectedLabels, ['Hand', 'Hand IK Target']);
+    assert.deepEqual(
+        filterActionTargetKeyingChannels(channels, 'location_rotation_scale', selectedLabels).map((channel) => channel.name),
+        [
+            '.ik[Hand][target].position',
+            '.ik[Hand][target].quaternion',
+            'Hand.position',
+            'Hand.quaternion',
+            'Hand.scale'
+        ]
+    );
+    assert.equal(validateActionTargetCompatibility(clip, descriptor).compatible, true);
+    assert.equal(applyActionTargetPreview(clip, channels, 0).length, 2);
+    assert.deepEqual(targetHandle.mesh.position, { x: 4, y: 5, z: 6 });
+    assert.deepEqual(targetHandle.mesh.quaternion, { x: 0, y: 1, z: 0, w: 0 });
+    assert.equal(targetSyncs, 1);
+    assert.equal(ikUpdates, 1);
+});
+
+test('Action keying records every selected IK handler even when only one is the active target', async () => {
+    const {
+        buildActionTargetChannels,
+        filterActionTargetKeyingChannelsForSelection
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const hand = transformNode('Hand', { isBone: true });
+    const foot = transformNode('Foot', { isBone: true });
+    const armature = withTraverse(transformNode('Armature', { children: [hand, foot] }));
+    const handHandle = {
+        uuid: 'editor-ik-handle:hero-id:Hand:target',
+        isEditorIKHandle: true,
+        editorIKBoneName: 'Hand',
+        editorIKHandleType: 'target',
+        mesh: transformNode('HandIKTarget'),
+        syncEditorTransform() {}
+    };
+    const footHandle = {
+        uuid: 'editor-ik-handle:hero-id:Foot:target',
+        isEditorIKHandle: true,
+        editorIKBoneName: 'Foot',
+        editorIKHandleType: 'target',
+        mesh: transformNode('FootIKTarget'),
+        syncEditorTransform() {}
+    };
+    const descriptor = {
+        kind: 'object',
+        label: 'Hero',
+        object: { uuid: 'hero-id', mesh: armature },
+        getEditorIKHandles: () => [handHandle, footHandle],
+        updateEditorIK() {}
+    };
+    const channels = buildActionTargetChannels(descriptor, { tracks: [] });
+    const keyedChannels = filterActionTargetKeyingChannelsForSelection(
+        channels,
+        'location_rotation_scale',
+        ['Hand IK Target'],
+        [handHandle.uuid, footHandle.uuid]
+    );
+
+    assert.deepEqual(
+        keyedChannels.filter((channel) => channel.editorSelectionId).map((channel) => channel.name),
+        [
+            '.ik[Hand][target].position',
+            '.ik[Hand][target].quaternion',
+            '.ik[Foot][target].position',
+            '.ik[Foot][target].quaternion'
+        ]
+    );
+});
+
+test('Action preview synchronizes every IK handler before recalculating the constraints', async () => {
+    const {
+        applyActionTargetPreview,
+        buildActionTargetChannels
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const hand = transformNode('Hand', { isBone: true });
+    const foot = transformNode('Foot', { isBone: true });
+    const armature = withTraverse(transformNode('Armature', { children: [hand, foot] }));
+    const storedPositions = new Map();
+    let ikUpdates = 0;
+    const makeHandle = (boneName, x) => {
+        const mesh = transformNode(`${boneName}IKTarget`);
+        mesh.position = { x, y: 0, z: 0 };
+        const handle = {
+            uuid: `editor-ik-handle:hero-id:${boneName}:target`,
+            isEditorIKHandle: true,
+            editorIKBoneName: boneName,
+            editorIKHandleType: 'target',
+            mesh,
+            syncEditorTransform() {
+                storedPositions.set(handle.uuid, [mesh.position.x, mesh.position.y, mesh.position.z]);
+            }
+        };
+        storedPositions.set(handle.uuid, [x, 0, 0]);
+        return handle;
+    };
+    const handHandle = makeHandle('Hand', 1);
+    const footHandle = makeHandle('Foot', 2);
+    const handles = [handHandle, footHandle];
+    const descriptor = {
+        kind: 'object',
+        label: 'Hero',
+        object: { uuid: 'hero-id', mesh: armature },
+        getEditorIKHandles: () => handles,
+        updateEditorIK() {
+            ikUpdates += 1;
+            handles.forEach((handle) => {
+                const [x, y, z] = storedPositions.get(handle.uuid);
+                Object.assign(handle.mesh.position, { x, y, z });
+            });
+        }
+    };
+    const clip = {
+        tracks: [
+            { name: '.ik[Hand][target].position', type: 'vector', times: [1], values: [10, 1, 0] },
+            { name: '.ik[Foot][target].position', type: 'vector', times: [1], values: [-10, 2, 0] }
+        ]
+    };
+    const channels = buildActionTargetChannels(descriptor, clip);
+
+    assert.equal(applyActionTargetPreview(clip, channels, 1).length, 2);
+    assert.deepEqual(handHandle.mesh.position, { x: 10, y: 1, z: 0 });
+    assert.deepEqual(footHandle.mesh.position, { x: -10, y: 2, z: 0 });
+    assert.equal(ikUpdates, 1);
+});
+
 test('Action targets expose editable GUI widget channels', async () => {
     const { buildActionTargetChannels, validateActionTargetCompatibility } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
     const widget = {

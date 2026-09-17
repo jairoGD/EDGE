@@ -988,6 +988,26 @@ export function createEditorIKController(options = {}) {
         return result;
     }
 
+    function getAnimationObjectsForOwner(owner) {
+        if (!owner) return [];
+        const collect = () => {
+            const result = [];
+            helperEntries.forEach((entry) => {
+                if (entry?.context?.state?.owner !== owner) return;
+                if (entry.targetSelection) result.push(entry.targetSelection);
+                if (entry.poleSelection) result.push(entry.poleSelection);
+            });
+            return result;
+        };
+        let result = collect();
+        if (result.length === 0
+            && normalizeEditorBoneIKSettingsList(owner.editorBoneIK).some((settings) => settings.enabled)) {
+            update();
+            result = collect();
+        }
+        return result;
+    }
+
     function raycastHandle(raycasterRef) {
         if (!raycasterRef || !helpersRoot?.visible) return null;
         const handles = [];
@@ -1068,6 +1088,7 @@ export function createEditorIKController(options = {}) {
 
     windowRef.resolveEditorIKSelectionObject = resolveSelectionObject;
     windowRef.getEditorIKSelectionObjectsForOwner = getSelectionObjectsForOwner;
+    windowRef.getEditorIKAnimationObjectsForOwner = getAnimationObjectsForOwner;
     windowRef.revealAllEditorIKHandles = revealAllHandles;
     windowRef.raycastEditorIKHandle = raycastHandle;
     if (typeof windowRef.requestAnimationFrame === 'function') animationFrame = windowRef.requestAnimationFrame(frame);
@@ -1098,6 +1119,9 @@ export function createEditorIKController(options = {}) {
             }
             if (windowRef.getEditorIKSelectionObjectsForOwner === getSelectionObjectsForOwner) {
                 delete windowRef.getEditorIKSelectionObjectsForOwner;
+            }
+            if (windowRef.getEditorIKAnimationObjectsForOwner === getAnimationObjectsForOwner) {
+                delete windowRef.getEditorIKAnimationObjectsForOwner;
             }
             if (windowRef.revealAllEditorIKHandles === revealAllHandles) {
                 delete windowRef.revealAllEditorIKHandles;

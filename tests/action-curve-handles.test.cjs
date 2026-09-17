@@ -24,6 +24,54 @@ test('Action curve handles sample free cubic Bezier values', async () => {
     assert.ok(sampleActionCurveSegment(track, 0, 1, 0.5, 0) > 0.8);
 });
 
+test('Automatic Bezier handles keep velocity through ordinary keys and clamp real extrema', async () => {
+    const {
+        getActionCurveHandleOffset,
+        getAutomaticActionCurveSlope,
+        sampleActionCurveSegment
+    } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const monotonic = {
+        times: [0, 1, 2],
+        values: [0, 1, 2]
+    };
+
+    assert.equal(getAutomaticActionCurveSlope(monotonic, 1, 0), 1);
+    assert.deepEqual(getActionCurveHandleOffset(monotonic, 1, 0, 'in'), {
+        time: -1 / 3,
+        value: -1 / 3
+    });
+    assert.deepEqual(getActionCurveHandleOffset(monotonic, 1, 0, 'out'), {
+        time: 1 / 3,
+        value: 1 / 3
+    });
+    assert.ok(sampleActionCurveSegment(monotonic, 0, 1, 0.99, 0) < 1);
+    assert.ok(sampleActionCurveSegment(monotonic, 1, 2, 1.01, 0) > 1);
+
+    const extremum = {
+        times: [0, 1, 2],
+        values: [0, 1, 0]
+    };
+    assert.equal(getAutomaticActionCurveSlope(extremum, 1, 0), 0);
+    assert.ok(Math.abs(getActionCurveHandleOffset(extremum, 1, 0, 'in').value) < 1e-12);
+    assert.ok(Math.abs(getActionCurveHandleOffset(extremum, 1, 0, 'out').value) < 1e-12);
+});
+
+test('Automatic Bezier handles preserve velocity across a repeated walk-cycle boundary', async () => {
+    const {
+        getActionCurveHandleOffset,
+        getAutomaticActionCurveSlope
+    } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const cycle = {
+        times: [0, 0.25, 0.5, 0.75, 1],
+        values: [0, 1, 0, -1, 0]
+    };
+
+    assert.equal(getAutomaticActionCurveSlope(cycle, 0, 0), 4);
+    assert.equal(getAutomaticActionCurveSlope(cycle, 4, 0), 4);
+    assert.ok(getActionCurveHandleOffset(cycle, 0, 0, 'out').value > 0);
+    assert.ok(getActionCurveHandleOffset(cycle, 4, 0, 'in').value < 0);
+});
+
 test('Action curve handles install matching runtime interpolants', async () => {
     const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
     class Interpolant {

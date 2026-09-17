@@ -1,4 +1,4 @@
-import { normalizeActionCurveHandle } from '../../shared/ActionCurveHandles.js?v=2';
+import { normalizeActionCurveHandle } from '../../shared/ActionCurveHandles.js?v=3';
 
 const INTERPOLATION_DISCRETE = 2300;
 const INTERPOLATION_LINEAR = 2301;

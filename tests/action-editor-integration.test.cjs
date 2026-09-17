@@ -59,7 +59,8 @@ test('Action Editor does not resample the timeline when only the selected bone c
     const sameActionBranch = selectionSync.slice(sameActionStart);
 
     assert.match(sameActionBranch, /if \(boundTargetKey !== context\.descriptor\.key\)/);
-    assert.match(sameActionBranch, /syncTimelineKeyingChannels\(\)/);
+    assert.match(sameActionBranch, /refreshBoundTargetChannels\(false\)/);
+    assert.doesNotMatch(sameActionBranch, /previewBoundTargetAtTime/);
     assert.match(panel, /if \(targetChanged \|\| options\.evaluatePose === true\) \{\s*previewBoundTargetAtTime/);
 });
 
@@ -196,7 +197,7 @@ test('Action Editor keying dropdown defaults to location, rotation, and scale', 
     assert.match(panel, /keyingLabel\.append\('Keying'\)/);
     assert.match(panel, /keyingSelect\.value = 'location_rotation_scale'/);
     assert.match(panel, /getActionKeyingTargetLabelsForSelection\(boundTarget, getSelectedSceneIds\(\)\)/);
-    assert.match(panel, /filterActionTargetKeyingChannels\(availableChannels, keyingSelect\.value, targetLabels\)/);
+    assert.match(panel, /filterActionTargetKeyingChannelsForSelection\(\s*availableChannels,\s*keyingSelect\.value,\s*targetLabels,\s*getSelectedSceneIds\(\)/);
     assert.match(panel, /timelineView\.setActiveChannelDefinitions\(getKeyingChannels\(\)\)/);
     assert.match(read('engine/editor/animation/ActionTimelineView.js'), /this\.expandedTracks = new Set\(\)/);
     assert.match(panel, /refreshBoundTargetChannels\(false\);\s*\n\s*timelineView\.setCurrentTime\(currentTime\)/);

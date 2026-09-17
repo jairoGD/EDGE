@@ -3,24 +3,24 @@ import {
     estimateActionFrameRate,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=13';
-import { ActionTimelineView } from './ActionTimelineView.js?v=27';
+} from './ActionClipModel.js?v=14';
+import { ActionTimelineView } from './ActionTimelineView.js?v=28';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
     isActionSourceData
-} from './ActionSourceModel.js?v=7';
+} from './ActionSourceModel.js?v=11';
 import {
     ACTION_KEYING_SETS,
     applyActionTargetPreview,
     buildActionTargetChannels,
     captureActionTargetState,
-    filterActionTargetKeyingChannels,
+    filterActionTargetKeyingChannelsForSelection,
     getActionKeyingTargetLabelsForSelection,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=12';
+} from './ActionTargetBinding.js?v=16';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
@@ -456,9 +456,11 @@ export function createActionEditorPanelContent(panel) {
     function getSelectedObjectContext() {
         collectTargetDescriptors();
         const selectedIds = getSelectedSceneIds();
-        const ownerIds = new Set(selectedIds.map((selectedId) => (
-            selectedId.includes('_node_') ? selectedId.split('_node_')[0] : selectedId
-        )));
+        const ownerIds = new Set(selectedIds.map((selectedId) => {
+            const ikHandle = window.resolveEditorIKSelectionObject?.(selectedId);
+            if (ikHandle?.parent) return String(ikHandle.parent.uuid || ikHandle.parent.id || '');
+            return selectedId.includes('_node_') ? selectedId.split('_node_')[0] : selectedId;
+        }).filter(Boolean));
         if (ownerIds.size !== 1) return null;
         const ownerId = Array.from(ownerIds)[0];
         const descriptor = Array.from(targetDescriptors.values()).find((entry) => {
@@ -572,7 +574,7 @@ export function createActionEditorPanelContent(panel) {
                 // A bone-selection change only changes which channels are keyed.
                 // It must not resample the action and overwrite the live pose.
                 boundTarget = context.descriptor;
-                syncTimelineKeyingChannels();
+                refreshBoundTargetChannels(false);
                 updateUi();
             }
             syncActionSelectValue();
@@ -886,7 +888,13 @@ export function createActionEditorPanelContent(panel) {
                 key,
                 kind: 'object',
                 label: String(object.name || object.mesh?.name || 'Game Object'),
-                object
+                object,
+                getEditorIKHandles: () => {
+                    const resolver = window.getEditorIKAnimationObjectsForOwner
+                        || window.getEditorIKSelectionObjectsForOwner;
+                    return typeof resolver === 'function' ? resolver(object) : [];
+                },
+                updateEditorIK: () => window.editorIKController?.update?.()
             });
         });
 
@@ -1005,7 +1013,12 @@ export function createActionEditorPanelContent(panel) {
         const activeChannels = timelineView.getActiveChannelDefinitions();
         const targetLabels = getActiveKeyingTargetLabels();
         if (keyingSelect.value !== 'available') {
-            return filterActionTargetKeyingChannels(availableChannels, keyingSelect.value, targetLabels);
+            return filterActionTargetKeyingChannelsForSelection(
+                availableChannels,
+                keyingSelect.value,
+                targetLabels,
+                getSelectedSceneIds()
+            );
         }
         if (boundTarget?.kind !== 'object') return activeChannels;
         const selectedTargets = new Set(targetLabels);
