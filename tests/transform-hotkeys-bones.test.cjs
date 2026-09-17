@@ -363,6 +363,71 @@ test('viewport orbital rotation follows clockwise cursor motion and crosses the 
     assert.ok(Math.abs(seamDelta - ((2 * Math.PI) / 180)) < 1e-10);
 });
 
+test('local bone roll axes use the complete world hierarchy and the visible bone span', async () => {
+    const source = (await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'),
+        'utf8'
+    )).replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const moduleUrl = `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`;
+    const {
+        orientViewportAxisToTargetWorld,
+        getBoneRollWorldDirection
+    } = await import(moduleUrl);
+
+    class TestQuaternion {}
+    const localQuaternion = { space: 'local' };
+    const direction = {
+        appliedQuaternion: null,
+        applyQuaternion(quaternion) {
+            this.appliedQuaternion = quaternion;
+            return this;
+        }
+    };
+    let worldMatrixUpdated = false;
+    const target = {
+        quaternion: localQuaternion,
+        updateWorldMatrix(updateParents, updateChildren) {
+            worldMatrixUpdated = updateParents === true && updateChildren === false;
+        },
+        getWorldQuaternion(quaternion) {
+            quaternion.space = 'world';
+            return quaternion;
+        }
+    };
+
+    orientViewportAxisToTargetWorld(direction, target, TestQuaternion);
+    assert.equal(worldMatrixUpdated, true);
+    assert.equal(direction.appliedQuaternion.space, 'world');
+    assert.notEqual(direction.appliedQuaternion, localQuaternion);
+
+    class TestVector3 {
+        constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+        sub(other) { this.x -= other.x; this.y -= other.y; this.z -= other.z; return this; }
+        lengthSq() { return this.x ** 2 + this.y ** 2 + this.z ** 2; }
+        normalize() {
+            const length = Math.sqrt(this.lengthSq());
+            this.x /= length;
+            this.y /= length;
+            this.z /= length;
+            return this;
+        }
+    }
+    const bone = {
+        isBone: true,
+        getWorldPosition(out) { Object.assign(out, { x: 2, y: 3, z: 4 }); return out; }
+    };
+    const child = {
+        getWorldPosition(out) { Object.assign(out, { x: 5, y: 7, z: 4 }); return out; }
+    };
+    const rollAxis = getBoneRollWorldDirection(bone, child, TestVector3);
+    assert.ok(Math.abs(rollAxis.x - 0.6) < 1e-10);
+    assert.ok(Math.abs(rollAxis.y - 0.8) < 1e-10);
+    assert.ok(Math.abs(rollAxis.z) < 1e-10);
+
+    assert.match(source, /findBoneShapeChild\(localTarget\)/);
+    assert.match(source, /window\.dragRotationAxisWorld = createActiveAxisDirection\(axis, useLocalAxis\)/);
+});
+
 test('double-click bone hierarchy collection includes every parented descendant', async () => {
     const rawSource = await fs.readFile(
         path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'),

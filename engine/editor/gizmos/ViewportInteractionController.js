@@ -48,6 +48,40 @@ export function computeViewportOrbitAngleDelta(previousAngle, currentAngle) {
     return delta;
 }
 
+export function orientViewportAxisToTargetWorld(direction, target, QuaternionClass) {
+    if (!direction || typeof direction.applyQuaternion !== 'function' || !target) return direction;
+
+    if (typeof target.updateWorldMatrix === 'function') {
+        target.updateWorldMatrix(true, false);
+    } else if (typeof target.updateMatrixWorld === 'function') {
+        target.updateMatrixWorld(true);
+    }
+
+    if (typeof target.getWorldQuaternion === 'function' && typeof QuaternionClass === 'function') {
+        const worldQuaternion = target.getWorldQuaternion(new QuaternionClass());
+        if (worldQuaternion) return direction.applyQuaternion(worldQuaternion);
+    }
+
+    if (target.quaternion) direction.applyQuaternion(target.quaternion);
+    return direction;
+}
+
+export function getBoneRollWorldDirection(bone, shapeChild, Vector3Class) {
+    if (!bone?.isBone
+        || !shapeChild
+        || typeof Vector3Class !== 'function'
+        || typeof bone.getWorldPosition !== 'function'
+        || typeof shapeChild.getWorldPosition !== 'function') return null;
+
+    if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
+    if (typeof shapeChild.updateWorldMatrix === 'function') shapeChild.updateWorldMatrix(true, false);
+    const start = bone.getWorldPosition(new Vector3Class());
+    const end = shapeChild.getWorldPosition(new Vector3Class());
+    const direction = end.sub(start);
+    if (direction.lengthSq() < 1e-8) return null;
+    return direction.normalize();
+}
+
 export function normalizeViewportMarqueeRect(startX, startY, endX, endY) {
     const left = Math.min(Number(startX) || 0, Number(endX) || 0);
     const top = Math.min(Number(startY) || 0, Number(endY) || 0);
@@ -782,7 +816,9 @@ export function createViewportInteractionController(options = {}) {
                 const planeNormal = new THREE.Vector3(0, 1, 0);
                 if (window.selectedAxis === 'XY') planeNormal.set(0, 0, 1);
                 if (window.selectedAxis === 'YZ') planeNormal.set(1, 0, 0);
-                if (window.isLocal) planeNormal.applyQuaternion(window.activeGizmo.target.quaternion);
+                const useLocalAxis = (window.isLocal === true)
+                    || (modalTransformState.active && modalTransformState.axisSpace === 'local');
+                if (useLocalAxis) orientActiveAxisToWorld(planeNormal);
 
                 const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
                 if (Math.abs(camDir.dot(planeNormal)) < 0.15) {
@@ -878,6 +914,46 @@ export function createViewportInteractionController(options = {}) {
             return [];
         }
 
+        function getActiveLocalAxisTarget() {
+            const gizmoTarget = window.activeGizmo && window.activeGizmo.target;
+            if (!gizmoTarget || gizmoTarget.name !== 'MultiSelectionProxy') return gizmoTarget;
+
+            const selected = getTransformableSelectedObjects();
+            const activeObject = Array.isArray(selected) && selected.length > 0
+                ? selected[selected.length - 1]
+                : null;
+            return (activeObject && (activeObject.mesh || activeObject)) || gizmoTarget;
+        }
+
+        function orientActiveAxisToWorld(direction) {
+            return orientViewportAxisToTargetWorld(
+                direction,
+                getActiveLocalAxisTarget(),
+                THREE.Quaternion
+            );
+        }
+
+        function createActiveAxisDirection(axisName, useLocalAxis = false) {
+            const localTarget = getActiveLocalAxisTarget();
+            if (useLocalAxis && axisName === 'Y' && localTarget?.isBone === true) {
+                const rollDirection = getBoneRollWorldDirection(
+                    localTarget,
+                    findBoneShapeChild(localTarget),
+                    THREE.Vector3
+                );
+                if (rollDirection) return rollDirection;
+            }
+
+            const direction = new THREE.Vector3(
+                axisName === 'X' ? 1 : 0,
+                axisName === 'Y' ? 1 : 0,
+                axisName === 'Z' ? 1 : 0
+            );
+            if (useLocalAxis) orientActiveAxisToWorld(direction);
+            if (direction.lengthSq() < 1e-8) return null;
+            return direction.normalize();
+        }
+
         function updateModalAxisGuide() {
             const guidePrimary = ensureAxisGuide();
             const guideSecondary = ensureAxisGuideSecondary();
@@ -902,15 +978,14 @@ export function createViewportInteractionController(options = {}) {
             const halfLength = Math.max(3, distance * 0.8);
 
             const buildDirection = (axisName) => {
-                const direction = new THREE.Vector3(
-                    axisName === 'X' ? 1 : 0,
-                    axisName === 'Y' ? 1 : 0,
-                    axisName === 'Z' ? 1 : 0
-                );
-                if (useLocalAxis) direction.applyQuaternion(window.activeGizmo.target.quaternion);
-                if (direction.lengthSq() < 1e-8) return null;
-                direction.normalize();
-                return direction;
+                if (window.currentMode === 'rotate'
+                    && guideAxes.length === 1
+                    && axisName === window.selectedAxis
+                    && window.dragRotationAxisWorld
+                    && window.dragRotationAxisWorld.lengthSq() > 1e-8) {
+                    return window.dragRotationAxisWorld.clone().normalize();
+                }
+                return createActiveAxisDirection(axisName, useLocalAxis);
             };
 
             const dirA = buildDirection(guideAxes[0]);
@@ -1020,19 +1095,9 @@ export function createViewportInteractionController(options = {}) {
             trackballRotateState.active = false;
             trackballRotateState.entries = [];
             if (window.currentMode === 'rotate' && (axis === 'X' || axis === 'Y' || axis === 'Z')) {
-                const baseAxis = new THREE.Vector3(
-                    axis === 'X' ? 1 : 0,
-                    axis === 'Y' ? 1 : 0,
-                    axis === 'Z' ? 1 : 0
-                );
                 const useLocalAxis = (window.isLocal === true)
                     || (modalTransformState.active && modalTransformState.axisSpace === 'local');
-                if (useLocalAxis && window.activeGizmo.target && window.activeGizmo.target.quaternion) {
-                    baseAxis.applyQuaternion(window.activeGizmo.target.quaternion);
-                }
-                if (baseAxis.lengthSq() > 1e-8) {
-                    window.dragRotationAxisWorld = baseAxis.normalize();
-                }
+                window.dragRotationAxisWorld = createActiveAxisDirection(axis, useLocalAxis);
             }
             if (window.currentMode === 'rotate' && (axis === 'XYZ' || axis === 'ROTATE_CENTER')) {
                 const startX = Number(seedEvent.clientX);
@@ -1863,6 +1928,11 @@ export function createViewportInteractionController(options = {}) {
                 if (window.currentMode === 'rotate') {
                     window.isFirstDragFrame = true;
                     window.lastRotationAngle = null;
+                    if (axis === 'X' || axis === 'Y' || axis === 'Z') {
+                        const useLocalAxis = (window.isLocal === true)
+                            || modalTransformState.axisSpace === 'local';
+                        window.dragRotationAxisWorld = createActiveAxisDirection(axis, useLocalAxis);
+                    }
                 }
             }
             updateModalAxisGuide();
@@ -2355,7 +2425,7 @@ export function createViewportInteractionController(options = {}) {
             const useLocalAxis = (window.isLocal === true)
                 || (modalTransformState.active && modalTransformState.axisSpace === 'local');
             if (useLocalAxis && window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'SCREEN') {
-                window.axisVector.applyQuaternion(window.activeGizmo.target.quaternion);
+                orientActiveAxisToWorld(window.axisVector);
             }
             if (window.currentMode === 'rotate'
                 && (window.selectedAxis === 'X' || window.selectedAxis === 'Y' || window.selectedAxis === 'Z')
@@ -2435,7 +2505,7 @@ export function createViewportInteractionController(options = {}) {
                         const upVector = new THREE.Vector3(0, 1, 0);
                         if (window.selectedAxis === 'XY') upVector.set(0, 0, 1);
                         if (window.selectedAxis === 'YZ') upVector.set(1, 0, 0);
-                        if (window.isLocal) upVector.applyQuaternion(window.activeGizmo.target.quaternion);
+                        if (useLocalAxis) orientActiveAxisToWorld(upVector);
 
                         // Movement is the full worldDelta minus the component along the normal (upVector)
                         const verticalComponent = upVector.clone().multiplyScalar(window.worldDelta.dot(upVector));
