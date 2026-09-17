@@ -46,7 +46,7 @@ export function createDataInspectorBindingController(options = {}) {
 
     function normalizeBoneShape(rawValue) {
         const shape = String(rawValue || '').trim().toUpperCase();
-        return ['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE'].includes(shape) ? shape : 'LINE';
+        return ['LINE', 'STICK', 'PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE'].includes(shape) ? shape : 'STICK';
     }
 
     function normalizeBoneShapeMultiplier(rawValue) {
@@ -61,7 +61,6 @@ export function createDataInspectorBindingController(options = {}) {
         const nextOverrides = currentOverrides
             .filter((entry) => entry?.boneName !== boneName)
             .map((entry) => ({ ...entry }));
-        if (shape === 'LINE') return nextOverrides;
         nextOverrides.push({
             boneName,
             shape,

@@ -804,7 +804,10 @@ const DEFAULT_PREFERENCE_KEYMAP_BINDINGS = Object.freeze({
     reveal_hidden_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) })]),
     toggle_selection_lock_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyL']) })]),
     unlock_selection_lock_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) })]),
-    select_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyA']) })]),
+    select_all: Object.freeze([
+        Object.freeze({ trigger: 'press', tokens: Object.freeze(['Ctrl', 'KeyA']) }),
+        Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyA']) })
+    ]),
     duplicate_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) })]),
     delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
     play_game_external: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyP']) })]),

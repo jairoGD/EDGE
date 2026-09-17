@@ -3,7 +3,7 @@ import {
     createBonePhysicsPresetSettings,
     upsertBonePhysicsSettings
 } from '../../core/BonePhysicsRuntime.js?v=1';
-import { upsertEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=4';
+import { upsertEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 
 export function createLogicInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -121,6 +121,7 @@ export function createLogicInspectorBindingController(options = {}) {
             commit({
                 referenceBoneName: String(referenceBoneInput.value || ''),
                 targetPosition: null,
+                targetRotation: null,
                 polePosition: null
             });
         });
@@ -138,6 +139,21 @@ export function createLogicInspectorBindingController(options = {}) {
         const poleAngleInput = panel.querySelector('#bone-ik-pole-angle');
         poleAngleInput?.addEventListener('change', () => {
             commit({ poleAngle: Number(poleAngleInput.value) || 0 });
+        });
+
+        const targetHandleSizeInput = panel.querySelector('#bone-ik-target-handle-size');
+        targetHandleSizeInput?.addEventListener('change', () => {
+            commit({ targetHandleSize: Number(targetHandleSizeInput.value) || 1 });
+        });
+
+        const preserveRootRollInput = panel.querySelector('#bone-ik-preserve-root-roll');
+        preserveRootRollInput?.addEventListener('change', () => {
+            commit({ preserveRootRoll: preserveRootRollInput.checked });
+        });
+
+        const isolateRootRollInput = panel.querySelector('#bone-ik-isolate-root-roll');
+        isolateRootRollInput?.addEventListener('change', () => {
+            commit({ isolateRootRoll: isolateRootRollInput.checked });
         });
     }
 

@@ -13,7 +13,7 @@ import {
     normalizeEditorBoneIKSettingsList,
     removeEditorBoneIKSettings,
     upsertEditorBoneIKSettings
-} from '../shared/EditorBoneIK.js?v=4';
+} from '../shared/EditorBoneIK.js?v=10';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=2';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';
@@ -1541,7 +1541,7 @@ export class GameObject extends SceneObject {
                     visible: entry.visible !== false
                 }))
             : [];
-        const supportedBoneShapes = new Set(['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE']);
+        const supportedBoneShapes = new Set(['LINE', 'STICK', 'PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE']);
         this.boneShapeOverrides = Array.isArray(data.boneShapeOverrides)
             ? data.boneShapeOverrides
                 .filter((entry) => entry && String(entry.boneName || '').trim())

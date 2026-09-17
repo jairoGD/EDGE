@@ -3,7 +3,7 @@ import {
     collectEditorBoneIKChain,
     normalizeEditorBoneIKSettingsList,
     upsertEditorBoneIKSettings
-} from '../../shared/EditorBoneIK.js?v=4';
+} from '../../shared/EditorBoneIK.js?v=10';
 
 const IK_HANDLE_LAYER = 1;
 const IK_SOLVER_ITERATIONS = 12;
@@ -22,11 +22,17 @@ function setBoneWorldQuaternion(THREE, bone, worldQuaternion) {
     if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(false, true);
 }
 
-function runCCDPass(THREE, chain, targetWorld, iterations) {
+export function applyEditorIKEffectorRotation(THREE, effector, targetWorldQuaternion) {
+    if (!THREE || !effector?.quaternion || !targetWorldQuaternion) return false;
+    setBoneWorldQuaternion(THREE, effector, targetWorldQuaternion);
+    return true;
+}
+
+function runCCDPass(THREE, chain, targetWorld, iterations, minimumLinkIndex = 0) {
     const effector = chain[chain.length - 1];
     for (let iteration = 0; iteration < iterations; iteration++) {
         let changed = false;
-        for (let index = chain.length - 2; index >= 0; index--) {
+        for (let index = chain.length - 2; index >= minimumLinkIndex; index--) {
             const link = chain[index];
             if (typeof link.updateWorldMatrix === 'function') link.updateWorldMatrix(true, true);
             const linkPosition = link.getWorldPosition(new THREE.Vector3());
@@ -46,6 +52,70 @@ function runCCDPass(THREE, chain, targetWorld, iterations) {
         const remaining = effector.getWorldPosition(new THREE.Vector3()).distanceToSquared(targetWorld);
         if (!changed || remaining < 1e-10) break;
     }
+}
+
+function extractQuaternionTwist(THREE, quaternion, localAxis) {
+    const axis = localAxis.clone().normalize();
+    const projection = (quaternion.x * axis.x)
+        + (quaternion.y * axis.y)
+        + (quaternion.z * axis.z);
+    const twist = new THREE.Quaternion(
+        axis.x * projection,
+        axis.y * projection,
+        axis.z * projection,
+        quaternion.w
+    );
+    const lengthSq = (twist.x * twist.x)
+        + (twist.y * twist.y)
+        + (twist.z * twist.z)
+        + (twist.w * twist.w);
+    if (lengthSq < 1e-12) return new THREE.Quaternion();
+    return twist.normalize();
+}
+
+export function compensateEditorIKRootRollInheritance(THREE, root, firstChild, previousRootQuaternion) {
+    if (!THREE || !root?.quaternion || !firstChild?.quaternion || !previousRootQuaternion) return false;
+    const localRollAxis = firstChild.position?.clone?.();
+    if (!localRollAxis || localRollAxis.lengthSq() < 1e-12) return false;
+    localRollAxis.normalize();
+
+    const relativeRotation = previousRootQuaternion.clone()
+        .invert()
+        .multiply(root.quaternion)
+        .normalize();
+    const inheritedTwist = extractQuaternionTwist(THREE, relativeRotation, localRollAxis);
+    const identityAlignment = Math.abs(inheritedTwist.w);
+    if (1 - identityAlignment < 1e-10) return false;
+
+    const inverseTwist = inheritedTwist.clone().invert();
+    firstChild.quaternion.copy(
+        inverseTwist.multiply(firstChild.quaternion)
+    ).normalize();
+    firstChild.updateMatrix?.();
+    root.updateWorldMatrix?.(true, true);
+    return true;
+}
+
+export function applyEditorIKRootRollLock(THREE, chain, baseRootQuaternion, targetWorld) {
+    if (!THREE || !Array.isArray(chain) || chain.length < 3
+        || !baseRootQuaternion || !targetWorld) return false;
+    const root = chain[0];
+    const firstChild = chain[1];
+    const localRollAxis = firstChild?.position?.clone?.();
+    if (!root?.quaternion || !localRollAxis || localRollAxis.lengthSq() < 1e-12) return false;
+    localRollAxis.normalize();
+
+    const solvedTwist = extractQuaternionTwist(THREE, root.quaternion, localRollAxis);
+    const preservedTwist = extractQuaternionTwist(THREE, baseRootQuaternion, localRollAxis);
+    const swing = root.quaternion.clone().multiply(solvedTwist.clone().invert()).normalize();
+    root.quaternion.copy(swing.multiply(preservedTwist).normalize());
+    root.updateMatrix?.();
+    root.updateWorldMatrix?.(true, true);
+
+    // Re-aim only the descendants. The root twist remains locked while the
+    // remaining links absorb the correction needed to keep the effector pinned.
+    runCCDPass(THREE, chain, targetWorld, 4, 1);
+    return true;
 }
 
 function resolveStablePoleDirection(THREE, rootPosition, middlePosition, targetPosition, poleWorld, poleAngleRadians, continuity) {
@@ -212,6 +282,34 @@ function resolveBoneByName(owner, boneName) {
     return found;
 }
 
+export function resolveEditorIKTargetVisualCorrection(THREE, effectorBone) {
+    let connectedChild = null;
+    let connectedOffsetSq = Infinity;
+    const usableChildren = [];
+    (Array.isArray(effectorBone?.children) ? effectorBone.children : []).forEach((child) => {
+        if (child?.isBone !== true || child.parent !== effectorBone || !child.position?.clone) return;
+        const x = Number(child.position.x);
+        const y = Number(child.position.y);
+        const z = Number(child.position.z);
+        if (![x, y, z].every(Number.isFinite)) return;
+        const offsetSq = (x * x) + (y * y) + (z * z);
+        if (offsetSq <= 1e-12) return;
+        usableChildren.push(child);
+        const offsetLength = Math.sqrt(offsetSq);
+        const spatiallyConnected = Math.abs(y) > 1e-6
+            && (Math.hypot(x, z) / offsetLength) <= 0.1;
+        if (!spatiallyConnected || offsetSq >= connectedOffsetSq) return;
+        connectedChild = child;
+        connectedOffsetSq = offsetSq;
+    });
+    const visualChild = connectedChild || (usableChildren.length === 1 ? usableChildren[0] : null);
+    if (!visualChild) return new THREE.Quaternion();
+    return new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        visualChild.position.clone().normalize()
+    ).normalize();
+}
+
 export function createEditorIKController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -258,14 +356,28 @@ export function createEditorIKController(options = {}) {
         group.name = `EditorIKConstraint_${key}`;
         group.userData.editorIKKey = key;
 
-        const targetHandle = new THREE.Mesh(
-            new THREE.OctahedronGeometry(0.16, 0),
-            new THREE.MeshBasicMaterial({ color: 0xffb13b, depthTest: false, depthWrite: false, transparent: true, opacity: 0.96 })
-        );
+        const targetHandle = new THREE.Group();
         targetHandle.name = 'EditorIKTargetHandle';
-        targetHandle.renderOrder = 2300;
         targetHandle.userData.editorIKHandle = 'target';
         targetHandle.userData.editorIKKey = key;
+
+        const targetVisual = new THREE.Mesh(
+            new THREE.RingGeometry(0.163, 0.24, 64),
+            new THREE.MeshBasicMaterial({
+                color: 0xffb13b,
+                side: THREE.DoubleSide,
+                depthTest: false,
+                depthWrite: false,
+                transparent: true,
+                opacity: 0.55,
+                toneMapped: false
+            })
+        );
+        targetVisual.name = 'EditorIKTargetRing';
+        targetVisual.renderOrder = 2300;
+        targetVisual.userData.editorIKHandle = 'target';
+        targetVisual.userData.editorIKKey = key;
+        targetHandle.add(targetVisual);
 
         const poleHandle = new THREE.Mesh(
             new THREE.SphereGeometry(0.13, 14, 10),
@@ -287,7 +399,7 @@ export function createEditorIKController(options = {}) {
         group.add(guideLines, targetHandle, poleHandle);
         setObjectLayer(group);
         root.add(group);
-        const entry = { key, group, targetHandle, poleHandle, guideLines, context: null };
+        const entry = { key, group, targetHandle, targetVisual, poleHandle, guideLines, context: null };
         const createSelectionObject = (type, mesh) => {
             const uuid = `editor-ik-handle:${key}:${type}`;
             const object = {
@@ -300,8 +412,21 @@ export function createEditorIKController(options = {}) {
                 editorIKHandleType: type,
                 editorIKKey: key,
                 parent: null,
+                editorIKBoneName: '',
                 syncEditorTransform() {
                     syncHelperEntry(entry, type);
+                },
+                setEditorHidden(hidden) {
+                    return setHelperEntryHidden(entry, type, hidden);
+                },
+                getEditorResetTransform() {
+                    return getHelperEntryResetTransform(entry, type);
+                },
+                captureEditorPoseTransform() {
+                    return captureHelperEntryPoseTransform(entry, type);
+                },
+                applyEditorPoseTransform(transform) {
+                    return applyHelperEntryPoseTransform(entry, type, transform);
                 }
             };
             mesh.userData.gameObject = object;
@@ -337,7 +462,7 @@ export function createEditorIKController(options = {}) {
 
     function restoreState(state) {
         if (!state?.chain || !state.baseQuaternions) return;
-        state.chain.slice(0, -1).forEach((bone) => {
+        state.chain.forEach((bone) => {
             const base = state.baseQuaternions.get(bone);
             if (!base || !bone?.quaternion) return;
             bone.quaternion.copy(base);
@@ -366,15 +491,32 @@ export function createEditorIKController(options = {}) {
                 baseQuaternions: new Map(),
                 appliedQuaternions: new Map(),
                 defaultTargetPosition: null,
+                defaultTargetRotation: null,
                 defaultPolePosition: null,
+                targetVisualCorrection: resolveEditorIKTargetVisualCorrection(
+                    THREE,
+                    chain[chain.length - 1]
+                ),
                 lastPoleDirection: null
             };
-            chain.slice(0, -1).forEach((bone) => state.baseQuaternions.set(bone, bone.quaternion.clone()));
+            chain.forEach((bone) => state.baseQuaternions.set(bone, bone.quaternion.clone()));
             states.set(key, state);
         } else {
             state.settings = settings;
             state.chain = chain;
-            chain.slice(0, -1).forEach((bone) => {
+            const root = chain[0];
+            const previousAppliedRoot = state.appliedQuaternions.get(root);
+            if (settings.isolateRootRoll === true
+                && previousAppliedRoot
+                && !quaternionsMatch(root.quaternion, previousAppliedRoot)) {
+                compensateEditorIKRootRollInheritance(
+                    THREE,
+                    root,
+                    chain[1],
+                    previousAppliedRoot
+                );
+            }
+            chain.forEach((bone) => {
                 const applied = state.appliedQuaternions.get(bone);
                 if (applied && quaternionsMatch(bone.quaternion, applied)) {
                     const base = state.baseQuaternions.get(bone);
@@ -407,6 +549,153 @@ export function createEditorIKController(options = {}) {
         return { x: local.x, y: local.y, z: local.z };
     }
 
+    function storedRotationToWorld(reference, stored) {
+        if (!stored) return null;
+        const local = new THREE.Quaternion(stored.x, stored.y, stored.z, stored.w).normalize();
+        if (!reference) return local;
+        reference.updateWorldMatrix?.(true, false);
+        return reference.getWorldQuaternion(new THREE.Quaternion()).multiply(local).normalize();
+    }
+
+    function worldRotationToStored(reference, worldRotation) {
+        const local = worldRotation.clone().normalize();
+        if (reference) {
+            reference.updateWorldMatrix?.(true, false);
+            local.premultiply(reference.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
+        }
+        return { x: local.x, y: local.y, z: local.z, w: local.w };
+    }
+
+    function setObjectWorldTransform(object, worldPosition, worldQuaternion, scale = null) {
+        if (!object) return false;
+        if (worldPosition) {
+            const localPosition = worldPosition.clone();
+            if (object.parent?.worldToLocal) {
+                object.parent.updateWorldMatrix?.(true, false);
+                object.parent.worldToLocal(localPosition);
+            }
+            object.position.copy(localPosition);
+        }
+        if (worldQuaternion) {
+            const localQuaternion = worldQuaternion.clone();
+            if (object.parent?.getWorldQuaternion) {
+                object.parent.updateWorldMatrix?.(true, false);
+                localQuaternion.premultiply(
+                    object.parent.getWorldQuaternion(new THREE.Quaternion()).invert()
+                );
+            }
+            object.quaternion.copy(localQuaternion.normalize());
+        }
+        if (scale && object.scale?.copy) object.scale.copy(scale);
+        object.updateMatrixWorld?.(true);
+        return true;
+    }
+
+    function getHelperEntryResetTransform(entry, handleType) {
+        const context = entry?.context;
+        const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
+        const chain = context?.state?.chain;
+        const effector = Array.isArray(chain) ? chain[chain.length - 1] : null;
+        if (!handle || !effector) return null;
+        effector.updateWorldMatrix?.(true, false);
+        const resetStoredPosition = handleType === 'pole'
+            ? context.state.defaultPolePosition
+            : context.state.defaultTargetPosition;
+        const worldPosition = storedPositionToWorld(
+            context.reference,
+            resetStoredPosition
+        ) || effector.getWorldPosition(new THREE.Vector3());
+        const worldQuaternion = handleType === 'target'
+            ? (storedRotationToWorld(
+                context.reference,
+                context.state.defaultTargetRotation
+            ) || effector.getWorldQuaternion(new THREE.Quaternion()))
+                .multiply(context.state.targetVisualCorrection || new THREE.Quaternion())
+                .normalize()
+            : new THREE.Quaternion();
+        const localPosition = worldPosition.clone();
+        const localQuaternion = worldQuaternion.clone();
+        if (handle.parent?.worldToLocal) {
+            handle.parent.updateWorldMatrix?.(true, false);
+            handle.parent.worldToLocal(localPosition);
+            localQuaternion.premultiply(
+                handle.parent.getWorldQuaternion(new THREE.Quaternion()).invert()
+            );
+        }
+        const rotation = handle.rotation.clone();
+        rotation.setFromQuaternion(localQuaternion.normalize(), rotation.order);
+        return {
+            position: localPosition,
+            rotation,
+            scale: new THREE.Vector3(1, 1, 1)
+        };
+    }
+
+    function captureHelperEntryPoseTransform(entry, handleType) {
+        const context = entry?.context;
+        const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
+        const ownerRoot = context?.state?.owner?.mesh;
+        if (!handle || !ownerRoot) return null;
+        handle.updateWorldMatrix?.(true, false);
+        ownerRoot.updateWorldMatrix?.(true, false);
+        const position = ownerRoot.worldToLocal(handle.getWorldPosition(new THREE.Vector3()));
+        const quaternion = ownerRoot.getWorldQuaternion(new THREE.Quaternion())
+            .invert()
+            .multiply(handle.getWorldQuaternion(new THREE.Quaternion()))
+            .normalize();
+        return {
+            position,
+            rotation: handle.rotation.clone(),
+            quaternion,
+            scale: handle.scale.clone()
+        };
+    }
+
+    function applyHelperEntryPoseTransform(entry, handleType, transform) {
+        const context = entry?.context;
+        const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
+        const ownerRoot = context?.state?.owner?.mesh;
+        if (!handle || !ownerRoot || !transform) return false;
+        ownerRoot.updateWorldMatrix?.(true, false);
+        const localPosition = transform.position
+            ? new THREE.Vector3(transform.position.x, transform.position.y, transform.position.z)
+            : ownerRoot.worldToLocal(handle.getWorldPosition(new THREE.Vector3()));
+        const localQuaternion = transform.quaternion
+            ? new THREE.Quaternion(
+                transform.quaternion.x,
+                transform.quaternion.y,
+                transform.quaternion.z,
+                transform.quaternion.w
+            ).normalize()
+            : handle.quaternion.clone();
+        const worldPosition = ownerRoot.localToWorld(localPosition);
+        const worldQuaternion = ownerRoot.getWorldQuaternion(new THREE.Quaternion())
+            .multiply(localQuaternion)
+            .normalize();
+        const scale = transform.scale
+            ? new THREE.Vector3(transform.scale.x, transform.scale.y, transform.scale.z)
+            : handle.scale.clone();
+        setObjectWorldTransform(handle, worldPosition, worldQuaternion, scale);
+        return syncHelperEntry(entry, handleType);
+    }
+
+    function setHelperEntryHidden(entry, handleType, hidden) {
+        const context = entry?.context;
+        const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
+        if (!context?.state?.owner || !handle) return false;
+        const patchKey = handleType === 'target' ? 'targetHidden' : 'poleHidden';
+        const next = upsertEditorBoneIKSettings(
+            context.state.owner,
+            context.state.settings.boneName,
+            { [patchKey]: hidden === true }
+        );
+        context.state.settings = next;
+        handle.visible = hidden !== true;
+        entry.guideLines.visible = entry.targetHandle.visible || entry.poleHandle.visible;
+        windowRef.markSceneDirty?.();
+        return true;
+    }
+
     function syncHelperEntry(entry, handleType) {
         const context = entry?.context;
         const selection = handleType === 'target' ? entry?.targetSelection : entry?.poleSelection;
@@ -414,11 +703,25 @@ export function createEditorIKController(options = {}) {
         if (!context?.state?.owner || !handle) return false;
         handle.updateWorldMatrix?.(true, false);
         const worldPosition = handle.getWorldPosition(new THREE.Vector3());
-        const patchKey = handleType === 'target' ? 'targetPosition' : 'polePosition';
+        const patch = handleType === 'target'
+            ? {
+                targetPosition: worldPositionToStored(context.reference, worldPosition),
+                targetRotation: worldRotationToStored(
+                    context.reference,
+                    handle.getWorldQuaternion(new THREE.Quaternion())
+                        .multiply(
+                            (context.state.targetVisualCorrection || new THREE.Quaternion())
+                                .clone()
+                                .invert()
+                        )
+                        .normalize()
+                )
+            }
+            : { polePosition: worldPositionToStored(context.reference, worldPosition) };
         const next = upsertEditorBoneIKSettings(
             context.state.owner,
             context.state.settings.boneName,
-            { [patchKey]: worldPositionToStored(context.reference, worldPosition) }
+            patch
         );
         context.state.settings = next;
         windowRef.markSceneDirty?.();
@@ -461,6 +764,12 @@ export function createEditorIKController(options = {}) {
         if (!state.defaultTargetPosition) {
             state.defaultTargetPosition = worldPositionToStored(reference, effectorWorld);
         }
+        if (!state.defaultTargetRotation) {
+            state.defaultTargetRotation = worldRotationToStored(
+                reference,
+                effector.getWorldQuaternion(new THREE.Quaternion())
+            );
+        }
         if (!state.defaultPolePosition) {
             state.defaultPolePosition = worldPositionToStored(
                 reference,
@@ -472,6 +781,10 @@ export function createEditorIKController(options = {}) {
             targetWorld: storedPositionToWorld(
                 reference,
                 state.settings.targetPosition || state.defaultTargetPosition
+            ),
+            targetWorldRotation: storedRotationToWorld(
+                reference,
+                state.settings.targetRotation || state.defaultTargetRotation
             ),
             poleWorld: storedPositionToWorld(
                 reference,
@@ -491,7 +804,20 @@ export function createEditorIKController(options = {}) {
         const positions = resolveConstraintPositions(state);
         const poleAngleRadians = (Number(settings.poleAngle) || 0) * (Math.PI / 180);
         solveEditorBoneIKChain(THREE, chain, positions.targetWorld, positions.poleWorld, poleAngleRadians, state);
-        chain.slice(0, -1).forEach((bone) => state.appliedQuaternions.set(bone, bone.quaternion.clone()));
+        if (settings.preserveRootRoll === true) {
+            applyEditorIKRootRollLock(
+                THREE,
+                chain,
+                state.baseQuaternions.get(chain[0]),
+                positions.targetWorld
+            );
+        }
+        applyEditorIKEffectorRotation(
+            THREE,
+            chain[chain.length - 1],
+            positions.targetWorldRotation
+        );
+        chain.forEach((bone) => state.appliedQuaternions.set(bone, bone.quaternion.clone()));
         return { state, ...positions };
     }
 
@@ -507,6 +833,17 @@ export function createEditorIKController(options = {}) {
         positions.setXYZ(3, context.poleWorld.x, context.poleWorld.y, context.poleWorld.z);
         positions.needsUpdate = true;
         entry.guideLines.computeLineDistances();
+    }
+
+    function updateTargetBillboard(entry, camera) {
+        if (!entry?.targetHandle || !entry?.targetVisual || !camera?.getWorldQuaternion) return;
+        entry.targetHandle.updateWorldMatrix?.(true, false);
+        const handleWorldRotation = entry.targetHandle.getWorldQuaternion(new THREE.Quaternion());
+        const cameraWorldRotation = camera.getWorldQuaternion(new THREE.Quaternion());
+        entry.targetVisual.quaternion.copy(
+            handleWorldRotation.invert().multiply(cameraWorldRotation).normalize()
+        );
+        entry.targetVisual.updateMatrixWorld?.(true);
     }
 
     function updateHelpers(activeContexts) {
@@ -526,6 +863,7 @@ export function createEditorIKController(options = {}) {
             entry.group.visible = false;
             entry.context = null;
         });
+        let visibleContextCount = 0;
         activeContexts.forEach((context, key) => {
             const entry = createHelperEntry(key);
             if (!entry) return;
@@ -534,27 +872,39 @@ export function createEditorIKController(options = {}) {
             entry.poleSelection.parent = context.state.owner;
             entry.targetSelection.name = `${context.state.settings.boneName} IK Target`;
             entry.poleSelection.name = `${context.state.settings.boneName} IK Pole`;
+            entry.targetSelection.editorIKBoneName = context.state.settings.boneName;
+            entry.poleSelection.editorIKBoneName = context.state.settings.boneName;
             entry.targetHandle.position.copy(context.targetWorld);
             entry.poleHandle.position.copy(context.poleWorld);
-            entry.targetHandle.quaternion.identity();
+            entry.targetHandle.quaternion.copy(context.targetWorldRotation)
+                .multiply(context.state.targetVisualCorrection || new THREE.Quaternion())
+                .normalize();
             entry.poleHandle.quaternion.identity();
+            entry.targetHandle.visible = context.state.settings.targetHidden !== true;
+            entry.poleHandle.visible = context.state.settings.poleHidden !== true;
+            entry.guideLines.visible = entry.targetHandle.visible || entry.poleHandle.visible;
             const camera = engine?.camera;
             const distance = camera?.position ? camera.position.distanceTo(context.targetWorld) : 8;
             const scale = Math.max(0.5, distance * 0.04);
-            entry.targetHandle.scale.setScalar(scale);
+            entry.targetHandle.scale.setScalar(
+                scale * (Number(context.state.settings.targetHandleSize) || 1)
+            );
             entry.poleHandle.scale.setScalar(scale);
+            updateTargetBillboard(entry, camera);
             const constraintSelected = key === selectedKey;
             const targetSelected = selectedHandle?.uuid === entry.targetSelection.uuid
                 || (!selectedHandle && constraintSelected);
             const poleSelected = selectedHandle?.uuid === entry.poleSelection.uuid
                 || (!selectedHandle && constraintSelected);
-            entry.targetHandle.material.color.setHex(targetSelected ? 0xffd075 : 0xff9d24);
+            entry.targetVisual.material.color.setHex(targetSelected ? 0xffef78 : 0xffd632);
+            entry.targetVisual.material.opacity = targetSelected ? 0.66 : 0.55;
             entry.poleHandle.material.color.setHex(poleSelected ? 0x91efff : 0x2cbfe5);
             entry.guideLines.material.opacity = constraintSelected ? 0.82 : 0.52;
             updateGuideGeometry(entry, context);
-            entry.group.visible = true;
+            entry.group.visible = context.state.owner?.editorShowBones === true;
+            if (entry.group.visible) visibleContextCount += 1;
         });
-        helpersRoot.visible = activeContexts.size > 0;
+        helpersRoot.visible = visibleContextCount > 0;
     }
 
     function resolveSelectionObject(uuid) {
@@ -564,21 +914,53 @@ export function createEditorIKController(options = {}) {
         return entry?.group?.visible && entry.context ? object : null;
     }
 
+    function getSelectionObjectsForOwner(owner) {
+        if (!owner) return [];
+        const result = [];
+        helperEntries.forEach((entry) => {
+            if (!entry?.group?.visible || entry.context?.state?.owner !== owner) return;
+            if (entry.targetSelection && entry.targetHandle.visible) result.push(entry.targetSelection);
+            if (entry.poleSelection && entry.poleHandle.visible) result.push(entry.poleSelection);
+        });
+        return result;
+    }
+
     function raycastHandle(raycasterRef) {
         if (!raycasterRef || !helpersRoot?.visible) return null;
         const handles = [];
         helperEntries.forEach((entry) => {
             if (!entry.group.visible || !entry.context) return;
-            handles.push(entry.targetHandle, entry.poleHandle);
+            if (entry.targetHandle.visible) handles.push(entry.targetVisual);
+            if (entry.poleHandle.visible) handles.push(entry.poleHandle);
         });
         if (!handles.length) return null;
-        const hit = raycasterRef.intersectObjects(handles, false)[0];
+        const hit = raycasterRef.intersectObjects(handles, false)[0] || null;
         const key = hit?.object?.userData?.editorIKKey;
         const type = hit?.object?.userData?.editorIKHandle;
         const entry = key ? helperEntries.get(key) : null;
         const object = type === 'target' ? entry?.targetSelection : entry?.poleSelection;
         if (!object) return null;
         return { ...object, viewportHitDistance: Number(hit.distance) || 0 };
+    }
+
+    function revealAllHandles() {
+        const engine = getEngine();
+        let changed = false;
+        collectOwners(engine).forEach((owner) => {
+            normalizeEditorBoneIKSettingsList(owner.editorBoneIK).forEach((settings) => {
+                if (!settings.targetHidden && !settings.poleHidden) return;
+                upsertEditorBoneIKSettings(owner, settings.boneName, {
+                    targetHidden: false,
+                    poleHidden: false
+                });
+                changed = true;
+            });
+        });
+        if (changed) {
+            windowRef.markSceneDirty?.();
+            update();
+        }
+        return changed;
     }
 
     function update() {
@@ -622,6 +1004,8 @@ export function createEditorIKController(options = {}) {
     }
 
     windowRef.resolveEditorIKSelectionObject = resolveSelectionObject;
+    windowRef.getEditorIKSelectionObjectsForOwner = getSelectionObjectsForOwner;
+    windowRef.revealAllEditorIKHandles = revealAllHandles;
     windowRef.raycastEditorIKHandle = raycastHandle;
     if (typeof windowRef.requestAnimationFrame === 'function') animationFrame = windowRef.requestAnimationFrame(frame);
 
@@ -648,6 +1032,12 @@ export function createEditorIKController(options = {}) {
             helpersRoot?.parent?.remove?.(helpersRoot);
             if (windowRef.resolveEditorIKSelectionObject === resolveSelectionObject) {
                 delete windowRef.resolveEditorIKSelectionObject;
+            }
+            if (windowRef.getEditorIKSelectionObjectsForOwner === getSelectionObjectsForOwner) {
+                delete windowRef.getEditorIKSelectionObjectsForOwner;
+            }
+            if (windowRef.revealAllEditorIKHandles === revealAllHandles) {
+                delete windowRef.revealAllEditorIKHandles;
             }
             if (windowRef.raycastEditorIKHandle === raycastHandle) {
                 delete windowRef.raycastEditorIKHandle;

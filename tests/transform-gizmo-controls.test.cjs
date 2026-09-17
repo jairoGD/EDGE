@@ -70,6 +70,8 @@ test('viewport toolbar exposes a gizmo-free Dynamic transform mode', async () =>
     assert.match(viewportSource, /function setTargetWorldPosition\(target, worldPosition\)/);
     assert.match(viewportSource, /target\.parent\.worldToLocal\(nextLocalPosition\)/);
     assert.match(viewportSource, /function setTargetWorldQuaternion\(target, worldQuaternion\)/);
+    assert.match(viewportSource, /syncModalRotationEntries\(centerRotateState\.entries\)/);
+    assert.match(viewportSource, /syncModalRotationEntries\(trackballRotateState\.entries\)/);
     assert.match(viewportSource, /nextLocalQuaternion\.premultiply\(parentWorldQuaternion\.invert\(\)\)/);
     assert.match(viewportSource, /applyWorldRotationToSelection\(window\.axisVector, rotationAmount\)/);
 });
@@ -126,6 +128,20 @@ test('standard gizmo owns pointer transforms without the legacy drag math runnin
     assert.match(source, /function usesStandardTransformControls\(\)/);
     assert.match(source, /if \(usesStandardTransformControls\(\)\) return;/);
     assert.match(source, /controls && \(controls\.dragging \|\| controls\.axis\)/);
+    assert.match(source, /transformControls\?\.enabled === true/);
+    assert.match(source, /\(transformControls\.dragging \|\| transformControls\.axis\)/);
+});
+
+test('a directly hit IK ring wins over bones that are merely closer to the camera', async () => {
+    const source = (await read('engine/editor/gizmos/ViewportInteractionController.js'))
+        .replace(/^\uFEFF/, '')
+        .replace(/^import[\s\S]*?;\s*/gm, '');
+    const module = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
+    const bone = { type: 'Bone', viewportHitDistance: 1 };
+    const ring = { type: 'IKHandle', viewportHitDistance: 5 };
+
+    assert.equal(module.prioritizeViewportIKHandle(bone, ring), ring);
+    assert.equal(module.prioritizeViewportIKHandle(bone, null), bone);
 });
 
 test('standard gizmo keeps editor history, multi-selection, inspector, and physics integration', async () => {

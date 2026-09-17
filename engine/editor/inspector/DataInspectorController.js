@@ -79,13 +79,13 @@ export function createDataInspectorController(options = {}) {
                 ? (bone.parent.boneShapeOverrides.find((entry) => entry?.boneName === bone.name) || null)
                 : null;
             return {
-                shape: String(override?.shape || 'LINE').toUpperCase(),
+                shape: String(override?.shape || 'STICK').toUpperCase(),
                 thickness: Math.max(0.05, Math.min(10, Number(override?.thickness) || 1)),
                 length: Math.max(0.05, Math.min(10, Number(override?.length) || 1))
             };
         });
         const sharedBoneValue = (property) => {
-            if (boneAppearances.length === 0) return property === 'shape' ? 'LINE' : 1;
+            if (boneAppearances.length === 0) return property === 'shape' ? 'STICK' : 1;
             const first = boneAppearances[0][property];
             return boneAppearances.every((appearance) => appearance[property] === first) ? first : null;
         };
@@ -103,6 +103,7 @@ export function createDataInspectorController(options = {}) {
                         <select id="inspector-bone-shape" style="flex: 1; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); padding: 4px; font-size: 11px;">
                             ${boneShape === null ? '<option value="" selected disabled>Mixed</option>' : ''}
                             <option value="LINE" ${boneShape === 'LINE' ? 'selected' : ''}>Line</option>
+                            <option value="STICK" ${boneShape === 'STICK' ? 'selected' : ''}>Stick</option>
                             <option value="PRISM" ${boneShape === 'PRISM' ? 'selected' : ''}>Bone Prism</option>
                             <option value="SPHERE" ${boneShape === 'SPHERE' ? 'selected' : ''}>Sphere</option>
                             <option value="CUBE" ${boneShape === 'CUBE' ? 'selected' : ''}>Cube</option>
@@ -150,6 +151,7 @@ export function createDataInspectorController(options = {}) {
                     <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 45px;">Shape</label>
                     <select id="inspector-bone-shape" style="flex: 1; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); padding: 4px; font-size: 11px;">
                         <option value="LINE" ${boneShape === 'LINE' ? 'selected' : ''}>Line</option>
+                        <option value="STICK" ${boneShape === 'STICK' ? 'selected' : ''}>Stick</option>
                         <option value="PRISM" ${boneShape === 'PRISM' ? 'selected' : ''}>Bone Prism</option>
                         <option value="SPHERE" ${boneShape === 'SPHERE' ? 'selected' : ''}>Sphere</option>
                         <option value="CUBE" ${boneShape === 'CUBE' ? 'selected' : ''}>Cube</option>

@@ -122,6 +122,91 @@ test('bone pose clipboard matches names and mirrors common left/right suffixes',
     assert.deepEqual([right.position.x, right.position.y, right.position.z], [0, 0, 0]);
 });
 
+test('IK handles copy, paste, and mirror by effector bone name and handle type', async () => {
+    const clipboard = await loadEsmModuleFromRepo('engine/editor/animation/BonePoseClipboard.js');
+    clipboard.clearBonePoseClipboard();
+    const sourceOwner = createOwner('source', []);
+    const targetOwner = createOwner('target', []);
+    const makeHandle = (uuid, owner, boneName, handleType) => {
+        const mesh = {
+            position: new Vector3(),
+            rotation: new Vector3(),
+            quaternion: new Quaternion(),
+            scale: new Vector3(1, 1, 1)
+        };
+        return {
+            uuid,
+            isVirtual: true,
+            isEditorIKHandle: true,
+            editorIKBoneName: boneName,
+            editorIKHandleType: handleType,
+            parent: owner,
+            mesh,
+            captureEditorPoseTransform() {
+                return {
+                    position: mesh.position.clone(),
+                    rotation: mesh.rotation.clone(),
+                    quaternion: mesh.quaternion.clone(),
+                    scale: mesh.scale.clone()
+                };
+            },
+            applyEditorPoseTransform(transform) {
+                mesh.position.copy(transform.position);
+                mesh.rotation.copy(transform.rotation);
+                mesh.quaternion.copy(transform.quaternion);
+                mesh.scale.copy(transform.scale);
+                return true;
+            }
+        };
+    };
+    const source = makeHandle('source-target', sourceOwner, 'hand.L', 'target');
+    const mirroredTarget = makeHandle('target-target', targetOwner, 'hand.R', 'target');
+    source.mesh.position.set(2, 3, 4);
+    source.mesh.quaternion.set(0.1, 0.2, 0.3, 0.9);
+    source.mesh.scale.set(1, 2, 3);
+    const handlesByUuid = new Map([[mirroredTarget.uuid, mirroredTarget]]);
+
+    class IKHandleTransformCommand {
+        constructor(_engine, uuid, before, after) { Object.assign(this, { uuid, before, after }); }
+        apply(value) {
+            const handle = handlesByUuid.get(this.uuid);
+            handle.mesh.position.copy(value.position);
+            handle.mesh.rotation.copy(value.rotation);
+            handle.mesh.scale.copy(value.scale);
+        }
+        execute() { this.apply(this.after); }
+        undo() { this.apply(this.before); }
+    }
+
+    assert.equal(clipboard.copySelectedBonePoses([source]), 1);
+    const history = { commands: [], execute(command) { command.execute(); this.commands.push(command); } };
+    const count = clipboard.pasteBonePoses({
+        engine: { gameObjects: [targetOwner] },
+        history,
+        selectedObjects: [mirroredTarget],
+        mirrored: true,
+        getEditorIKSelectionObjectsForOwner: (owner) => owner === targetOwner ? [mirroredTarget] : [],
+        captureTransform,
+        SetTransformCommand: IKHandleTransformCommand,
+        CompositeCommand
+    });
+
+    assert.equal(count, 1);
+    assert.deepEqual(
+        [mirroredTarget.mesh.position.x, mirroredTarget.mesh.position.y, mirroredTarget.mesh.position.z],
+        [-2, 3, 4]
+    );
+    assert.deepEqual(
+        [mirroredTarget.mesh.scale.x, mirroredTarget.mesh.scale.y, mirroredTarget.mesh.scale.z],
+        [1, 2, 3]
+    );
+    history.commands[0].undo();
+    assert.deepEqual(
+        [mirroredTarget.mesh.position.x, mirroredTarget.mesh.position.y, mirroredTarget.mesh.position.z],
+        [0, 0, 0]
+    );
+});
+
 test('DeleteBoneCommand safely removes an unused leaf and rebuilds skeleton GPU data', async () => {
     const { DeleteBoneCommand } = await loadEsmModuleFromRepo('engine/editor/history/DeleteBoneCommand.js');
     const root = createBone('root');
@@ -223,6 +308,15 @@ test('viewport H hides selected bones and Alt+H reveals them without changing me
     const owner = createOwner('hero', [bone]);
     owner.invisible = false;
     const selectedBone = wrapper(owner, bone);
+    let handleHidden = false;
+    const selectedHandle = {
+        uuid: 'editor-ik-handle:hero:hand.L:pole',
+        isVirtual: true,
+        isEditorIKHandle: true,
+        parent: owner,
+        mesh: {},
+        setEditorHidden(hidden) { handleHidden = hidden === true; }
+    };
     let selectedUUIDs = [selectedBone.uuid];
     let helperRefreshes = 0;
     const windowRef = {
@@ -230,7 +324,12 @@ test('viewport H hides selected bones and Alt+H reveals them without changing me
         addEventListener(type, listener, capture = false) { listeners.push({ type, listener, capture }); },
         removeEventListener() {},
         applySelectionState(uuids) { selectedUUIDs = uuids; },
-        refreshEditorBoneHelpers() { helperRefreshes += 1; }
+        refreshEditorBoneHelpers() { helperRefreshes += 1; },
+        revealAllEditorIKHandles() {
+            const changed = handleHidden;
+            handleHidden = false;
+            return changed;
+        }
     };
     const layout = { hoveredPanel: { type: 'viewport' } };
     createEditorHotkeysController({
@@ -240,7 +339,7 @@ test('viewport H hides selected bones and Alt+H reveals them without changing me
         getEngine: () => ({ gameObjects: [owner] }),
         getLayoutManager: () => layout,
         getSelectedObjectUUIDs: () => selectedUUIDs,
-        getSelectedObjects: () => selectedUUIDs.includes(selectedBone.uuid) ? [selectedBone] : []
+        getSelectedObjects: () => [selectedBone, selectedHandle].filter((object) => selectedUUIDs.includes(object.uuid))
     });
     const keydown = listeners.find((entry) => entry.type === 'keydown' && entry.capture !== true).listener;
     const event = (altKey = false) => ({
@@ -258,6 +357,13 @@ test('viewport H hides selected bones and Alt+H reveals them without changing me
     assert.deepEqual(owner.editorHiddenBones, []);
     assert.equal(owner.invisible, false);
     assert.equal(helperRefreshes, 2);
+
+    selectedUUIDs = [selectedHandle.uuid];
+    keydown(event());
+    assert.equal(handleHidden, true);
+    assert.deepEqual(selectedUUIDs, []);
+    keydown(event(true));
+    assert.equal(handleHidden, false);
 
     layout.hoveredPanel.type = 'actioneditor';
     selectedUUIDs = [selectedBone.uuid];

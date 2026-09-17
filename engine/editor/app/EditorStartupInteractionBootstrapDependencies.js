@@ -7,9 +7,9 @@ import { createAssetSidebarController } from '../assets/AssetSidebarController.j
 import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=6';
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=3';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
-import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=27';
-import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=62';
-import { createEditorIKController } from '../constraints/EditorIKController.js?v=6';
+import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=29';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=68';
+import { createEditorIKController } from '../constraints/EditorIKController.js?v=18';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=3';
 import {
     DeleteObjectCommand,

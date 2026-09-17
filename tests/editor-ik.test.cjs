@@ -116,7 +116,13 @@ test('editor IK settings normalize, persist per bone, and build a chain from par
         referenceBoneName: 'Root',
         poleOffset: { x: 0.2, y: -0.1, z: 0.6 },
         poleAngle: 270,
-        targetPosition: { x: 1, y: 2, z: 3 }
+        targetHandleSize: 12,
+        preserveRootRoll: true,
+        isolateRootRoll: true,
+        targetHidden: true,
+        poleHidden: true,
+        targetPosition: { x: 1, y: 2, z: 3 },
+        targetRotation: { x: 0, y: 0, z: 2, w: 2 }
     });
     const saved = ik.findEditorBoneIKSettings(owner, 'Hand.L');
     assert.equal(owner.editorBoneIK.length, 1);
@@ -125,7 +131,16 @@ test('editor IK settings normalize, persist per bone, and build a chain from par
     assert.equal(saved.referenceBoneName, 'Root');
     assert.deepEqual(saved.poleOffset, { x: 0.2, y: -0.1, z: 0.6 });
     assert.equal(saved.poleAngle, -90);
+    assert.equal(saved.targetHandleSize, 5);
+    assert.equal(saved.preserveRootRoll, true);
+    assert.equal(saved.isolateRootRoll, true);
+    assert.equal(saved.targetHidden, true);
+    assert.equal(saved.poleHidden, true);
     assert.deepEqual(saved.targetPosition, { x: 1, y: 2, z: 3 });
+    assert.equal(saved.targetRotation.x, 0);
+    assert.equal(saved.targetRotation.y, 0);
+    assert.ok(Math.abs(saved.targetRotation.z - Math.SQRT1_2) < 1e-12);
+    assert.ok(Math.abs(saved.targetRotation.w - Math.SQRT1_2) < 1e-12);
 
     const hand = new Bone('Hand', 0, 1, 0);
     const forearm = new Bone('Forearm', 0, 1, 0);
@@ -133,6 +148,53 @@ test('editor IK settings normalize, persist per bone, and build a chain from par
     arm.add(forearm);
     forearm.add(hand);
     assert.deepEqual(ik.collectEditorBoneIKChain(hand, 2).map((bone) => bone.name), ['UpperArm', 'Forearm', 'Hand']);
+});
+
+test('enabling editor IK chooses the topmost ancestor as Handle Root and preserves root roll by default', async () => {
+    const ik = await loadEsmModuleFromRepo('engine/shared/EditorBoneIK.js');
+    const root = new Bone('RigRoot', 0, 0, 0);
+    const upperArm = new Bone('UpperArm.L', 0, 1, 0);
+    const hand = new Bone('Hand.L', 0, 1, 0);
+    root.add(upperArm);
+    upperArm.add(hand);
+    const bones = [root, upperArm, hand];
+    const owner = {
+        editorBoneIK: [],
+        mesh: {
+            getObjectByName(name) { return bones.find((bone) => bone.name === name) || null; },
+            traverse(callback) { bones.forEach(callback); }
+        }
+    };
+
+    const enabled = ik.upsertEditorBoneIKSettings(owner, 'Hand.L', { enabled: true });
+    assert.equal(enabled.referenceBoneName, 'RigRoot');
+    assert.equal(enabled.preserveRootRoll, true);
+
+    const customized = ik.upsertEditorBoneIKSettings(owner, 'Hand.L', { referenceBoneName: 'UpperArm.L' });
+    assert.equal(customized.referenceBoneName, 'UpperArm.L');
+    assert.equal(customized.preserveRootRoll, true);
+
+    const disabledPreservation = ik.upsertEditorBoneIKSettings(owner, 'Hand.L', { preserveRootRoll: false });
+    assert.equal(disabledPreservation.preserveRootRoll, false);
+});
+
+test('IK target visual correction aligns local Y with the visible child-bone direction', async () => {
+    const source = (await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js'),
+        'utf8'
+    )).replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const { resolveEditorIKTargetVisualCorrection } = await import(
+        `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`
+    );
+    const effector = new Bone('Hand', 0, 0, 0);
+    const child = new Bone('Finger', 1, 0, 0);
+    effector.add(child);
+    const correction = resolveEditorIKTargetVisualCorrection(
+        { Vector3, Quaternion },
+        effector
+    );
+    const aligned = new Vector3(0, 1, 0).applyQuaternion(correction);
+    assert.ok(aligned.distanceToSquared(new Vector3(1, 0, 0)) < 1e-10);
 });
 
 test('editor CCD IK reaches its target using rotations while keeping the chain lengths intact', async () => {
@@ -230,6 +292,98 @@ test('near-straight two-bone IK keeps the same pole branch while the target cros
     assert.ok(bendDirections[0].dot(bendDirections[1]) > 0.9);
 });
 
+test('root roll lock preserves twist and lets descendants keep the effector on target', async () => {
+    const source = (await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js'),
+        'utf8'
+    )).replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const module = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
+    const THREE = {
+        Vector3,
+        Quaternion,
+        MathUtils: { clamp: (value, min, max) => Math.min(max, Math.max(min, value)) }
+    };
+    const root = new Bone('UpperArm', 0, 0, 0);
+    const middle = new Bone('Forearm', 0, 1, 0);
+    const end = new Bone('Hand', 0, 1, 0);
+    root.add(middle);
+    middle.add(end);
+    const chain = [root, middle, end];
+    const rollAxis = new Vector3(0, 1, 0);
+    const baseRootQuaternion = new Quaternion().setFromAxisAngle(rollAxis, 0.65);
+    root.quaternion.copy(baseRootQuaternion);
+    const target = new Vector3(1, 1, 0);
+    const pole = new Vector3(0, 1, 1);
+
+    module.solveEditorBoneIKChain(THREE, chain, target, pole, Math.PI / 3);
+    assert.equal(module.applyEditorIKRootRollLock(THREE, chain, baseRootQuaternion, target), true);
+
+    const twistOf = (quaternion) => {
+        const projection = quaternion.dot(new Quaternion(rollAxis.x, rollAxis.y, rollAxis.z, 0));
+        return new Quaternion(
+            rollAxis.x * projection,
+            rollAxis.y * projection,
+            rollAxis.z * projection,
+            quaternion.w
+        ).normalize();
+    };
+    assert.ok(1 - Math.abs(twistOf(root.quaternion).dot(twistOf(baseRootQuaternion))) < 1e-7);
+    assert.ok(end.getWorldPosition(new Vector3()).distanceToSquared(target) < 1e-6);
+});
+
+test('root roll isolation counter-rotates the first child so descendant world roll stays fixed', async () => {
+    const source = (await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js'),
+        'utf8'
+    )).replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const { compensateEditorIKRootRollInheritance } = await import(
+        `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`
+    );
+    const THREE = { Vector3, Quaternion };
+    const root = new Bone('Thigh', 0, 0, 0);
+    const child = new Bone('Shin', 0, 1, 0);
+    const foot = new Bone('Foot', 0, 1, 0);
+    root.add(child);
+    child.add(foot);
+    child.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), 0.25);
+    const previousRootQuaternion = root.quaternion.clone();
+    const childWorldBefore = child.getWorldQuaternion(new Quaternion());
+    const footWorldBefore = foot.getWorldQuaternion(new Quaternion());
+
+    root.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), 0.8);
+    assert.equal(
+        compensateEditorIKRootRollInheritance(THREE, root, child, previousRootQuaternion),
+        true
+    );
+
+    assert.ok(1 - Math.abs(child.getWorldQuaternion(new Quaternion()).dot(childWorldBefore)) < 1e-7);
+    assert.ok(1 - Math.abs(foot.getWorldQuaternion(new Quaternion()).dot(footWorldBefore)) < 1e-7);
+});
+
+test('IK target rotation is copied to the effector in world space', async () => {
+    const source = (await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js'),
+        'utf8'
+    )).replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const { applyEditorIKEffectorRotation } = await import(
+        `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`
+    );
+    const THREE = { Vector3, Quaternion };
+    const parent = new Bone('Forearm', 0, 0, 0);
+    const effector = new Bone('Hand', 0, 1, 0);
+    parent.add(effector);
+    parent.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), 0.45);
+    const targetWorldRotation = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.8);
+
+    assert.equal(
+        applyEditorIKEffectorRotation(THREE, effector, targetWorldRotation),
+        true
+    );
+    assert.ok(
+        1 - Math.abs(effector.getWorldQuaternion(new Quaternion()).dot(targetWorldRotation)) < 1e-7
+    );
+});
+
 test('IK is shown above Bone Physics, serialized as editor data, and suspended during play', async () => {
     const [inspector, gameObject, controller, playController, viewport, selectionHelpers] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/editor/inspector/LogicInspectorController.js'), 'utf8'),
@@ -244,20 +398,41 @@ test('IK is shown above Bone Physics, serialized as editor data, and suspended d
     assert.match(inspector, /id="bone-ik-reference-bone"/);
     assert.match(inspector, /class="bone-ik-pole-offset ins-input"/);
     assert.match(inspector, /id="bone-ik-pole-angle"/);
+    assert.match(inspector, /id="bone-ik-target-handle-size"/);
+    assert.match(inspector, /id="bone-ik-preserve-root-roll"/);
+    assert.match(inspector, /id="bone-ik-isolate-root-roll"/);
     assert.match(gameObject, /editorBoneIK:\s*normalizeEditorBoneIKSettingsList\(this\.editorBoneIK\)/);
     assert.match(gameObject, /this\.editorBoneIK\s*=\s*normalizeEditorBoneIKSettingsList\(data\.editorBoneIK\)/);
     assert.match(controller, /engine\.isPlaying === true/);
     assert.match(controller, /userData\.editorIKHandle = 'target'/);
     assert.match(controller, /userData\.editorIKHandle = 'pole'/);
     assert.match(controller, /helperEntries\.forEach/);
-    assert.match(controller, /helpersRoot\.visible = activeContexts\.size > 0/);
+    assert.match(controller, /context\.state\.owner\?\.editorShowBones === true/);
+    assert.match(controller, /helpersRoot\.visible = visibleContextCount > 0/);
     assert.doesNotMatch(controller, /if \(!selectedBone\?\.parent \|\| !selectedBone\?\.name\)/);
     assert.match(controller, /raycasterRef\.intersectObjects\(handles, false\)/);
     assert.match(controller, /isEditorIKHandle: true/);
     assert.match(controller, /syncEditorTransform\(\)/);
     assert.match(controller, /syncHelperEntry\(entry, type\)/);
+    assert.match(controller, /getEditorIKSelectionObjectsForOwner/);
+    assert.match(controller, /getEditorResetTransform/);
+    assert.match(controller, /handleType === 'pole'[\s\S]*?defaultPolePosition[\s\S]*?: context\.state\.defaultTargetPosition/);
+    assert.match(controller, /captureEditorPoseTransform/);
+    assert.match(controller, /revealAllEditorIKHandles/);
+    assert.match(controller, /targetRotation: worldRotationToStored/);
+    assert.match(controller, /applyEditorIKEffectorRotation/);
+    assert.match(controller, /targetHandle\.quaternion\.copy\(context\.targetWorldRotation\)/);
+    assert.match(controller, /new THREE\.RingGeometry\(0\.163, 0\.24, 64\)/);
+    assert.match(controller, /opacity: 0\.55/);
+    assert.match(controller, /side: THREE\.DoubleSide/);
+    assert.match(controller, /targetHandle\.add\(targetVisual\)/);
+    assert.match(controller, /updateTargetBillboard/);
+    assert.match(controller, /camera\.getWorldQuaternion/);
+    assert.match(controller, /handles\.push\(entry\.targetVisual\)/);
+    assert.match(controller, /targetHandleSize/);
+    assert.match(controller, /resolveEditorIKTargetVisualCorrection/);
     assert.doesNotMatch(controller, /addEventListener\('pointerdown', handlePointerDown/);
-    assert.match(viewport, /ikHandle\.viewportHitDistance < bone\.viewportHitDistance/);
+    assert.match(viewport, /return ikHandle \|\| bone \|\| null/);
     assert.match(selectionHelpers, /resolveEditorIKSelectionObject/);
     assert.match(controller, /reference\.localToWorld/);
     assert.match(controller, /reference\.worldToLocal/);
@@ -265,6 +440,8 @@ test('IK is shown above Bone Physics, serialized as editor data, and suspended d
     assert.match(controller, /addScaledVector\(bendDirection, offset\.z\)/);
     assert.doesNotMatch(controller, /chainLength \* offset\./);
     assert.match(controller, /setFromAxisAngle\(axis, poleAngleRadians\)/);
+    assert.match(controller, /applyEditorIKRootRollLock/);
+    assert.match(controller, /compensateEditorIKRootRollInheritance/);
     assert.match(playController, /editorIKController\?\.suspend\?\.\(\)/);
     assert.match(playController, /editorIKController\?\.resume\?\.\(\)/);
 });

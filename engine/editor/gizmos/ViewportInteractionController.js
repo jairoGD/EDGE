@@ -4,10 +4,10 @@ import {
     findBoneShapeChild,
     isBoneRelationshipSpatiallyConnected,
     isEditorBoneHidden
-} from '../selection/SelectionController.js?v=16';
+} from '../selection/SelectionController.js?v=19';
 
 const EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1.08;
-const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.04;
+const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.2;
 const VIEWPORT_MARQUEE_START_DISTANCE_PX = 5;
 const VIEWPORT_MARQUEE_BONE_PADDING_PX = 6;
 const VIEWPORT_TRANSFORM_PRECISION_FACTOR = 0.1;
@@ -153,6 +153,10 @@ export function prioritizeEditorBoneIntersections(shapeIntersections, lineInters
         ...(Array.isArray(shapeIntersections) ? shapeIntersections : []),
         ...(Array.isArray(lineIntersections) ? lineIntersections : [])
     ];
+}
+
+export function prioritizeViewportIKHandle(bone, ikHandle) {
+    return ikHandle || bone || null;
 }
 
 export function createViewportInteractionController(options = {}) {
@@ -449,7 +453,9 @@ export function createViewportInteractionController(options = {}) {
             const selected = getSelectedObjects();
             for (let index = selected.length - 1; index >= 0; index -= 1) {
                 const object = selected[index];
-                if (object?.isVirtual === true && object.type === 'Bone' && object.parent?.mesh) {
+                if (object?.isVirtual === true
+                    && (object.type === 'Bone' || object.isEditorIKHandle === true)
+                    && object.parent?.mesh) {
                     return object.parent;
                 }
             }
@@ -529,7 +535,9 @@ export function createViewportInteractionController(options = {}) {
             marqueeSelectionState.endY = point.y;
             marqueeSelectionState.initialSelection = selectedObjects
                 .filter((object) => boneOwner
-                    ? object?.isVirtual === true && object.type === 'Bone' && object.parent === boneOwner
+                    ? object?.isVirtual === true
+                        && (object.type === 'Bone' || object.isEditorIKHandle === true)
+                        && object.parent === boneOwner
                     : object?.isVirtual !== true)
                 .map((object) => object.uuid)
                 .filter((uuid) => typeof uuid === 'string' && uuid.length > 0);
@@ -657,6 +665,15 @@ export function createViewportInteractionController(options = {}) {
                 const end = projectWorldPointToViewport(segment.end, camera, viewportRect);
                 if (start && end && viewportMarqueeIntersectsSegment(selectionRect, start, end, VIEWPORT_MARQUEE_BONE_PADDING_PX)) {
                     result.push(`${owner.uuid}_node_${bone.name}`);
+                }
+            });
+            const ikHandles = typeof window.getEditorIKSelectionObjectsForOwner === 'function'
+                ? window.getEditorIKSelectionObjectsForOwner(owner)
+                : [];
+            (Array.isArray(ikHandles) ? ikHandles : []).forEach((handle) => {
+                const bounds = getProjectedObjectBounds(handle?.mesh, camera, viewportRect);
+                if (bounds && viewportMarqueeRectsOverlap(selectionRect, bounds, VIEWPORT_MARQUEE_BONE_PADDING_PX)) {
+                    result.push(handle.uuid);
                 }
             });
             return result;
@@ -1198,6 +1215,17 @@ export function createViewportInteractionController(options = {}) {
             return true;
         }
 
+        function syncModalRotationEntries(entries) {
+            (Array.isArray(entries) ? entries : []).forEach((entry) => {
+                const object = entry?.go || entry?.object;
+                if (typeof object?.syncEditorTransform === 'function') object.syncEditorTransform();
+                else if (typeof object?.syncPhysicsToMesh === 'function') object.syncPhysicsToMesh();
+            });
+            window.activeGizmo?.updatePosition?.(window.isLocal);
+            if (modalTransformState.active) updateModalAxisGuide();
+            window.updateInspectorValues?.();
+        }
+
         function applyCenterRotateFromPointer(event, snapEnabled, rotateSnapStep, precisionFactor = 1) {
             if (!centerRotateState.active || (window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'ROTATE_CENTER')) return false;
             if (!event) return false;
@@ -1295,6 +1323,7 @@ export function createViewportInteractionController(options = {}) {
             if (window.activeGizmo && window.activeGizmo.target) {
                 window.activeGizmo.target.updateMatrixWorld(true);
             }
+            syncModalRotationEntries(centerRotateState.entries);
             return true;
         }
 
@@ -1369,6 +1398,7 @@ export function createViewportInteractionController(options = {}) {
             });
 
             window.activeGizmo.target.updateMatrixWorld(true);
+            syncModalRotationEntries(trackballRotateState.entries);
             return true;
         }
 
@@ -1753,10 +1783,7 @@ export function createViewportInteractionController(options = {}) {
             const ikHandle = typeof window.raycastEditorIKHandle === 'function'
                 ? window.raycastEditorIKHandle(raycaster)
                 : null;
-            if (bone && ikHandle) {
-                return ikHandle.viewportHitDistance < bone.viewportHitDistance ? ikHandle : bone;
-            }
-            return bone || ikHandle || raycastViewportGameObject(event);
+            return prioritizeViewportIKHandle(bone, ikHandle) || raycastViewportGameObject(event);
         }
 
         function selectBoneHierarchy(boneSelection, additive = false) {
@@ -2145,13 +2172,20 @@ export function createViewportInteractionController(options = {}) {
                 || !window.activeGizmo?.visible
                 || !isViewportActionTriggered(event, 'select_object', 'press')) return;
 
+            const transformControls = window.standardTransformControls;
+            if (usesStandardTransformControls()
+                && transformControls?.enabled === true
+                && (transformControls.dragging || transformControls.axis)) {
+                // A hovered TransformControls picker owns this click. Bones and IK
+                // handles only take priority when the pointer is on their own shape.
+                return;
+            }
+
             const bone = raycastViewportBone(event, { exactShapeOnly: true });
             const ikHandle = typeof window.raycastEditorIKHandle === 'function'
                 ? window.raycastEditorIKHandle(raycaster)
                 : null;
-            const selectable = bone && ikHandle
-                ? (ikHandle.viewportHitDistance < bone.viewportHitDistance ? ikHandle : bone)
-                : (bone || ikHandle);
+            const selectable = prioritizeViewportIKHandle(bone, ikHandle);
             if (!selectable) return;
 
             rememberViewportPointerEvent(event);
@@ -2164,7 +2198,7 @@ export function createViewportInteractionController(options = {}) {
                 && selectBoneHierarchy(selectable, event.shiftKey)) {
                 // The selected hierarchy includes the double-clicked bone itself.
             } else if (typeof window.selectGameObject === 'function') {
-                window.selectGameObject(selectable.uuid, selectable.isEditorIKHandle === true ? false : event.shiftKey);
+                window.selectGameObject(selectable.uuid, event.shiftKey);
             }
 
             // TransformControls listens to pointerdown on the canvas. Capturing
@@ -2267,7 +2301,7 @@ export function createViewportInteractionController(options = {}) {
                         event.preventDefault?.();
                         event.stopPropagation?.();
                     } else if (window.selectGameObject) {
-                        window.selectGameObject(foundGO.uuid, foundGO.isEditorIKHandle === true ? false : event.shiftKey);
+                        window.selectGameObject(foundGO.uuid, event.shiftKey);
                     }
                     return;
                 }

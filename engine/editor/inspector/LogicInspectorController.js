@@ -8,7 +8,7 @@ import {
     createBonePhysicsPresetSettings,
     findBonePhysicsSettings
 } from '../../core/BonePhysicsRuntime.js?v=1';
-import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=4';
+import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 
 export function createLogicInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -84,7 +84,10 @@ export function createLogicInspectorController(options = {}) {
             parentDepth: 2,
             referenceBoneName: '',
             poleOffset: { x: 0, y: 0, z: 0.45 },
-            poleAngle: 0
+            poleAngle: 0,
+            targetHandleSize: 1,
+            preserveRootRoll: true,
+            isolateRootRoll: false
         };
         const poleOffset = settings.poleOffset || { x: 0, y: 0, z: 0.45 };
         const boneNames = [];
@@ -128,8 +131,24 @@ export function createLogicInspectorController(options = {}) {
                         <span style="font-size:10px; color:var(--editor-text-muted);">°</span>
                     </span>
                 </label>
+                <label title="Visual size of the billboard ring at the IK extremity." style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">End Handle Size</span>
+                    <input type="number" id="bone-ik-target-handle-size" class="ins-input" value="${Number(settings.targetHandleSize) || 1}" min="0.1" max="5" step="0.05" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">
+                </label>
+                <label title="Preserve the root-most affected bone's roll while allowing its swing. Descendant bones absorb the IK correction." style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Preserve Root Roll</span>
+                    <span style="display:flex; justify-content:flex-end; min-width:0;">
+                        <input type="checkbox" id="bone-ik-preserve-root-roll" ${settings.preserveRootRoll ? 'checked' : ''} style="cursor:pointer;">
+                    </span>
+                </label>
+                <label title="Prevent manual root roll from propagating into the first child and the remaining descendant chain." style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Isolate Root Roll</span>
+                    <span style="display:flex; justify-content:flex-end; min-width:0;">
+                        <input type="checkbox" id="bone-ik-isolate-root-roll" ${settings.isolateRootRoll ? 'checked' : ''} style="cursor:pointer;">
+                    </span>
+                </label>
                 <div style="padding:7px 8px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); color:var(--editor-text-muted); font-size:9px; line-height:1.45;">
-                    The orange handle controls the effector. The blue handle controls the bend direction. This constraint is evaluated only in the editor.
+                    The yellow billboard ring controls the effector. Its open center leaves the bone selectable. The blue handle controls the bend direction. This constraint is evaluated only in the editor.
                 </div>
             </div>`;
         return createInspectorSection('Inverse Kinematics', content, 'boneIK');

@@ -15,6 +15,16 @@ function isBoneSelection(object) {
     return object?.isVirtual === true && object.type === 'Bone' && object.mesh?.isBone === true;
 }
 
+function isIKHandleSelection(object) {
+    return object?.isVirtual === true
+        && object.isEditorIKHandle === true
+        && object.mesh;
+}
+
+function isPoseSelection(object) {
+    return isBoneSelection(object) || isIKHandleSelection(object);
+}
+
 export function getMirroredBoneName(name) {
     const value = String(name || '');
     const match = value.match(/^(.*)([._-])([lLrR])$/);
@@ -46,14 +56,26 @@ export function mirrorBonePoseTransform(transform) {
 
 export function copySelectedBonePoses(selectedObjects) {
     const entries = (Array.isArray(selectedObjects) ? selectedObjects : [])
-        .filter(isBoneSelection)
-        .map((object) => ({
-            name: String(object.mesh.name || object.name || ''),
-            position: cloneComponents(object.mesh.position),
-            rotation: cloneComponents(object.mesh.rotation),
-            quaternion: cloneComponents(object.mesh.quaternion, true),
-            scale: cloneComponents(object.mesh.scale)
-        }))
+        .filter(isPoseSelection)
+        .map((object) => {
+            const transform = object.captureEditorPoseTransform?.() || {
+                position: object.mesh.position,
+                rotation: object.mesh.rotation,
+                quaternion: object.mesh.quaternion,
+                scale: object.mesh.scale
+            };
+            return {
+                kind: isIKHandleSelection(object) ? 'ikHandle' : 'bone',
+                name: String(isIKHandleSelection(object)
+                    ? object.editorIKBoneName
+                    : (object.mesh.name || object.name || '')),
+                handleType: isIKHandleSelection(object) ? object.editorIKHandleType : '',
+                position: cloneComponents(transform.position),
+                rotation: cloneComponents(transform.rotation),
+                quaternion: cloneComponents(transform.quaternion, true),
+                scale: cloneComponents(transform.scale)
+            };
+        })
         .filter((entry) => entry.name);
     if (entries.length === 0) return 0;
     poseClipboard = { entries };
@@ -64,7 +86,9 @@ export function getBonePoseClipboardSnapshot() {
     if (!poseClipboard) return null;
     return {
         entries: poseClipboard.entries.map((entry) => ({
+            kind: entry.kind,
             name: entry.name,
+            handleType: entry.handleType,
             position: cloneComponents(entry.position),
             rotation: cloneComponents(entry.rotation),
             quaternion: cloneComponents(entry.quaternion, true),
@@ -80,7 +104,7 @@ export function clearBonePoseClipboard() {
 function collectTargetOwners(selectedObjects) {
     const owners = new Map();
     (Array.isArray(selectedObjects) ? selectedObjects : []).forEach((object) => {
-        if (isBoneSelection(object) && object.parent?.mesh) {
+        if (isPoseSelection(object) && object.parent?.mesh) {
             owners.set(object.parent.uuid, object.parent);
         }
     });
@@ -122,21 +146,38 @@ export function pasteBonePoses(options = {}) {
         owner.mesh?.traverse?.((node) => {
             if (node?.isBone === true && node.name) bonesByName.set(node.name, node);
         });
+        const handles = typeof options.getEditorIKSelectionObjectsForOwner === 'function'
+            ? options.getEditorIKSelectionObjectsForOwner(owner)
+            : [];
         poseClipboard.entries.forEach((entry) => {
             const targetName = mirrored ? getMirroredBoneName(entry.name) : entry.name;
-            const bone = bonesByName.get(targetName);
-            if (!bone) return;
-            const object = {
-                uuid: `${owner.uuid}_node_${bone.name}`,
-                name: bone.name,
-                type: 'Bone',
-                isVirtual: true,
-                parent: owner,
-                mesh: bone
-            };
+            let object = null;
+            if (entry.kind === 'ikHandle') {
+                object = (Array.isArray(handles) ? handles : []).find((handle) => (
+                    handle?.editorIKBoneName === targetName
+                    && handle.editorIKHandleType === entry.handleType
+                )) || null;
+            } else {
+                const bone = bonesByName.get(targetName);
+                if (!bone) return;
+                object = {
+                    uuid: `${owner.uuid}_node_${bone.name}`,
+                    name: bone.name,
+                    type: 'Bone',
+                    isVirtual: true,
+                    parent: owner,
+                    mesh: bone
+                };
+            }
+            if (!object?.mesh) return;
             const before = captureTransform(object);
             if (!before) return;
-            applyPoseTransform(bone, mirrored ? mirrorBonePoseTransform(entry) : entry);
+            const transform = mirrored ? mirrorBonePoseTransform(entry) : entry;
+            if (typeof object.applyEditorPoseTransform === 'function') {
+                object.applyEditorPoseTransform(transform);
+            } else {
+                applyPoseTransform(object.mesh, transform);
+            }
             const after = captureTransform(object);
             if (!after) return;
             commands.push(new SetTransformCommand(options.engine, object.uuid, before, after));
