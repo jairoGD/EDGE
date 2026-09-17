@@ -79,9 +79,12 @@ export class ActionTimelineView {
         this.pixelsPerSecond = 180;
         this.rowHeight = ROW_HEIGHT;
         this.expandedTargets = new Set();
+        this.expandedChannelGroups = new Set();
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
         this.channelSearch = '';
+        this.visibleChannelNames = null;
+        this.visibleTrackIndices = new Set();
         this.availableChannels = Array.isArray(options.availableChannels) ? options.availableChannels.slice() : [];
         this.channelRowsByKey = new Map();
         this.rows = [];
@@ -190,6 +193,7 @@ export class ActionTimelineView {
     resetHierarchyState() {
         const hierarchy = buildActionHierarchy(this.model.document, this.availableChannels);
         this.expandedTargets = new Set();
+        this.expandedChannelGroups = new Set();
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
         this.graphRangeManual = false;
@@ -487,18 +491,28 @@ export class ActionTimelineView {
         if (!times.length) return false;
         const minimumTime = Math.min(...times);
         const maximumTime = Math.max(...times);
-        if (kind === 'scale' && maximumTime - minimumTime < 1e-9) return false;
+        const pivotTime = kind === 'scale'
+            ? Number(this.currentTime) || 0
+            : (minimumTime + maximumTime) / 2;
+        const scaleReferenceDuration = Math.max(
+            Math.abs(minimumTime - pivotTime),
+            Math.abs(maximumTime - pivotTime)
+        );
+        if (kind === 'scale' && scaleReferenceDuration < 1e-9) return false;
         if (!this.model.beginTransaction()) return false;
         const fallbackPoint = {
-            x: this._timeToX((minimumTime + maximumTime) / 2),
+            x: this._timeToX(kind === 'scale' ? pivotTime : (minimumTime + maximumTime) / 2),
             y: Math.max(0, Number(this.canvas.height) || 0) / 2
         };
         this.modalTransform = {
             kind,
             refs,
             startPoint: this.lastPointerPoint ? { ...this.lastPointerPoint } : fallbackPoint,
-            pivotTime: (minimumTime + maximumTime) / 2,
-            referencePixels: Math.max(80, (maximumTime - minimumTime) * this.pixelsPerSecond),
+            pivotTime,
+            referencePixels: Math.max(
+                80,
+                (kind === 'scale' ? scaleReferenceDuration : maximumTime - minimumTime) * this.pixelsPerSecond
+            ),
             moved: false
         };
         if (kind === 'duplicate') {
@@ -630,6 +644,14 @@ export class ActionTimelineView {
         return this.getActiveChannelDefinitions();
     }
 
+    setVisibleChannelDefinitions(definitions = null) {
+        this.visibleChannelNames = definitions === null
+            ? null
+            : new Set((definitions || []).map((definition) => definition?.name).filter(Boolean));
+        this.graphRangeManual = false;
+        this.render();
+    }
+
     _captureActiveChannelTokens() {
         const tokens = [];
         this.activeChannels.forEach((key) => {
@@ -700,16 +722,30 @@ export class ActionTimelineView {
     _buildRows() {
         this.rows = [];
         this.channelRowsByKey = new Map();
+        this.visibleTrackIndices = new Set();
         if (this.mode === 'dope') {
             this.rows.push({ kind: 'summary', id: 'action-summary', label: 'Summary', depth: 0 });
         }
         const search = this.channelSearch;
+        const visibleChannelNames = this.visibleChannelNames instanceof Set
+            ? this.visibleChannelNames
+            : null;
         const availableChannels = Array.isArray(this.availableChannels) ? this.availableChannels : [];
         const availableByName = new Map(availableChannels.map((channel) => [channel.name, channel]));
         buildActionHierarchy(this.model.document, availableChannels).forEach((target) => {
-            target.tracks.forEach((track) => {
+            const filteredTracks = visibleChannelNames === null
+                ? target.tracks
+                : target.tracks.filter((track) => {
+                    const channelName = track.channel?.name
+                        || this.model.document?.tracks?.[track.trackIndex]?.name
+                        || '';
+                    return visibleChannelNames.has(channelName);
+                });
+            if (!filteredTracks.length) return;
+            filteredTracks.forEach((track) => {
                 const channelName = track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '';
                 const channelDefinition = track.channel || availableByName.get(channelName) || null;
+                if (track.trackIndex >= 0) this.visibleTrackIndices.add(track.trackIndex);
                 track.components.forEach((component) => {
                     const key = channelKey(component.trackIndex, component.componentIndex, component.channelName || channelName);
                     this.channelRowsByKey.set(key, {
@@ -721,9 +757,11 @@ export class ActionTimelineView {
                 });
             });
             const targetMatches = !!search && target.name.toLowerCase().includes(search);
-            const visibleTracks = !search ? target.tracks : target.tracks.filter((track) => {
+            const visibleTracks = !search ? filteredTracks : filteredTracks.filter((track) => {
                 const sourceName = String(track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '').toLowerCase();
+                const channelTargetName = String(track.channel?.targetLabel || '').toLowerCase();
                 return targetMatches
+                    || channelTargetName.includes(search)
                     || track.name.toLowerCase().includes(search)
                     || sourceName.includes(search)
                     || track.components.some((component) => component.name.toLowerCase().includes(search));
@@ -731,10 +769,14 @@ export class ActionTimelineView {
             if (search && !targetMatches && !visibleTracks.length) return;
             this.rows.push({ kind: 'target', id: target.id, label: target.name, depth: 0, target });
             if (!this.expandedTargets.has(target.id)) return;
-            visibleTracks.forEach((track) => {
+
+            const appendTrackRows = (track, depth, grouped = false) => {
                 const channelName = track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '';
                 const channelDefinition = track.channel || availableByName.get(channelName) || null;
-                this.rows.push({ kind: 'track', id: track.id, label: track.name, depth: 1, trackIndex: track.trackIndex, track, channelDefinition });
+                const trackLabel = grouped
+                    ? (channelDefinition?.label || track.binding?.propertyLabel || track.name)
+                    : track.name;
+                this.rows.push({ kind: 'track', id: track.id, label: trackLabel, depth, trackIndex: track.trackIndex, track, channelDefinition });
                 const sourceName = String(channelName).toLowerCase();
                 const trackMatches = !!search && (targetMatches || track.name.toLowerCase().includes(search) || sourceName.includes(search));
                 const matchingComponents = search && !trackMatches
@@ -747,7 +789,7 @@ export class ActionTimelineView {
                         kind: 'component',
                         id: component.id,
                         label: component.name,
-                        depth: 2,
+                        depth: depth + 1,
                         trackIndex: component.trackIndex,
                         componentIndex: component.componentIndex,
                         component,
@@ -757,6 +799,54 @@ export class ActionTimelineView {
                     this.rows.push(row);
                     this.channelRowsByKey.set(key, row);
                 });
+            };
+
+            const hierarchyEntries = [];
+            const groupsByLabel = new Map();
+            visibleTracks.forEach((track) => {
+                const channelName = track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '';
+                const channelDefinition = track.channel || availableByName.get(channelName) || null;
+                const groupLabel = channelDefinition?.groupLabel
+                    && channelDefinition?.targetLabel
+                    && channelDefinition.targetLabel !== target.name
+                    ? String(channelDefinition.targetLabel)
+                    : '';
+                if (!groupLabel) {
+                    hierarchyEntries.push({ kind: 'track', track });
+                    return;
+                }
+                let group = groupsByLabel.get(groupLabel);
+                if (!group) {
+                    group = {
+                        kind: 'channel-group',
+                        id: `channel-group:${target.id}:${encodeURIComponent(groupLabel)}`,
+                        label: groupLabel,
+                        tracks: []
+                    };
+                    groupsByLabel.set(groupLabel, group);
+                    hierarchyEntries.push(group);
+                }
+                group.tracks.push(track);
+            });
+
+            hierarchyEntries.forEach((entry) => {
+                if (entry.kind === 'track') {
+                    appendTrackRows(entry.track, 1, false);
+                    return;
+                }
+                const trackIndices = entry.tracks
+                    .map((track) => track.trackIndex)
+                    .filter((trackIndex) => trackIndex >= 0);
+                this.rows.push({
+                    kind: 'channel-group',
+                    id: entry.id,
+                    label: entry.label,
+                    depth: 1,
+                    tracks: entry.tracks,
+                    trackIndices
+                });
+                if (!this.expandedChannelGroups.has(entry.id)) return;
+                entry.tracks.forEach((track) => appendTrackRows(track, 2, true));
             });
         });
     }
@@ -771,10 +861,12 @@ export class ActionTimelineView {
             element.style.paddingLeft = `${8 + row.depth * 16}px`;
             element.dataset.rowId = row.id;
 
-            if (row.kind === 'target' || row.kind === 'track') {
+            if (row.kind === 'target' || row.kind === 'channel-group' || row.kind === 'track') {
                 const expanded = row.kind === 'target'
                     ? this.expandedTargets.has(row.id)
-                    : this.expandedTracks.has(row.id);
+                    : (row.kind === 'channel-group'
+                        ? this.expandedChannelGroups.has(row.id)
+                        : this.expandedTracks.has(row.id));
                 const disclosure = createElement('span', 'action-timeline-disclosure', expanded ? '\u25BE' : '\u25B8');
                 element.appendChild(disclosure);
             } else {
@@ -819,6 +911,12 @@ export class ActionTimelineView {
                 if (row.kind === 'target') {
                     if (this.expandedTargets.has(row.id)) this.expandedTargets.delete(row.id);
                     else this.expandedTargets.add(row.id);
+                    this.render();
+                    return;
+                }
+                if (row.kind === 'channel-group') {
+                    if (this.expandedChannelGroups.has(row.id)) this.expandedChannelGroups.delete(row.id);
+                    else this.expandedChannelGroups.add(row.id);
                     this.render();
                     return;
                 }
@@ -989,9 +1087,12 @@ export class ActionTimelineView {
             context.moveTo(0, y + this.rowHeight - 0.5);
             context.lineTo(width, y + this.rowHeight - 0.5);
             context.stroke();
-            if (row.kind === 'summary') {
+            if (row.kind === 'summary' || row.kind === 'channel-group') {
                 const centerY = y + this.rowHeight / 2;
-                this._getSummaryKeyGroups().forEach((group) => {
+                const keyGroups = row.kind === 'summary'
+                    ? this._getSummaryKeyGroups()
+                    : this._getTrackKeyGroups(row.trackIndices);
+                keyGroups.forEach((group) => {
                     const groupSelected = group.refs.some((ref) => selected.has(selectionKey(ref)));
                     this._drawDiamond(context, this._timeToX(group.time), centerY, 5, groupSelected ? '#ffffff' : '#f4b44c');
                 });
@@ -1032,8 +1133,23 @@ export class ActionTimelineView {
     }
 
     _getSummaryKeyGroups() {
+        const visibleChannelNames = this.visibleChannelNames instanceof Set
+            ? this.visibleChannelNames
+            : null;
+        const visibleTrackIndices = this.visibleTrackIndices instanceof Set
+            ? this.visibleTrackIndices
+            : new Set();
+        const trackIndices = (this.model.document?.tracks || [])
+            .map((_track, trackIndex) => trackIndex)
+            .filter((trackIndex) => visibleChannelNames === null || visibleTrackIndices.has(trackIndex));
+        return this._getTrackKeyGroups(trackIndices);
+    }
+
+    _getTrackKeyGroups(trackIndices = []) {
         const groupsByTime = new Map();
+        const includedTracks = new Set((trackIndices || []).map(Number).filter(Number.isFinite));
         (this.model.document?.tracks || []).forEach((track, trackIndex) => {
+            if (!includedTracks.has(trackIndex)) return;
             (track.times || []).forEach((time, keyIndex) => {
                 const numericTime = Number(time);
                 if (!Number.isFinite(numericTime)) return;
@@ -1048,7 +1164,10 @@ export class ActionTimelineView {
 
     _getGraphChannels() {
         const channels = [];
-        this.activeChannels.forEach((key) => {
+        const channelKeys = !(this.visibleChannelNames instanceof Set)
+            ? this.activeChannels
+            : Array.from(this.channelRowsByKey.keys());
+        channelKeys.forEach((key) => {
             const row = this.channelRowsByKey.get(key);
             const trackIndex = Number(row?.trackIndex);
             const componentIndex = Number(row?.componentIndex);
@@ -1220,9 +1339,12 @@ export class ActionTimelineView {
     _findDopeHit(point) {
         const rowIndex = Math.floor(point.y / this.rowHeight);
         const row = this.rows[rowIndex];
-        if (row?.kind === 'summary') {
+        if (row?.kind === 'summary' || row?.kind === 'channel-group') {
             let bestGroup = null;
-            this._getSummaryKeyGroups().forEach((group) => {
+            const keyGroups = row.kind === 'summary'
+                ? this._getSummaryKeyGroups()
+                : this._getTrackKeyGroups(row.trackIndices);
+            keyGroups.forEach((group) => {
                 const distance = Math.abs(point.x - this._timeToX(group.time));
                 if (distance <= KEY_HIT_RADIUS && (!bestGroup || distance < bestGroup.distance)) {
                     bestGroup = { distance, refs: group.refs };
@@ -1298,8 +1420,11 @@ export class ActionTimelineView {
         this.rows.forEach((row, rowIndex) => {
             const y = rowIndex * this.rowHeight + this.rowHeight / 2;
             if (y < top || y > bottom) return;
-            if (row.kind === 'summary') {
-                this._getSummaryKeyGroups().forEach((group) => {
+            if (row.kind === 'summary' || row.kind === 'channel-group') {
+                const keyGroups = row.kind === 'summary'
+                    ? this._getSummaryKeyGroups()
+                    : this._getTrackKeyGroups(row.trackIndices);
+                keyGroups.forEach((group) => {
                     const x = this._timeToX(group.time);
                     if (x < left || x > right) return;
                     group.refs.forEach(addRef);

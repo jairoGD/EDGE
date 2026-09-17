@@ -101,6 +101,84 @@ test('Action Editor exposes Blender-style B, G, and S keyframe operations', () =
     assert.match(timeline, /cancelModalOperation\(\)/);
 });
 
+test('Action key scaling uses the timeline playhead as its pivot', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Playhead scale',
+        duration: 2,
+        tracks: [{ name: 'Hip.position', type: 'vector', times: [1, 2], values: [0, 0, 0, 1, 0, 0] }]
+    });
+    model.setSelection([
+        { trackIndex: 0, keyIndex: 0, componentIndex: null },
+        { trackIndex: 0, keyIndex: 1, componentIndex: null }
+    ]);
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = model;
+    view.currentTime = 0.25;
+    view.drag = null;
+    view.boxSelectArmed = false;
+    view.modalTransform = null;
+    view.lastPointerPoint = { x: 100, y: 20 };
+    view.pixelsPerSecond = 100;
+    view.canvas = { height: 100, classList: { add() {}, remove() {} } };
+    view._timeToX = (time) => time * view.pixelsPerSecond;
+
+    assert.equal(view.startScaleSelection(), true);
+    assert.equal(view.modalTransform.pivotTime, 0.25);
+});
+
+test('Action timeline can show only channels from selected bones and IK handles', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const handChannel = {
+        name: 'Hand.position',
+        type: 'vector',
+        groupLabel: 'HeroArmature',
+        targetLabel: 'Hand',
+        hierarchyLabel: 'Hand · Position'
+    };
+    const footChannel = {
+        name: 'Foot.position',
+        type: 'vector',
+        groupLabel: 'HeroArmature',
+        targetLabel: 'Foot',
+        hierarchyLabel: 'Foot · Position'
+    };
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = {
+        document: {
+            tracks: [
+                { name: 'Hand.position', type: 'vector', times: [0, 1], values: [0, 0, 0, 1, 0, 0] },
+                { name: 'Foot.position', type: 'vector', times: [0.5], values: [0, 0, 0] }
+            ]
+        }
+    };
+    view.availableChannels = [handChannel, footChannel];
+    view.visibleChannelNames = null;
+    view.visibleTrackIndices = new Set();
+    view.activeChannels = new Set();
+    view.expandedTargets = new Set();
+    view.expandedChannelGroups = new Set();
+    view.expandedTracks = new Set();
+    view.channelSearch = '';
+    view.graphRangeManual = false;
+    view.render = () => view._buildRows();
+
+    view.setVisibleChannelDefinitions([handChannel]);
+
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'track'), []);
+    view.expandedTargets.add('target:HeroArmature');
+    view._buildRows();
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'channel-group').map((row) => row.label), ['Hand']);
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'track'), []);
+    view.expandedChannelGroups.add(view.rows.find((row) => row.kind === 'channel-group').id);
+    view._buildRows();
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'track').map((row) => row.trackIndex), [0]);
+    assert.deepEqual(view._getSummaryKeyGroups().flatMap((group) => group.refs.map((ref) => ref.trackIndex)), [0, 0]);
+    assert.deepEqual(Array.from(view.visibleTrackIndices), [0]);
+});
+
 test('Action Dope Sheet box selection collects every key center inside the rectangle', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);
@@ -241,7 +319,66 @@ test('Action hierarchy starts fully collapsed until the user expands it', async 
     view.resetHierarchyState();
 
     assert.equal(view.expandedTargets.size, 0);
+    assert.equal(view.expandedChannelGroups.size, 0);
     assert.equal(view.expandedTracks.size, 0);
+});
+
+test('Armature hierarchy groups bone transform tracks under a collapsed bone row', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const properties = [
+        ['position', 'Position', 'vector', 3],
+        ['quaternion', 'Rotation', 'quaternion', 4],
+        ['scale', 'Scale', 'vector', 3]
+    ];
+    const channels = properties.map(([property, label, type]) => ({
+        name: `hand_L.${property}`,
+        label,
+        type,
+        targetLabel: 'hand_L',
+        groupLabel: 'HeroArmature',
+        hierarchyLabel: `hand_L · ${label}`
+    }));
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = {
+        document: {
+            tracks: properties.map(([property, _label, type, stride]) => ({
+                name: `hand_L.${property}`,
+                type,
+                times: [0],
+                values: Array.from({ length: stride }, (_entry, index) => (
+                    type === 'quaternion' && index === 3 ? 1 : (property === 'scale' ? 1 : 0)
+                ))
+            }))
+        }
+    };
+    view.availableChannels = channels;
+    view.visibleChannelNames = null;
+    view.visibleTrackIndices = new Set();
+    view.activeChannels = new Set();
+    view.expandedTargets = new Set(['target:HeroArmature']);
+    view.expandedChannelGroups = new Set();
+    view.expandedTracks = new Set();
+    view.channelSearch = '';
+
+    view._buildRows();
+    assert.deepEqual(view.rows.map((row) => row.kind), ['summary', 'target', 'channel-group']);
+    const boneRow = view.rows[2];
+    assert.equal(boneRow.label, 'hand_L');
+    assert.equal(view._getTrackKeyGroups(boneRow.trackIndices)[0].refs.length, 3);
+
+    view.expandedChannelGroups.add(boneRow.id);
+    view._buildRows();
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'track').map((row) => row.label), [
+        'Position',
+        'Rotation',
+        'Scale'
+    ]);
+
+    const positionRow = view.rows.find((row) => row.kind === 'track' && row.label === 'Position');
+    view.expandedTracks.add(positionRow.id);
+    view._buildRows();
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'component').map((row) => row.label), ['X', 'Y', 'Z']);
 });
 
 test('Graph Editor resolves selected bone curves while the armature hierarchy stays collapsed', async () => {
@@ -342,6 +479,27 @@ test('Action Editor places animation layers in a compact sidebar to the right of
     assert.match(panel, /workspace\.appendChild\(host\);\s*\n\s*renderLayerEditor\(\)/);
     assert.match(panel, /workspace\.appendChild\(editor\)/);
     assert.doesNotMatch(panel, /workspace\.prepend\(editor\)/);
+});
+
+test('Action Source header exposes a bone-only Save Action bake through the Actions explorer', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const picker = read('engine/editor/ui/FilePickerController.js');
+
+    assert.match(panel, /createButton\('Save Action', 'Bake all layers and editor constraints into a bone-only \.action'\)/);
+    assert.match(panel, /bakeActionButton\.hidden = !isSourceMode\(\)/);
+    assert.match(panel, /bakeActionSourceBones\(\{/);
+    assert.match(panel, /restoreActionTargetState\(baseSnapshot\);\s*\n\s*applyActionSourceTargetPreview\(/);
+    assert.match(panel, /rootPath: actionsRoot/);
+    assert.match(panel, /rootLabel: 'Actions'/);
+    assert.match(panel, /confirmLabel: 'Save Action'/);
+    assert.match(panel, /label: 'Action Name'/);
+    assert.match(panel, /extension: '\.action'/);
+    assert.match(panel, /syncWithSelection: true/);
+    assert.match(panel, /includeConstantTrack: \(\) => true/);
+    assert.match(picker, /stripConfiguredFileNameExtension\(value, pickerFileNameConfig\.extension\)/);
+    assert.match(picker, /pickerFileNameConfig\?\.syncWithSelection/);
+    assert.match(picker, /setPickerFileNameValue\(item\.name\)/);
+    assert.match(picker, /extension\.textContent = pickerFileNameConfig\.extension/);
 });
 
 test('Action Editor supports playhead scrubbing, snapping, arrows, and channel search', () => {
@@ -787,14 +945,26 @@ test('Action Editor groups toolbar actions into File and Edit menus', () => {
     assert.match(panel, /createToolbarMenu\('File'\)/);
     assert.match(panel, /createToolbarMenu\('Edit'\)/);
     assert.match(panel, /\[saveButton, reloadButton, revertButton\]/);
-    assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton\]/);
+    assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton\]/);
 });
 
 test('Action Editor exposes consecutive duplicate key cleanup for selected channels', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
-    assert.match(panel, /Clean Repeated/);
+    assert.match(panel, /Clear Repeated/);
     assert.match(panel, /model\.removeConsecutiveDuplicateKeys\(selectedTrackIndices\(\)\)/);
+});
+
+test('Action Editor exposes an only-selected channel filter beside Insert Key', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+
+    assert.match(panel, /selectionFilterButton\.classList\.add\('action-editor-selection-filter'\)/);
+    assert.match(panel, /insertKeyButton,\s*\n\s*selectionFilterButton,\s*\n\s*keyingLabel/);
+    assert.match(panel, /getActionKeyingTargetLabelsForSelection\(\s*boundTarget,\s*getSelectedSceneIds\(\)/);
+    assert.match(panel, /onlyShowSelectedChannels \? getSelectedTimelineChannelDefinitions\(\) : null/);
+    assert.match(timeline, /setVisibleChannelDefinitions\(definitions = null\)/);
+    assert.match(timeline, /visibleChannelNames\.has\(channelName\)/);
 });
 
 test('Action Editor derives its target from the selected object and exposes an Action dropdown', () => {
