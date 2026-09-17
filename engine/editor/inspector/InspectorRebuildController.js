@@ -15,6 +15,24 @@ import {
 } from './GPUInstancerInspectorController.js?v=8';
 import { syncGPUInstanceViewportEditor } from '../instances/GPUInstanceViewportController.js?v=1';
 
+export function resolveInspectorBoneSelection(selectedObjects = [], selectedCount = null) {
+    const objects = Array.isArray(selectedObjects) ? selectedObjects : [];
+    const expectedCount = Number.isInteger(selectedCount) ? selectedCount : objects.length;
+    const selectedBones = objects.filter((object) => (
+        object?.isVirtual === true && object.type === 'Bone' && object.parent?.mesh
+    ));
+    const primaryBone = selectedBones[0] || null;
+    if (!primaryBone || objects.length !== expectedCount) return null;
+
+    const owner = primaryBone.parent;
+    const containsOnlyArmatureControls = objects.every((object) => (
+        (object?.isVirtual === true && object.type === 'Bone' && object.parent === owner)
+        || (object?.isVirtual === true && object.isEditorIKHandle === true && object.parent === owner)
+    ));
+    if (!containsOnlyArmatureControls) return null;
+    return { primaryBone, selectedBones };
+}
+
 export function createInspectorRebuildController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -218,13 +236,10 @@ export function createInspectorRebuildController(options = {}) {
                     syncTerrainViewportEditor(null, { windowRef: window, documentRef: document });
                     syncGPUInstanceViewportEditor(null, { windowRef: window, documentRef: document });
                     const selectedObjects = getSelectedObjects();
-                    const selectedBones = selectedObjects.filter((object) => (
-                        object?.isVirtual === true && object.type === 'Bone' && object.parent?.mesh
-                    ));
-                    const primaryBone = selectedBones[0] || null;
-                    const isSingleArmatureBoneSelection = !!primaryBone
-                        && selectedBones.length === selectedCount
-                        && selectedBones.every((bone) => bone.parent === primaryBone.parent);
+                    const boneSelection = resolveInspectorBoneSelection(selectedObjects, selectedCount);
+                    const selectedBones = boneSelection?.selectedBones || [];
+                    const primaryBone = boneSelection?.primaryBone || null;
+                    const isSingleArmatureBoneSelection = !!primaryBone;
 
                     if (isSingleArmatureBoneSelection) {
                         window.inspectorTab = 'data';

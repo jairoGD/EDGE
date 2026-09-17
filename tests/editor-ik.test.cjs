@@ -64,6 +64,10 @@ class Quaternion {
             aw * bw - ax * bx - ay * by - az * bz
         );
     }
+    premultiply(other) {
+        const current = this.clone();
+        return this.copy(other).multiply(current);
+    }
     setFromAxisAngle(axis, angle) {
         const half = angle / 2;
         const sine = Math.sin(half);
@@ -176,6 +180,50 @@ test('enabling editor IK chooses the topmost ancestor as Handle Root and preserv
 
     const disabledPreservation = ik.upsertEditorBoneIKSettings(owner, 'Hand.L', { preserveRootRoll: false });
     assert.equal(disabledPreservation.preserveRootRoll, false);
+});
+
+test('IK end-handle rest target comes from skeleton bind pose without changing the edited pose', async () => {
+    const source = (await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js'),
+        'utf8'
+    )).replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const { captureEditorIKRestTargetTransform } = await import(
+        `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`
+    );
+    const root = new Bone('Root', 0, 0, 0);
+    const hand = new Bone('Hand', 0, 4, 0);
+    root.add(hand);
+    [root, hand].forEach((bone) => {
+        bone.rotation = new Vector3();
+        bone.scale = new Vector3(1, 1, 1);
+        bone.updateMatrixWorld = () => {};
+    });
+    root.worldToLocal = (position) => position.sub(root.getWorldPosition(new Vector3()));
+    const skeleton = {
+        bones: [root, hand],
+        pose() {
+            root.position.set(0, 0, 0);
+            root.quaternion.set(0, 0, 0, 1);
+            hand.position.set(0, 2, 0);
+            hand.quaternion.set(0, 0, 0, 1);
+        }
+    };
+    const owner = {
+        mesh: {
+            traverse(callback) { callback({ isSkinnedMesh: true, skeleton }); }
+        }
+    };
+
+    const rest = captureEditorIKRestTargetTransform(
+        { Vector3, Quaternion },
+        owner,
+        hand,
+        root
+    );
+    assert.deepEqual(rest.position, { x: 0, y: 2, z: 0 });
+    assert.deepEqual(rest.rotation, { x: 0, y: 0, z: 0, w: 1 });
+    assert.deepEqual(hand.position, new Vector3(0, 4, 0));
+    assert.equal(hand.quaternion.w, 1);
 });
 
 test('IK target visual correction aligns local Y with the visible child-bone direction', async () => {

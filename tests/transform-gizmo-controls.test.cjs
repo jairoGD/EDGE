@@ -142,6 +142,21 @@ test('a directly hit IK ring wins over bones that are merely closer to the camer
 
     assert.equal(module.prioritizeViewportIKHandle(bone, ring), ring);
     assert.equal(module.prioritizeViewportIKHandle(bone, null), bone);
+
+    const owner = { uuid: 'hero' };
+    const leftRing = { uuid: 'left-target', isEditorIKHandle: true, editorIKHandleType: 'target', parent: owner };
+    const rightRing = { uuid: 'right-target', isEditorIKHandle: true, editorIKHandleType: 'target', parent: owner };
+    const leftPole = { uuid: 'left-pole', isEditorIKHandle: true, editorIKHandleType: 'pole', parent: owner };
+    const rightPole = { uuid: 'right-pole', isEditorIKHandle: true, editorIKHandleType: 'pole', parent: owner };
+    const handles = [leftRing, rightRing, leftPole, rightPole];
+    assert.deepEqual(
+        module.collectMatchingEditorIKHandleUUIDs(handles, rightRing),
+        ['left-target', 'right-target']
+    );
+    assert.deepEqual(
+        module.collectMatchingEditorIKHandleUUIDs(handles, leftPole, ['hero_node_hand', 'right-pole'], true),
+        ['hero_node_hand', 'right-pole', 'left-pole']
+    );
 });
 
 test('standard gizmo keeps editor history, multi-selection, inspector, and physics integration', async () => {

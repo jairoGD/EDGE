@@ -159,6 +159,30 @@ export function prioritizeViewportIKHandle(bone, ikHandle) {
     return ikHandle || bone || null;
 }
 
+export function collectMatchingEditorIKHandleUUIDs(handles, clickedHandle, existingUUIDs = [], additive = false) {
+    const type = String(clickedHandle?.editorIKHandleType || '');
+    const owner = clickedHandle?.parent || null;
+    const clickedUUID = String(clickedHandle?.uuid || '');
+    if (!type || !owner || !clickedUUID) return [];
+
+    const matchingUUIDs = (Array.isArray(handles) ? handles : [])
+        .filter((handle) => handle?.isEditorIKHandle === true
+            && handle.parent === owner
+            && handle.editorIKHandleType === type
+            && typeof handle.uuid === 'string'
+            && handle.uuid)
+        .map((handle) => handle.uuid);
+    const orderedMatches = [
+        ...matchingUUIDs.filter((uuid) => uuid !== clickedUUID),
+        clickedUUID
+    ];
+    const matchSet = new Set(orderedMatches);
+    const existing = additive
+        ? (Array.isArray(existingUUIDs) ? existingUUIDs : []).filter((uuid) => !matchSet.has(uuid))
+        : [];
+    return [...existing, ...orderedMatches];
+}
+
 export function createViewportInteractionController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -1818,6 +1842,28 @@ export function createViewportInteractionController(options = {}) {
             return true;
         }
 
+        function selectIKHandleType(handleSelection, additive = false) {
+            if (handleSelection?.isEditorIKHandle !== true || !handleSelection.parent) return false;
+            const handles = typeof window.getEditorIKSelectionObjectsForOwner === 'function'
+                ? window.getEditorIKSelectionObjectsForOwner(handleSelection.parent)
+                : [];
+            const nextSelection = collectMatchingEditorIKHandleUUIDs(
+                handles,
+                handleSelection,
+                getSelectedObjectUUIDs(),
+                additive
+            );
+            if (nextSelection.length === 0) return false;
+            if (typeof window.selectGameObjects === 'function') {
+                window.selectGameObjects(nextSelection, true);
+            } else if (typeof window.applySelectionState === 'function') {
+                window.applySelectionState(nextSelection);
+            } else {
+                return false;
+            }
+            return true;
+        }
+
         function maybeOpenViewportObjectContextMenu(event) {
             if (!rightClickContextState.active) return false;
 
@@ -2121,7 +2167,14 @@ export function createViewportInteractionController(options = {}) {
                 || !isViewportActionTriggered(event, 'select_object', 'press')) return;
 
             const bone = raycastViewportBone(event);
-            if (!bone || !selectBoneHierarchy(bone, event.shiftKey)) return;
+            const ikHandle = typeof window.raycastEditorIKHandle === 'function'
+                ? window.raycastEditorIKHandle(raycaster)
+                : null;
+            const selectable = prioritizeViewportIKHandle(bone, ikHandle);
+            const selectionChanged = selectable?.isEditorIKHandle === true
+                ? selectIKHandleType(selectable, event.shiftKey)
+                : selectBoneHierarchy(selectable, event.shiftKey);
+            if (!selectionChanged) return;
 
             rememberViewportPointerEvent(event);
             // This capture listener runs before TransformControls, so conventional

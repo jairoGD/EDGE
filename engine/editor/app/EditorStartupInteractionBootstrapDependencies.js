@@ -8,8 +8,8 @@ import { createEditorInteractionBootstrapController } from './EditorInteractionB
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=3';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
 import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=29';
-import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=68';
-import { createEditorIKController } from '../constraints/EditorIKController.js?v=18';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=69';
+import { createEditorIKController } from '../constraints/EditorIKController.js?v=19';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=3';
 import {
     DeleteObjectCommand,

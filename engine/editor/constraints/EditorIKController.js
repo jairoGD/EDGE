@@ -8,6 +8,64 @@ import {
 const IK_HANDLE_LAYER = 1;
 const IK_SOLVER_ITERATIONS = 12;
 
+function findSkeletonContainingBone(owner, bone) {
+    if (!owner?.mesh || !bone || typeof owner.mesh.traverse !== 'function') return null;
+    let result = null;
+    owner.mesh.traverse((node) => {
+        const skeleton = node?.isSkinnedMesh === true ? node.skeleton : null;
+        if (!result && Array.isArray(skeleton?.bones) && skeleton.bones.includes(bone)) result = skeleton;
+    });
+    return result;
+}
+
+export function captureEditorIKRestTargetTransform(THREE, owner, bone, reference = null) {
+    if (!THREE || !bone) return null;
+    const skeleton = findSkeletonContainingBone(owner, bone);
+    if (!skeleton || typeof skeleton.pose !== 'function') return null;
+    const bones = Array.isArray(skeleton.bones) ? skeleton.bones.filter(Boolean) : [];
+    const snapshots = bones.map((entry) => ({
+        bone: entry,
+        position: entry.position?.clone?.() || null,
+        rotation: entry.rotation?.clone?.() || null,
+        quaternion: entry.quaternion?.clone?.() || null,
+        scale: entry.scale?.clone?.() || null
+    }));
+
+    try {
+        skeleton.pose();
+        bones
+            .filter((entry) => entry.parent?.isBone !== true)
+            .forEach((entry) => entry.updateMatrixWorld?.(true));
+        bone.updateWorldMatrix?.(true, false);
+        reference?.updateWorldMatrix?.(true, false);
+
+        const position = bone.getWorldPosition(new THREE.Vector3());
+        if (reference?.worldToLocal) reference.worldToLocal(position);
+        const quaternion = bone.getWorldQuaternion(new THREE.Quaternion()).normalize();
+        if (reference?.getWorldQuaternion) {
+            quaternion.premultiply(
+                reference.getWorldQuaternion(new THREE.Quaternion()).invert()
+            ).normalize();
+        }
+        return {
+            position: { x: position.x, y: position.y, z: position.z },
+            rotation: { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w }
+        };
+    } finally {
+        snapshots.forEach((snapshot) => {
+            const entry = snapshot.bone;
+            if (snapshot.position && entry.position?.copy) entry.position.copy(snapshot.position);
+            if (snapshot.rotation && entry.rotation?.copy) entry.rotation.copy(snapshot.rotation);
+            if (snapshot.quaternion && entry.quaternion?.copy) entry.quaternion.copy(snapshot.quaternion);
+            if (snapshot.scale && entry.scale?.copy) entry.scale.copy(snapshot.scale);
+            entry.updateMatrix?.();
+        });
+        bones
+            .filter((entry) => entry.parent?.isBone !== true)
+            .forEach((entry) => entry.updateMatrixWorld?.(true));
+    }
+}
+
 function quaternionsMatch(a, b, epsilon = 1e-7) {
     if (!a || !b || typeof a.dot !== 'function') return false;
     return 1 - Math.abs(a.dot(b)) <= epsilon;
@@ -761,14 +819,19 @@ export function createEditorIKController(options = {}) {
         const rootWorld = root.getWorldPosition(new THREE.Vector3());
         const effectorWorld = effector.getWorldPosition(new THREE.Vector3());
         const reference = resolveHandleReference(state.owner, state.settings);
+        const restTarget = (!state.defaultTargetPosition || !state.defaultTargetRotation)
+            ? captureEditorIKRestTargetTransform(THREE, state.owner, effector, reference)
+            : null;
         if (!state.defaultTargetPosition) {
-            state.defaultTargetPosition = worldPositionToStored(reference, effectorWorld);
+            state.defaultTargetPosition = restTarget?.position
+                || worldPositionToStored(reference, effectorWorld);
         }
         if (!state.defaultTargetRotation) {
-            state.defaultTargetRotation = worldRotationToStored(
-                reference,
-                effector.getWorldQuaternion(new THREE.Quaternion())
-            );
+            state.defaultTargetRotation = restTarget?.rotation
+                || worldRotationToStored(
+                    reference,
+                    effector.getWorldQuaternion(new THREE.Quaternion())
+                );
         }
         if (!state.defaultPolePosition) {
             state.defaultPolePosition = worldPositionToStored(

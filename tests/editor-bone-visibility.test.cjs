@@ -233,6 +233,38 @@ test('Ctrl+A and Alt+A select active armature bones plus IK handles, or normal o
     assert.equal(selectedUUIDs, null);
 });
 
+test('Inspector ignores selected IK handles when bones from the same armature are also selected', async () => {
+    const source = (await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/inspector/InspectorRebuildController.js'),
+        'utf8'
+    )).replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const { resolveInspectorBoneSelection } = await import(
+        `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`
+    );
+    const owner = { uuid: 'hero', mesh: {} };
+    const upperArm = { uuid: 'hero_node_arm', isVirtual: true, type: 'Bone', parent: owner };
+    const forearm = { uuid: 'hero_node_forearm', isVirtual: true, type: 'Bone', parent: owner };
+    const ring = {
+        uuid: 'editor-ik-handle:hero:hand:target',
+        isVirtual: true,
+        isEditorIKHandle: true,
+        editorIKHandleType: 'target',
+        parent: owner
+    };
+    const pole = {
+        uuid: 'editor-ik-handle:hero:hand:pole',
+        isVirtual: true,
+        isEditorIKHandle: true,
+        editorIKHandleType: 'pole',
+        parent: owner
+    };
+
+    const selection = resolveInspectorBoneSelection([upperArm, forearm, ring, pole], 4);
+    assert.equal(selection.primaryBone, upperArm);
+    assert.deepEqual(selection.selectedBones, [upperArm, forearm]);
+    assert.equal(resolveInspectorBoneSelection([upperArm, { uuid: 'tree' }], 2), null);
+});
+
 test('multi-bone General inspector applies Shape and Size to every selected bone', async () => {
     const { createDataInspectorController } = await loadEsmModuleFromRepo('engine/editor/inspector/DataInspectorController.js');
     const { createDataInspectorBindingController } = await loadEsmModuleFromRepo('engine/editor/inspector/DataInspectorBindingController.js');
