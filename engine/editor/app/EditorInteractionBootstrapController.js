@@ -95,6 +95,7 @@ export function createEditorInteractionBootstrapController(options = {}) {
         updateInspectorValues: () => updateInspectorValues(),
         refreshOutliner: () => refreshOutliner(),
         refreshInspector: () => refreshInspector(),
+        showToast: (...args) => showToast(...args),
         DeleteObjectCommand,
         CompositeCommand,
         DuplicateObjectCommand,

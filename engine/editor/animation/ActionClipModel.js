@@ -1,4 +1,4 @@
-import { normalizeActionCurveHandle } from '../../shared/ActionCurveHandles.js?v=1';
+import { normalizeActionCurveHandle } from '../../shared/ActionCurveHandles.js?v=2';
 
 const INTERPOLATION_DISCRETE = 2300;
 const INTERPOLATION_LINEAR = 2301;
@@ -220,7 +220,6 @@ export function getTrackInterpolation(track) {
 export function getSupportedTrackInterpolations(track) {
     const type = String(track?.type || '').toLowerCase();
     if (type === 'bool' || type === 'boolean' || type === 'string') return ['constant'];
-    if (type === 'quaternion') return ['constant', 'linear'];
     return ['constant', 'linear', 'smooth'];
 }
 
@@ -765,7 +764,7 @@ export class ActionClipModel {
                         type: trackType,
                         times: [],
                         values: [],
-                        ...(!['bool', 'boolean', 'string', 'quaternion'].includes(trackType)
+                        ...(!['bool', 'boolean', 'string'].includes(trackType)
                             ? { interpolation: INTERPOLATION_SMOOTH }
                             : {})
                     };
@@ -777,6 +776,10 @@ export class ActionClipModel {
                 if (existingIndex >= 0) {
                     track.values.splice(existingIndex * stride, stride, ...entry.values);
                 } else {
+                    const trackType = String(track.type || '').toLowerCase();
+                    if (!['bool', 'boolean', 'string'].includes(trackType)) {
+                        track.interpolation = INTERPOLATION_SMOOTH;
+                    }
                     track.times.push(nextTime);
                     track.values.push(...entry.values);
                     if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles.push(null);

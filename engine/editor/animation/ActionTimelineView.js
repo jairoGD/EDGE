@@ -3,11 +3,11 @@ import {
     getTrackComponents,
     getTrackInterpolation,
     getTrackStride
-} from './ActionClipModel.js?v=11';
+} from './ActionClipModel.js?v=13';
 import {
     getActionCurveControlPoint,
     hasActionCurveHandles
-} from '../../shared/ActionCurveHandles.js?v=1';
+} from '../../shared/ActionCurveHandles.js?v=2';
 
 const ROW_HEIGHT = 24;
 const RULER_HEIGHT = 28;
@@ -707,6 +707,19 @@ export class ActionTimelineView {
         const availableChannels = Array.isArray(this.availableChannels) ? this.availableChannels : [];
         const availableByName = new Map(availableChannels.map((channel) => [channel.name, channel]));
         buildActionHierarchy(this.model.document, availableChannels).forEach((target) => {
+            target.tracks.forEach((track) => {
+                const channelName = track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '';
+                const channelDefinition = track.channel || availableByName.get(channelName) || null;
+                track.components.forEach((component) => {
+                    const key = channelKey(component.trackIndex, component.componentIndex, component.channelName || channelName);
+                    this.channelRowsByKey.set(key, {
+                        trackIndex: component.trackIndex,
+                        componentIndex: component.componentIndex,
+                        channelKey: key,
+                        channelDefinition
+                    });
+                });
+            });
             const targetMatches = !!search && target.name.toLowerCase().includes(search);
             const visibleTracks = !search ? target.tracks : target.tracks.filter((track) => {
                 const sourceName = String(track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '').toLowerCase();
@@ -722,15 +735,6 @@ export class ActionTimelineView {
                 const channelName = track.channel?.name || this.model.document?.tracks?.[track.trackIndex]?.name || '';
                 const channelDefinition = track.channel || availableByName.get(channelName) || null;
                 this.rows.push({ kind: 'track', id: track.id, label: track.name, depth: 1, trackIndex: track.trackIndex, track, channelDefinition });
-                track.components.forEach((component) => {
-                    const key = channelKey(component.trackIndex, component.componentIndex, component.channelName || channelName);
-                    this.channelRowsByKey.set(key, {
-                        trackIndex: component.trackIndex,
-                        componentIndex: component.componentIndex,
-                        channelKey: key,
-                        channelDefinition
-                    });
-                });
                 const sourceName = String(channelName).toLowerCase();
                 const trackMatches = !!search && (targetMatches || track.name.toLowerCase().includes(search) || sourceName.includes(search));
                 const matchingComponents = search && !trackMatches

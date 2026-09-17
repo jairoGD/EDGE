@@ -4,6 +4,11 @@ import {
     copyGameObjectsToClipboard,
     pasteGameObjectsFromClipboard
 } from '../objects/ObjectClipboard.js?v=1';
+import {
+    copySelectedBonePoses,
+    pasteBonePoses
+} from '../animation/BonePoseClipboard.js?v=1';
+import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=2';
 
 export function createEditorHotkeysController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -63,6 +68,10 @@ export function createEditorHotkeysController(options = {}) {
     const modePressState = {
         mode: null,
         stamp: -Infinity
+    };
+    const showToast = (message, type = 'info') => {
+        if (typeof options.showToast === 'function') options.showToast(message, type);
+        else if (typeof windowRef.showToast === 'function') windowRef.showToast(message, type);
     };
     let saveProjectHotkeyInFlight = null;
     const hotkeySequenceState = {
@@ -653,9 +662,9 @@ export function createEditorHotkeysController(options = {}) {
         go.mesh.visible = go.enabled !== false && !go.invisible;
     }
 
-    function syncVisibilityUi(changed) {
+    function syncVisibilityUi(changed, markDirty = true) {
         if (!changed) return;
-        if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
+        if (markDirty && typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
         refreshOutliner();
         refreshInspector();
         updateInspectorValues();
@@ -665,6 +674,7 @@ export function createEditorHotkeysController(options = {}) {
         const toggleSelected = isViewportHotkeyActionTriggered(event, 'toggle_visibility_selected', 'press');
         const revealAll = isViewportHotkeyActionTriggered(event, 'reveal_hidden_all', 'press');
         if (!toggleSelected && !revealAll) return false;
+        if (!isViewportPanelHovered()) return false;
 
         const engine = getEngine();
         if (!engine || !Array.isArray(engine.gameObjects)) return false;
@@ -673,18 +683,44 @@ export function createEditorHotkeysController(options = {}) {
 
         if (revealAll) {
             let changed = false;
+            let objectVisibilityChanged = false;
             engine.gameObjects.forEach((go) => {
+                if (Array.isArray(go?.editorHiddenBones) && go.editorHiddenBones.length > 0) {
+                    go.editorHiddenBones = [];
+                    changed = true;
+                }
                 if (!go || !go.invisible) return;
                 go.invisible = false;
                 setObjectViewportVisibility(go);
                 changed = true;
+                objectVisibilityChanged = true;
             });
-            syncVisibilityUi(changed);
+            windowRef.refreshEditorBoneHelpers?.();
+            syncVisibilityUi(changed, objectVisibilityChanged);
             return true;
         }
 
         const selectedUUIDs = getSelectedObjectUUIDs() || [];
         if (selectedUUIDs.length === 0) return true;
+
+        const selectedBoneObjects = getSelectedObjects().filter((object) => (
+            object?.isVirtual === true && object.type === 'Bone' && object.parent
+        ));
+        if (selectedBoneObjects.length > 0) {
+            const hiddenIds = new Set();
+            selectedBoneObjects.forEach((object) => {
+                const owner = object.parent;
+                const hidden = new Set(Array.isArray(owner.editorHiddenBones) ? owner.editorHiddenBones : []);
+                hidden.add(object.mesh?.name || object.name);
+                owner.editorHiddenBones = Array.from(hidden).filter(Boolean);
+                hiddenIds.add(object.uuid);
+            });
+            const remainingSelection = selectedUUIDs.filter((uuid) => !hiddenIds.has(uuid));
+            if (typeof windowRef.applySelectionState === 'function') windowRef.applySelectionState(remainingSelection);
+            windowRef.refreshEditorBoneHelpers?.();
+            syncVisibilityUi(true, false);
+            return true;
+        }
 
         const selectedObjects = selectedUUIDs
             .map((uuid) => engine.gameObjects.find((go) => go.uuid === uuid))
@@ -819,7 +855,9 @@ export function createEditorHotkeysController(options = {}) {
         if (activeBone) {
             const owner = activeBone.parent;
             owner.mesh.traverse?.((node) => {
-                if (node?.isBone === true && node.name) {
+                if (node?.isBone === true
+                    && node.name
+                    && !(Array.isArray(owner.editorHiddenBones) && owner.editorHiddenBones.includes(node.name))) {
                     uuids.push(`${owner.uuid}_node_${node.name}`);
                 }
             });
@@ -936,6 +974,43 @@ export function createEditorHotkeysController(options = {}) {
         const history = getHistory();
         if (!engine || !history || selectedUUIDs.length === 0) return false;
 
+        const selectedBones = getSelectedObjects()
+            .filter((object) => object?.isVirtual === true && object.type === 'Bone')
+            .sort((left, right) => {
+                const depth = (bone) => {
+                    let value = 0;
+                    let current = bone?.mesh?.parent;
+                    while (current?.isBone === true) { value += 1; current = current.parent; }
+                    return value;
+                };
+                return depth(right) - depth(left);
+            });
+        if (isViewportPanelHovered() && selectedBones.length > 0) {
+            event.preventDefault();
+            event.stopPropagation();
+            const candidates = selectedBones.map((object) => new DeleteBoneCommand(engine, object.uuid));
+            const commands = [];
+            const blockedReasons = [];
+            candidates.forEach((command) => {
+                const validation = command.canExecute();
+                if (validation.ok) commands.push(command);
+                else if (validation.reason) blockedReasons.push(validation.reason);
+            });
+            if (commands.length === 0) {
+                if (blockedReasons.length > 0) showToast(blockedReasons[0], 'warning');
+                return true;
+            }
+            if (commands.length === 1 || !CompositeCommand) history.execute(commands[0]);
+            else history.execute(new CompositeCommand('Delete Bones', commands));
+            const deletedIds = new Set(commands.filter((command) => command.didDelete).map((command) => command.boneUUID));
+            const remainingSelection = selectedUUIDs.filter((uuid) => !deletedIds.has(uuid));
+            if (typeof windowRef.applySelectionState === 'function') windowRef.applySelectionState(remainingSelection);
+            else clearSelection(false);
+            if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
+            if (blockedReasons.length > 0) showToast(blockedReasons[0], 'warning');
+            return true;
+        }
+
         if (selectedUUIDs.length === 1) {
             if (DeleteObjectCommand) {
                 const cmd = new DeleteObjectCommand(engine, selectedUUIDs[0]);
@@ -994,7 +1069,7 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleObjectClipboard(event) {
-        if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+        if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
 
         const key = String(event.key || '').toLowerCase();
         if (key !== 'c' && key !== 'v') return false;
@@ -1020,6 +1095,43 @@ export function createEditorHotkeysController(options = {}) {
         if (pastedUUIDs.length === 0) return false;
         event.preventDefault();
         event.stopPropagation();
+        return true;
+    }
+
+    function handleBonePoseClipboard(event) {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey || !isViewportPanelHovered()) return false;
+        const key = String(event.key || '').toLowerCase();
+        if (key !== 'c' && key !== 'v') return false;
+        const selectedObjects = getSelectedObjects();
+        const selectedBones = selectedObjects.filter((object) => object?.isVirtual === true && object.type === 'Bone');
+        if (selectedBones.length === 0) return false;
+
+        if (key === 'c') {
+            const count = copySelectedBonePoses(selectedBones);
+            if (count <= 0) return false;
+            event.preventDefault();
+            event.stopPropagation();
+            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+            return true;
+        }
+
+        const count = pasteBonePoses({
+            engine: getEngine(),
+            history: getHistory(),
+            selectedObjects,
+            mirrored: event.shiftKey === true,
+            captureTransform,
+            SetTransformCommand,
+            CompositeCommand
+        });
+        if (count <= 0) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+        const activeGizmo = getActiveGizmo();
+        activeGizmo?.updatePosition?.(getIsLocal());
+        updateInspectorValues();
+        if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
         return true;
     }
 
@@ -1268,6 +1380,7 @@ export function createEditorHotkeysController(options = {}) {
         if (handleDelete(event)) return;
         if (handleFileRename(event)) return;
         if (handleFileClipboard(event)) return;
+        if (handleBonePoseClipboard(event)) return;
         if (handleObjectClipboard(event)) return;
         if (handleDuplicate(event)) return;
         handleTransformReset(event);

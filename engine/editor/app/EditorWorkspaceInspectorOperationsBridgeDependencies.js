@@ -9,7 +9,7 @@ import { createSelectionHelpersController } from '../selection/SelectionHelpersC
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
 import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=3';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
-import { createSelectionController } from '../selection/SelectionController.js?v=13';
+import { createSelectionController } from '../selection/SelectionController.js?v=15';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
 import { createAssetWorkspaceController } from '../assets/AssetWorkspaceController.js?v=2';
 import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=10';

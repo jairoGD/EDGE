@@ -85,6 +85,7 @@ test('viewport pivot menu supports active, median, and individual origins for bo
     assert.match(html, /data-pivot-mode="median"/);
     assert.match(html, /data-pivot-mode="individual"/);
     assert.match(gizmoSource, /transformPivotMode: 'median'/);
+    assert.match(gizmoSource, /getBoneMedianPivotContributors\(selectedObjects\)/);
     assert.match(gizmoSource, /selectedObjects\[selectedObjects\.length - 1\]/);
     assert.match(gizmoSource, /session\.pivotMode === 'individual'/);
     assert.match(gizmoSource, /startLocalPosition: target\.position\.clone\(\)/);
@@ -95,6 +96,28 @@ test('viewport pivot menu supports active, median, and individual origins for bo
     assert.match(viewportSource, /parent\.localToWorld\(localPosition\.clone\(\)\)/);
     assert.match(viewportSource, /resolveInheritedWorldQuaternion\(/);
     assert.match(viewportSource, /setTargetWorldTransform\(/);
+});
+
+test('bone Median Point counts only independent selected hierarchy roots', async () => {
+    const { getBoneMedianPivotContributors } = await loadTransformControllerForHistoryTest();
+    const pelvis = { isBone: true, name: 'Pelvis', parent: null };
+    const thighLeft = { isBone: true, name: 'Thigh.L', parent: pelvis };
+    const shinLeft = { isBone: true, name: 'Shin.L', parent: thighLeft };
+    const footLeft = { isBone: true, name: 'Foot.L', parent: shinLeft };
+    const thighRight = { isBone: true, name: 'Thigh.R', parent: pelvis };
+    const shinRight = { isBone: true, name: 'Shin.R', parent: thighRight };
+    const wrap = (mesh) => ({ isVirtual: true, type: 'Bone', mesh });
+    const selections = [
+        wrap(thighLeft),
+        wrap(shinLeft),
+        wrap(footLeft),
+        wrap(thighRight),
+        wrap(shinRight)
+    ];
+
+    const contributors = getBoneMedianPivotContributors(selections);
+
+    assert.deepEqual(contributors.map((entry) => entry.mesh.name), ['Thigh.L', 'Thigh.R']);
 });
 
 test('standard gizmo owns pointer transforms without the legacy drag math running too', async () => {
@@ -123,7 +146,7 @@ test('transform gizmo receives the history commands from the core bootstrap', as
         read('engine/editor/app/EditorCoreBootstrapController.js')
     ]);
 
-    assert.match(dependenciesSource, /import \{ SetTransformCommand, CompositeCommand \} from '\.\.\/history\/Commands\.js\?v=19'/);
+    assert.match(dependenciesSource, /import \{ SetTransformCommand, CompositeCommand \} from '\.\.\/history\/Commands\.js\?v=\d+'/);
     assert.match(dependenciesSource, /createTransformGizmoController,\s*SetTransformCommand,\s*CompositeCommand/);
     assert.match(bootstrapSource, /createTransformGizmoController,\s*SetTransformCommand,\s*CompositeCommand/);
     assert.match(bootstrapSource, /getPreviewTargetUUID:[\s\S]*?SetTransformCommand,\s*CompositeCommand\s*\}\);/);
@@ -271,7 +294,7 @@ test('a completed standard gizmo drag records one undoable and redoable transfor
     const controller = createTransformGizmoController({
         windowRef,
         documentRef: { getElementById() { return null; } },
-        THREE: { Vector3, Plane: class {}, Matrix4, Object3D },
+        THREE: { Vector3, Quaternion, Plane: class {}, Matrix4, Object3D },
         getEngine: () => engine,
         getSingleSelectedUUID: () => gameObject.uuid,
         getSelectedObjects: () => [gameObject],

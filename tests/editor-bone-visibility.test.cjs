@@ -44,6 +44,7 @@ test('model inspector exposes Show bones only when the loaded model has bones', 
 test('skeleton segment picking resolves the closest endpoint bone', async () => {
     const {
         buildSkeletonHelperBoneSegments,
+        findBoneShapeChild,
         isBoneRelationshipSpatiallyConnected,
         resolveSkeletonHelperBoneIntersection
     } = await loadEsmModuleFromRepo('engine/editor/selection/SelectionController.js');
@@ -72,9 +73,14 @@ test('skeleton segment picking resolves the closest endpoint bone', async () => 
     hand.position = { x: 0, y: 2, z: 0 };
     const detachedControl = { isBone: true, parent: root, position: { x: 1, y: 0.2, z: 0 } };
     const coincidentControl = { isBone: true, parent: root, position: { x: 2.5e-7, y: -1.2e-7, z: 6.2e-7 } };
+    const reverseAxisBone = { isBone: true, parent: root, position: { x: 0, y: -2, z: 0 } };
+    const fartherBone = { isBone: true, parent: root, position: { x: 0, y: 4, z: 0 } };
     assert.equal(isBoneRelationshipSpatiallyConnected(root, hand), true);
+    assert.equal(isBoneRelationshipSpatiallyConnected(root, reverseAxisBone), true);
     assert.equal(isBoneRelationshipSpatiallyConnected(root, detachedControl), false);
     assert.equal(isBoneRelationshipSpatiallyConnected(root, coincidentControl), false);
+    root.children = [fartherBone, hand];
+    assert.equal(findBoneShapeChild(root), hand);
 });
 
 test('custom bone shapes are picked before closer skeleton lines', async () => {
@@ -390,7 +396,7 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     };
     const childBone = {
         name: 'Child', isBone: true, parent: rootBone, children: [], position: new Vector3(0, 2, 0), rotateYToX: true,
-        getWorldPosition(target) { return target.set(0, 2, 0); },
+        getWorldPosition(target) { return target.copy(rootBone.localToWorld(this.position.clone())); },
         getWorldQuaternion(target) { target.rotateYToX = this.rotateYToX; return target; },
         localToWorld(target) {
             target.applyQuaternion({ rotateYToX: this.rotateYToX });
@@ -465,7 +471,7 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     assert.ok(rootShapeMesh);
     assert.equal(rootShapeMesh.position.y, 0.5);
     assert.equal(rootShapeMesh.shapeScale.y, 1);
-    assert.equal(rootShapeMesh.shapeScale.x, 0.8);
+    assert.equal(rootShapeMesh.shapeScale.x, 0.8960000000000001);
     assert.equal(rootShapeMesh.material.color, 0x4aa3ff);
     selectedUUIDs = ['hero_node_Root'];
     rootShapeMesh.userData.updateEditorBoneShape();
@@ -488,12 +494,20 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     assert.equal(shapeMesh.shapeDirection.x, 1);
     assert.equal(shapeMesh.shapeDirection.y, 0);
 
+    rootBone.rotateYToX = false;
+    rootBone.shapeAxisScale = 1;
     childBone.rotateYToX = false;
     shapeMesh.userData.updateEditorBoneShape();
     assert.equal(shapeMesh.position.x, 0);
     assert.equal(shapeMesh.position.y, 3);
     assert.equal(shapeMesh.shapeDirection.x, 0);
     assert.equal(shapeMesh.shapeDirection.y, 1);
+
+    shapeMesh.userData.editorBoneFallbackLocalEnd.set(0, 0.02, 0);
+    shapeMesh.userData.updateEditorBoneShape();
+    assert.ok(Math.abs(shapeMesh.position.y - 2.01) < 1e-9);
+    assert.ok(Math.abs(shapeMesh.shapeScale.y - 0.02) < 1e-9);
+    assert.ok(Math.abs(shapeMesh.shapeScale.x - 0.0056) < 1e-9);
 
     owner.editorShowBones = false;
     controller.syncEditorBoneHelpers([]);

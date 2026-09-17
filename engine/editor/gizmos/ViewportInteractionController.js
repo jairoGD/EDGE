@@ -2,8 +2,9 @@
 
 import {
     findBoneShapeChild,
-    isBoneRelationshipSpatiallyConnected
-} from '../selection/SelectionController.js?v=11';
+    isBoneRelationshipSpatiallyConnected,
+    isEditorBoneHidden
+} from '../selection/SelectionController.js?v=15';
 
 const EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1.08;
 const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.04;
@@ -13,17 +14,18 @@ const VIEWPORT_TRANSFORM_PRECISION_FACTOR = 0.1;
 // Dynamic R,R trackball sensitivity. Increase/decrease this value to tune it.
 const TRACKBALL_ROTATION_RADIANS_PER_PIXEL = 0.006;
 
-export function collectBoneDescendantSelectionUUIDs(ownerUuid, rootBone) {
+export function collectBoneDescendantSelectionUUIDs(ownerUuid, rootBone, hiddenBoneNames = []) {
     if (typeof ownerUuid !== 'string' || !ownerUuid || !rootBone) return [];
     const result = [];
     const seenNodes = new Set();
     const seenUUIDs = new Set();
+    const hidden = new Set(Array.isArray(hiddenBoneNames) ? hiddenBoneNames : []);
     const pending = [rootBone];
     while (pending.length > 0) {
         const node = pending.shift();
         if (!node || seenNodes.has(node)) continue;
         seenNodes.add(node);
-        if (node.isBone === true && typeof node.name === 'string' && node.name) {
+        if (node.isBone === true && typeof node.name === 'string' && node.name && !hidden.has(node.name)) {
             const uuid = `${ownerUuid}_node_${node.name}`;
             if (!seenUUIDs.has(uuid)) {
                 seenUUIDs.add(uuid);
@@ -604,7 +606,7 @@ export function createViewportInteractionController(options = {}) {
             const shapesByBone = getBoneShapesForMarquee(owner);
             owner.mesh.updateMatrixWorld?.(true);
             owner.mesh.traverse((bone) => {
-                if (bone?.isBone !== true || !bone.name) return;
+                if (bone?.isBone !== true || !bone.name || isEditorBoneHidden(owner, bone)) return;
                 const shape = shapesByBone.get(bone) || null;
                 if (shape) {
                     shape.userData?.updateEditorBoneShape?.();
@@ -1642,7 +1644,8 @@ export function createViewportInteractionController(options = {}) {
                         ? window.resolveEditorBoneHelperIntersection(helper, intersection)
                         : null
                 );
-                if (!owner || !bone || owner.editorUnpickable || owner._editorViewportSuppressed === true) continue;
+                if (!owner || !bone || isEditorBoneHidden(owner, bone)
+                    || owner.editorUnpickable || owner._editorViewportSuppressed === true) continue;
                 return {
                     uuid: `${owner.uuid}_node_${bone.name}`,
                     name: bone.name || 'Bone',
@@ -1684,7 +1687,11 @@ export function createViewportInteractionController(options = {}) {
         function selectBoneHierarchy(boneSelection, additive = false) {
             if (!boneSelection || boneSelection.type !== 'Bone' || !boneSelection.mesh) return false;
             const ownerUuid = boneSelection.parent && boneSelection.parent.uuid;
-            const hierarchyUUIDs = collectBoneDescendantSelectionUUIDs(ownerUuid, boneSelection.mesh);
+            const hierarchyUUIDs = collectBoneDescendantSelectionUUIDs(
+                ownerUuid,
+                boneSelection.mesh,
+                boneSelection.parent?.editorHiddenBones
+            );
             if (hierarchyUUIDs.length === 0) return false;
             const clickedUUID = typeof boneSelection.uuid === 'string' && boneSelection.uuid
                 ? boneSelection.uuid

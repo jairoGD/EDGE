@@ -46,6 +46,37 @@ test('Action curve handles install matching runtime interpolants', async () => {
     assert.ok(interpolant.interpolate_(1, 0, 0.5, 1)[0] > 0.8);
 });
 
+test('Action curve runtime installs default Bezier interpolation and normalizes quaternions', async () => {
+    const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    class Interpolant {
+        constructor(parameterPositions, sampleValues, valueSize, resultBuffer) {
+            this.parameterPositions = parameterPositions;
+            this.sampleValues = sampleValues;
+            this.valueSize = valueSize;
+            this.resultBuffer = resultBuffer || new Float32Array(valueSize);
+        }
+    }
+    const runtimeTrack = {
+        times: new Float32Array([0, 1]),
+        values: new Float32Array([0, 0, 0, 1, 0, 1, 0, 0]),
+        getValueSize: () => 4
+    };
+    const sourceTrack = {
+        name: '.bones[Arm.L].quaternion',
+        type: 'quaternion',
+        interpolation: 2302,
+        times: [0, 1],
+        values: [0, 0, 0, 1, 0, 1, 0, 0]
+    };
+
+    applyActionCurveHandlesToClip({ Interpolant }, { tracks: [runtimeTrack] }, { tracks: [sourceTrack] });
+    const result = runtimeTrack.createInterpolant().interpolate_(1, 0, 0.25, 1);
+
+    assert.ok(Math.abs(Math.hypot(...result) - 1) < 1e-6);
+    assert.ok(result[1] < 0.25);
+    assert.ok(result[3] > 0.95);
+});
+
 test('Action curve runtime ignores stored handles outside Smooth mode', async () => {
     const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
     const runtimeTrack = {

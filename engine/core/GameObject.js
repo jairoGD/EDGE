@@ -8,7 +8,7 @@ import {
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
 } from './BonePhysicsRuntime.js?v=1';
-import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
+import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=2';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';

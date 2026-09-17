@@ -36,10 +36,10 @@ import {
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
-} from '../shared/ActionCurveHandles.js?v=1';
+} from '../shared/ActionCurveHandles.js?v=2';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
-import { createGUI3DViewerService } from './GUI3DViewerService.js?v=4';
+import { createGUI3DViewerService } from './GUI3DViewerService.js?v=5';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",

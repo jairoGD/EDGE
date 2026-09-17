@@ -229,9 +229,19 @@ test('ActionClipModel serializes supported Three.js interpolation modes', async 
     assert.equal(getTrackInterpolation(model.document.tracks[0]), 'constant');
     assert.equal(model.setInterpolation([0], 'linear'), true);
     assert.equal(Object.hasOwn(model.document.tracks[0], 'interpolation'), false);
-    assert.deepEqual(getSupportedTrackInterpolations(model.document.tracks[1]), ['constant', 'linear']);
-    assert.equal(model.setInterpolation([1], 'smooth'), false);
+    assert.deepEqual(getSupportedTrackInterpolations(model.document.tracks[1]), ['constant', 'linear', 'smooth']);
+    assert.equal(model.setInterpolation([1], 'smooth'), true);
+    assert.equal(getTrackInterpolation(model.document.tracks[1]), 'smooth');
     assert.doesNotThrow(() => JSON.parse(model.serialize()));
+});
+
+test('ActionClipModel applies Bezier to vector and quaternion bone channels together', async () => {
+    const { ActionClipModel, getTrackInterpolation } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+
+    assert.equal(model.setInterpolation([0, 1], 'smooth'), true);
+    assert.equal(getTrackInterpolation(model.document.tracks[0]), 'smooth');
+    assert.equal(getTrackInterpolation(model.document.tracks[1]), 'smooth');
 });
 
 test('ActionClipModel treats bool and string tracks as constant-only', async () => {
@@ -316,7 +326,7 @@ test('ActionClipModel inserts and replaces sampled target keyframes transactiona
     assert.deepEqual(model.document.tracks[0].values, [1, 2, 3]);
 });
 
-test('ActionClipModel keeps new quaternion tracks linear while numeric transforms default to Bezier', async () => {
+test('ActionClipModel defaults every new transform track to Bezier', async () => {
     const { ActionClipModel, getTrackInterpolation } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const model = new ActionClipModel({ name: 'Transform defaults', duration: 0, tracks: [] });
 
@@ -326,5 +336,18 @@ test('ActionClipModel keeps new quaternion tracks linear while numeric transform
     ], 0);
 
     assert.equal(getTrackInterpolation(model.document.tracks[0]), 'smooth');
-    assert.equal(getTrackInterpolation(model.document.tracks[1]), 'linear');
+    assert.equal(getTrackInterpolation(model.document.tracks[1]), 'smooth');
+});
+
+test('ActionClipModel changes an existing transform track to Bezier when a new key is inserted', async () => {
+    const { ActionClipModel, getTrackInterpolation } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Legacy linear transform',
+        duration: 0,
+        tracks: [{ name: '.position', type: 'vector', times: [0], values: [0, 0, 0] }]
+    });
+
+    assert.equal(getTrackInterpolation(model.document.tracks[0]), 'linear');
+    assert.equal(model.insertKeyframes([{ name: '.position', type: 'vector', values: [1, 2, 3] }], 1), true);
+    assert.equal(getTrackInterpolation(model.document.tracks[0]), 'smooth');
 });

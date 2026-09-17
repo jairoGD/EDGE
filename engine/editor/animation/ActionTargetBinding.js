@@ -1,8 +1,5 @@
-import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=11';
-import {
-    hasActionCurveHandles,
-    sampleActionCurveSegment
-} from '../../shared/ActionCurveHandles.js?v=1';
+import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=13';
+import { sampleActionCurveSegment } from '../../shared/ActionCurveHandles.js?v=2';
 
 const OBJECT_PROPERTIES = Object.freeze([
     { property: 'position', label: 'Position', type: 'vector' },
@@ -373,44 +370,6 @@ function slerpQuaternion(start, end, alpha) {
     return left.map((value, index) => value * leftWeight + right[index] * rightWeight);
 }
 
-function sampleSmoothTrack(track, lowerIndex, upperIndex, time, stride) {
-    const times = track.times;
-    const startTime = finiteNumber(times[lowerIndex]);
-    const endTime = finiteNumber(times[upperIndex]);
-    let previousIndex = lowerIndex - 1;
-    let nextIndex = upperIndex + 1;
-    let previousTime = times[previousIndex];
-    let nextTime = times[nextIndex];
-    if (previousTime === undefined) {
-        previousIndex = upperIndex;
-        previousTime = endTime;
-    }
-    if (nextTime === undefined) {
-        nextIndex = lowerIndex;
-        nextTime = startTime;
-    }
-    const halfDuration = (endTime - startTime) * 0.5;
-    const previousWeight = halfDuration / (startTime - finiteNumber(previousTime));
-    const nextWeight = halfDuration / (finiteNumber(nextTime) - endTime);
-    const alpha = (time - startTime) / Math.max(1e-8, endTime - startTime);
-    const alphaSquared = alpha * alpha;
-    const alphaCubed = alphaSquared * alpha;
-    const previousFactor = -previousWeight * alphaCubed + 2 * previousWeight * alphaSquared - previousWeight * alpha;
-    const startFactor = (1 + previousWeight) * alphaCubed + (-1.5 - 2 * previousWeight) * alphaSquared + (-0.5 + previousWeight) * alpha + 1;
-    const endFactor = (-1 - nextWeight) * alphaCubed + (1.5 + nextWeight) * alphaSquared + 0.5 * alpha;
-    const nextFactor = nextWeight * alphaCubed - nextWeight * alphaSquared;
-    const previousValues = readTrackKey(track, previousIndex, stride);
-    const startValues = readTrackKey(track, lowerIndex, stride);
-    const endValues = readTrackKey(track, upperIndex, stride);
-    const nextValues = readTrackKey(track, nextIndex, stride);
-    return Array.from({ length: stride }, (_entry, componentIndex) => (
-        previousFactor * finiteNumber(previousValues[componentIndex])
-        + startFactor * finiteNumber(startValues[componentIndex])
-        + endFactor * finiteNumber(endValues[componentIndex])
-        + nextFactor * finiteNumber(nextValues[componentIndex])
-    ));
-}
-
 export function sampleActionTrack(track, time = 0) {
     const times = track?.times || [];
     const stride = getTrackStride(track);
@@ -438,13 +397,13 @@ export function sampleActionTrack(track, time = 0) {
     const alpha = Math.max(0, Math.min(1, (sampleTime - startTime) / Math.max(1e-8, endTime - startTime)));
     const startValues = readTrackKey(track, lowerIndex, stride);
     const endValues = readTrackKey(track, upperIndex, stride);
-    if (type === 'quaternion' && stride === 4) return slerpQuaternion(startValues, endValues, alpha);
-    if (interpolation === 'smooth' && hasActionCurveHandles(track)) {
-        return Array.from({ length: stride }, (_entry, componentIndex) => (
+    if (interpolation === 'smooth') {
+        const values = Array.from({ length: stride }, (_entry, componentIndex) => (
             sampleActionCurveSegment(track, lowerIndex, upperIndex, sampleTime, componentIndex)
         ));
+        return type === 'quaternion' && stride === 4 ? normalizeQuaternion(values) : values;
     }
-    if (interpolation === 'smooth') return sampleSmoothTrack(track, lowerIndex, upperIndex, sampleTime, stride);
+    if (type === 'quaternion' && stride === 4) return slerpQuaternion(startValues, endValues, alpha);
     return Array.from({ length: stride }, (_entry, componentIndex) => {
         const startValue = finiteNumber(startValues[componentIndex]);
         return startValue + (finiteNumber(endValues[componentIndex]) - startValue) * alpha;

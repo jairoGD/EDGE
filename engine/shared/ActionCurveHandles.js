@@ -88,8 +88,11 @@ export function applyActionCurveHandlesToClip(THREERef, clip, sourceData) {
     if (!THREERef?.Interpolant || !clip || !Array.isArray(sourceData?.tracks)) return clip;
     (clip.tracks || []).forEach((track, trackIndex) => {
         const sourceTrack = sourceData.tracks[trackIndex];
-        if (!sourceTrack || Number(sourceTrack.interpolation) !== 2302 || !hasActionCurveHandles(sourceTrack)) return;
-        const handles = JSON.parse(JSON.stringify(sourceTrack.edgeBezierHandles));
+        if (!sourceTrack || Number(sourceTrack.interpolation) !== 2302) return;
+        const handles = Array.isArray(sourceTrack.edgeBezierHandles)
+            ? JSON.parse(JSON.stringify(sourceTrack.edgeBezierHandles))
+            : [];
+        const normalizeQuaternion = String(sourceTrack.type || '').toLowerCase() === 'quaternion';
         track.edgeBezierHandles = handles;
         track.createInterpolant = function createEdgeBezierInterpolant(resultBuffer) {
             const valueSize = this.getValueSize();
@@ -110,6 +113,19 @@ export function applyActionCurveHandlesToClip(THREERef, clip, sourceData) {
                         time,
                         componentIndex
                     );
+                }
+                if (normalizeQuaternion && valueSize === 4) {
+                    const length = Math.hypot(...this.resultBuffer);
+                    if (length > 1e-8) {
+                        for (let componentIndex = 0; componentIndex < valueSize; componentIndex += 1) {
+                            this.resultBuffer[componentIndex] /= length;
+                        }
+                    } else {
+                        this.resultBuffer[0] = 0;
+                        this.resultBuffer[1] = 0;
+                        this.resultBuffer[2] = 0;
+                        this.resultBuffer[3] = 1;
+                    }
                 }
                 return this.resultBuffer;
             };

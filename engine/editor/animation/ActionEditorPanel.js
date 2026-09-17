@@ -3,15 +3,15 @@ import {
     estimateActionFrameRate,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=11';
-import { ActionTimelineView } from './ActionTimelineView.js?v=24';
+} from './ActionClipModel.js?v=13';
+import { ActionTimelineView } from './ActionTimelineView.js?v=27';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
     isActionSourceData
-} from './ActionSourceModel.js?v=5';
+} from './ActionSourceModel.js?v=7';
 import {
     ACTION_KEYING_SETS,
     applyActionTargetPreview,
@@ -20,7 +20,7 @@ import {
     filterActionTargetKeyingChannels,
     getActionKeyingTargetLabelsForSelection,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=10';
+} from './ActionTargetBinding.js?v=12';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
@@ -566,7 +566,15 @@ export function createActionEditorPanelContent(panel) {
         }
 
         if (normalizePath(associatedPath).toLowerCase() === normalizePath(currentPath).toLowerCase()) {
-            setBoundTarget(context.descriptor.key, { silent: true });
+            if (boundTargetKey !== context.descriptor.key) {
+                setBoundTarget(context.descriptor.key, { silent: true });
+            } else {
+                // A bone-selection change only changes which channels are keyed.
+                // It must not resample the action and overwrite the live pose.
+                boundTarget = context.descriptor;
+                syncTimelineKeyingChannels();
+                updateUi();
+            }
             syncActionSelectValue();
             return true;
         }
@@ -942,12 +950,15 @@ export function createActionEditorPanelContent(panel) {
                 return false;
             }
         }
-        if ((candidate?.key || '') !== previousKey) releaseBoundTargetPreview();
+        const targetChanged = (candidate?.key || '') !== previousKey;
+        if (targetChanged) releaseBoundTargetPreview();
         boundTargetKey = candidate?.key || '';
         boundTarget = candidate;
-        refreshBoundTargetChannels((candidate?.key || '') !== previousKey);
+        refreshBoundTargetChannels(targetChanged);
         ensureBoundTargetPreviewSnapshot();
-        previewBoundTargetAtTime(timelineView?.currentTime || 0);
+        if (targetChanged || options.evaluatePose === true) {
+            previewBoundTargetAtTime(timelineView?.currentTime || 0);
+        }
         updateUi();
         return true;
     }
@@ -1092,16 +1103,23 @@ export function createActionEditorPanelContent(panel) {
         const layerLocked = isSourceMode() && model.activeLayer?.locked === true;
         interpolationSelect.disabled = !indices.length || layerLocked;
         if (!indices.length || !model.document) return;
-        const supportedModes = indices.reduce((commonModes, trackIndex) => {
-            const modes = getSupportedTrackInterpolations(model.document.tracks[trackIndex]);
-            return commonModes.filter((mode) => modes.includes(mode));
-        }, ['constant', 'linear', 'smooth']);
+        const selectedTracks = indices
+            .map((trackIndex) => model.document.tracks[trackIndex])
+            .filter(Boolean);
+        const supportedModes = ['constant', 'linear', 'smooth'].filter((mode) => (
+            selectedTracks.some((track) => getSupportedTrackInterpolations(track).includes(mode))
+        ));
         Array.from(interpolationSelect.options).forEach((option) => {
             option.disabled = !supportedModes.includes(option.value);
         });
         const modes = new Set(indices.map((trackIndex) => getTrackInterpolation(model.document.tracks[trackIndex])));
         interpolationSelect.value = modes.size === 1 ? Array.from(modes)[0] : 'linear';
-        interpolationSelect.title = modes.size > 1 ? 'Selected channels use mixed interpolation modes' : '';
+        const partiallySupported = supportedModes.filter((mode) => selectedTracks.some((track) => (
+            !getSupportedTrackInterpolations(track).includes(mode)
+        )));
+        interpolationSelect.title = partiallySupported.length
+            ? 'Some interpolation modes apply only to compatible channels'
+            : (modes.size > 1 ? 'Selected channels use mixed interpolation modes' : '');
     }
 
     function updateUi() {
@@ -1390,10 +1408,22 @@ export function createActionEditorPanelContent(panel) {
     const onKeyDown = (event) => {
         const activeElement = document.activeElement;
         const inEditor = root.matches(':hover');
-        if (!inEditor) return;
+        const inViewport = document.getElementById('gl-canvas')?.matches(':hover') === true;
         const command = event.ctrlKey || event.metaKey;
-        if (isTypingTarget(activeElement) && !(command && String(event.key).toLowerCase() === 's')) return;
         const key = String(event.key || '').toLowerCase();
+        const insertFromScene = key === 'i'
+            && !command
+            && !event.altKey
+            && !event.shiftKey
+            && event.repeat !== true
+            && !!model.document
+            && !!boundTarget
+            && !!timelineView
+            && (inEditor || inViewport);
+        if (!inEditor && !insertFromScene) return;
+        if (isTypingTarget(activeElement)
+            && !(command && String(event.key).toLowerCase() === 's')
+            && !(insertFromScene && inViewport)) return;
         const consumeShortcut = () => {
             event.preventDefault();
             event.stopPropagation();
@@ -1452,7 +1482,7 @@ export function createActionEditorPanelContent(panel) {
         } else if (key === 'f') {
             consumeShortcut();
             timelineView?.frameSelection();
-        } else if (key === 'i' && !command) {
+        } else if (insertFromScene) {
             consumeShortcut();
             insertTargetKeyframes();
         } else if (key === 'arrowleft' || key === 'arrowright') {

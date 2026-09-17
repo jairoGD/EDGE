@@ -341,3 +341,19 @@ test('Action target preview respects constant and quaternion interpolation', asy
     assert.ok(Math.abs(quaternion[1] - Math.SQRT1_2) < 1e-6);
     assert.ok(Math.abs(quaternion[3] - Math.SQRT1_2) < 1e-6);
 });
+
+test('Action target preview samples normalized Bezier quaternion curves', async () => {
+    const { sampleActionTrack } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const quaternionTrack = {
+        name: '.bones[Arm.L].quaternion',
+        type: 'quaternion',
+        interpolation: 2302,
+        times: [0, 1],
+        values: [0, 0, 0, 1, 0, 1, 0, 0]
+    };
+
+    const quaternion = sampleActionTrack(quaternionTrack, 0.25);
+    assert.ok(Math.abs(Math.hypot(...quaternion) - 1) < 1e-6);
+    assert.ok(quaternion[1] < 0.25);
+    assert.ok(quaternion[3] > 0.95);
+});

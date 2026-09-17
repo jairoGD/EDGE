@@ -50,6 +50,19 @@ test('Action Editor keeps the evaluated pose through deselection and empty sourc
     assert.doesNotMatch(source, /entry\.channel\.write\(entry\.values\)/);
 });
 
+test('Action Editor does not resample the timeline when only the selected bone changes', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const syncStart = panel.indexOf('async function syncActionFromSelectedObject');
+    const syncEnd = panel.indexOf('async function chooseActionForSelectedObject', syncStart);
+    const selectionSync = panel.slice(syncStart, syncEnd);
+    const sameActionStart = selectionSync.indexOf("normalizePath(associatedPath).toLowerCase() === normalizePath(currentPath).toLowerCase()");
+    const sameActionBranch = selectionSync.slice(sameActionStart);
+
+    assert.match(sameActionBranch, /if \(boundTargetKey !== context\.descriptor\.key\)/);
+    assert.match(sameActionBranch, /syncTimelineKeyingChannels\(\)/);
+    assert.match(panel, /if \(targetChanged \|\| options\.evaluatePose === true\) \{\s*previewBoundTargetAtTime/);
+});
+
 test('Action Editor exposes Dope Sheet, Graph Editor, and key editing controls', () => {
     const source = read('engine/editor/animation/ActionEditorPanel.js');
 
@@ -67,6 +80,7 @@ test('Action Editor presents smooth curve interpolation as Bezier', () => {
     const model = read('engine/editor/animation/ActionClipModel.js');
 
     assert.match(panel, /\['smooth', 'Bezier'\]/);
+    assert.match(panel, /selectedTracks\.some\(\(track\) => getSupportedTrackInterpolations\(track\)\.includes\(mode\)\)/);
     assert.match(timeline, /'BEZIER'/);
     assert.match(model, /interpolation: INTERPOLATION_SMOOTH/);
 });
@@ -229,6 +243,54 @@ test('Action hierarchy starts fully collapsed until the user expands it', async 
     assert.equal(view.expandedTracks.size, 0);
 });
 
+test('Graph Editor resolves selected bone curves while the armature hierarchy stays collapsed', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    const channels = [
+        {
+            name: '.bones[Arm.L].position',
+            type: 'vector',
+            targetLabel: 'Arm.L',
+            groupLabel: 'Rig',
+            hierarchyLabel: 'Arm.L · Position'
+        },
+        {
+            name: '.bones[Arm.R].position',
+            type: 'vector',
+            targetLabel: 'Arm.R',
+            groupLabel: 'Rig',
+            hierarchyLabel: 'Arm.R · Position'
+        }
+    ];
+    view.mode = 'graph';
+    view.model = {
+        selection: [],
+        document: {
+            tracks: [
+                { name: channels[0].name, type: 'vector', times: [0, 1], values: [0, 0, 0, 1, 2, 3] },
+                { name: channels[1].name, type: 'vector', times: [0, 1], values: [0, 0, 0, 4, 5, 6] }
+            ]
+        }
+    };
+    view.availableChannels = channels;
+    view.channelSearch = '';
+    view.expandedTargets = new Set();
+    view.expandedTracks = new Set();
+    view.activeChannels = new Set();
+    view.graphRangeManual = false;
+    view.render = () => view._buildRows();
+
+    view._buildRows();
+    assert.deepEqual(view.rows.map((row) => row.kind), ['target']);
+    assert.equal(view.channelRowsByKey.size, 6);
+
+    view.setActiveChannelDefinitions([channels[0]]);
+
+    assert.deepEqual(view.getSelectedTrackIndices(), [0]);
+    assert.deepEqual(view._getGraphChannels().map((channel) => channel.trackIndex), [0, 0, 0]);
+    assert.deepEqual(view.rows.map((row) => row.kind), ['target']);
+});
+
 test('Action Editor owns Shift+D and starts modal keyframe duplication', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
@@ -243,7 +305,18 @@ test('Action Editor shortcuts follow pointer hover instead of retained keyboard 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(panel, /const inEditor = root\.matches\(':hover'\);/);
+    assert.match(panel, /if \(!inEditor && !insertFromScene\) return;/);
     assert.doesNotMatch(panel, /root\.contains\(activeElement\) \|\| root\.matches\(':hover'\)/);
+});
+
+test('Action Editor inserts keys with I while the pointer is over the 3D scene', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /const insertFromScene = key === 'i'/);
+    assert.match(panel, /&& !!model\.document\s*&& !!boundTarget\s*&& !!timelineView/);
+    assert.match(panel, /document\.getElementById\('gl-canvas'\)\?\.matches\(':hover'\)/);
+    assert.match(panel, /&& \(inEditor \|\| inViewport\)/);
+    assert.match(panel, /else if \(insertFromScene\) \{\s*consumeShortcut\(\);\s*insertTargetKeyframes\(\);/);
 });
 
 test('Action Editor opens .actionsrc assets with simultaneous NLA layers and timeline editing', () => {

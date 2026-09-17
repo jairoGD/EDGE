@@ -81,6 +81,28 @@ function transformsMatch(a, b, epsilon = 1e-8) {
         && a.scale.distanceToSquared(b.scale) <= epsilon;
 }
 
+function isEditorBoneObject(object) {
+    return object?.isVirtual === true && object.type === 'Bone' && object.mesh?.isBone === true;
+}
+
+export function getBoneMedianPivotContributors(selectedObjects = []) {
+    const objects = Array.isArray(selectedObjects) ? selectedObjects.filter(Boolean) : [];
+    const selectedBoneTargets = new Set(objects
+        .filter(isEditorBoneObject)
+        .map((object) => object.mesh));
+    if (!selectedBoneTargets.size) return objects;
+
+    return objects.filter((object) => {
+        if (!isEditorBoneObject(object)) return true;
+        let ancestor = object.mesh.parent;
+        while (ancestor?.isBone === true) {
+            if (selectedBoneTargets.has(ancestor)) return false;
+            ancestor = ancestor.parent;
+        }
+        return true;
+    });
+}
+
 export function createTransformGizmoController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -487,10 +509,13 @@ export function createTransformGizmoController(options = {}) {
 
         const activeObject = selectedObjects[selectedObjects.length - 1] || null;
         const activeTarget = activeObject && (activeObject.mesh || activeObject);
+        const pivotContributors = state.transformPivotMode === 'median'
+            ? getBoneMedianPivotContributors(selectedObjects)
+            : selectedObjects;
         const worldPosition = new THREERef.Vector3();
         const average = new THREERef.Vector3();
         let validCount = 0;
-        selectedObjects.forEach((object) => {
+        pivotContributors.forEach((object) => {
             const target = object && (object.mesh || object);
             if (!target || typeof target.getWorldPosition !== 'function') return;
             target.updateMatrixWorld(true);
