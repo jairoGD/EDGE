@@ -146,6 +146,7 @@ export function createProjectPlayController(options = {}) {
 
         try {
             if (!await compilePythonScriptsBeforePlay(projectRoot)) return false;
+            windowRef.editorIKController?.suspend?.();
             if (typeof windowRef.startEditorSimulation === 'function') {
                 await windowRef.startEditorSimulation();
                 return true;
@@ -155,10 +156,12 @@ export function createProjectPlayController(options = {}) {
                 return true;
             }
         } catch (error) {
+            windowRef.editorIKController?.resume?.();
             console.error('Error starting in-editor game:', error);
             showToast('Error starting in-editor game: ' + error, 'error');
             return false;
         }
+        windowRef.editorIKController?.resume?.();
         return false;
     }
 
@@ -169,13 +172,16 @@ export function createProjectPlayController(options = {}) {
         try {
             if (typeof windowRef.stopEditorSimulation === 'function') {
                 await windowRef.stopEditorSimulation();
+                windowRef.editorIKController?.resume?.();
                 return true;
             }
             if (typeof windowRef.toggleSimulation === 'function') {
                 await windowRef.toggleSimulation();
+                windowRef.editorIKController?.resume?.();
                 return true;
             }
         } catch (error) {
+            windowRef.editorIKController?.resume?.();
             console.error('Error stopping in-editor game:', error);
             showToast('Error stopping in-editor game: ' + error, 'error');
             return false;

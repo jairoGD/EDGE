@@ -119,7 +119,7 @@ test('bone picking captures pointerdown before an overlapping transform gizmo', 
     assert.match(source, /EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1\.04/);
     assert.match(source, /exactShapeOnly\s*\? raycaster\.intersectObjects\(shapes, false\)/);
     assert.match(source, /const lineIntersections = exactShapeOnly\s*\? \[\]/);
-    assert.match(source, /window\.selectGameObject\(bone\.uuid, event\.shiftKey\)/);
+    assert.match(source, /window\.selectGameObject\(selectable\.uuid, selectable\.isEditorIKHandle === true \? false : event\.shiftKey\)/);
     assert.match(source, /event\.stopImmediatePropagation\?\.\(\)/);
 });
 
@@ -590,7 +590,7 @@ test('GameObject persists editor bone visibility and viewport selection prioriti
     assert.match(gameObjectSource, /boneShapeOverrides: Array\.isArray\(this\.boneShapeOverrides\)/);
     assert.match(gameObjectSource, /thickness: Math\.max\(0\.05/);
     assert.match(gameObjectSource, /length: Math\.max\(0\.05/);
-    assert.match(viewportSource, /return raycastViewportBone\(event\) \|\| raycastViewportGameObject\(event\)/);
+    assert.match(viewportSource, /return bone \|\| ikHandle \|\| raycastViewportGameObject\(event\)/);
     assert.match(viewportSource, /event\?\.button !== 0 \|\| !event\.ctrlKey/);
     assert.match(viewportSource, /handleCtrlLeftMouseMarqueeStart/);
     assert.doesNotMatch(viewportSource, /handleRightMouseMarqueeStart/);

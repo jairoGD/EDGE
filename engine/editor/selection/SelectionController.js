@@ -633,7 +633,9 @@ export function createSelectionController(options = {}) {
         let selectedBoneOwner = null;
         if (Array.isArray(selectedObjects) && selectedObjects.length === 1) {
             const selectedObject = selectedObjects[0];
-            if (selectedObject?.isVirtual === true && selectedObject.type === 'Bone' && selectedObject.parent?.mesh) {
+            if (selectedObject?.isVirtual === true
+                && (selectedObject.type === 'Bone' || selectedObject.isEditorIKHandle === true)
+                && selectedObject.parent?.mesh) {
                 selectedBoneOwner = selectedObject.parent;
                 desiredOwners.set(selectedBoneOwner.uuid, selectedBoneOwner);
             }
@@ -706,7 +708,8 @@ export function createSelectionController(options = {}) {
         const seen = new Set();
         (Array.isArray(selectedObjects) ? selectedObjects : []).forEach((selectedObject) => {
             if (!selectedObject) return;
-            if (selectedObject.isVirtual && selectedObject.type === 'Bone') return;
+            if (selectedObject.isVirtual
+                && (selectedObject.type === 'Bone' || selectedObject.isEditorIKHandle === true)) return;
             const target = selectedObject.mesh || selectedObject;
             if (!target || !target.isObject3D) return;
             if (seen.has(target)) return;
@@ -749,7 +752,9 @@ export function createSelectionController(options = {}) {
         refreshAssetSelection();
 
         const selectedObjects = getSelectedObjects();
-        const editableObjects = selectedObjects.filter((object) => !(object.isVirtual && object.type !== 'Bone'));
+        const editableObjects = selectedObjects.filter((object) => (
+            !(object.isVirtual && object.type !== 'Bone' && object.isEditorIKHandle !== true)
+        ));
 
         if (editableObjects.length === 0) {
             updateGizmoWithTarget(null);

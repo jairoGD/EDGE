@@ -8,6 +8,7 @@ import {
     createBonePhysicsPresetSettings,
     findBonePhysicsSettings
 } from '../../core/BonePhysicsRuntime.js?v=1';
+import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=4';
 
 export function createLogicInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -72,10 +73,72 @@ export function createLogicInspectorController(options = {}) {
         return createInspectorSection('Bone Physics', content, 'bonePhysics');
     }
 
+    function buildBoneIKInspectorContent(obj) {
+        const createInspectorSection = getCreateInspectorSection();
+        const owner = obj && obj.parent;
+        const boneName = String(obj && obj.name || '').trim();
+        if (!owner || !boneName || typeof createInspectorSection !== 'function') return '';
+
+        const settings = findEditorBoneIKSettings(owner, boneName) || {
+            enabled: false,
+            parentDepth: 2,
+            referenceBoneName: '',
+            poleOffset: { x: 0, y: 0, z: 0.45 },
+            poleAngle: 0
+        };
+        const poleOffset = settings.poleOffset || { x: 0, y: 0, z: 0.45 };
+        const boneNames = [];
+        owner.mesh?.traverse?.((node) => {
+            const name = String(node?.name || '').trim();
+            if (node?.isBone === true && name && !boneNames.includes(name)) boneNames.push(name);
+        });
+        const referenceOptions = [
+            `<option value="" ${settings.referenceBoneName ? '' : 'selected'}>Armature / Object</option>`,
+            ...boneNames.map((name) => `<option value="${escapeHtml(name)}" ${settings.referenceBoneName === name ? 'selected' : ''}>${escapeHtml(name)}</option>`)
+        ].join('');
+        const vectorField = (axis, value) => `
+            <label style="display:flex; align-items:center; gap:3px; min-width:0; flex:1;">
+                <span style="font-size:9px; font-weight:700; color:var(--editor-text-muted); text-transform:uppercase;">${axis}</span>
+                <input type="number" class="bone-ik-pole-offset ins-input" data-axis="${axis}" value="${Number(value) || 0}" step="0.05" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">
+            </label>`;
+        const content = `
+            <div id="bone-ik-panel" data-bone-name="${escapeHtml(boneName)}" style="display:flex; flex-direction:column; gap:8px; min-width:0;">
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enable IK</span>
+                    <span style="display:flex; justify-content:flex-end; min-width:0;">
+                        <input type="checkbox" id="bone-ik-enabled" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                    </span>
+                </label>
+                <label title="Number of parent-bone levels affected above this IK controller." style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Parent Levels</span>
+                    <input type="number" id="bone-ik-parent-depth" class="ins-input" value="${settings.parentDepth}" min="1" max="32" step="1" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">
+                </label>
+                <label title="Bone used as the local reference for both IK handles." style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Handle Root</span>
+                    <select id="bone-ik-reference-bone" class="ins-input" style="width:100%; min-width:0; box-sizing:border-box;">${referenceOptions}</select>
+                </label>
+                <div title="Initial pole position relative to the chain midpoint, in editor units: X is lateral, Y follows the chain, and Z follows the natural bend direction." style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Pole Offset</span>
+                    <span style="display:flex; gap:5px; min-width:0;">${vectorField('x', poleOffset.x)}${vectorField('y', poleOffset.y)}${vectorField('z', poleOffset.z)}</span>
+                </div>
+                <label title="Relative roll around the root-to-effector axis. Use this to choose the plane in which the limb bends." style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Pole Angle</span>
+                    <span style="display:flex; align-items:center; gap:5px; min-width:0;">
+                        <input type="number" id="bone-ik-pole-angle" class="ins-input" value="${Number(settings.poleAngle) || 0}" min="-180" max="180" step="1" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">
+                        <span style="font-size:10px; color:var(--editor-text-muted);">°</span>
+                    </span>
+                </label>
+                <div style="padding:7px 8px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); color:var(--editor-text-muted); font-size:9px; line-height:1.45;">
+                    The orange handle controls the effector. The blue handle controls the bend direction. This constraint is evaluated only in the editor.
+                </div>
+            </div>`;
+        return createInspectorSection('Inverse Kinematics', content, 'boneIK');
+    }
+
     function buildLogicInspectorContent(obj) {
         if (!obj) return '';
         if (obj.isVirtual === true && obj.type === 'Bone') {
-            return buildBonePhysicsInspectorContent(obj);
+            return buildBoneIKInspectorContent(obj) + buildBonePhysicsInspectorContent(obj);
         }
 
         const createInspectorSection = getCreateInspectorSection();

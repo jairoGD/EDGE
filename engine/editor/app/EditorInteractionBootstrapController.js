@@ -11,6 +11,7 @@ export function createEditorInteractionBootstrapController(options = {}) {
     const createRaycastControllerRef = options.createRaycastController || null;
     const createEditorHotkeysControllerRef = options.createEditorHotkeysController || null;
     const createViewportInteractionControllerRef = options.createViewportInteractionController || null;
+    const createEditorIKControllerRef = options.createEditorIKController || null;
     const createContextActionPanelControllerRef = options.createContextActionPanelController || null;
 
     if (!createPilotCameraControllerRef
@@ -75,6 +76,17 @@ export function createEditorInteractionBootstrapController(options = {}) {
         return raycastController.getMouseRay(event);
     };
 
+    const editorIKController = createEditorIKControllerRef
+        ? createEditorIKControllerRef({
+            windowRef: windowRef,
+            documentRef: documentRef,
+            THREE,
+            getEngine: () => getEngine(),
+            getSelectedObjects: () => getSelectedObjects(),
+            getCanvas: () => getCanvas()
+        })
+        : null;
+
     createEditorHotkeysControllerRef({
         windowRef: windowRef,
         documentRef: documentRef,
@@ -134,6 +146,7 @@ export function createEditorInteractionBootstrapController(options = {}) {
 
     const controller = {
         contextActionPanelController,
+        editorIKController,
         raycastController,
         raycaster,
         getMouseRay: (event) => getMouseRay(event)

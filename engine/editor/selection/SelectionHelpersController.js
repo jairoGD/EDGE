@@ -106,6 +106,11 @@ export function createSelectionHelpersController(options = {}) {
             const gameObject = engine.gameObjects.find((go) => go.uuid === uuid);
             if (gameObject) return gameObject;
 
+            const editorVirtualObject = typeof windowRef.resolveEditorIKSelectionObject === 'function'
+                ? windowRef.resolveEditorIKSelectionObject(uuid)
+                : null;
+            if (editorVirtualObject) return editorVirtualObject;
+
             const parsed = parseVirtualNodeId(uuid);
             if (!parsed) return null;
 

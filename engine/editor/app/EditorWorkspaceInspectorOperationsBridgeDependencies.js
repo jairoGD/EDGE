@@ -5,11 +5,11 @@
     toggleSelectedObjectUUID,
     getSingleSelectedObjectUUID
 } from '../state/SelectionStore.js?v=1';
-import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=1';
+import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=2';
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
 import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=3';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
-import { createSelectionController } from '../selection/SelectionController.js?v=15';
+import { createSelectionController } from '../selection/SelectionController.js?v=16';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
 import { createAssetWorkspaceController } from '../assets/AssetWorkspaceController.js?v=2';
 import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=10';
@@ -30,8 +30,8 @@ import { createSpeakerAudioInspectorBindingController } from '../inspector/Speak
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=5';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=2';
-import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=9';
-import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=6';
+import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=14';
+import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=10';
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
@@ -61,7 +61,7 @@ import { createGameControllerDataController } from '../project/GameControllerDat
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=20';
 import { createProjectSaveController } from '../project/ProjectSaveController.js?v=5';
-import { createProjectPlayController } from '../project/ProjectPlayController.js?v=6';
+import { createProjectPlayController } from '../project/ProjectPlayController.js?v=7';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
 import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=1';
@@ -76,7 +76,7 @@ import {
     SelectionCommand,
     SetTransformCommand,
     CompositeCommand
-} from '../history/Commands.js?v=21';
+} from '../history/Commands.js?v=22';
 
 export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
     return {

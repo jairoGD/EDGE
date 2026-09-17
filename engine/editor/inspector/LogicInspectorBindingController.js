@@ -3,6 +3,7 @@ import {
     createBonePhysicsPresetSettings,
     upsertBonePhysicsSettings
 } from '../../core/BonePhysicsRuntime.js?v=1';
+import { upsertEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=4';
 
 export function createLogicInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -88,6 +89,58 @@ export function createLogicInspectorBindingController(options = {}) {
         });
     }
 
+    function bindBoneIKControls(obj) {
+        const owner = obj && obj.parent;
+        const boneName = String(obj && obj.name || '').trim();
+        const panel = document.getElementById('bone-ik-panel');
+        if (!owner || !boneName || !panel) return;
+
+        const commit = (patch, refresh = false) => {
+            if (typeof owner.setEditorBoneIKSettings === 'function') {
+                owner.setEditorBoneIKSettings(boneName, patch);
+            } else {
+                upsertEditorBoneIKSettings(owner, boneName, patch);
+            }
+            windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
+            markSceneDirty();
+            if (refresh) refreshInspector();
+        };
+
+        const enabledInput = panel.querySelector('#bone-ik-enabled');
+        enabledInput?.addEventListener('change', () => {
+            commit({ enabled: enabledInput.checked }, true);
+        });
+
+        const parentDepthInput = panel.querySelector('#bone-ik-parent-depth');
+        parentDepthInput?.addEventListener('change', () => {
+            commit({ parentDepth: Number(parentDepthInput.value) || 1 });
+        });
+
+        const referenceBoneInput = panel.querySelector('#bone-ik-reference-bone');
+        referenceBoneInput?.addEventListener('change', () => {
+            commit({
+                referenceBoneName: String(referenceBoneInput.value || ''),
+                targetPosition: null,
+                polePosition: null
+            });
+        });
+
+        panel.querySelectorAll('.bone-ik-pole-offset').forEach((input) => {
+            input.addEventListener('change', () => {
+                const values = { x: 0, y: 0, z: 0 };
+                panel.querySelectorAll('.bone-ik-pole-offset').forEach((field) => {
+                    values[String(field.dataset.axis || '').toLowerCase()] = Number(field.value) || 0;
+                });
+                commit({ poleOffset: values, polePosition: null });
+            });
+        });
+
+        const poleAngleInput = panel.querySelector('#bone-ik-pole-angle');
+        poleAngleInput?.addEventListener('change', () => {
+            commit({ poleAngle: Number(poleAngleInput.value) || 0 });
+        });
+    }
+
     function ensureAssetPickerHelper() {
         if (windowRef.uiShowAssetPicker) return;
 
@@ -160,6 +213,7 @@ export function createLogicInspectorBindingController(options = {}) {
     function bindLogicInspectorControls(obj) {
         if (!obj) return;
         if (obj.isVirtual === true && obj.type === 'Bone') {
+            bindBoneIKControls(obj);
             bindBonePhysicsControls(obj);
             return;
         }
@@ -348,6 +402,7 @@ export function createLogicInspectorBindingController(options = {}) {
     const controller = {
         ensureAssetPickerHelper,
         bindBonePhysicsControls,
+        bindBoneIKControls,
         bindLogicInspectorControls,
         installGlobals() {
             windowRef.bindLogicInspectorControls = bindLogicInspectorControls;

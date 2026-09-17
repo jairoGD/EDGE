@@ -152,7 +152,7 @@ export function createTransformGizmoController(options = {}) {
         object
         && object.type !== 'Terrain'
         && object.editorTransformLocked !== true
-        && !(object.isVirtual && object.type !== 'Bone')
+        && !(object.isVirtual && object.type !== 'Bone' && object.isEditorIKHandle !== true)
     ));
 
     function captureTransform(object) {
@@ -715,7 +715,9 @@ export function createTransformGizmoController(options = {}) {
         const session = state.dragSession;
         if (!session) return;
         session.entries.forEach((entry) => {
-            if (entry.object && typeof entry.object.syncPhysicsToMesh === 'function') {
+            if (entry.object && typeof entry.object.syncEditorTransform === 'function') {
+                entry.object.syncEditorTransform();
+            } else if (entry.object && typeof entry.object.syncPhysicsToMesh === 'function') {
                 entry.object.syncPhysicsToMesh();
             }
         });

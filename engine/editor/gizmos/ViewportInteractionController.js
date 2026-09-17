@@ -4,7 +4,7 @@ import {
     findBoneShapeChild,
     isBoneRelationshipSpatiallyConnected,
     isEditorBoneHidden
-} from '../selection/SelectionController.js?v=15';
+} from '../selection/SelectionController.js?v=16';
 
 const EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1.08;
 const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.04;
@@ -1598,7 +1598,8 @@ export function createViewportInteractionController(options = {}) {
                     const go = engine.gameObjects && engine.gameObjects.find((obj) => obj && obj.uuid === entry.uuid);
                     if (!go || !go.mesh) return;
                     applyCapturedTransform(go.mesh, entry.data);
-                    if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                    if (go.syncEditorTransform) go.syncEditorTransform();
+                    else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
                 });
                 return;
             }
@@ -1608,7 +1609,8 @@ export function createViewportInteractionController(options = {}) {
             const go = selected[0];
             if (!go || !go.mesh) return;
             applyCapturedTransform(go.mesh, window.startTransform);
-            if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+            if (go.syncEditorTransform) go.syncEditorTransform();
+            else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
         }
 
         function findGameObjectFromHit(hitObject) {
@@ -1717,7 +1719,8 @@ export function createViewportInteractionController(options = {}) {
                     type: 'Bone',
                     mesh: bone,
                     isVirtual: true,
-                    parent: owner
+                    parent: owner,
+                    viewportHitDistance: Number(intersection.distance) || 0
                 };
             }
             return null;
@@ -1746,7 +1749,14 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function raycastViewportSelectable(event) {
-            return raycastViewportBone(event) || raycastViewportGameObject(event);
+            const bone = raycastViewportBone(event);
+            const ikHandle = typeof window.raycastEditorIKHandle === 'function'
+                ? window.raycastEditorIKHandle(raycaster)
+                : null;
+            if (bone && ikHandle) {
+                return ikHandle.viewportHitDistance < bone.viewportHitDistance ? ikHandle : bone;
+            }
+            return bone || ikHandle || raycastViewportGameObject(event);
         }
 
         function selectBoneHierarchy(boneSelection, additive = false) {
@@ -2136,17 +2146,25 @@ export function createViewportInteractionController(options = {}) {
                 || !isViewportActionTriggered(event, 'select_object', 'press')) return;
 
             const bone = raycastViewportBone(event, { exactShapeOnly: true });
-            if (!bone) return;
+            const ikHandle = typeof window.raycastEditorIKHandle === 'function'
+                ? window.raycastEditorIKHandle(raycaster)
+                : null;
+            const selectable = bone && ikHandle
+                ? (ikHandle.viewportHitDistance < bone.viewportHitDistance ? ikHandle : bone)
+                : (bone || ikHandle);
+            if (!selectable) return;
 
             rememberViewportPointerEvent(event);
             priorityBonePointerState.active = true;
             priorityBonePointerState.clientX = Number(event.clientX) || 0;
             priorityBonePointerState.clientY = Number(event.clientY) || 0;
             priorityBonePointerState.timeStamp = Number(event.timeStamp) || 0;
-            if (isPriorityBoneDoubleClick(event, bone) && selectBoneHierarchy(bone, event.shiftKey)) {
+            if (selectable.type === 'Bone'
+                && isPriorityBoneDoubleClick(event, selectable)
+                && selectBoneHierarchy(selectable, event.shiftKey)) {
                 // The selected hierarchy includes the double-clicked bone itself.
             } else if (typeof window.selectGameObject === 'function') {
-                window.selectGameObject(bone.uuid, event.shiftKey);
+                window.selectGameObject(selectable.uuid, selectable.isEditorIKHandle === true ? false : event.shiftKey);
             }
 
             // TransformControls listens to pointerdown on the canvas. Capturing
@@ -2249,7 +2267,7 @@ export function createViewportInteractionController(options = {}) {
                         event.preventDefault?.();
                         event.stopPropagation?.();
                     } else if (window.selectGameObject) {
-                        window.selectGameObject(foundGO.uuid, event.shiftKey);
+                        window.selectGameObject(foundGO.uuid, foundGO.isEditorIKHandle === true ? false : event.shiftKey);
                     }
                     return;
                 }
@@ -2688,11 +2706,13 @@ export function createViewportInteractionController(options = {}) {
                 // Sync physics while dragging so debug wireframes follow instantly
                 if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
                     getTransformableSelectedObjects().forEach(go => {
-                        if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                        if (go.syncEditorTransform) go.syncEditorTransform();
+                        else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
                     });
                 } else if (window.activeGizmo.target.userData && window.activeGizmo.target.userData.gameObject) {
                     const go = window.activeGizmo.target.userData.gameObject;
-                    if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                    if (go.syncEditorTransform) go.syncEditorTransform();
+                    else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
                 }
             }
 

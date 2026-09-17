@@ -100,6 +100,12 @@ function findObject(engine, uuid) {
     const go = engine.gameObjects.find(g => g.uuid === uuid);
     if (go) return go;
 
+    const editorVirtualObject = typeof window !== 'undefined'
+        && typeof window.resolveEditorIKSelectionObject === 'function'
+        ? window.resolveEditorIKSelectionObject(uuid)
+        : null;
+    if (editorVirtualObject) return editorVirtualObject;
+
     // Check if it's a virtual model node (Bone/Mesh in model hierarchy)
     if (typeof uuid === 'string' && uuid.includes('_node_')) {
         const parts = uuid.split('_node_');
@@ -174,7 +180,9 @@ export class TransformCommand {
 
             // Keep the physics body aligned on Undo/Redo. Scaling requires a
             // collider rebuild; position and rotation only need a regular sync.
-            if (scaleChanged && obj.physicsType && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
+            if (typeof obj.syncEditorTransform === 'function') {
+                obj.syncEditorTransform();
+            } else if (scaleChanged && obj.physicsType && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
                 obj.initPhysicsBody(this.engine);
             } else if (typeof obj.syncPhysicsToMesh === 'function') {
                 obj.syncPhysicsToMesh();

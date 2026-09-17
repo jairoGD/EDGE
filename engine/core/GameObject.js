@@ -8,6 +8,12 @@ import {
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
 } from './BonePhysicsRuntime.js?v=1';
+import {
+    findEditorBoneIKSettings,
+    normalizeEditorBoneIKSettingsList,
+    removeEditorBoneIKSettings,
+    upsertEditorBoneIKSettings
+} from '../shared/EditorBoneIK.js?v=4';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=2';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';
@@ -33,6 +39,7 @@ export class GameObject extends SceneObject {
         this.materialUUIDs = []; // Array of material UUIDs (parallel to materialSlots, for rescue)
         this.meshVisibilityOverrides = [];
         this.boneShapeOverrides = [];
+        this.editorBoneIK = [];
         this.bonePhysics = [];
         this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
         this.activeMaterialSlotIndex = 0; // For UI selection
@@ -227,6 +234,18 @@ export class GameObject extends SceneObject {
 
     getBonePhysicsSettings(boneName) {
         return findBonePhysicsSettings(this, boneName);
+    }
+
+    getEditorBoneIKSettings(boneName) {
+        return findEditorBoneIKSettings(this, boneName);
+    }
+
+    setEditorBoneIKSettings(boneName, settings = {}) {
+        return upsertEditorBoneIKSettings(this, boneName, settings);
+    }
+
+    removeEditorBoneIKSettings(boneName) {
+        return removeEditorBoneIKSettings(this, boneName);
     }
 
     setBonePhysicsSettings(boneName, settings = {}) {
@@ -1414,6 +1433,7 @@ export class GameObject extends SceneObject {
             boneShapeOverrides: Array.isArray(this.boneShapeOverrides)
                 ? this.boneShapeOverrides.map((entry) => ({ ...entry }))
                 : [],
+            editorBoneIK: normalizeEditorBoneIKSettingsList(this.editorBoneIK),
             bonePhysics: normalizeBonePhysicsSettingsList(this.bonePhysics),
             gpuInstancer: this.gpuInstancer ? this.gpuInstancer.toJSON() : null,
             activeMaterialSlotIndex: this.activeMaterialSlotIndex,
@@ -1533,6 +1553,7 @@ export class GameObject extends SceneObject {
                 }))
                 .filter((entry) => supportedBoneShapes.has(entry.shape))
             : [];
+        this.editorBoneIK = normalizeEditorBoneIKSettingsList(data.editorBoneIK);
         this.bonePhysics = normalizeBonePhysicsSettingsList(data.bonePhysics);
         this.resetBonePhysicsRuntime(false);
         if (this.gpuInstancer) this.gpuInstancer.fromJSON(data.gpuInstancer || {});
