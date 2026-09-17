@@ -52,26 +52,28 @@ function ensureStyles() {
         .action-editor-tab { min-width:110px; height:28px; border:1px solid transparent; border-bottom:0; border-radius:4px 4px 0 0; color:var(--editor-text-muted, #aaa); background:transparent; cursor:pointer; font-weight:700; }
         .action-editor-tab:hover { background:rgba(255,255,255,.05); color:var(--editor-text, #ddd); }
         .action-editor-tab.is-active { color:#fff; background:#30343b; border-color:var(--editor-border, #444); box-shadow:inset 0 2px 0 var(--editor-accent, #568bd8); }
-        .action-editor-workspace { flex:1; min-width:0; min-height:0; position:relative; display:flex; flex-direction:column; }
+        .action-editor-workspace { flex:1; min-width:0; min-height:0; position:relative; display:flex; flex-direction:row; overflow:hidden; }
         .action-editor-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--editor-text-muted, #999); background:#17191d; }
         .action-editor-source-badge { margin-left:auto; align-self:center; padding:3px 7px; border:1px solid #5b477b; border-radius:10px; color:#d8c1ff; background:rgba(120,74,180,.16); font-size:10px; font-weight:700; }
-        .action-layer-editor { flex:0 0 auto; max-height:190px; overflow:auto; border-bottom:1px solid var(--editor-border, #3a3d43); background:#181a1f; }
-        .action-layer-toolbar { position:sticky; top:0; z-index:2; min-height:29px; display:flex; align-items:center; gap:5px; padding:3px 6px; box-sizing:border-box; background:#24272d; border-bottom:1px solid #343840; }
-        .action-layer-toolbar-title { color:#d9dce1; font-size:11px; font-weight:700; margin-right:4px; }
-        .action-layer-row { min-height:31px; display:grid; grid-template-columns:minmax(120px, 210px) auto minmax(150px, 1fr); align-items:center; gap:6px; padding:3px 6px; box-sizing:border-box; border-bottom:1px solid #292c32; color:#cfd3da; }
+        .action-layer-editor { width:clamp(250px, 22vw, 340px); max-width:40%; min-width:230px; min-height:0; flex:0 0 clamp(250px, 22vw, 340px); overflow-x:hidden; overflow-y:auto; border-left:1px solid var(--editor-border, #3a3d43); background:#181a1f; }
+        .action-layer-toolbar { position:sticky; top:0; z-index:2; min-height:54px; display:flex; flex-direction:column; align-items:stretch; gap:5px; padding:6px; box-sizing:border-box; background:#24272d; border-bottom:1px solid #343840; }
+        .action-layer-toolbar-title { color:#d9dce1; font-size:11px; font-weight:700; }
+        .action-layer-toolbar-actions { display:flex; align-items:center; gap:4px; min-width:0; }
+        .action-layer-toolbar-actions .gc-btn-small { min-width:0; padding-left:6px; padding-right:6px; }
+        .action-layer-row { min-height:82px; display:grid; grid-template-columns:minmax(0, 1fr); grid-template-rows:auto auto 22px; align-items:center; gap:5px; padding:7px; box-sizing:border-box; border-bottom:1px solid #292c32; color:#cfd3da; }
         .action-layer-row:hover { background:#22252b; }
         .action-layer-row.is-active { background:rgba(86,139,216,.18); box-shadow:inset 3px 0 0 var(--editor-accent, #568bd8); }
         .action-layer-row.is-muted { opacity:.58; }
         .action-layer-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; font-weight:700; }
-        .action-layer-controls { display:flex; align-items:center; gap:3px; }
+        .action-layer-controls { display:flex; align-items:center; gap:3px; min-width:0; }
         .action-layer-mini { width:23px; min-width:23px; height:21px; padding:0; border:1px solid #454a54; border-radius:3px; background:#202329; color:#aeb4bf; cursor:pointer; font-size:9px; font-weight:700; }
         .action-layer-mini.is-active { color:#fff; background:#7855a6; border-color:#9b72ce; }
-        .action-layer-blend { width:78px; height:22px; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
+        .action-layer-blend { min-width:70px; flex:1 1 auto; height:22px; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
         .action-layer-weight { width:48px; height:22px; box-sizing:border-box; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
-        .action-layer-lane { position:relative; min-width:150px; height:21px; overflow:hidden; border:1px solid #343840; border-radius:3px; background:repeating-linear-gradient(90deg,#16181c 0,#16181c 24px,#1b1e23 25px); }
+        .action-layer-lane { position:relative; width:100%; min-width:0; height:21px; overflow:hidden; border:1px solid #343840; border-radius:3px; background:repeating-linear-gradient(90deg,#16181c 0,#16181c 24px,#1b1e23 25px); }
         .action-layer-block { position:absolute; top:2px; bottom:2px; min-width:4px; border:1px solid #8c6aba; border-radius:3px; box-sizing:border-box; overflow:hidden; padding:1px 4px; background:linear-gradient(90deg,rgba(112,77,158,.85),rgba(79,116,173,.85)); color:#fff; font-size:9px; line-height:13px; white-space:nowrap; text-overflow:ellipsis; }
         .action-layer-empty-block { position:absolute; inset:0; display:flex; align-items:center; padding-left:5px; color:#6f7580; font-size:9px; font-style:italic; }
-        .action-editor-timeline-host { flex:1; min-width:0; min-height:0; }
+        .action-editor-timeline-host { flex:1 1 auto; min-width:0; min-height:0; }
         .action-editor-status { display:flex; align-items:center; gap:12px; min-height:23px; padding:2px 8px; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-top:1px solid var(--editor-border, #3a3d43); color:var(--editor-text-muted, #aaa); font-size:11px; }
         .action-editor-status .is-dirty { color:#ffb84d; }
         .action-editor-status-selection { margin-left:auto; }
@@ -664,7 +666,10 @@ export function createActionEditorPanelContent(panel) {
         const upButton = createButton('↑', 'Move the active layer up in the blend stack');
         const downButton = createButton('↓', 'Move the active layer down in the blend stack');
         removeButton.disabled = model.layers.length <= 1;
-        layerToolbar.append(title, addButton, duplicateButton, removeButton, upButton, downButton);
+        const toolbarActions = document.createElement('div');
+        toolbarActions.className = 'action-layer-toolbar-actions';
+        toolbarActions.append(addButton, duplicateButton, removeButton, upButton, downButton);
+        layerToolbar.append(title, toolbarActions);
         editor.appendChild(layerToolbar);
 
         addButton.addEventListener('click', () => commitLayerChange(() => model.addLayer(), { recreateTimeline: true }));
@@ -764,7 +769,7 @@ export function createActionEditorPanelContent(panel) {
             row.append(name, controls, lane);
             editor.appendChild(row);
         });
-        workspace.prepend(editor);
+        workspace.appendChild(editor);
         return editor;
     }
 

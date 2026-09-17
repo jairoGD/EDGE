@@ -333,6 +333,17 @@ test('Action Editor opens .actionsrc assets with simultaneous NLA layers and tim
     assert.match(assets, /ext === 'action' \|\| ext === 'actionsrc'/);
 });
 
+test('Action Editor places animation layers in a compact sidebar to the right of the timeline', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /\.action-editor-workspace \{[^}]*flex-direction:row;[^}]*overflow:hidden;/);
+    assert.match(panel, /\.action-layer-editor \{[^}]*width:clamp\(250px, 22vw, 340px\);[^}]*border-left:/);
+    assert.match(panel, /\.action-layer-row \{[^}]*grid-template-columns:minmax\(0, 1fr\);[^}]*grid-template-rows:auto auto 22px;/);
+    assert.match(panel, /workspace\.appendChild\(host\);\s*\n\s*renderLayerEditor\(\)/);
+    assert.match(panel, /workspace\.appendChild\(editor\)/);
+    assert.doesNotMatch(panel, /workspace\.prepend\(editor\)/);
+});
+
 test('Action Editor supports playhead scrubbing, snapping, arrows, and channel search', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
