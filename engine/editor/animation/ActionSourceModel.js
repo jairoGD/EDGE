@@ -35,8 +35,9 @@ function signature(value) {
     return JSON.stringify(value);
 }
 
-function normalizeBlendMode(value) {
-    return String(value || '').trim().toLowerCase() === 'additive' ? 'additive' : 'override';
+function normalizeBlendMode(value, fallback = 'override') {
+    const normalized = String(value || '').trim().toLowerCase();
+    return ['override', 'combine', 'additive'].includes(normalized) ? normalized : fallback;
 }
 
 function normalizeBlock(block, layerName) {
@@ -64,18 +65,18 @@ function makeEmptyClip(name) {
     };
 }
 
-export function createActionSourceLayer(name = 'Base Layer') {
+export function createActionSourceLayer(name = 'Base Layer', blendMode = 'override', referencePose = {}) {
     const layerName = String(name || 'Layer');
     return {
         id: createId('layer'),
         name: layerName,
-        blendMode: 'override',
+        blendMode: normalizeBlendMode(blendMode),
         weight: 1,
         muted: false,
         solo: false,
         locked: false,
         mask: { bones: [], channels: [] },
-        referencePose: {},
+        referencePose: referencePose && typeof referencePose === 'object' ? clone(referencePose) : {},
         clip: makeEmptyClip(layerName),
         blocks: [normalizeBlock(null, layerName)]
     };
@@ -92,7 +93,7 @@ function normalizeLayer(layer, index) {
     return {
         id: String(source.id || createId('layer')),
         name,
-        blendMode: normalizeBlendMode(source.blendMode),
+        blendMode: normalizeBlendMode(source.blendMode, index === 0 ? 'override' : 'combine'),
         weight: clamp(finiteNumber(source.weight, 1), 0, 1),
         muted: source.muted === true,
         solo: source.solo === true,
@@ -217,6 +218,33 @@ function inverseQuaternion(values) {
     return [-x, -y, -z, w];
 }
 
+function quaternionPower(values, exponent) {
+    const quaternion = normalizeQuaternion(values);
+    const dominantVectorIndex = [0, 1, 2].reduce((best, index) => (
+        Math.abs(quaternion[index]) > Math.abs(quaternion[best]) ? index : best
+    ), 0);
+    const shouldFlip = quaternion[3] < -1e-8
+        || (Math.abs(quaternion[3]) <= 1e-8 && quaternion[dominantVectorIndex] < 0);
+    if (shouldFlip) {
+        for (let index = 0; index < quaternion.length; index += 1) quaternion[index] *= -1;
+    }
+    const halfAngle = Math.acos(clamp(quaternion[3], -1, 1));
+    const sine = Math.sin(halfAngle);
+    if (Math.abs(sine) < 1e-8) return [0, 0, 0, 1];
+    const poweredHalfAngle = halfAngle * finiteNumber(exponent, 1);
+    const vectorScale = Math.sin(poweredHalfAngle) / sine;
+    return normalizeQuaternion([
+        quaternion[0] * vectorScale,
+        quaternion[1] * vectorScale,
+        quaternion[2] * vectorScale,
+        Math.cos(poweredHalfAngle)
+    ]);
+}
+
+function isScaleTrack(track) {
+    return /\.scale(?:\[[^\]]+\])?$/i.test(String(track?.name || ''));
+}
+
 function defaultTrackValue(track) {
     const stride = getTrackStride(track);
     const type = String(track?.type || '').toLowerCase();
@@ -234,22 +262,60 @@ function blendOverride(track, current, sample, weight) {
     return sample.map((value, index) => finiteNumber(current[index]) + (finiteNumber(value) - finiteNumber(current[index])) * weight);
 }
 
-function blendAdditive(track, current, sample, reference, weight) {
+function blendCombine(track, current, sample, reference, weight) {
     const type = String(track?.type || '').toLowerCase();
     if (type === 'quaternion') {
-        const delta = multiplyQuaternion(sample, inverseQuaternion(reference));
-        return multiplyQuaternion(current, slerpQuaternion([0, 0, 0, 1], delta, weight));
+        return multiplyQuaternion(current, quaternionPower(sample, weight));
     }
     if (type === 'bool' || type === 'boolean' || type === 'string') return weight >= 0.5 ? sample.slice() : current.slice();
-    const isScale = String(track?.name || '').toLowerCase().endsWith('.scale');
-    if (isScale) {
+    if (isScaleTrack(track)) {
         return sample.map((value, index) => {
             const referenceValue = Math.abs(finiteNumber(reference[index], 1)) > 1e-8 ? finiteNumber(reference[index], 1) : 1;
             const ratio = finiteNumber(value, 1) / referenceValue;
-            return finiteNumber(current[index], 1) * (1 + (ratio - 1) * weight);
+            const weightedRatio = ratio > 0
+                ? Math.pow(ratio, weight)
+                : 1 + (ratio - 1) * weight;
+            return finiteNumber(current[index], 1) * weightedRatio;
         });
     }
     return sample.map((value, index) => finiteNumber(current[index]) + (finiteNumber(value) - finiteNumber(reference[index])) * weight);
+}
+
+function blendAdditive(track, current, sample, weight) {
+    const type = String(track?.type || '').toLowerCase();
+    if (type === 'quaternion') {
+        return normalizeQuaternion(current.map((value, index) => (
+            finiteNumber(value) + finiteNumber(sample[index]) * weight
+        )));
+    }
+    if (type === 'bool' || type === 'boolean' || type === 'string') return weight >= 0.5 ? sample.slice() : current.slice();
+    return sample.map((value, index) => finiteNumber(current[index]) + finiteNumber(value) * weight);
+}
+
+function remapCombineSample(track, desired, lower, reference, weight) {
+    const type = String(track?.type || '').toLowerCase();
+    const inverseWeight = weight > 1e-8 ? 1 / weight : 1;
+    if (type === 'quaternion') {
+        const delta = multiplyQuaternion(inverseQuaternion(lower), desired);
+        return quaternionPower(delta, inverseWeight);
+    }
+    if (type === 'bool' || type === 'boolean' || type === 'string') return desired.slice();
+    if (isScaleTrack(track)) {
+        return desired.map((value, index) => {
+            const referenceValue = Math.abs(finiteNumber(reference[index], 1)) > 1e-8 ? finiteNumber(reference[index], 1) : 1;
+            const lowerValue = finiteNumber(lower[index], 1);
+            const desiredValue = finiteNumber(value, lowerValue);
+            const finalRatio = Math.abs(lowerValue) > 1e-8 ? desiredValue / lowerValue : 1;
+            const sampleRatio = finalRatio > 0
+                ? Math.pow(finalRatio, inverseWeight)
+                : 1 + (finalRatio - 1) * inverseWeight;
+            return referenceValue * sampleRatio;
+        });
+    }
+    return desired.map((value, index) => (
+        finiteNumber(reference[index])
+        + (finiteNumber(value) - finiteNumber(lower[index])) * inverseWeight
+    ));
 }
 
 export function evaluateActionSource(source, time = 0, baseValues = new Map()) {
@@ -277,14 +343,54 @@ export function evaluateActionSource(source, time = 0, baseValues = new Map()) {
                 const reference = Array.isArray(layer.referencePose?.[track.name])
                     ? layer.referencePose[track.name]
                     : fallback;
-                result.set(track.name, layer.blendMode === 'additive'
-                    ? blendAdditive(track, current, sample, reference, weight)
-                    : blendOverride(track, current, sample, weight));
+                const blended = layer.blendMode === 'combine'
+                    ? blendCombine(track, current, sample, reference, weight)
+                    : layer.blendMode === 'additive'
+                        ? blendAdditive(track, current, sample, weight)
+                        : blendOverride(track, current, sample, weight);
+                result.set(track.name, blended);
                 animatedNames.add(track.name);
             });
         });
     });
     return new Map(Array.from(result.entries()).filter(([name]) => animatedNames.has(name)));
+}
+
+export function remapActionSourceCombineKeyframes(source, layerId, entries, time = 0, baseValues = new Map()) {
+    const layers = Array.isArray(source?.layers) ? source.layers : [];
+    const layerIndex = layers.findIndex((layer) => layer.id === layerId);
+    const activeLayer = layers[layerIndex];
+    if (!activeLayer || activeLayer.blendMode !== 'combine') {
+        return (entries || []).map((entry) => ({ ...entry, values: Array.from(entry?.values || []) }));
+    }
+    const baseMap = new Map();
+    if (baseValues instanceof Map) {
+        baseValues.forEach((values, name) => baseMap.set(name, Array.from(values || [])));
+    } else if (baseValues && typeof baseValues === 'object') {
+        Object.entries(baseValues).forEach(([name, values]) => baseMap.set(name, Array.from(values || [])));
+    }
+    const stackHasSolo = layers.some((layer) => layer.solo === true && layer.muted !== true);
+    const lowerSource = {
+        ...source,
+        layers: layers.slice(0, Math.max(0, layerIndex)).map((layer) => (
+            stackHasSolo && layer.solo !== true ? { ...layer, muted: true } : layer
+        ))
+    };
+    const lowerValues = evaluateActionSource(lowerSource, time, baseMap);
+    const weight = clamp(finiteNumber(activeLayer.weight, 1), 0, 1);
+    return (entries || []).map((entry) => {
+        const track = { name: entry?.name, type: entry?.type, values: entry?.values };
+        const desired = Array.from(entry?.values || []);
+        const fallback = defaultTrackValue(track);
+        const reference = Array.isArray(activeLayer.referencePose?.[entry?.name])
+            ? activeLayer.referencePose[entry.name]
+            : fallback;
+        const lower = lowerValues.get(entry?.name) || baseMap.get(entry?.name) || reference;
+        return {
+            ...entry,
+            values: remapCombineSample(track, desired, lower, reference, weight)
+        };
+    });
 }
 
 export function applyActionSourceTargetPreview(source, channels, time = 0, snapshot = []) {
@@ -452,10 +558,14 @@ export class ActionSourceModel {
         return true;
     }
 
-    addLayer(name = '') {
+    addLayer(name = '', referencePose = {}) {
         this._syncActiveClip();
         const before = clone(this.sourceDocument);
-        const layer = createActionSourceLayer(name || `Layer ${this.layers.length + 1}`);
+        const layer = createActionSourceLayer(
+            name || `Layer ${this.layers.length + 1}`,
+            'combine',
+            referencePose
+        );
         this.sourceDocument.layers.push(layer);
         this.activeLayerId = layer.id;
         this._loadActiveClip();
@@ -619,8 +729,17 @@ export class ActionSourceModel {
         return this._commitClipMutation(() => this.clipModel.pasteKeys(atTime));
     }
 
-    insertKeyframes(entries, atTime = 0) {
-        return this._commitClipMutation(() => this.clipModel.insertKeyframes(entries, atTime));
+    insertKeyframes(entries, atTime = 0, baseValues = new Map()) {
+        return this._commitClipMutation(() => {
+            const remappedEntries = remapActionSourceCombineKeyframes(
+                this.sourceDocument,
+                this.activeLayerId,
+                entries,
+                atTime,
+                baseValues
+            );
+            return this.clipModel.insertKeyframes(remappedEntries, atTime);
+        });
     }
 
     setInterpolation(trackIndices, mode) {

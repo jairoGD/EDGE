@@ -11,7 +11,7 @@ import {
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
     isActionSourceData
-} from './ActionSourceModel.js?v=13';
+} from './ActionSourceModel.js?v=14';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -691,7 +691,10 @@ export function createActionEditorPanelContent(panel) {
         layerToolbar.append(title, toolbarActions);
         editor.appendChild(layerToolbar);
 
-        addButton.addEventListener('click', () => commitLayerChange(() => model.addLayer(), { recreateTimeline: true }));
+        addButton.addEventListener('click', () => commitLayerChange(
+            () => model.addLayer('', getBoundTargetReferencePose()),
+            { recreateTimeline: true }
+        ));
         duplicateButton.addEventListener('click', () => commitLayerChange(() => model.duplicateActiveLayer(), { recreateTimeline: true }));
         removeButton.addEventListener('click', () => commitLayerChange(() => model.removeActiveLayer(), { recreateTimeline: true }));
         upButton.addEventListener('click', () => commitLayerChange(() => model.moveActiveLayer(1)));
@@ -735,7 +738,7 @@ export function createActionEditorPanelContent(panel) {
             lockButton.title = 'Lock keyframe editing on this layer';
             const blendSelect = document.createElement('select');
             blendSelect.className = 'action-layer-blend';
-            [['override', 'Override'], ['additive', 'Additive']].forEach(([value, label]) => {
+            [['override', 'Override'], ['combine', 'Combine'], ['additive', 'Additive']].forEach(([value, label]) => {
                 const option = document.createElement('option');
                 option.value = value;
                 option.textContent = label;
@@ -846,6 +849,18 @@ export function createActionEditorPanelContent(panel) {
     function ensureBoundTargetPreviewSnapshot() {
         if ((!isSourceMode() && boundTarget?.kind !== 'object') || boundTargetPreviewSnapshot) return;
         boundTargetPreviewSnapshot = captureActionTargetState(availableChannels);
+    }
+
+    function getBoundTargetBaseValues() {
+        ensureBoundTargetPreviewSnapshot();
+        return new Map((boundTargetPreviewSnapshot || []).map((entry) => [
+            entry.channel.name,
+            entry.values.slice()
+        ]));
+    }
+
+    function getBoundTargetReferencePose() {
+        return Object.fromEntries(Array.from(getBoundTargetBaseValues().entries()));
     }
 
     function applyPreviewAtTime(time) {
@@ -1012,7 +1027,7 @@ export function createActionEditorPanelContent(panel) {
             values: channel.read()
         }));
         const currentTime = timelineView.currentTime || 0;
-        if (!model.insertKeyframes(entries, currentTime)) return false;
+        if (!model.insertKeyframes(entries, currentTime, getBoundTargetBaseValues())) return false;
         refreshBoundTargetChannels(false);
         timelineView.setCurrentTime(currentTime);
         updateUi();

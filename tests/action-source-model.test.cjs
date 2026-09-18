@@ -60,6 +60,11 @@ test('ActionSource normalizes non-destructive layers and builds a binding clip',
     assert.equal(source.duration, 1);
     assert.equal(bindingClip.tracks.length, 1);
     assert.equal(bindingClip.tracks[0].name, 'Object.position');
+
+    const defaultModes = normalizeActionSourceData({
+        layers: [{ name: 'Base' }, { name: 'Layer 2' }]
+    }).layers.map((layer) => layer.blendMode);
+    assert.deepEqual(defaultModes, ['override', 'combine']);
 });
 
 test('ActionSource evaluates override and additive layers together', async () => {
@@ -72,6 +77,104 @@ test('ActionSource evaluates override and additive layers together', async () =>
     assert.deepEqual(evaluateActionSource(source, 1).get('Object.position'), [2, 0, 0]);
 });
 
+test('ActionSource Combine uses delta, proportional scale, and quaternion composition', async () => {
+    const { evaluateActionSource, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = normalizeActionSourceData({
+        name: 'Combine Motion',
+        layers: [
+            {
+                id: 'base',
+                name: 'Base',
+                blendMode: 'override',
+                clip: {
+                    duration: 1,
+                    tracks: [
+                        { name: 'Object.position', type: 'vector', times: [0], values: [10, 0, 0] },
+                        { name: 'Object.scale', type: 'vector', times: [0], values: [2, 2, 2] },
+                        { name: 'Object.quaternion', type: 'quaternion', times: [0], values: [0, 0, 0, 1] }
+                    ]
+                }
+            },
+            {
+                id: 'detail',
+                name: 'Detail',
+                blendMode: 'combine',
+                weight: 0.5,
+                referencePose: {
+                    'Object.position': [2, 0, 0],
+                    'Object.scale': [2, 2, 2]
+                },
+                clip: {
+                    duration: 1,
+                    tracks: [
+                        { name: 'Object.position', type: 'vector', times: [0], values: [4, 0, 0] },
+                        { name: 'Object.scale', type: 'vector', times: [0], values: [8, 8, 8] },
+                        { name: 'Object.quaternion', type: 'quaternion', times: [0], values: [0, 0, 1, 0] }
+                    ]
+                }
+            }
+        ]
+    });
+    const values = evaluateActionSource(source, 0);
+
+    assert.deepEqual(values.get('Object.position'), [11, 0, 0]);
+    assert.deepEqual(values.get('Object.scale'), [4, 4, 4]);
+    assert.ok(Math.abs(values.get('Object.quaternion')[2] - Math.SQRT1_2) < 1e-6);
+    assert.ok(Math.abs(values.get('Object.quaternion')[3] - Math.SQRT1_2) < 1e-6);
+
+    source.layers[1].blendMode = 'additive';
+    assert.deepEqual(evaluateActionSource(source, 0).get('Object.position'), [12, 0, 0]);
+});
+
+test('ActionSource remaps inserted Combine keys to corrections over the lower stack', async () => {
+    const { ActionSourceModel, evaluateActionSource, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = normalizeActionSourceData({
+        name: 'Combine Keying',
+        layers: [
+            {
+                id: 'base',
+                name: 'Base',
+                blendMode: 'override',
+                clip: {
+                    duration: 1,
+                    tracks: [
+                        { name: 'Object.position', type: 'vector', times: [0], values: [10, 0, 0] },
+                        { name: 'Object.scale', type: 'vector', times: [0], values: [2, 2, 2] },
+                        { name: 'Object.quaternion', type: 'quaternion', times: [0], values: [0, 0, Math.SQRT1_2, Math.SQRT1_2] }
+                    ]
+                }
+            },
+            {
+                id: 'detail',
+                name: 'Detail',
+                blendMode: 'combine',
+                weight: 0.5,
+                referencePose: {
+                    'Object.position': [2, 0, 0],
+                    'Object.scale': [2, 2, 2]
+                },
+                clip: { duration: 0, tracks: [] }
+            }
+        ]
+    });
+    const model = new ActionSourceModel(source);
+    model.setActiveLayer('detail');
+
+    assert.equal(model.insertKeyframes([
+        { name: 'Object.position', type: 'vector', values: [13, 0, 0] },
+        { name: 'Object.scale', type: 'vector', values: [8, 8, 8] },
+        { name: 'Object.quaternion', type: 'quaternion', values: [0, 0, 1, 0] }
+    ], 0), true);
+
+    assert.deepEqual(model.document.tracks[0].values, [8, 0, 0]);
+    assert.deepEqual(model.document.tracks[1].values, [32, 32, 32]);
+    const evaluated = evaluateActionSource(model.sourceDocument, 0);
+    assert.deepEqual(evaluated.get('Object.position'), [13, 0, 0]);
+    assert.deepEqual(evaluated.get('Object.scale'), [8, 8, 8]);
+    assert.ok(Math.abs(evaluated.get('Object.quaternion')[2] - 1) < 1e-6);
+    assert.ok(Math.abs(evaluated.get('Object.quaternion')[3]) < 1e-6);
+});
+
 test('ActionSourceModel edits the active layer and supports source-wide undo', async () => {
     const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const model = new ActionSourceModel(makeSource());
@@ -80,6 +183,7 @@ test('ActionSourceModel edits the active layer and supports source-wide undo', a
     const added = model.addLayer('Upper Body');
     assert.equal(model.layers.length, 3);
     assert.equal(model.activeLayerId, added.id);
+    assert.equal(added.blendMode, 'combine');
     assert.equal(model.insertKeyframes([{ name: 'Object.position', type: 'vector', values: [4, 5, 6] }], 0.5), true);
     assert.equal(model.document.tracks[0].times[0], 0.5);
     assert.equal(model.undo(), true);

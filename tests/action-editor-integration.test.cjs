@@ -464,8 +464,8 @@ test('Action Editor opens .actionsrc assets with simultaneous NLA layers and tim
     assert.match(panel, /new ActionSourceModel\(data\)/);
     assert.match(panel, /Animation Layers \/ NLA/);
     assert.match(panel, /applyActionSourceTargetPreview/);
-    assert.match(panel, /\[\['override', 'Override'\], \['additive', 'Additive'\]\]/);
-    assert.match(panel, /model\.addLayer\(\)/);
+    assert.match(panel, /\[\['override', 'Override'\], \['combine', 'Combine'\], \['additive', 'Additive'\]\]/);
+    assert.match(panel, /model\.addLayer\('', getBoundTargetReferencePose\(\)\)/);
     assert.match(panel, /model\.duplicateActiveLayer\(\)/);
     assert.doesNotMatch(panel, /\.actionsrc · Non-destructive/);
     assert.match(assets, /ext === 'action' \|\| ext === 'actionsrc'/);
@@ -1025,7 +1025,7 @@ test('Action Editor derives its target from the selected object and exposes an A
     assert.doesNotMatch(panel, /action-editor-target-eyedrop/);
     assert.match(panel, /validateActionTargetCompatibility/);
     assert.match(panel, /Insert Key/);
-    assert.match(panel, /model\.insertKeyframes\(entries, currentTime\)/);
+    assert.match(panel, /model\.insertKeyframes\(entries, currentTime, getBoundTargetBaseValues\(\)\)/);
     assert.match(binding, /boneMatch = targetName\.match/);
     assert.match(binding, /WIDGET_PROPERTIES/);
 });
