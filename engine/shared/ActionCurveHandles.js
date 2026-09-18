@@ -3,6 +3,32 @@ function finiteNumber(value, fallback = 0) {
     return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+const INTERPOLATION_DISCRETE = 2300;
+const INTERPOLATION_LINEAR = 2301;
+const INTERPOLATION_SMOOTH = 2302;
+
+export function normalizeActionKeyInterpolation(value) {
+    const normalized = String(value ?? '').trim().toLowerCase();
+    if (normalized === 'constant' || normalized === 'step') return INTERPOLATION_DISCRETE;
+    if (normalized === 'linear') return INTERPOLATION_LINEAR;
+    if (normalized === 'smooth' || normalized === 'bezier') return INTERPOLATION_SMOOTH;
+    const numeric = Number(value);
+    return [INTERPOLATION_DISCRETE, INTERPOLATION_LINEAR, INTERPOLATION_SMOOTH].includes(numeric)
+        ? numeric
+        : null;
+}
+
+export function getActionKeyInterpolation(track, keyIndex) {
+    const type = String(track?.type || '').toLowerCase();
+    if (type === 'bool' || type === 'boolean' || type === 'string') return 'constant';
+    const override = normalizeActionKeyInterpolation(track?.edgeKeyInterpolations?.[keyIndex]);
+    const fallback = normalizeActionKeyInterpolation(track?.interpolation) ?? INTERPOLATION_LINEAR;
+    const value = override ?? fallback;
+    if (value === INTERPOLATION_DISCRETE) return 'constant';
+    if (value === INTERPOLATION_SMOOTH) return 'smooth';
+    return 'linear';
+}
+
 export function normalizeActionCurveHandle(value) {
     if (!value || typeof value !== 'object') return null;
     const time = Number(value.time);
@@ -154,35 +180,92 @@ export function sampleActionCurveSegment(track, lowerIndex, upperIndex, time, co
     return cubic(startValue, controlA.value, controlB.value, endValue, alpha);
 }
 
+function sampleLinearQuaternion(sampleValues, lowerIndex, upperIndex, alpha, resultBuffer) {
+    const start = Array.from({ length: 4 }, (_entry, componentIndex) => (
+        finiteNumber(sampleValues[lowerIndex * 4 + componentIndex], componentIndex === 3 ? 1 : 0)
+    ));
+    const end = Array.from({ length: 4 }, (_entry, componentIndex) => (
+        finiteNumber(sampleValues[upperIndex * 4 + componentIndex], componentIndex === 3 ? 1 : 0)
+    ));
+    let dot = start.reduce((sum, value, componentIndex) => sum + value * end[componentIndex], 0);
+    if (dot < 0) {
+        dot = -dot;
+        for (let componentIndex = 0; componentIndex < 4; componentIndex += 1) end[componentIndex] *= -1;
+    }
+    dot = Math.max(-1, Math.min(1, dot));
+    if (dot > 0.9995) {
+        for (let componentIndex = 0; componentIndex < 4; componentIndex += 1) {
+            resultBuffer[componentIndex] = start[componentIndex] + (end[componentIndex] - start[componentIndex]) * alpha;
+        }
+        return;
+    }
+    const angle = Math.acos(dot);
+    const sine = Math.sin(angle);
+    const startWeight = Math.sin((1 - alpha) * angle) / sine;
+    const endWeight = Math.sin(alpha * angle) / sine;
+    for (let componentIndex = 0; componentIndex < 4; componentIndex += 1) {
+        resultBuffer[componentIndex] = start[componentIndex] * startWeight + end[componentIndex] * endWeight;
+    }
+}
+
 export function applyActionCurveHandlesToClip(THREERef, clip, sourceData) {
     if (!THREERef?.Interpolant || !clip || !Array.isArray(sourceData?.tracks)) return clip;
     (clip.tracks || []).forEach((track, trackIndex) => {
         const sourceTrack = sourceData.tracks[trackIndex];
-        if (!sourceTrack || Number(sourceTrack.interpolation) !== 2302) return;
+        const hasKeyInterpolation = Array.isArray(sourceTrack?.edgeKeyInterpolations)
+            && sourceTrack.edgeKeyInterpolations.some((value) => normalizeActionKeyInterpolation(value) !== null);
+        if (!sourceTrack || (Number(sourceTrack.interpolation) !== INTERPOLATION_SMOOTH && !hasKeyInterpolation)) return;
         const handles = Array.isArray(sourceTrack.edgeBezierHandles)
             ? JSON.parse(JSON.stringify(sourceTrack.edgeBezierHandles))
             : [];
+        const keyInterpolations = Array.isArray(sourceTrack.edgeKeyInterpolations)
+            ? sourceTrack.edgeKeyInterpolations.map((value) => normalizeActionKeyInterpolation(value))
+            : [];
         const normalizeQuaternion = String(sourceTrack.type || '').toLowerCase() === 'quaternion';
         track.edgeBezierHandles = handles;
+        track.edgeKeyInterpolations = keyInterpolations;
         track.createInterpolant = function createEdgeBezierInterpolant(resultBuffer) {
             const valueSize = this.getValueSize();
             const interpolant = new THREERef.Interpolant(this.times, this.values, valueSize, resultBuffer);
             const sampleTrack = {
+                type: sourceTrack.type,
+                interpolation: sourceTrack.interpolation,
                 times: this.times,
                 values: this.values,
-                edgeBezierHandles: handles
+                edgeBezierHandles: handles,
+                edgeKeyInterpolations: keyInterpolations
             };
             interpolant.interpolate_ = function interpolateEdgeBezier(index, _timeBefore, time) {
                 const lowerIndex = Math.max(0, index - 1);
                 const upperIndex = Math.min(this.parameterPositions.length - 1, index);
-                for (let componentIndex = 0; componentIndex < valueSize; componentIndex += 1) {
-                    this.resultBuffer[componentIndex] = sampleActionCurveSegment(
-                        sampleTrack,
-                        lowerIndex,
-                        upperIndex,
-                        time,
-                        componentIndex
-                    );
+                const interpolation = getActionKeyInterpolation(sampleTrack, lowerIndex);
+                const startTime = finiteNumber(this.parameterPositions[lowerIndex]);
+                const endTime = finiteNumber(this.parameterPositions[upperIndex], startTime);
+                const alpha = Math.max(0, Math.min(1, (finiteNumber(time, startTime) - startTime) / Math.max(1e-8, endTime - startTime)));
+                if (interpolation === 'constant') {
+                    for (let componentIndex = 0; componentIndex < valueSize; componentIndex += 1) {
+                        this.resultBuffer[componentIndex] = this.sampleValues[lowerIndex * valueSize + componentIndex];
+                    }
+                } else if (interpolation === 'smooth') {
+                    for (let componentIndex = 0; componentIndex < valueSize; componentIndex += 1) {
+                        this.resultBuffer[componentIndex] = sampleActionCurveSegment(
+                            sampleTrack,
+                            lowerIndex,
+                            upperIndex,
+                            time,
+                            componentIndex
+                        );
+                    }
+                } else {
+                    if (normalizeQuaternion && valueSize === 4) {
+                        sampleLinearQuaternion(this.sampleValues, lowerIndex, upperIndex, alpha, this.resultBuffer);
+                    } else {
+                        for (let componentIndex = 0; componentIndex < valueSize; componentIndex += 1) {
+                            const startValue = finiteNumber(this.sampleValues[lowerIndex * valueSize + componentIndex]);
+                            const endValue = finiteNumber(this.sampleValues[upperIndex * valueSize + componentIndex], startValue);
+                            this.resultBuffer[componentIndex] = startValue + (endValue - startValue) * alpha;
+                        }
+                    }
                 }
                 if (normalizeQuaternion && valueSize === 4) {
                     const length = Math.hypot(...this.resultBuffer);

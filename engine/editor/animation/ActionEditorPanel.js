@@ -3,15 +3,15 @@ import {
     estimateActionFrameRate,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=14';
-import { ActionTimelineView } from './ActionTimelineView.js?v=31';
+} from './ActionClipModel.js?v=15';
+import { ActionTimelineView } from './ActionTimelineView.js?v=32';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
     isActionSourceData
-} from './ActionSourceModel.js?v=11';
+} from './ActionSourceModel.js?v=13';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -25,7 +25,7 @@ import {
     getActionKeyingTargetLabelsForSelection,
     restoreActionTargetState,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=16';
+} from './ActionTargetBinding.js?v=18';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
@@ -62,7 +62,6 @@ function ensureStyles() {
         .action-editor-tab.is-active { color:#fff; background:#30343b; border-color:var(--editor-border, #444); box-shadow:inset 0 2px 0 var(--editor-accent, #568bd8); }
         .action-editor-workspace { flex:1; min-width:0; min-height:0; position:relative; display:flex; flex-direction:row; overflow:hidden; }
         .action-editor-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--editor-text-muted, #999); background:#17191d; }
-        .action-editor-source-badge { margin-left:auto; align-self:center; padding:3px 7px; border:1px solid #5b477b; border-radius:10px; color:#d8c1ff; background:rgba(120,74,180,.16); font-size:10px; font-weight:700; }
         .action-layer-editor { width:clamp(250px, 22vw, 340px); max-width:40%; min-width:230px; min-height:0; flex:0 0 clamp(250px, 22vw, 340px); overflow-x:hidden; overflow-y:auto; border-left:1px solid var(--editor-border, #3a3d43); background:#181a1f; }
         .action-layer-toolbar { position:sticky; top:0; z-index:2; min-height:54px; display:flex; flex-direction:column; align-items:stretch; gap:5px; padding:6px; box-sizing:border-box; background:#24272d; border-bottom:1px solid #343840; }
         .action-layer-toolbar-title { color:#d9dce1; font-size:11px; font-weight:700; }
@@ -105,6 +104,10 @@ function ensureStyles() {
         .action-timeline-channel-toggle.is-partial { border-color:#7d9dc8; background:rgba(86,139,216,.35); }
         .action-timeline-row-label { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .action-timeline-interpolation-badge { flex:0 0 auto; font:8px ui-monospace,Consolas,monospace; color:#7f8794; }
+        .action-key-interpolation-menu { position:fixed; z-index:10020; min-width:190px; padding:6px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:5px; background:var(--editor-surface-1, #202226); box-shadow:0 8px 24px rgba(0,0,0,.4); color:var(--editor-text, #ddd); font-size:11px; }
+        .action-key-interpolation-menu-title { padding:4px 7px 7px; margin-bottom:3px; border-bottom:1px solid var(--editor-border, #3a3d43); color:var(--editor-text-muted, #aaa); }
+        .action-key-interpolation-menu-item { display:flex; align-items:center; gap:8px; width:100%; min-height:26px; padding:4px 7px; border:0; border-radius:3px; background:transparent; color:inherit; text-align:left; cursor:pointer; }
+        .action-key-interpolation-menu-item:hover, .action-key-interpolation-menu-item:focus-visible { background:#373a41; outline:none; }
         .action-timeline-canvas-pane { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; background:#17191d; }
         .action-timeline-ruler { display:block; width:100%; height:28px; min-height:28px; cursor:crosshair; }
         .action-timeline-canvas-scroll { flex:1; min-width:0; min-height:0; overflow:auto; }
@@ -368,6 +371,7 @@ export function createActionEditorPanelContent(panel) {
     frameLabel.append('Frame');
     const currentFrameInput = document.createElement('input');
     currentFrameInput.type = 'number';
+    currentFrameInput.min = '0';
     currentFrameInput.step = '1';
     currentFrameInput.value = '0';
     frameLabel.appendChild(currentFrameInput);
@@ -381,7 +385,6 @@ export function createActionEditorPanelContent(panel) {
 
     const snapStepLabel = document.createElement('label');
     snapStepLabel.className = 'action-editor-field';
-    snapStepLabel.append('Snap Step');
     const snapStepInput = document.createElement('input');
     snapStepInput.type = 'number';
     snapStepInput.min = '0.01';
@@ -427,11 +430,7 @@ export function createActionEditorPanelContent(panel) {
     graphTab.type = 'button';
     graphTab.className = 'action-editor-tab';
     graphTab.textContent = 'Graph Editor';
-    const sourceBadge = document.createElement('span');
-    sourceBadge.className = 'action-editor-source-badge';
-    sourceBadge.textContent = '.actionsrc · Non-destructive';
-    sourceBadge.hidden = true;
-    tabs.append(dopeTab, graphTab, sourceBadge);
+    tabs.append(dopeTab, graphTab);
 
     const workspace = document.createElement('div');
     workspace.className = 'action-editor-workspace';
@@ -671,7 +670,6 @@ export function createActionEditorPanelContent(panel) {
     function renderLayerEditor() {
         const previous = workspace.querySelector('.action-layer-editor');
         if (previous) previous.remove();
-        sourceBadge.hidden = !isSourceMode();
         if (!isSourceMode()) return null;
 
         const editor = document.createElement('div');
@@ -1577,7 +1575,7 @@ export function createActionEditorPanelContent(panel) {
     });
     currentFrameInput.addEventListener('change', () => {
         stopPlayback();
-        const frame = Number(currentFrameInput.value) || 0;
+        const frame = Math.max(0, Number(currentFrameInput.value) || 0);
         currentFrameInput.value = String(Math.round(frame));
         timelineView?.setCurrentTime(frame / Math.max(1, Number(fpsInput.value) || 60));
     });
@@ -1685,6 +1683,10 @@ export function createActionEditorPanelContent(panel) {
             consumeShortcut();
             stopPlayback();
             timelineView?.moveCurrentTimeByFrames(key === 'arrowleft' ? -1 : 1);
+        } else if (key === 'arrowup' || key === 'arrowdown') {
+            consumeShortcut();
+            stopPlayback();
+            timelineView?.moveCurrentTimeToAdjacentKeyframe(key === 'arrowup' ? 1 : -1);
         }
     };
     window.addEventListener('keydown', onKeyDown, true);

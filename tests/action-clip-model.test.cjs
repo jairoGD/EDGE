@@ -244,6 +244,43 @@ test('ActionClipModel applies Bezier to vector and quaternion bone channels toge
     assert.equal(getTrackInterpolation(model.document.tracks[1]), 'smooth');
 });
 
+test('ActionClipModel applies and resets interpolation on individual selected keyframes', async () => {
+    const { ActionClipModel, getKeyframeInterpolation } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+    assert.equal(model.setInterpolation([0], 'smooth'), true);
+    model.setCurveHandle(
+        { trackIndex: 0, keyIndex: 1, componentIndex: 0 },
+        'out',
+        { time: 0.1, value: 2 }
+    );
+
+    const refs = [
+        { trackIndex: 0, keyIndex: 0, componentIndex: 0 },
+        { trackIndex: 0, keyIndex: 1, componentIndex: 0 },
+        { trackIndex: 0, keyIndex: 1, componentIndex: 1 }
+    ];
+    assert.equal(model.setKeyframeInterpolation(refs, 'constant'), true);
+    assert.deepEqual(model.document.tracks[0].edgeKeyInterpolations, [2300, 2300, null]);
+    assert.equal(getKeyframeInterpolation(model.document.tracks[0], 0), 'constant');
+    assert.equal(getKeyframeInterpolation(model.document.tracks[0], 1), 'constant');
+    assert.equal(getKeyframeInterpolation(model.document.tracks[0], 2), 'smooth');
+    assert.equal(model.document.tracks[0].edgeBezierHandles, undefined);
+
+    assert.equal(model.setKeyframeInterpolation([refs[0]], 'linear'), true);
+    assert.equal(getKeyframeInterpolation(model.document.tracks[0], 0), 'linear');
+    assert.match(model.serialize(), /"edgeKeyInterpolations"/);
+
+    model.beginTransaction();
+    model.previewTransaction((clip) => model.moveKeys([refs[0]], 0.75, { snap: false }, clip));
+    assert.equal(model.commitTransaction(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0.5, 0.75, 1]);
+    assert.deepEqual(model.document.tracks[0].edgeKeyInterpolations, [2300, 2301, null]);
+
+    assert.equal(model.setInterpolation([0], 'smooth'), true);
+    assert.equal(model.document.tracks[0].edgeKeyInterpolations, undefined);
+    assert.equal(getKeyframeInterpolation(model.document.tracks[0], 0), 'smooth');
+});
+
 test('ActionClipModel treats bool and string tracks as constant-only', async () => {
     const { ActionClipModel, getTrackInterpolation, getSupportedTrackInterpolations } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const clip = makeClip();

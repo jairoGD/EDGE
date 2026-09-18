@@ -147,9 +147,6 @@ export function createLogicInspectorController(options = {}) {
                         <input type="checkbox" id="bone-ik-isolate-root-roll" ${settings.isolateRootRoll ? 'checked' : ''} style="cursor:pointer;">
                     </span>
                 </label>
-                <div style="padding:7px 8px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); color:var(--editor-text-muted); font-size:9px; line-height:1.45;">
-                    The yellow billboard ring controls the effector. Its open center leaves the bone selectable. The blue handle controls the bend direction. This constraint is evaluated only in the editor.
-                </div>
             </div>`;
         return createInspectorSection('Inverse Kinematics', content, 'boneIK');
     }

@@ -328,6 +328,67 @@ test('Action preview synchronizes every IK handler before recalculating the cons
     assert.equal(ikUpdates, 1);
 });
 
+test('Action preview applies the root pose before reference-space IK channels', async () => {
+    const {
+        applyActionTargetPreview,
+        buildActionTargetChannels,
+        captureActionTargetState,
+        restoreActionTargetState
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const events = [];
+    let expectedRoot = 10;
+    const hand = transformNode('Hand', { isBone: true });
+    const armature = withTraverse(transformNode('Armature', { children: [hand] }));
+    armature.position = { x: 0, y: 0, z: 0 };
+    armature.updateMatrixWorld = () => events.push('root-matrix');
+    const targetHandle = {
+        uuid: 'editor-ik-handle:hero-id:Hand:target',
+        isEditorIKHandle: true,
+        editorIKBoneName: 'Hand',
+        editorIKHandleType: 'target',
+        mesh: transformNode('EditorIKTargetHandle'),
+        readEditorAnimationProperty(property) {
+            return property === 'position' ? [2, 0, 0] : [0, 0, 0, 1];
+        },
+        writeEditorAnimationProperty(property, values) {
+            assert.equal(armature.position.x, expectedRoot);
+            events.push(`ik-${property}`);
+            this.lastValues = values.slice();
+            return true;
+        },
+        syncEditorTransform() { events.push('ik-sync'); }
+    };
+    const descriptor = {
+        kind: 'object',
+        label: 'Hero',
+        object: { uuid: 'hero-id', mesh: armature },
+        getEditorIKHandles: () => [targetHandle],
+        updateEditorIK() { events.push('ik-solve'); }
+    };
+    const clip = {
+        tracks: [
+            { name: '.ik[Hand][target].position', type: 'vector', times: [0], values: [4, 0, 0] },
+            { name: '.position', type: 'vector', times: [0], values: [10, 0, 0] }
+        ]
+    };
+    const channels = buildActionTargetChannels(descriptor, clip);
+    const ikChannel = channels.find((channel) => channel.name === '.ik[Hand][target].position');
+    const snapshot = captureActionTargetState(channels).filter((entry) => (
+        entry.channel.name === '.ik[Hand][target].position' || entry.channel.name === '.position'
+    ));
+
+    assert.deepEqual(ikChannel.read(), [2, 0, 0]);
+    assert.equal(applyActionTargetPreview(clip, channels, 0).length, 2);
+    assert.deepEqual(targetHandle.lastValues, [4, 0, 0]);
+    assert.deepEqual(events, ['root-matrix', 'ik-position', 'ik-sync', 'ik-solve']);
+
+    events.length = 0;
+    expectedRoot = 0;
+    assert.equal(restoreActionTargetState(snapshot), snapshot.length);
+    assert.deepEqual(targetHandle.lastValues, [2, 0, 0]);
+    assert.deepEqual(events, ['root-matrix', 'ik-position', 'ik-sync', 'ik-solve']);
+});
+
 test('Action targets expose editable GUI widget channels', async () => {
     const { buildActionTargetChannels, validateActionTargetCompatibility } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
     const widget = {
@@ -512,6 +573,23 @@ test('Action target preview respects constant and quaternion interpolation', asy
     const quaternion = sampleActionTrack(quaternionTrack, 0.5);
     assert.ok(Math.abs(quaternion[1] - Math.SQRT1_2) < 1e-6);
     assert.ok(Math.abs(quaternion[3] - Math.SQRT1_2) < 1e-6);
+});
+
+test('Action target preview respects interpolation on individual keyframe segments', async () => {
+    const { sampleActionTrack } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const track = {
+        name: '.position[x]',
+        type: 'number',
+        interpolation: 2302,
+        times: [0, 1, 2, 3],
+        values: [0, 2, 4, 6],
+        edgeKeyInterpolations: [2300, 2301, 2302, null]
+    };
+
+    assert.deepEqual(sampleActionTrack(track, 0.5), [0]);
+    assert.deepEqual(sampleActionTrack(track, 1.5), [3]);
+    const bezierValue = sampleActionTrack(track, 2.5)[0];
+    assert.ok(bezierValue > 4 && bezierValue < 6);
 });
 
 test('Action target preview samples normalized Bezier quaternion curves', async () => {

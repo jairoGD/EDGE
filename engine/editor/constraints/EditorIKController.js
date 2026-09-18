@@ -474,6 +474,12 @@ export function createEditorIKController(options = {}) {
                 syncEditorTransform() {
                     syncHelperEntry(entry, type);
                 },
+                readEditorAnimationProperty(property) {
+                    return readHelperEntryAnimationProperty(entry, type, property);
+                },
+                writeEditorAnimationProperty(property, values) {
+                    return writeHelperEntryAnimationProperty(entry, type, property, values);
+                },
                 setEditorHidden(hidden) {
                     return setHelperEntryHidden(entry, type, hidden);
                 },
@@ -784,6 +790,52 @@ export function createEditorIKController(options = {}) {
         context.state.settings = next;
         windowRef.markSceneDirty?.();
         return true;
+    }
+
+    function readHelperEntryAnimationProperty(entry, handleType, property) {
+        const context = entry?.context;
+        const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
+        if (!context?.reference || !handle) return null;
+        handle.updateWorldMatrix?.(true, false);
+        if (property === 'position') {
+            const stored = worldPositionToStored(
+                context.reference,
+                handle.getWorldPosition(new THREE.Vector3())
+            );
+            return [stored.x, stored.y, stored.z];
+        }
+        if (property === 'quaternion') {
+            const stored = worldRotationToStored(
+                context.reference,
+                handle.getWorldQuaternion(new THREE.Quaternion())
+            );
+            return [stored.x, stored.y, stored.z, stored.w];
+        }
+        return null;
+    }
+
+    function writeHelperEntryAnimationProperty(entry, handleType, property, values) {
+        const context = entry?.context;
+        const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
+        if (!context?.reference || !handle || !Array.isArray(values)) return false;
+        if (property === 'position' && values.length >= 3) {
+            const worldPosition = storedPositionToWorld(context.reference, {
+                x: Number(values[0]) || 0,
+                y: Number(values[1]) || 0,
+                z: Number(values[2]) || 0
+            });
+            return setObjectWorldTransform(handle, worldPosition, null);
+        }
+        if (property === 'quaternion' && values.length >= 4) {
+            const worldQuaternion = storedRotationToWorld(context.reference, {
+                x: Number(values[0]) || 0,
+                y: Number(values[1]) || 0,
+                z: Number(values[2]) || 0,
+                w: Number.isFinite(Number(values[3])) ? Number(values[3]) : 1
+            });
+            return setObjectWorldTransform(handle, null, worldQuaternion);
+        }
+        return false;
     }
 
     function createDefaultPoleWorld(state, rootWorld, effectorWorld) {

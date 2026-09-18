@@ -1,5 +1,5 @@
-import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=14';
-import { sampleActionCurveSegment } from '../../shared/ActionCurveHandles.js?v=3';
+import { getKeyframeInterpolation, getTrackStride } from './ActionClipModel.js?v=15';
+import { sampleActionCurveSegment } from '../../shared/ActionCurveHandles.js?v=4';
 
 const OBJECT_PROPERTIES = Object.freeze([
     { property: 'position', label: 'Position', type: 'vector' },
@@ -360,6 +360,23 @@ function buildObjectChannels(descriptor, clip) {
             getIKAfterWrite(ikHandle),
             ikHandle ? updateIKAfterBatch : null
         );
+        if (ikHandle) {
+            channel.previewOrder = 100;
+            if (typeof ikHandle.readEditorAnimationProperty === 'function') {
+                channel.read = () => {
+                    const values = ikHandle.readEditorAnimationProperty(definition.property);
+                    return Array.isArray(values)
+                        ? values.slice()
+                        : valueArray(resolveReference(source), definition.property, definition.type);
+                };
+            }
+            if (typeof ikHandle.writeEditorAnimationProperty === 'function') {
+                channel.write = (values) => ikHandle.writeEditorAnimationProperty(
+                    definition.property,
+                    values
+                ) === true;
+            }
+        }
         if (armatureLabel) {
             channel.groupLabel = armatureLabel;
             channel.hierarchyLabel = source?.isBone === true || String(source?.type || '') === 'Bone' || ikHandle
@@ -504,7 +521,7 @@ export function sampleActionTrack(track, time = 0) {
     const upperIndex = searchStart;
     const lowerIndex = Math.max(0, upperIndex - 1);
     const type = String(track?.type || '').toLowerCase();
-    const interpolation = getTrackInterpolation(track);
+    const interpolation = getKeyframeInterpolation(track, lowerIndex);
     if (interpolation === 'constant' || type === 'bool' || type === 'boolean' || type === 'string') {
         return readTrackKey(track, lowerIndex, stride);
     }
@@ -529,21 +546,35 @@ export function sampleActionTrack(track, time = 0) {
 export function applyActionTargetPreview(clip, channels, time = 0) {
     const channelsByName = new Map((channels || []).map((channel) => [channel.name, channel]));
     const appliedChannels = [];
-    const updateRoots = new Set();
     const afterWrites = new Set();
     const afterBatchWrites = new Set();
-    (clip?.tracks || []).forEach((track) => {
-        const channel = channelsByName.get(track?.name);
-        if (!channel || typeof channel.write !== 'function') return;
-        const values = sampleActionTrack(track, time);
-        if (!values.length || channel.write(values) !== true) return;
+    const writes = (clip?.tracks || []).map((track, index) => ({
+        channel: channelsByName.get(track?.name),
+        values: sampleActionTrack(track, time),
+        index
+    })).filter((entry) => entry.channel && typeof entry.channel.write === 'function' && entry.values.length)
+        .sort((left, right) => (
+            finiteNumber(left.channel.previewOrder) - finiteNumber(right.channel.previewOrder)
+            || left.index - right.index
+        ));
+    let activeOrder = null;
+    let updateRoots = new Set();
+    const flushMatrices = () => {
+        updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+        updateRoots = new Set();
+    };
+    writes.forEach(({ channel, values }) => {
+        const order = finiteNumber(channel.previewOrder);
+        if (activeOrder !== null && order !== activeOrder) flushMatrices();
+        activeOrder = order;
+        if (channel.write(values) !== true) return;
         appliedChannels.push(channel);
         const updateRoot = resolveReference(channel.updateRoot);
         if (updateRoot) updateRoots.add(updateRoot);
         if (typeof channel.afterWrite === 'function') afterWrites.add(channel.afterWrite);
         if (typeof channel.afterBatchWrite === 'function') afterBatchWrites.add(channel.afterBatchWrite);
     });
-    updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+    flushMatrices();
     afterWrites.forEach((callback) => callback());
     afterBatchWrites.forEach((callback) => callback());
     return appliedChannels;
@@ -557,10 +588,24 @@ export function captureActionTargetState(channels) {
 
 export function restoreActionTargetState(snapshot) {
     let restoredCount = 0;
-    const updateRoots = new Set();
     const afterWrites = new Set();
     const afterBatchWrites = new Set();
-    (snapshot || []).forEach((entry) => {
+    const writes = (snapshot || []).map((entry, index) => ({ ...entry, index }))
+        .filter((entry) => entry?.channel && typeof entry.channel.write === 'function')
+        .sort((left, right) => (
+            finiteNumber(left.channel.previewOrder) - finiteNumber(right.channel.previewOrder)
+            || left.index - right.index
+        ));
+    let activeOrder = null;
+    let updateRoots = new Set();
+    const flushMatrices = () => {
+        updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+        updateRoots = new Set();
+    };
+    writes.forEach((entry) => {
+        const order = finiteNumber(entry.channel.previewOrder);
+        if (activeOrder !== null && order !== activeOrder) flushMatrices();
+        activeOrder = order;
         if (entry?.channel?.write?.(entry.values) !== true) return;
         restoredCount += 1;
         const updateRoot = resolveReference(entry.channel.updateRoot);
@@ -568,7 +613,7 @@ export function restoreActionTargetState(snapshot) {
         if (typeof entry.channel.afterWrite === 'function') afterWrites.add(entry.channel.afterWrite);
         if (typeof entry.channel.afterBatchWrite === 'function') afterBatchWrites.add(entry.channel.afterBatchWrite);
     });
-    updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+    flushMatrices();
     afterWrites.forEach((callback) => callback());
     afterBatchWrites.forEach((callback) => callback());
     return restoredCount;

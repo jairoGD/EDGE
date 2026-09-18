@@ -138,6 +138,41 @@ test('Action curve runtime ignores stored handles outside Smooth mode', async ()
     assert.equal(runtimeTrack.createInterpolant, undefined);
 });
 
+test('Action curve runtime respects interpolation assigned to individual keyframes', async () => {
+    const { applyActionCurveHandlesToClip, getActionKeyInterpolation } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    class Interpolant {
+        constructor(parameterPositions, sampleValues, valueSize, resultBuffer) {
+            this.parameterPositions = parameterPositions;
+            this.sampleValues = sampleValues;
+            this.valueSize = valueSize;
+            this.resultBuffer = resultBuffer || new Float32Array(valueSize);
+        }
+    }
+    const runtimeTrack = {
+        times: new Float32Array([0, 1, 2, 3]),
+        values: new Float32Array([0, 1, 3, 4]),
+        getValueSize: () => 1
+    };
+    const sourceTrack = {
+        name: '.position[x]',
+        type: 'number',
+        interpolation: 2302,
+        times: [0, 1, 2, 3],
+        values: [0, 1, 3, 4],
+        edgeKeyInterpolations: [2300, 2301, 2302, null]
+    };
+
+    assert.equal(getActionKeyInterpolation(sourceTrack, 0), 'constant');
+    assert.equal(getActionKeyInterpolation(sourceTrack, 1), 'linear');
+    assert.equal(getActionKeyInterpolation(sourceTrack, 2), 'smooth');
+    applyActionCurveHandlesToClip({ Interpolant }, { tracks: [runtimeTrack] }, { tracks: [sourceTrack] });
+    const interpolant = runtimeTrack.createInterpolant();
+
+    assert.equal(interpolant.interpolate_(1, 0, 0.5, 1)[0], 0);
+    assert.equal(interpolant.interpolate_(2, 1, 1.5, 2)[0], 2);
+    assert.ok(interpolant.interpolate_(3, 2, 2.5, 3)[0] > 3 && interpolant.resultBuffer[0] < 4);
+});
+
 test('All runtime action loading paths install free curve handles', () => {
     const fs = require('node:fs');
     const path = require('node:path');

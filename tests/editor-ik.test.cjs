@@ -449,6 +449,7 @@ test('IK is shown above Bone Physics, serialized as editor data, and suspended d
     assert.match(inspector, /id="bone-ik-target-handle-size"/);
     assert.match(inspector, /id="bone-ik-preserve-root-roll"/);
     assert.match(inspector, /id="bone-ik-isolate-root-roll"/);
+    assert.doesNotMatch(inspector, /The yellow billboard ring controls the effector/);
     assert.match(gameObject, /editorBoneIK:\s*normalizeEditorBoneIKSettingsList\(this\.editorBoneIK\)/);
     assert.match(gameObject, /this\.editorBoneIK\s*=\s*normalizeEditorBoneIKSettingsList\(data\.editorBoneIK\)/);
     assert.match(controller, /engine\.isPlaying === true/);
@@ -461,6 +462,10 @@ test('IK is shown above Bone Physics, serialized as editor data, and suspended d
     assert.match(controller, /raycasterRef\.intersectObjects\(handles, false\)/);
     assert.match(controller, /isEditorIKHandle: true/);
     assert.match(controller, /syncEditorTransform\(\)/);
+    assert.match(controller, /readEditorAnimationProperty\(property\)/);
+    assert.match(controller, /writeEditorAnimationProperty\(property, values\)/);
+    assert.match(controller, /worldPositionToStored\(context\.reference/);
+    assert.match(controller, /storedPositionToWorld\(context\.reference/);
     assert.match(controller, /syncHelperEntry\(entry, type\)/);
     assert.match(controller, /getEditorIKSelectionObjectsForOwner/);
     assert.match(controller, /getEditorResetTransform/);

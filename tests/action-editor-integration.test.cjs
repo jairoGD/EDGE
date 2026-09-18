@@ -467,6 +467,7 @@ test('Action Editor opens .actionsrc assets with simultaneous NLA layers and tim
     assert.match(panel, /\[\['override', 'Override'\], \['additive', 'Additive'\]\]/);
     assert.match(panel, /model\.addLayer\(\)/);
     assert.match(panel, /model\.duplicateActiveLayer\(\)/);
+    assert.doesNotMatch(panel, /\.actionsrc · Non-destructive/);
     assert.match(assets, /ext === 'action' \|\| ext === 'actionsrc'/);
 });
 
@@ -730,7 +731,7 @@ test('Action timeline keeps snap spacing separate from playback FPS', async () =
     assert.equal(view._snapTime(0.09), 2 / 24);
 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    assert.match(panel, /snapStepLabel\.append\('Snap Step'\)/);
+    assert.doesNotMatch(panel, /snapStepLabel\.append\(['"](?:Snap )?Step['"]\)/);
     assert.match(panel, /timelineView\?\.setSnapStep\(snapStep\)/);
     assert.match(panel, /snapStep: Number\(snapStepInput\.value\)/);
 });
@@ -800,7 +801,7 @@ test('Action Editor toggles playback with Alt+A', () => {
     assert.match(panel, /togglePlayback\(\)/);
 });
 
-test('Action Editor playhead can move beyond the final keyframe and into negative pre-roll', async () => {
+test('Action Editor playhead can move beyond the final keyframe but not before frame zero', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);
     view.model = { document: { duration: 1, tracks: [] } };
@@ -817,13 +818,53 @@ test('Action Editor playhead can move beyond the final keyframe and into negativ
     view.setCurrentTime(0.025, { snap: false });
     assert.equal(view.currentTime, 0.025);
     view.setCurrentTime(-10);
-    assert.equal(view.currentTime, -10);
+    assert.equal(view.currentTime, 0);
+    view.setCurrentTime(-0.5, { snap: false });
+    assert.equal(view.currentTime, 0);
+    view.moveCurrentTimeByFrames(-1);
+    assert.equal(view.currentTime, 0);
     assert.equal(view.timelineExtent, 4.266666666666667);
 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    assert.doesNotMatch(panel, /currentFrameInput\.min = '0'/);
+    assert.match(panel, /currentFrameInput\.min = '0'/);
+    assert.match(panel, /const frame = Math\.max\(0, Number\(currentFrameInput\.value\) \|\| 0\)/);
     assert.match(panel, /if \(playbackTime >= duration \|\| playbackTime < 0\)/);
     assert.match(panel, /timelineView\.setCurrentTime\(0, \{ snap: false \}\)/);
+});
+
+test('Action Editor up and down arrows jump the playhead to adjacent keyframes', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = {
+        document: {
+            tracks: [
+                { times: [-1, 0, 1, 3] },
+                { times: [0.5, 1, 2, Number.NaN] }
+            ]
+        }
+    };
+    view.currentTime = 1;
+    view.timelineExtent = 3;
+    view.snap = true;
+    view.renderCanvas = () => {};
+    view.onCurrentTimeChange = () => {};
+
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), true);
+    assert.equal(view.currentTime, 2);
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), true);
+    assert.equal(view.currentTime, 3);
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), false);
+    assert.equal(view.currentTime, 3);
+
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(-1), true);
+    assert.equal(view.currentTime, 2);
+    view.setCurrentTime(0, { snap: false });
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(-1), false);
+    assert.equal(view.currentTime, 0);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /key === 'arrowup' \|\| key === 'arrowdown'/);
+    assert.match(panel, /moveCurrentTimeToAdjacentKeyframe\(key === 'arrowup' \? 1 : -1\)/);
 });
 
 test('Action Editor search preserves manual hierarchy expansion', () => {
@@ -1042,5 +1083,57 @@ test('Action Graph Editor draws and edits free Bezier handles', () => {
     assert.match(timeline, /_findGraphHandleHit\(point\)/);
     assert.match(timeline, /kind: 'handle'/);
     assert.match(timeline, /this\.model\.setCurveHandle/);
+    assert.match(timeline, /this\.model\.clipModel\?\.transaction\?\.before \|\| this\.model\.transaction\?\.before/);
     assert.match(timeline, /context\.lineTo\(handleX, handleY\)/);
+});
+
+test('Action Graph Editor drags Bezier handles inside layered action sources', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const sourceTrack = { times: [0, 1], values: [0, 1] };
+    const view = Object.create(ActionTimelineView.prototype);
+    let edited = null;
+    view.model = {
+        transaction: { before: { layers: [] } },
+        clipModel: { transaction: { before: { tracks: [sourceTrack] } } },
+        previewTransaction(callback) { callback({ tracks: [sourceTrack] }); },
+        setCurveHandle(ref, direction, offset) { edited = { ref, direction, offset }; return true; }
+    };
+    view.drag = {
+        kind: 'handle',
+        pointerId: 7,
+        ref: { trackIndex: 0, keyIndex: 0, componentIndex: 0 },
+        direction: 'out',
+        moved: false
+    };
+    view.modalTransform = null;
+    view.boxSelectArmed = false;
+    view.pixelsPerSecond = 100;
+    view.timelineStart = 0;
+    view.canvas = { height: 100 };
+    view.graphRange = { minimum: 0, maximum: 1, scale: 100 };
+    view._eventCanvasPoint = () => ({ x: 50, y: 25 });
+    view.render = () => {};
+    view.onCurrentTimeChange = () => {};
+
+    view._onPointerMove({ pointerId: 7, preventDefault() {} });
+
+    assert.equal(view.drag.moved, true);
+    assert.deepEqual(edited.ref, view.drag.ref);
+    assert.equal(edited.direction, 'out');
+    assert.equal(edited.offset.time, 0.5);
+    assert.equal(edited.offset.value, 0.75);
+});
+
+test('Action Graph Editor opens per-keyframe interpolation menu for multi-selection', () => {
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(timeline, /_onContextMenu\(event\)/);
+    assert.match(timeline, /Set Keyframe Interpolation/);
+    assert.match(timeline, /\['constant', 'Constant'\]/);
+    assert.match(timeline, /\['linear', 'Linear'\]/);
+    assert.match(timeline, /\['smooth', 'Bézier'\]/);
+    assert.match(timeline, /this\.model\.setKeyframeInterpolation\?\.\(refs, mode\)/);
+    assert.match(timeline, /uniqueKeyCount > 1/);
+    assert.match(panel, /\.action-key-interpolation-menu/);
 });

@@ -4,8 +4,8 @@ import {
     cloneActionClipData,
     getTrackStride,
     normalizeActionClipData
-} from './ActionClipModel.js?v=14';
-import { sampleActionTrack } from './ActionTargetBinding.js?v=16';
+} from './ActionClipModel.js?v=15';
+import { sampleActionTrack } from './ActionTargetBinding.js?v=18';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
 const ACTION_SOURCE_VERSION = 1;
@@ -290,7 +290,6 @@ export function evaluateActionSource(source, time = 0, baseValues = new Map()) {
 export function applyActionSourceTargetPreview(source, channels, time = 0, snapshot = []) {
     const channelsByName = new Map((channels || []).map((channel) => [channel.name, channel]));
     const baseValues = new Map();
-    const updateRoots = new Set();
     const afterWrites = new Set();
     const afterBatchWrites = new Set();
     (snapshot || []).forEach((entry) => {
@@ -299,16 +298,33 @@ export function applyActionSourceTargetPreview(source, channels, time = 0, snaps
     });
     const evaluated = evaluateActionSource(source, time, baseValues);
     const appliedChannels = [];
-    evaluated.forEach((values, name) => {
-        const channel = channelsByName.get(name);
-        if (!channel || typeof channel.write !== 'function' || channel.write(values) !== true) return;
+    const writes = Array.from(evaluated.entries()).map(([name, values], index) => ({
+        channel: channelsByName.get(name),
+        values,
+        index
+    })).filter((entry) => entry.channel && typeof entry.channel.write === 'function')
+        .sort((left, right) => (
+            finiteNumber(left.channel.previewOrder) - finiteNumber(right.channel.previewOrder)
+            || left.index - right.index
+        ));
+    let activeOrder = null;
+    let updateRoots = new Set();
+    const flushMatrices = () => {
+        updateRoots.forEach((target) => target?.updateMatrixWorld?.(true));
+        updateRoots = new Set();
+    };
+    writes.forEach(({ channel, values }) => {
+        const order = finiteNumber(channel.previewOrder);
+        if (activeOrder !== null && order !== activeOrder) flushMatrices();
+        activeOrder = order;
+        if (channel.write(values) !== true) return;
         appliedChannels.push(channel);
         const updateRoot = typeof channel.updateRoot === 'function' ? channel.updateRoot() : channel.updateRoot;
         if (updateRoot) updateRoots.add(updateRoot);
         if (typeof channel.afterWrite === 'function') afterWrites.add(channel.afterWrite);
         if (typeof channel.afterBatchWrite === 'function') afterBatchWrites.add(channel.afterBatchWrite);
     });
-    updateRoots.forEach((target) => target?.updateMatrixWorld?.(true));
+    flushMatrices();
     afterWrites.forEach((callback) => callback());
     afterBatchWrites.forEach((callback) => callback());
     return appliedChannels;
@@ -609,6 +625,10 @@ export class ActionSourceModel {
 
     setInterpolation(trackIndices, mode) {
         return this._commitClipMutation(() => this.clipModel.setInterpolation(trackIndices, mode));
+    }
+
+    setKeyframeInterpolation(refs = this.selection, mode) {
+        return this._commitClipMutation(() => this.clipModel.setKeyframeInterpolation(refs, mode));
     }
 
     serialize() {

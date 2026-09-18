@@ -100,6 +100,22 @@ test('ActionSourceModel keeps a clicked key selected when a drag transaction is 
     assert.deepEqual(model.selection, selection);
 });
 
+test('ActionSourceModel stores per-keyframe interpolation and supports undo', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    const refs = [
+        { trackIndex: 0, keyIndex: 0, componentIndex: 0 },
+        { trackIndex: 0, keyIndex: 1, componentIndex: 0 }
+    ];
+
+    assert.equal(model.setKeyframeInterpolation(refs, 'constant'), true);
+    assert.deepEqual(model.document.tracks[0].edgeKeyInterpolations, [2300, 2300]);
+    assert.deepEqual(model.activeLayer.clip.edgeKeyInterpolations, undefined);
+    assert.deepEqual(model.activeLayer.clip.tracks[0].edgeKeyInterpolations, [2300, 2300]);
+    assert.equal(model.undo(), true);
+    assert.equal(model.document.tracks[0].edgeKeyInterpolations, undefined);
+});
+
 test('ActionSource preview writes the composed pose to object and bone channels', async () => {
     const { applyActionSourceTargetPreview, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const source = normalizeActionSourceData(makeSource());
@@ -148,4 +164,48 @@ test('ActionSource preview keeps the live pose when no layer contributes at the 
     assert.deepEqual(applied, []);
     assert.equal(writes, 0);
     assert.deepEqual(target.value, [4, 5, 6]);
+});
+
+test('ActionSource preview composes root motion before applying IK in its reference space', async () => {
+    const { applyActionSourceTargetPreview, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = normalizeActionSourceData(makeSource());
+    source.layers[0].clip.tracks = [
+        { name: 'Foot.ik.position', type: 'vector', times: [0], values: [3, 0, 0] }
+    ];
+    source.layers[1].clip.tracks = [
+        { name: 'Root.position', type: 'vector', times: [0], values: [8, 0, 0] }
+    ];
+    source.layers[1].blendMode = 'override';
+    source.layers[1].weight = 1;
+    const events = [];
+    const state = { root: 0 };
+    const rootUpdate = { updateMatrixWorld() { events.push('root-matrix'); } };
+    const ikChannel = {
+        name: 'Foot.ik.position',
+        previewOrder: 100,
+        write(values) {
+            assert.equal(state.root, 8);
+            events.push('ik-write');
+            assert.deepEqual(values, [3, 0, 0]);
+            return true;
+        },
+        afterWrite() { events.push('ik-sync'); },
+        afterBatchWrite() { events.push('ik-solve'); }
+    };
+    const rootChannel = {
+        name: 'Root.position',
+        updateRoot: rootUpdate,
+        write(values) {
+            state.root = values[0];
+            return true;
+        }
+    };
+
+    const applied = applyActionSourceTargetPreview(source, [ikChannel, rootChannel], 0, [
+        { channel: ikChannel, values: [0, 0, 0] },
+        { channel: rootChannel, values: [0, 0, 0] }
+    ]);
+
+    assert.equal(applied.length, 2);
+    assert.deepEqual(events, ['root-matrix', 'ik-write', 'ik-sync', 'ik-solve']);
 });

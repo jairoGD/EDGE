@@ -1,13 +1,14 @@
 import {
     buildActionHierarchy,
+    getKeyframeInterpolation,
     getTrackComponents,
     getTrackInterpolation,
     getTrackStride
-} from './ActionClipModel.js?v=14';
+} from './ActionClipModel.js?v=15';
 import {
     getActionCurveControlPoint,
     hasActionCurveHandles
-} from '../../shared/ActionCurveHandles.js?v=3';
+} from '../../shared/ActionCurveHandles.js?v=4';
 
 const ROW_HEIGHT = 24;
 const RULER_HEIGHT = 28;
@@ -94,6 +95,12 @@ export class ActionTimelineView {
         this.modalTransform = null;
         this.lastPointerPoint = null;
         this.resizeRenderFrame = null;
+        this.keyInterpolationMenu = null;
+        this.onDocumentPointerDown = (event) => {
+            if (this.keyInterpolationMenu && !this.keyInterpolationMenu.contains(event.target)) {
+                this._closeKeyInterpolationMenu();
+            }
+        };
         this.graphRange = { minimum: -1, maximum: 1, scale: 1 };
         this.graphRangeManual = false;
         this.onSelectionChange = options.onSelectionChange || (() => {});
@@ -164,14 +171,10 @@ export class ActionTimelineView {
         this.canvas.addEventListener('auxclick', (event) => {
             if (event.button === 1) event.preventDefault();
         });
-        this.canvas.addEventListener('contextmenu', (event) => {
-            event.preventDefault();
-            if (this.modalTransform || this.boxSelectArmed || this.drag?.kind === 'box-select') {
-                this.cancelModalOperation();
-            }
-        });
+        this.canvas.addEventListener('contextmenu', (event) => this._onContextMenu(event));
         this.canvas.addEventListener('wheel', (event) => this._onTimelineWheel(event, true), { passive: false });
         this.treeScroll.addEventListener('wheel', (event) => this._onTimelineWheel(event, false), { passive: false });
+        document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
 
         if (typeof ResizeObserver === 'function') {
             this.resizeObserver = new ResizeObserver(() => {
@@ -298,7 +301,8 @@ export class ActionTimelineView {
     }
 
     setCurrentTime(time, options = {}) {
-        const nextTime = options.snap === false ? (Number(time) || 0) : this._snapTime(time);
+        const requestedTime = options.snap === false ? (Number(time) || 0) : this._snapTime(time);
+        const nextTime = Math.max(0, requestedTime);
         this.currentTime = nextTime;
         if (!this.drag && !this.modalTransform) this._ensureTimelineStart(this.currentTime);
         this.timelineExtent = Math.max(this.timelineExtent, this.currentTime);
@@ -310,6 +314,29 @@ export class ActionTimelineView {
         const frames = Number(frameDelta) || 0;
         if (!frames) return;
         this.setCurrentTime(this.currentTime + frames / this.fps);
+    }
+
+    moveCurrentTimeToAdjacentKeyframe(direction) {
+        const step = Number(direction) < 0 ? -1 : 1;
+        const currentTime = Math.max(0, Number(this.currentTime) || 0);
+        const epsilon = 1e-9;
+        let adjacentTime = step > 0 ? Infinity : -Infinity;
+
+        (this.model.document?.tracks || []).forEach((track) => {
+            (track.times || []).forEach((time) => {
+                const keyTime = Number(time);
+                if (!Number.isFinite(keyTime) || keyTime < 0) return;
+                if (step > 0 && keyTime > currentTime + epsilon && keyTime < adjacentTime) {
+                    adjacentTime = keyTime;
+                } else if (step < 0 && keyTime < currentTime - epsilon && keyTime > adjacentTime) {
+                    adjacentTime = keyTime;
+                }
+            });
+        });
+
+        if (!Number.isFinite(adjacentTime)) return false;
+        this.setCurrentTime(adjacentTime, { snap: false });
+        return true;
     }
 
     resetTimelineEnd(options = {}) {
@@ -1252,10 +1279,10 @@ export class ActionTimelineView {
             context.lineWidth = 2;
             context.beginPath();
             context.moveTo(points[0].x, points[0].y);
-            const interpolation = getTrackInterpolation(channel.track);
             for (let index = 1; index < points.length; index += 1) {
                 const previous = points[index - 1];
                 const point = points[index];
+                const interpolation = getKeyframeInterpolation(channel.track, index - 1);
                 if (interpolation === 'constant') {
                     context.lineTo(point.x, previous.y);
                     context.lineTo(point.x, point.y);
@@ -1276,32 +1303,35 @@ export class ActionTimelineView {
             }
             context.stroke();
 
-            if (interpolation === 'smooth') {
-                points.forEach((point) => {
-                    const ref = { trackIndex: channel.trackIndex, keyIndex: point.keyIndex, componentIndex: channel.componentIndex };
-                    if (!selected.has(selectionKey(ref))) return;
-                    ['in', 'out'].forEach((direction) => {
-                        const visible = direction === 'in' ? point.keyIndex > 0 : point.keyIndex < points.length - 1;
-                        if (!visible) return;
-                        const control = getActionCurveControlPoint(channel.track, point.keyIndex, channel.componentIndex, direction);
-                        const handleX = this._timeToX(control.time);
-                        const handleY = this._valueToY(control.value);
-                        context.strokeStyle = '#f7c45c';
-                        context.lineWidth = 1;
-                        context.beginPath();
-                        context.moveTo(point.x, point.y);
-                        context.lineTo(handleX, handleY);
-                        context.stroke();
-                        context.beginPath();
-                        context.arc(handleX, handleY, 4, 0, Math.PI * 2);
-                        context.fillStyle = '#17191d';
-                        context.fill();
-                        context.strokeStyle = '#f7c45c';
-                        context.lineWidth = 1.5;
-                        context.stroke();
-                    });
+            points.forEach((point) => {
+                const ref = { trackIndex: channel.trackIndex, keyIndex: point.keyIndex, componentIndex: channel.componentIndex };
+                const keyIsSelected = selected.has(selectionKey(ref))
+                    || selected.has(selectionKey({ ...ref, componentIndex: null }));
+                if (!keyIsSelected) return;
+                ['in', 'out'].forEach((direction) => {
+                    const segmentKeyIndex = direction === 'in' ? point.keyIndex - 1 : point.keyIndex;
+                    const visible = segmentKeyIndex >= 0
+                        && segmentKeyIndex < points.length - 1
+                        && getKeyframeInterpolation(channel.track, segmentKeyIndex) === 'smooth';
+                    if (!visible) return;
+                    const control = getActionCurveControlPoint(channel.track, point.keyIndex, channel.componentIndex, direction);
+                    const handleX = this._timeToX(control.time);
+                    const handleY = this._valueToY(control.value);
+                    context.strokeStyle = '#f7c45c';
+                    context.lineWidth = 1;
+                    context.beginPath();
+                    context.moveTo(point.x, point.y);
+                    context.lineTo(handleX, handleY);
+                    context.stroke();
+                    context.beginPath();
+                    context.arc(handleX, handleY, 4, 0, Math.PI * 2);
+                    context.fillStyle = '#17191d';
+                    context.fill();
+                    context.strokeStyle = '#f7c45c';
+                    context.lineWidth = 1.5;
+                    context.stroke();
                 });
-            }
+            });
 
             points.forEach((point) => {
                 const ref = { trackIndex: channel.trackIndex, keyIndex: point.keyIndex, componentIndex: channel.componentIndex };
@@ -1389,6 +1419,78 @@ export class ActionTimelineView {
         return best?.ref || null;
     }
 
+    _closeKeyInterpolationMenu() {
+        if (!this.keyInterpolationMenu) return;
+        this.keyInterpolationMenu.remove();
+        this.keyInterpolationMenu = null;
+    }
+
+    _openKeyInterpolationMenu(event, hit) {
+        this._closeKeyInterpolationMenu();
+        const currentSelection = this.model.selection || [];
+        const hitIsSelected = currentSelection.some((ref) => (
+            ref.trackIndex === hit.trackIndex && ref.keyIndex === hit.keyIndex
+        ));
+        if (!hitIsSelected) {
+            this.model.setSelection([hit]);
+            this.onSelectionChange(this.model.selection);
+            this.renderCanvas();
+        }
+
+        const refs = (this.model.selection || []).map((ref) => ({ ...ref }));
+        const uniqueKeyCount = new Set(refs.map((ref) => `${ref.trackIndex}:${ref.keyIndex}`)).size;
+        const menu = createElement('div', 'action-key-interpolation-menu');
+        menu.setAttribute('role', 'menu');
+        const title = createElement(
+            'div',
+            'action-key-interpolation-menu-title',
+            uniqueKeyCount > 1 ? `Set Interpolation (${uniqueKeyCount} Keyframes)` : 'Set Keyframe Interpolation'
+        );
+        menu.appendChild(title);
+        [
+            ['constant', 'Constant'],
+            ['linear', 'Linear'],
+            ['smooth', 'Bézier']
+        ].forEach(([mode, label]) => {
+            const button = createElement('button', 'action-key-interpolation-menu-item', label);
+            button.type = 'button';
+            button.setAttribute('role', 'menuitem');
+            button.addEventListener('click', () => {
+                const changed = this.model.setKeyframeInterpolation?.(refs, mode) === true;
+                this._closeKeyInterpolationMenu();
+                if (!changed) return;
+                this.render();
+                this.onChange({ kind: 'key-interpolation' });
+            });
+            menu.appendChild(button);
+        });
+        document.body.appendChild(menu);
+        const rect = menu.getBoundingClientRect();
+        const viewportWidth = Math.max(1, Number(document.documentElement?.clientWidth) || Number(window.innerWidth) || 1);
+        const viewportHeight = Math.max(1, Number(document.documentElement?.clientHeight) || Number(window.innerHeight) || 1);
+        menu.style.left = `${Math.max(4, Math.min(event.clientX, viewportWidth - rect.width - 4))}px`;
+        menu.style.top = `${Math.max(4, Math.min(event.clientY, viewportHeight - rect.height - 4))}px`;
+        this.keyInterpolationMenu = menu;
+    }
+
+    _onContextMenu(event) {
+        event.preventDefault();
+        if (this.modalTransform || this.boxSelectArmed || this.drag?.kind === 'box-select') {
+            this.cancelModalOperation();
+            return;
+        }
+        if (this.mode !== 'graph') {
+            this._closeKeyInterpolationMenu();
+            return;
+        }
+        const hit = this._findGraphHit(this._eventCanvasPoint(event));
+        if (!hit) {
+            this._closeKeyInterpolationMenu();
+            return;
+        }
+        this._openKeyInterpolationMenu(event, hit);
+    }
+
     _collectBoxSelectionRefs(startPoint, endPoint) {
         const left = Math.min(startPoint.x, endPoint.x);
         const right = Math.max(startPoint.x, endPoint.x);
@@ -1471,12 +1573,15 @@ export class ActionTimelineView {
         let best = null;
         const selected = new Set((this.model.selection || []).map(selectionKey));
         this._getGraphChannels().forEach((channel) => {
-            if (getTrackInterpolation(channel.track) !== 'smooth') return;
             channel.track.times.forEach((_time, keyIndex) => {
                 const ref = { trackIndex: channel.trackIndex, keyIndex, componentIndex: channel.componentIndex };
-                if (!selected.has(selectionKey(ref))) return;
+                if (!selected.has(selectionKey(ref))
+                    && !selected.has(selectionKey({ ...ref, componentIndex: null }))) return;
                 ['in', 'out'].forEach((direction) => {
-                    const visible = direction === 'in' ? keyIndex > 0 : keyIndex < channel.track.times.length - 1;
+                    const segmentKeyIndex = direction === 'in' ? keyIndex - 1 : keyIndex;
+                    const visible = segmentKeyIndex >= 0
+                        && segmentKeyIndex < channel.track.times.length - 1
+                        && getKeyframeInterpolation(channel.track, segmentKeyIndex) === 'smooth';
                     if (!visible) return;
                     const control = getActionCurveControlPoint(channel.track, keyIndex, channel.componentIndex, direction);
                     const distance = Math.hypot(
@@ -1493,6 +1598,7 @@ export class ActionTimelineView {
     }
 
     _onPointerDown(event) {
+        if (event.button !== 2) this._closeKeyInterpolationMenu();
         if (this.boxSelectArmed) {
             if (event.button === 2) {
                 this.cancelModalOperation();
@@ -1664,7 +1770,8 @@ export class ActionTimelineView {
             return;
         }
         if (this.drag.kind === 'handle') {
-            const sourceTrack = this.model.transaction?.before?.tracks?.[this.drag.ref.trackIndex];
+            const sourceDocument = this.model.clipModel?.transaction?.before || this.model.transaction?.before;
+            const sourceTrack = sourceDocument?.tracks?.[this.drag.ref.trackIndex];
             if (!sourceTrack) return;
             const keyIndex = this.drag.ref.keyIndex;
             const componentIndex = this.drag.ref.componentIndex;
@@ -1786,6 +1893,8 @@ export class ActionTimelineView {
     }
 
     destroy() {
+        this._closeKeyInterpolationMenu();
+        document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
         this.cancelModalOperation();
         this._cancelDrag();
         if (this.resizeObserver) this.resizeObserver.disconnect();

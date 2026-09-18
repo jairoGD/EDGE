@@ -36,7 +36,7 @@ import {
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
-} from '../shared/ActionCurveHandles.js?v=3';
+} from '../shared/ActionCurveHandles.js?v=4';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 import { createGUI3DViewerService } from './GUI3DViewerService.js?v=6';

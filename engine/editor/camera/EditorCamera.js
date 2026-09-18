@@ -481,6 +481,7 @@ export class EditorCamera {
         this._orthographicCamera = next;
         this._perspectiveCamera = current;
         if (!this._replaceCamera(next)) return false;
+        this._stopLookNavigation();
         this.setProjectionAspect(aspect);
         return true;
     }
@@ -742,6 +743,11 @@ export class EditorCamera {
         this._lookNavigationMouseButton = null;
     }
 
+    _stopLookNavigation() {
+        this.isRightMouseNavigationButtonDown = false;
+        this._lookNavigationMouseButton = null;
+    }
+
     _onKeyDown(event) {
         this.navigationSettings = this._resolveNavigationSettings();
         this._setInputTokens(getEventBindingTokens(event, { includeModifiers: false }), true);
@@ -958,6 +964,11 @@ export class EditorCamera {
         doubleClickActions.forEach((action) => this._navigationPulseActions.add(action));
         sequenceActions.forEach((action) => this._navigationPulseActions.add(action));
         if (this._isViewportMouseActionTriggered(e, 'look_view', NAVIGATION_BINDING_TRIGGER_HOLD)) {
+            if (this.camera && this.camera.isOrthographicCamera) {
+                this._stopLookNavigation();
+                e.preventDefault();
+                return;
+            }
             this._cancelSmoothing();
             this.isRightMouseNavigationButtonDown = true;
             this._lookNavigationMouseButton = Number(e.button);
@@ -983,6 +994,10 @@ export class EditorCamera {
 
     _onMouseMove(e) {
         if (this.isRightMouseNavigationButtonDown) {
+            if (this.camera && this.camera.isOrthographicCamera) {
+                this._stopLookNavigation();
+                return;
+            }
             const deltaX = e.clientX - this._lastMouse.x;
             const deltaY = e.clientY - this._lastMouse.y;
             this._lastMouse.set(e.clientX, e.clientY);

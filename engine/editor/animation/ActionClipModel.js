@@ -1,4 +1,8 @@
-import { normalizeActionCurveHandle } from '../../shared/ActionCurveHandles.js?v=3';
+import {
+    getActionKeyInterpolation,
+    normalizeActionCurveHandle,
+    normalizeActionKeyInterpolation
+} from '../../shared/ActionCurveHandles.js?v=4';
 
 const INTERPOLATION_DISCRETE = 2300;
 const INTERPOLATION_LINEAR = 2301;
@@ -49,6 +53,15 @@ function normalizeTrack(track) {
         });
         if (!normalized.edgeBezierHandles.some((entry) => entry.in.some(Boolean) || entry.out.some(Boolean))) {
             delete normalized.edgeBezierHandles;
+        }
+    }
+    if (Array.isArray(normalized.edgeKeyInterpolations)) {
+        normalized.edgeKeyInterpolations = Array.from(
+            { length: keyCount },
+            (_entry, keyIndex) => normalizeActionKeyInterpolation(normalized.edgeKeyInterpolations[keyIndex])
+        );
+        if (!normalized.edgeKeyInterpolations.some((value) => value !== null)) {
+            delete normalized.edgeKeyInterpolations;
         }
     }
     return normalized;
@@ -217,6 +230,10 @@ export function getTrackInterpolation(track) {
     return 'linear';
 }
 
+export function getKeyframeInterpolation(track, keyIndex) {
+    return getActionKeyInterpolation(track, keyIndex);
+}
+
 export function getSupportedTrackInterpolations(track) {
     const type = String(track?.type || '').toLowerCase();
     if (type === 'bool' || type === 'boolean' || type === 'string') return ['constant'];
@@ -229,6 +246,7 @@ function sortTrackKeys(track) {
         time: finiteNumber(time),
         values: track.values.slice(index * stride, (index + 1) * stride),
         handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[index] : undefined,
+        keyInterpolation: Array.isArray(track.edgeKeyInterpolations) ? track.edgeKeyInterpolations[index] : undefined,
         order: index
     }));
     entries.sort((left, right) => left.time - right.time || left.order - right.order);
@@ -236,6 +254,9 @@ function sortTrackKeys(track) {
     track.values = entries.flatMap((entry) => entry.values);
     if (Array.isArray(track.edgeBezierHandles)) {
         track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+    }
+    if (Array.isArray(track.edgeKeyInterpolations)) {
+        track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation ?? null);
     }
 }
 
@@ -437,6 +458,7 @@ export class ActionClipModel {
                     time: nextTime,
                     values,
                     handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[keyIndex] : undefined,
+                    keyInterpolation: Array.isArray(track.edgeKeyInterpolations) ? track.edgeKeyInterpolations[keyIndex] : undefined,
                     selected,
                     originalIndex: keyIndex
                 };
@@ -446,6 +468,9 @@ export class ActionClipModel {
             track.values = entries.flatMap((entry) => entry.values);
             if (Array.isArray(track.edgeBezierHandles)) {
                 track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+            }
+            if (Array.isArray(track.edgeKeyInterpolations)) {
+                track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation ?? null);
             }
             entries.forEach((entry, keyIndex) => {
                 if (!entry.selected) return;
@@ -484,6 +509,9 @@ export class ActionClipModel {
                     handles: Array.isArray(track.edgeBezierHandles)
                         ? cloneActionClipData(track.edgeBezierHandles[keyIndex])
                         : undefined,
+                    keyInterpolation: Array.isArray(track.edgeKeyInterpolations)
+                        ? track.edgeKeyInterpolations[keyIndex]
+                        : undefined,
                     originalIndex: keyIndex,
                     duplicate: false,
                     order: keyIndex * 2
@@ -494,6 +522,7 @@ export class ActionClipModel {
                     ...source,
                     values: source.values.slice(),
                     handles: source.handles === undefined ? undefined : cloneActionClipData(source.handles),
+                    keyInterpolation: source.keyInterpolation,
                     duplicate: true,
                     order: keyIndex * 2 + 1
                 });
@@ -503,6 +532,9 @@ export class ActionClipModel {
             track.values = entries.flatMap((entry) => entry.values);
             if (Array.isArray(track.edgeBezierHandles)) {
                 track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+            }
+            if (Array.isArray(track.edgeKeyInterpolations)) {
+                track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation ?? null);
             }
             entries.forEach((entry, keyIndex) => {
                 if (!entry.duplicate) return;
@@ -557,6 +589,7 @@ export class ActionClipModel {
                     time: nextTime,
                     values: track.values.slice(keyIndex * stride, (keyIndex + 1) * stride),
                     handles,
+                    keyInterpolation: Array.isArray(track.edgeKeyInterpolations) ? track.edgeKeyInterpolations[keyIndex] : undefined,
                     selected,
                     originalIndex: keyIndex
                 };
@@ -566,6 +599,9 @@ export class ActionClipModel {
             track.values = entries.flatMap((entry) => entry.values);
             if (Array.isArray(track.edgeBezierHandles)) {
                 track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+            }
+            if (Array.isArray(track.edgeKeyInterpolations)) {
+                track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation ?? null);
             }
             entries.forEach((entry, keyIndex) => {
                 if (!entry.selected) return;
@@ -623,11 +659,13 @@ export class ActionClipModel {
                 const remainingTimes = [];
                 const remainingValues = [];
                 const remainingHandles = [];
+                const remainingKeyInterpolations = [];
                 track.times.forEach((time, keyIndex) => {
                     if (removed.has(keyIndex)) return;
                     remainingTimes.push(time);
                     remainingValues.push(...track.values.slice(keyIndex * stride, (keyIndex + 1) * stride));
                     if (Array.isArray(track.edgeBezierHandles)) remainingHandles.push(track.edgeBezierHandles[keyIndex] || null);
+                    if (Array.isArray(track.edgeKeyInterpolations)) remainingKeyInterpolations.push(track.edgeKeyInterpolations[keyIndex] ?? null);
                 });
                 if (!remainingTimes.length) {
                     clip.tracks.splice(trackIndex, 1);
@@ -636,6 +674,7 @@ export class ActionClipModel {
                 track.times = remainingTimes;
                 track.values = remainingValues;
                 if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles = remainingHandles;
+                if (Array.isArray(track.edgeKeyInterpolations)) track.edgeKeyInterpolations = remainingKeyInterpolations;
             });
             clip.duration = calculateActionDuration(clip);
         });
@@ -662,6 +701,9 @@ export class ActionClipModel {
                 const remainingHandles = Array.isArray(track.edgeBezierHandles)
                     ? [track.edgeBezierHandles[0] || null]
                     : null;
+                const remainingKeyInterpolations = Array.isArray(track.edgeKeyInterpolations)
+                    ? [track.edgeKeyInterpolations[0] ?? null]
+                    : null;
                 let previousKeptIndex = 0;
 
                 for (let keyIndex = 1; keyIndex < track.times.length; keyIndex += 1) {
@@ -672,12 +714,14 @@ export class ActionClipModel {
                     remainingTimes.push(track.times[keyIndex]);
                     remainingValues.push(...track.values.slice(keyIndex * stride, (keyIndex + 1) * stride));
                     if (remainingHandles) remainingHandles.push(track.edgeBezierHandles[keyIndex] || null);
+                    if (remainingKeyInterpolations) remainingKeyInterpolations.push(track.edgeKeyInterpolations[keyIndex] ?? null);
                     previousKeptIndex = keyIndex;
                 }
 
                 track.times = remainingTimes;
                 track.values = remainingValues;
                 if (remainingHandles) track.edgeBezierHandles = remainingHandles;
+                if (remainingKeyInterpolations) track.edgeKeyInterpolations = remainingKeyInterpolations;
             });
             clip.duration = calculateActionDuration(clip);
         });
@@ -699,6 +743,9 @@ export class ActionClipModel {
                 trackName: track.name,
                 trackType: track.type,
                 interpolation: track.interpolation,
+                keyInterpolation: Array.isArray(track.edgeKeyInterpolations)
+                    ? track.edgeKeyInterpolations[ref.keyIndex]
+                    : undefined,
                 time: track.times[ref.keyIndex],
                 values: track.values.slice(ref.keyIndex * stride, (ref.keyIndex + 1) * stride),
                 handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[ref.keyIndex] || null : null
@@ -737,6 +784,12 @@ export class ActionClipModel {
                         track.edgeBezierHandles = Array.from({ length: track.times.length - 1 }, () => null);
                     }
                     track.edgeBezierHandles.push(entry.handles || null);
+                }
+                if (entry.keyInterpolation !== undefined || Array.isArray(track.edgeKeyInterpolations)) {
+                    if (!Array.isArray(track.edgeKeyInterpolations)) {
+                        track.edgeKeyInterpolations = Array.from({ length: track.times.length - 1 }, () => null);
+                    }
+                    track.edgeKeyInterpolations.push(normalizeActionKeyInterpolation(entry.keyInterpolation));
                 }
                 sortTrackKeys(track);
                 const keyIndex = track.times.findIndex((time) => Math.abs(time - nextTime) <= TIME_EPSILON);
@@ -783,6 +836,7 @@ export class ActionClipModel {
                     track.times.push(nextTime);
                     track.values.push(...entry.values);
                     if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles.push(null);
+                    if (Array.isArray(track.edgeKeyInterpolations)) track.edgeKeyInterpolations.push(null);
                     sortTrackKeys(track);
                 }
             });
@@ -803,6 +857,31 @@ export class ActionClipModel {
                 if (interpolation === INTERPOLATION_LINEAR) delete track.interpolation;
                 else if (interpolation === INTERPOLATION_DISCRETE && (track.type === 'bool' || track.type === 'boolean' || track.type === 'string')) delete track.interpolation;
                 else track.interpolation = interpolation;
+                delete track.edgeKeyInterpolations;
+            });
+        });
+    }
+
+    setKeyframeInterpolation(refs = this.selection, mode) {
+        const normalizedMode = String(mode || '').toLowerCase();
+        const interpolation = ACTION_INTERPOLATIONS[normalizedMode];
+        if (!interpolation) return false;
+        const uniqueKeys = new Map();
+        normalizeKeyRefs(refs).forEach((ref) => {
+            uniqueKeys.set(`${ref.trackIndex}:${ref.keyIndex}`, ref);
+        });
+        if (!uniqueKeys.size) return false;
+        return this.mutate((clip) => {
+            uniqueKeys.forEach((ref) => {
+                const track = clip.tracks?.[ref.trackIndex];
+                if (!track || ref.keyIndex < 0 || ref.keyIndex >= track.times.length) return;
+                if (!getSupportedTrackInterpolations(track).includes(normalizedMode)) return;
+                if (!Array.isArray(track.edgeKeyInterpolations)) {
+                    track.edgeKeyInterpolations = Array.from({ length: track.times.length }, () => null);
+                }
+                while (track.edgeKeyInterpolations.length < track.times.length) track.edgeKeyInterpolations.push(null);
+                track.edgeKeyInterpolations[ref.keyIndex] = interpolation;
+                if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles[ref.keyIndex] = null;
             });
         });
     }
