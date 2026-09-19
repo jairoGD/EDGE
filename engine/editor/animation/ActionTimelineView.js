@@ -20,6 +20,8 @@ const MIN_HORIZONTAL_ZOOM = 35;
 const MIN_MAX_HORIZONTAL_ZOOM = 2400;
 const MAX_ZOOM_PIXELS_PER_FRAME = 96;
 const GRAPH_COLORS = ['#ff6b6b', '#67d47b', '#62a8ff', '#d78cff', '#f7c45c', '#52d4d8'];
+const DEFAULT_KEYFRAME_COLOR = '#bfbfbf';
+const DEFAULT_SELECTED_KEYFRAME_COLOR = '#ffb84d';
 
 function clamp(value, minimum, maximum) {
     return Math.max(minimum, Math.min(maximum, value));
@@ -30,6 +32,14 @@ function createElement(tagName, className = '', text = '') {
     if (className) element.className = className;
     if (text) element.textContent = text;
     return element;
+}
+
+function getThemeColor(variableName, fallback) {
+    if (typeof globalThis.getComputedStyle !== 'function' || !globalThis.document?.documentElement) return fallback;
+    const value = globalThis.getComputedStyle(globalThis.document.documentElement)
+        .getPropertyValue(variableName)
+        .trim();
+    return value || fallback;
 }
 
 function selectionKey(ref) {
@@ -101,6 +111,7 @@ export class ActionTimelineView {
                 this._closeKeyInterpolationMenu();
             }
         };
+        this.onEditorThemeChange = () => this.renderCanvas();
         this.graphRange = { minimum: -1, maximum: 1, scale: 1 };
         this.graphRangeManual = false;
         this.onSelectionChange = options.onSelectionChange || (() => {});
@@ -175,6 +186,7 @@ export class ActionTimelineView {
         this.canvas.addEventListener('wheel', (event) => this._onTimelineWheel(event, true), { passive: false });
         this.treeScroll.addEventListener('wheel', (event) => this._onTimelineWheel(event, false), { passive: false });
         document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
+        window.addEventListener('editor-theme-changed', this.onEditorThemeChange);
 
         if (typeof ResizeObserver === 'function') {
             this.resizeObserver = new ResizeObserver(() => {
@@ -1103,6 +1115,8 @@ export class ActionTimelineView {
         const height = this.canvas.height;
         this._drawBackground(context, width, height);
         const selected = new Set((this.model.selection || []).map(selectionKey));
+        const keyframeColor = getThemeColor('--editor-keyframe', DEFAULT_KEYFRAME_COLOR);
+        const selectedKeyframeColor = getThemeColor('--editor-keyframe-selected', DEFAULT_SELECTED_KEYFRAME_COLOR);
         this.rows.forEach((row, rowIndex) => {
             const y = rowIndex * this.rowHeight;
             if (rowIndex % 2) {
@@ -1121,7 +1135,13 @@ export class ActionTimelineView {
                     : this._getTrackKeyGroups(row.trackIndices);
                 keyGroups.forEach((group) => {
                     const groupSelected = group.refs.some((ref) => selected.has(selectionKey(ref)));
-                    this._drawDiamond(context, this._timeToX(group.time), centerY, 5, groupSelected ? '#ffffff' : '#f4b44c');
+                    this._drawDiamond(
+                        context,
+                        this._timeToX(group.time),
+                        centerY,
+                        5,
+                        groupSelected ? selectedKeyframeColor : keyframeColor
+                    );
                 });
                 return;
             }
@@ -1139,8 +1159,8 @@ export class ActionTimelineView {
                 context.save();
                 context.translate(x, centerY);
                 context.rotate(Math.PI / 4);
-                context.fillStyle = isSelected ? '#ffffff' : (row.kind === 'track' ? '#ffb84d' : '#8f98a8');
-                context.strokeStyle = isSelected ? '#ffb84d' : '#111318';
+                context.fillStyle = isSelected ? selectedKeyframeColor : keyframeColor;
+                context.strokeStyle = '#111318';
                 context.lineWidth = 1;
                 context.fillRect(-radius, -radius, radius * 2, radius * 2);
                 context.strokeRect(-radius, -radius, radius * 2, radius * 2);
@@ -1248,6 +1268,8 @@ export class ActionTimelineView {
         const height = this.canvas.height;
         this._drawBackground(context, width, height);
         const channels = this._getGraphChannels();
+        const keyframeColor = getThemeColor('--editor-keyframe', DEFAULT_KEYFRAME_COLOR);
+        const selectedKeyframeColor = getThemeColor('--editor-keyframe-selected', DEFAULT_SELECTED_KEYFRAME_COLOR);
         if (!this.graphRangeManual) this.graphRange = this._calculateGraphRange(channels);
 
         context.font = '10px ui-monospace, SFMono-Regular, Consolas, monospace';
@@ -1338,7 +1360,7 @@ export class ActionTimelineView {
                 const isSelected = selected.has(selectionKey(ref)) || selected.has(selectionKey({ ...ref, componentIndex: null }));
                 context.beginPath();
                 context.arc(point.x, point.y, isSelected ? 5 : 4, 0, Math.PI * 2);
-                context.fillStyle = isSelected ? '#ffffff' : color;
+                context.fillStyle = isSelected ? selectedKeyframeColor : keyframeColor;
                 context.fill();
                 context.strokeStyle = '#111318';
                 context.lineWidth = 1;
@@ -1428,11 +1450,12 @@ export class ActionTimelineView {
     _openKeyInterpolationMenu(event, hit) {
         this._closeKeyInterpolationMenu();
         const currentSelection = this.model.selection || [];
-        const hitIsSelected = currentSelection.some((ref) => (
-            ref.trackIndex === hit.trackIndex && ref.keyIndex === hit.keyIndex
-        ));
+        const hitRefs = Array.isArray(hit.summaryRefs) ? hit.summaryRefs : [hit];
+        const hitIsSelected = hitRefs.every((hitRef) => currentSelection.some((ref) => (
+            ref.trackIndex === hitRef.trackIndex && ref.keyIndex === hitRef.keyIndex
+        )));
         if (!hitIsSelected) {
-            this.model.setSelection([hit]);
+            this.model.setSelection(hitRefs);
             this.onSelectionChange(this.model.selection);
             this.renderCanvas();
         }
@@ -1479,11 +1502,8 @@ export class ActionTimelineView {
             this.cancelModalOperation();
             return;
         }
-        if (this.mode !== 'graph') {
-            this._closeKeyInterpolationMenu();
-            return;
-        }
-        const hit = this._findGraphHit(this._eventCanvasPoint(event));
+        const point = this._eventCanvasPoint(event);
+        const hit = this.mode === 'graph' ? this._findGraphHit(point) : this._findDopeHit(point);
         if (!hit) {
             this._closeKeyInterpolationMenu();
             return;
@@ -1895,6 +1915,7 @@ export class ActionTimelineView {
     destroy() {
         this._closeKeyInterpolationMenu();
         document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
+        window.removeEventListener('editor-theme-changed', this.onEditorThemeChange);
         this.cancelModalOperation();
         this._cancelDrag();
         if (this.resizeObserver) this.resizeObserver.disconnect();

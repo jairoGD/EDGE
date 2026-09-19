@@ -4,7 +4,7 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=15';
-import { ActionTimelineView } from './ActionTimelineView.js?v=32';
+import { ActionTimelineView } from './ActionTimelineView.js?v=34';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,

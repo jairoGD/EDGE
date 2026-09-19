@@ -1124,11 +1124,29 @@ test('Action Graph Editor drags Bezier handles inside layered action sources', a
     assert.equal(edited.offset.value, 0.75);
 });
 
-test('Action Graph Editor opens per-keyframe interpolation menu for multi-selection', () => {
+test('Action Graph Editor and Dope Sheet open per-keyframe interpolation menus for multi-selection', async () => {
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    const point = { x: 42, y: 18 };
+    const hit = { trackIndex: 2, keyIndex: 3, componentIndex: null };
+    let openedHit = null;
+    view.mode = 'dope';
+    view.modalTransform = null;
+    view.boxSelectArmed = false;
+    view.drag = null;
+    view._eventCanvasPoint = () => point;
+    view._findDopeHit = (candidate) => candidate === point ? hit : null;
+    view._openKeyInterpolationMenu = (_event, candidate) => { openedHit = candidate; };
+    view._closeKeyInterpolationMenu = () => {};
+
+    view._onContextMenu({ preventDefault() {} });
 
     assert.match(timeline, /_onContextMenu\(event\)/);
+    assert.match(timeline, /this\.mode === 'graph' \? this\._findGraphHit\(point\) : this\._findDopeHit\(point\)/);
+    assert.match(timeline, /const hitRefs = Array\.isArray\(hit\.summaryRefs\) \? hit\.summaryRefs : \[hit\]/);
+    assert.match(timeline, /this\.model\.setSelection\(hitRefs\)/);
     assert.match(timeline, /Set Keyframe Interpolation/);
     assert.match(timeline, /\['constant', 'Constant'\]/);
     assert.match(timeline, /\['linear', 'Linear'\]/);
@@ -1136,4 +1154,15 @@ test('Action Graph Editor opens per-keyframe interpolation menu for multi-select
     assert.match(timeline, /this\.model\.setKeyframeInterpolation\?\.\(refs, mode\)/);
     assert.match(timeline, /uniqueKeyCount > 1/);
     assert.match(panel, /\.action-key-interpolation-menu/);
+    assert.equal(openedHit, hit);
+});
+
+test('Action timeline uses theme colors for normal and selected keyframes', () => {
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+
+    assert.match(timeline, /getThemeColor\('--editor-keyframe', DEFAULT_KEYFRAME_COLOR\)/);
+    assert.match(timeline, /getThemeColor\('--editor-keyframe-selected', DEFAULT_SELECTED_KEYFRAME_COLOR\)/);
+    assert.match(timeline, /groupSelected \? selectedKeyframeColor : keyframeColor/);
+    assert.match(timeline, /isSelected \? selectedKeyframeColor : keyframeColor/);
+    assert.doesNotMatch(timeline, /isSelected \? '#ffffff'/);
 });
