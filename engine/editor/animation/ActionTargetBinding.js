@@ -363,6 +363,22 @@ function buildObjectChannels(descriptor, clip) {
             getIKAfterWrite(ikHandle),
             ikHandle ? updateIKAfterBatch : null
         );
+        channel.transformTarget = source;
+        channel.getTransformParent = () => (
+            ikHandle?.getEditorAnimationParent?.()
+            || source?.parent
+            || null
+        );
+        channel.getTransformWorldMatrix = () => (
+            ikHandle?.getEditorAnimationWorldMatrix?.()
+            || source?.matrixWorld?.clone?.()
+            || null
+        );
+        channel.transformTargetKind = ikHandle
+            ? 'ik-handler'
+            : ((source?.isBone === true || String(source?.type || '') === 'Bone') ? 'bone' : 'object');
+        channel.isTransformChannel = ['position', 'quaternion', 'scale'].includes(definition.property);
+        if (ikHandle) channel.ikHandle = ikHandle;
         if (ikHandle) {
             channel.previewOrder = 100;
             if (typeof ikHandle.readEditorAnimationProperty === 'function') {

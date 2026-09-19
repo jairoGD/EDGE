@@ -5,7 +5,7 @@ import {
     getTrackStride,
     normalizeActionClipData
 } from './ActionClipModel.js?v=16';
-import { sampleActionTrack } from './ActionTargetBinding.js?v=19';
+import { sampleActionTrack } from './ActionTargetBinding.js?v=21';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
 const ACTION_SOURCE_VERSION = 1;
@@ -533,7 +533,7 @@ function reduceBakedTrackRange(track, startIndex, endIndex, tolerance, keptIndic
     }
 }
 
-function simplifyBakedTrack(track, intervals, options = {}) {
+export function simplifyBakedTrack(track, intervals, options = {}) {
     if (options.simplify === false || !track?.times || track.times.length <= 2) return track;
     const type = String(track.type || '').toLowerCase();
     const keptIndices = new Set();

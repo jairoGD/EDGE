@@ -539,6 +539,12 @@ export function createEditorIKController(options = {}) {
                 editorIKKey: key,
                 parent: null,
                 editorIKBoneName: '',
+                getEditorAnimationParent() {
+                    return entry.context?.reference || null;
+                },
+                getEditorAnimationWorldMatrix() {
+                    return captureHelperEntryAnimationWorldMatrix(entry, type);
+                },
                 syncEditorTransform() {
                     syncHelperEntry(entry, type);
                 },
@@ -788,6 +794,25 @@ export function createEditorIKController(options = {}) {
             quaternion,
             scale: handle.scale.clone()
         };
+    }
+
+    function captureHelperEntryAnimationWorldMatrix(entry, handleType) {
+        const context = entry?.context;
+        const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
+        if (!context?.reference || !handle) return null;
+        const settings = context.state?.settings || {};
+        const storedPosition = handleType === 'target' ? settings.targetPosition : settings.polePosition;
+        const worldPosition = storedPositionToWorld(context.reference, storedPosition)
+            || handle.getWorldPosition(new THREE.Vector3());
+        const worldQuaternion = handleType === 'target'
+            ? (storedRotationToWorld(context.reference, settings.targetRotation)
+                || handle.getWorldQuaternion(new THREE.Quaternion()))
+            : new THREE.Quaternion();
+        return new THREE.Matrix4().compose(
+            worldPosition,
+            worldQuaternion.normalize(),
+            new THREE.Vector3(1, 1, 1)
+        );
     }
 
     function applyHelperEntryPoseTransform(entry, handleType, transform) {

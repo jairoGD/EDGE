@@ -3,15 +3,17 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=16';
-import { ActionTimelineView } from './ActionTimelineView.js?v=35';
+import { ActionTimelineView } from './ActionTimelineView.js?v=36';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
     isActionSourceData,
-    normalizeActionSourceData
-} from './ActionSourceModel.js?v=18';
+    normalizeActionSourceData,
+    remapActionSourceCombineKeyframes,
+    simplifyBakedTrack
+} from './ActionSourceModel.js?v=20';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -25,9 +27,9 @@ import {
     getActionKeyingTargetLabelsForSelection,
     restoreActionTargetState,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=19';
+} from './ActionTargetBinding.js?v=21';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=2';
-import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=2';
+import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=4';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -58,6 +60,93 @@ function publishGlobalTimelineTime(state, time, source) {
     state.time = nextTime;
     state.listeners.forEach((listener) => listener(nextTime, source));
     return nextTime;
+}
+
+function actionTransformPropertyOrder(property) {
+    return ['position', 'quaternion', 'scale'].indexOf(String(property || ''));
+}
+
+export function collectDirectActionTransformChildren(channels, sourceTargetLabel) {
+    const targets = new Map();
+    (Array.isArray(channels) ? channels : []).forEach((channel) => {
+        if (!channel?.isTransformChannel || !channel.transformTarget || !channel.targetLabel) return;
+        let target = targets.get(channel.targetLabel);
+        if (!target) {
+            target = {
+                label: channel.targetLabel,
+                object: channel.transformTarget,
+                kind: channel.transformTargetKind || 'object',
+                channels: new Map(),
+                getParent: channel.getTransformParent,
+                getWorldMatrix: channel.getTransformWorldMatrix
+            };
+            targets.set(channel.targetLabel, target);
+        }
+        target.channels.set(channel.property, channel);
+    });
+    const source = targets.get(String(sourceTargetLabel || '')) || null;
+    if (!source) return { source: null, children: [] };
+    const children = Array.from(targets.values()).filter((target) => (
+        target !== source
+        && target.object !== source.object
+        && (typeof target.getParent === 'function' ? target.getParent() : target.object?.parent) === source.object
+    ));
+    return { source, children };
+}
+
+export function replaceBakedActionTrackRange(clip, bakedTracks, startTime, endTime) {
+    if (!clip || !Array.isArray(clip.tracks)) return false;
+    const minimum = Math.min(Number(startTime) || 0, Number(endTime) || 0);
+    const maximum = Math.max(Number(startTime) || 0, Number(endTime) || 0);
+    let changed = false;
+    (Array.isArray(bakedTracks) ? bakedTracks : []).forEach((bakedTrack) => {
+        if (!bakedTrack?.name || !Array.isArray(bakedTrack.times) || !bakedTrack.times.length) return;
+        let track = clip.tracks.find((candidate) => candidate.name === bakedTrack.name);
+        if (!track) {
+            clip.tracks.push({
+                name: bakedTrack.name,
+                type: bakedTrack.type,
+                interpolation: 2301,
+                times: bakedTrack.times.slice(),
+                values: bakedTrack.values.slice()
+            });
+            changed = true;
+            return;
+        }
+        const stride = track.times.length
+            ? Math.max(1, Math.floor(track.values.length / track.times.length))
+            : (bakedTrack.type === 'quaternion' ? 4 : 3);
+        const entries = [];
+        track.times.forEach((time, keyIndex) => {
+            const numericTime = Number(time) || 0;
+            if (numericTime >= minimum - 1e-7 && numericTime <= maximum + 1e-7) return;
+            entries.push({
+                time: numericTime,
+                values: track.values.slice(keyIndex * stride, (keyIndex + 1) * stride),
+                handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[keyIndex] || null : null,
+                keyInterpolation: Array.isArray(track.edgeKeyInterpolations) ? track.edgeKeyInterpolations[keyIndex] ?? null : null,
+                baked: false
+            });
+        });
+        bakedTrack.times.forEach((time, keyIndex) => entries.push({
+            time: Number(time) || 0,
+            values: bakedTrack.values.slice(keyIndex * stride, (keyIndex + 1) * stride),
+            handles: null,
+            keyInterpolation: 2301,
+            baked: true
+        }));
+        entries.sort((left, right) => left.time - right.time || Number(left.baked) - Number(right.baked));
+        track.times = entries.map((entry) => entry.time);
+        track.values = entries.flatMap((entry) => entry.values);
+        if (Array.isArray(track.edgeBezierHandles) || entries.some((entry) => entry.handles)) {
+            track.edgeBezierHandles = entries.map((entry) => entry.handles);
+        }
+        if (Number(track.interpolation) !== 2301 || Array.isArray(track.edgeKeyInterpolations)) {
+            track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation);
+        }
+        changed = true;
+    });
+    return changed;
 }
 
 function ensureStyles() {
@@ -106,6 +195,13 @@ function ensureStyles() {
         .action-layer-merge-check { display:flex; align-items:center; gap:7px; min-height:28px; color:#d9dce1; font-size:10px; }
         .action-layer-merge-help { margin:5px 0 9px; color:#858c97; font-size:9px; line-height:1.35; }
         .action-layer-merge-actions { display:flex; justify-content:flex-end; gap:5px; padding-top:8px; border-top:1px solid #343840; }
+        .action-motion-bake-popup { position:fixed; z-index:10005; width:290px; padding:11px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:6px; background:var(--editor-surface-1, #202226); box-shadow:0 10px 30px rgba(0,0,0,.48); color:var(--editor-text, #ddd); }
+        .action-motion-bake-popup-title { margin-bottom:8px; font-size:12px; font-weight:700; }
+        .action-motion-bake-popup .action-layer-merge-field { grid-template-columns:92px minmax(0, 1fr) 42px; }
+        .action-motion-bake-components { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; margin:6px 0; }
+        .action-motion-bake-source-pose { margin:7px 0; padding:6px 0; border:0; border-top:1px solid #343840; border-bottom:1px solid #343840; }
+        .action-motion-bake-source-pose legend { padding:0 5px 0 0; color:#9da4af; font-size:10px; }
+        .action-motion-bake-source-pose label { display:flex; align-items:center; gap:5px; min-height:23px; font-size:10px; }
         .action-layer-row { min-height:55px; display:grid; grid-template-columns:minmax(0, 1fr); grid-template-rows:auto auto; align-items:center; gap:5px; padding:7px; box-sizing:border-box; border-bottom:1px solid #292c32; color:#cfd3da; }
         .action-layer-row:hover { background:#22252b; }
         .action-layer-row.is-active { background:rgba(86,139,216,.18); box-shadow:inset 3px 0 0 var(--editor-accent, #568bd8); }
@@ -244,6 +340,7 @@ export function createActionEditorPanelContent(panel) {
         thresholdPercent: 0.1,
         sampleIntervalFrames: 1
     };
+    let bakeMotionPopup = null;
     let startupRequestedPath = normalizePath(
         panel?.options?.openActionPath || panel?.state?.openActionPath || ''
     );
@@ -1399,6 +1496,318 @@ export function createActionEditorPanelContent(panel) {
         return timelineView ? timelineView.getSelectedTrackIndices() : [];
     }
 
+    function closeBakeMotionPopup() {
+        if (bakeMotionPopup?.isConnected) bakeMotionPopup.remove();
+        bakeMotionPopup = null;
+    }
+
+    function getTimelineRowTargetLabel(row) {
+        if (row?.kind === 'channel-group') return String(row.label || '');
+        if (row?.kind === 'track' || row?.kind === 'component') {
+            return String(row.channelDefinition?.targetLabel || '');
+        }
+        return '';
+    }
+
+    function makeBakeFrameTimes(startFrame, endFrame, fps) {
+        const first = Math.min(startFrame, endFrame);
+        const last = Math.max(startFrame, endFrame);
+        return Array.from({ length: last - first + 1 }, (_entry, index) => (first + index) / fps);
+    }
+
+    function readTransformComponents(object) {
+        return {
+            position: [Number(object?.position?.x) || 0, Number(object?.position?.y) || 0, Number(object?.position?.z) || 0],
+            quaternion: [
+                Number(object?.quaternion?.x) || 0,
+                Number(object?.quaternion?.y) || 0,
+                Number(object?.quaternion?.z) || 0,
+                Number.isFinite(Number(object?.quaternion?.w)) ? Number(object.quaternion.w) : 1
+            ],
+            scale: [
+                Number.isFinite(Number(object?.scale?.x)) ? Number(object.scale.x) : 1,
+                Number.isFinite(Number(object?.scale?.y)) ? Number(object.scale.y) : 1,
+                Number.isFinite(Number(object?.scale?.z)) ? Number(object.scale.z) : 1
+            ]
+        };
+    }
+
+    function performBakeMotionToChildren(targetLabel, settings) {
+        const THREE = window.THREE;
+        if (!THREE?.Matrix4 || !THREE?.Vector3 || !THREE?.Quaternion || !boundTarget || !model.document) return false;
+        const relationship = collectDirectActionTransformChildren(availableChannels, targetLabel);
+        if (relationship.source?.kind !== 'bone' || !relationship.children.length) {
+            window.showToast?.('This bone has no directly parented transform children to bake.', 'info');
+            return false;
+        }
+        const enabledProperties = new Set([
+            settings.location ? 'position' : '',
+            settings.rotation ? 'quaternion' : '',
+            settings.scale ? 'scale' : ''
+        ].filter(Boolean));
+        if (!enabledProperties.size) {
+            window.showToast?.('Enable at least one source transform component.', 'warning');
+            return false;
+        }
+
+        stopPlayback();
+        ensureBoundTargetPreviewSnapshot();
+        const baseSnapshot = boundTargetPreviewSnapshot || captureActionTargetState(availableChannels);
+        const visibleSnapshot = captureActionTargetState(availableChannels);
+        const baseValues = getBoundTargetBaseValues();
+        const fps = Math.max(1, Math.min(240, Math.round(Number(settings.fps) || 60)));
+        const times = makeBakeFrameTimes(settings.startFrame, settings.endFrame, fps);
+        const sourceObject = relationship.source.object;
+        const updateEvaluatedWorld = () => {
+            boundTarget.object?.mesh?.updateMatrixWorld?.(true);
+            sourceObject?.updateWorldMatrix?.(true, true);
+            relationship.children.forEach((child) => child.object?.updateWorldMatrix?.(true, true));
+        };
+        const evaluateAt = (time) => {
+            restoreActionTargetState(baseSnapshot);
+            applyPreviewAtTime(time);
+            updateEvaluatedWorld();
+        };
+
+        const samples = [];
+        let frozenPose;
+        try {
+            evaluateAt(settings.sourcePose === 'current' ? settings.currentTime : times[0]);
+            frozenPose = readTransformComponents(sourceObject);
+            times.forEach((time) => {
+                evaluateAt(time);
+                const parentWorld = sourceObject.parent?.matrixWorld?.clone?.() || new THREE.Matrix4();
+                const childWorld = new Map();
+                relationship.children.forEach((child) => {
+                    childWorld.set(child, child.getWorldMatrix?.() || child.object.matrixWorld.clone());
+                });
+                samples.push({
+                    time,
+                    parentWorld,
+                    sourceLocal: readTransformComponents(sourceObject),
+                    childWorld
+                });
+            });
+        } catch (error) {
+            console.error('[ActionEditor] Bake Motion to Children sampling failed:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        } finally {
+            restoreActionTargetState(visibleSnapshot);
+            updateEvaluatedWorld();
+        }
+
+        const tracksByName = new Map();
+        const appendEntries = (time, entries) => {
+            const remapped = isSourceMode()
+                ? remapActionSourceCombineKeyframes(model.sourceDocument, model.activeLayerId, entries, time, baseValues)
+                : entries;
+            remapped.forEach((entry) => {
+                let track = tracksByName.get(entry.name);
+                if (!track) {
+                    track = { name: entry.name, type: entry.type, times: [], values: [] };
+                    tracksByName.set(entry.name, track);
+                }
+                track.times.push(time);
+                track.values.push(...entry.values);
+            });
+        };
+
+        samples.forEach((sample) => {
+            const sourceLocal = {
+                position: enabledProperties.has('position') ? frozenPose.position : sample.sourceLocal.position,
+                quaternion: enabledProperties.has('quaternion') ? frozenPose.quaternion : sample.sourceLocal.quaternion,
+                scale: enabledProperties.has('scale') ? frozenPose.scale : sample.sourceLocal.scale
+            };
+            const localMatrix = new THREE.Matrix4().compose(
+                new THREE.Vector3(...sourceLocal.position),
+                new THREE.Quaternion(...sourceLocal.quaternion).normalize(),
+                new THREE.Vector3(...sourceLocal.scale)
+            );
+            const newSourceWorld = new THREE.Matrix4().multiplyMatrices(sample.parentWorld, localMatrix);
+            const inverseSourceWorld = newSourceWorld.clone().invert();
+            const entries = [];
+            enabledProperties.forEach((property) => {
+                const channel = relationship.source.channels.get(property);
+                if (channel) entries.push({ name: channel.name, type: channel.type, values: frozenPose[property].slice() });
+            });
+            relationship.children.forEach((child) => {
+                const childLocal = new THREE.Matrix4().multiplyMatrices(inverseSourceWorld, sample.childWorld.get(child));
+                const position = new THREE.Vector3();
+                const quaternion = new THREE.Quaternion();
+                const scale = new THREE.Vector3();
+                childLocal.decompose(position, quaternion, scale);
+                const valuesByProperty = {
+                    position: [position.x, position.y, position.z],
+                    quaternion: [quaternion.x, quaternion.y, quaternion.z, quaternion.w],
+                    scale: [scale.x, scale.y, scale.z]
+                };
+                Array.from(child.channels.values())
+                    .sort((left, right) => actionTransformPropertyOrder(left.property) - actionTransformPropertyOrder(right.property))
+                    .forEach((channel) => entries.push({
+                        name: channel.name,
+                        type: channel.type,
+                        values: valuesByProperty[channel.property].slice()
+                    }));
+            });
+            appendEntries(sample.time, entries);
+        });
+
+        const range = [{ start: times[0], end: times[times.length - 1] }];
+        const bakedTracks = Array.from(tracksByName.values()).map((track) => simplifyBakedTrack({
+            ...track,
+            interpolation: 2301
+        }, range, {
+            simplify: settings.smartBake,
+            relativeTolerance: settings.thresholdPercent / 100,
+            rotationToleranceDegrees: settings.thresholdPercent
+        }));
+        if (!model.beginTransaction()) {
+            window.showToast?.('The active animation layer is locked.', 'warning');
+            return false;
+        }
+        model.previewTransaction((clip) => {
+            replaceBakedActionTrackRange(clip, bakedTracks, range[0].start, range[0].end);
+        });
+        const changed = model.commitTransaction();
+        if (!changed) return false;
+        renderAfterMutation({ resetTimelineEnd: true, preserveViewport: true });
+        const childNames = relationship.children.map((child) => child.label).join(', ');
+        window.showToast?.(`Motion baked from ${targetLabel} to ${childNames}.`, 'success');
+        return true;
+    }
+
+    function openBakeMotionPopup(targetLabel, event) {
+        closeBakeMotionPopup();
+        const fps = Math.max(1, Math.min(240, Math.round(Number(fpsInput.value) || 60)));
+        const popup = document.createElement('div');
+        popup.className = 'action-motion-bake-popup';
+        popup.setAttribute('role', 'dialog');
+        popup.setAttribute('aria-label', 'Bake Motion to Children');
+        const title = document.createElement('div');
+        title.className = 'action-motion-bake-popup-title';
+        title.textContent = 'Bake Motion to Children';
+        const makeNumberField = (labelText, value) => {
+            const label = document.createElement('label');
+            label.className = 'action-layer-merge-field';
+            const text = document.createElement('span');
+            text.textContent = labelText;
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.step = '1';
+            input.value = String(value);
+            const unit = document.createElement('output');
+            unit.textContent = 'frame';
+            label.append(text, input, unit);
+            return { label, input };
+        };
+        const start = makeNumberField('Start Frame', 0);
+        const end = makeNumberField('End Frame', Math.max(0, Math.round(getDocumentDuration() * fps)));
+        const components = document.createElement('div');
+        components.className = 'action-motion-bake-components';
+        const componentInputs = {};
+        [['location', 'Location'], ['rotation', 'Rotation'], ['scale', 'Scale']].forEach(([key, labelText]) => {
+            const label = document.createElement('label');
+            label.className = 'action-layer-merge-check';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = true;
+            componentInputs[key] = input;
+            label.append(input, document.createTextNode(labelText));
+            components.appendChild(label);
+        });
+        const pose = document.createElement('fieldset');
+        pose.className = 'action-motion-bake-source-pose';
+        const poseLegend = document.createElement('legend');
+        poseLegend.textContent = 'Source Pose';
+        pose.appendChild(poseLegend);
+        const poseGroupName = `action-motion-bake-pose-${Date.now()}`;
+        [['start', 'Start Frame'], ['current', 'Current Frame']].forEach(([value, labelText], index) => {
+            const label = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'radio';
+            input.name = poseGroupName;
+            input.value = value;
+            input.checked = index === 0;
+            label.append(input, document.createTextNode(labelText));
+            pose.appendChild(label);
+        });
+        const smartLabel = document.createElement('label');
+        smartLabel.className = 'action-layer-merge-check';
+        const smartInput = document.createElement('input');
+        smartInput.type = 'checkbox';
+        smartInput.checked = mergeBakeSettings.smartBake;
+        smartLabel.append(smartInput, document.createTextNode('Smart Bake'));
+        const thresholdLabel = document.createElement('label');
+        thresholdLabel.className = 'action-layer-merge-field';
+        const thresholdText = document.createElement('span');
+        thresholdText.textContent = 'Threshold';
+        const thresholdInput = document.createElement('input');
+        thresholdInput.type = 'range';
+        thresholdInput.min = '0';
+        thresholdInput.max = '5';
+        thresholdInput.step = '0.05';
+        thresholdInput.value = String(mergeBakeSettings.thresholdPercent);
+        const thresholdOutput = document.createElement('output');
+        thresholdOutput.textContent = `${mergeBakeSettings.thresholdPercent.toFixed(2)}%`;
+        thresholdLabel.append(thresholdText, thresholdInput, thresholdOutput);
+        const actions = document.createElement('div');
+        actions.className = 'action-layer-merge-actions';
+        const cancel = createButton('Cancel');
+        const bake = createButton('Bake');
+        actions.append(cancel, bake);
+        popup.append(title, start.label, end.label, components, pose, smartLabel, thresholdLabel, actions);
+        document.body.appendChild(popup);
+        const rect = popup.getBoundingClientRect();
+        popup.style.left = `${Math.max(4, Math.min(Number(event?.clientX) || 0, window.innerWidth - rect.width - 4))}px`;
+        popup.style.top = `${Math.max(4, Math.min(Number(event?.clientY) || 0, window.innerHeight - rect.height - 4))}px`;
+        bakeMotionPopup = popup;
+        const syncSmart = () => {
+            thresholdInput.disabled = !smartInput.checked;
+            thresholdLabel.classList.toggle('is-disabled', !smartInput.checked);
+        };
+        syncSmart();
+        smartInput.addEventListener('change', syncSmart);
+        thresholdInput.addEventListener('input', () => {
+            thresholdOutput.textContent = `${Math.max(0, Math.min(5, Number(thresholdInput.value) || 0)).toFixed(2)}%`;
+        });
+        cancel.addEventListener('click', closeBakeMotionPopup);
+        bake.addEventListener('click', () => {
+            const startFrame = Math.round(Number(start.input.value) || 0);
+            const endFrame = Math.round(Number(end.input.value) || 0);
+            mergeBakeSettings.smartBake = smartInput.checked;
+            mergeBakeSettings.thresholdPercent = Math.max(0, Math.min(5, Number(thresholdInput.value) || 0));
+            const sourcePose = popup.querySelector('input[type="radio"]:checked')?.value || 'start';
+            closeBakeMotionPopup();
+            performBakeMotionToChildren(targetLabel, {
+                startFrame,
+                endFrame,
+                fps,
+                sourcePose,
+                currentTime: Number(timelineView?.currentTime) || 0,
+                location: componentInputs.location.checked,
+                rotation: componentInputs.rotation.checked,
+                scale: componentInputs.scale.checked,
+                smartBake: smartInput.checked,
+                thresholdPercent: mergeBakeSettings.thresholdPercent
+            });
+        });
+        start.input.focus();
+    }
+
+    function showChannelContextMenu(row, event) {
+        if (typeof window.showContextMenu !== 'function') return false;
+        const targetLabel = getTimelineRowTargetLabel(row);
+        const relationship = collectDirectActionTransformChildren(availableChannels, targetLabel);
+        if (relationship.source?.kind !== 'bone') return false;
+        window.showContextMenu?.(event, [{
+            label: 'Bake Motion to Children...',
+            disabled: relationship.children.length === 0 || (isSourceMode() && model.activeLayer?.locked === true),
+            action: () => openBakeMotionPopup(targetLabel, event)
+        }]);
+        return true;
+    }
+
     function getPlaybackDuration() {
         return getScenePreviewDuration();
     }
@@ -1584,6 +1993,7 @@ export function createActionEditorPanelContent(panel) {
                 resetTimelineEnd: true,
                 preserveViewport: ['keys', 'move', 'scale', 'duplicate', 'handle'].includes(change.kind)
             }),
+            onChannelContextMenu: showChannelContextMenu,
             onScrubStart: stopPlayback,
             onCurrentTimeChange: (time) => {
                 currentFrameInput.value = String(Math.round(time * Number(fpsInput.value || 60)));
@@ -2084,6 +2494,7 @@ export function createActionEditorPanelContent(panel) {
         globalTimelineState.listeners.delete(onGlobalTimelineTime);
         globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);
         toolbarMenus.forEach((entry) => entry.destroy());
+        closeBakeMotionPopup();
         timelineView?.destroy();
         if (window.uiActionEditorLoad === loadHandler) delete window.uiActionEditorLoad;
         if (window.uiOpenActionEditor) delete window.uiOpenActionEditor;

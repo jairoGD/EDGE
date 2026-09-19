@@ -24,6 +24,109 @@ test('Action Editor is registered as a panel with a dedicated factory', () => {
     assert.match(panels, /createActionEditorPanelContent/);
 });
 
+test('Bake Motion to Children resolves direct bones and external IK handlers generically', async () => {
+    const { collectDirectActionTransformChildren } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionEditorPanel.js'
+    );
+    const root = { name: 'Root' };
+    const pelvis = { name: 'Pelvis', parent: root };
+    const spine = { name: 'Spine', parent: pelvis };
+    const handler = { name: 'IK Foot' };
+    const makeChannel = (targetLabel, object, property, parent, kind = 'bone') => ({
+        name: `${targetLabel}.${property}`,
+        type: property === 'quaternion' ? 'quaternion' : 'vector',
+        property,
+        targetLabel,
+        isTransformChannel: true,
+        transformTarget: object,
+        transformTargetKind: kind,
+        getTransformParent: () => parent
+    });
+    const channels = [
+        makeChannel('Root', root, 'position', null),
+        makeChannel('Root', root, 'quaternion', null),
+        makeChannel('Pelvis', pelvis, 'position', root),
+        makeChannel('Spine', spine, 'position', pelvis),
+        makeChannel('Foot IK Target', handler, 'position', root, 'ik-handler')
+    ];
+
+    const relationship = collectDirectActionTransformChildren(channels, 'Root');
+    assert.equal(relationship.source.object, root);
+    assert.deepEqual(relationship.children.map((entry) => entry.label), ['Pelvis', 'Foot IK Target']);
+});
+
+test('Bake Motion to Children replaces only its frame range and marks baked segments linear', async () => {
+    const { replaceBakedActionTrackRange } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionEditorPanel.js'
+    );
+    const clip = {
+        tracks: [{
+            name: 'Pelvis.position',
+            type: 'vector',
+            interpolation: 2302,
+            times: [-1, 0, 1, 2, 3],
+            values: [
+                -1, 0, 0,
+                0, 0, 0,
+                1, 0, 0,
+                2, 0, 0,
+                3, 0, 0
+            ]
+        }]
+    };
+    replaceBakedActionTrackRange(clip, [{
+        name: 'Pelvis.position',
+        type: 'vector',
+        times: [0, 2],
+        values: [10, 0, 0, 20, 0, 0]
+    }], 0, 2);
+
+    assert.deepEqual(clip.tracks[0].times, [-1, 0, 2, 3]);
+    assert.deepEqual(clip.tracks[0].values, [-1, 0, 0, 10, 0, 0, 20, 0, 0, 3, 0, 0]);
+    assert.deepEqual(clip.tracks[0].edgeKeyInterpolations, [null, 2301, 2301, null]);
+});
+
+test('Bake Motion to Children track replacement commits as one undo and redo step', async () => {
+    const { replaceBakedActionTrackRange } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionEditorPanel.js'
+    );
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Root Motion',
+        duration: 2,
+        tracks: [{ name: 'Root.position', type: 'vector', times: [0, 2], values: [0, 0, 0, 5, 0, 0] }]
+    });
+    assert.equal(model.beginTransaction(), true);
+    model.previewTransaction((clip) => replaceBakedActionTrackRange(clip, [
+        { name: 'Root.position', type: 'vector', times: [0, 2], values: [0, 0, 0, 0, 0, 0] },
+        { name: 'Pelvis.position', type: 'vector', times: [0, 2], values: [0, 0, 0, 5, 0, 0] }
+    ], 0, 2));
+    assert.equal(model.commitTransaction(), true);
+    assert.equal(model.undoStack.length, 1);
+    assert.equal(model.document.tracks.length, 2);
+    assert.equal(model.undo(), true);
+    assert.equal(model.document.tracks.length, 1);
+    assert.equal(model.redo(), true);
+    assert.equal(model.document.tracks.length, 2);
+});
+
+test('Action Dope Sheet exposes Bake Motion to Children with sampled world-matrix compensation and Smart Bake', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    const binding = read('engine/editor/animation/ActionTargetBinding.js');
+    const ik = read('engine/editor/constraints/EditorIKController.js');
+
+    assert.match(timeline, /onChannelContextMenu/);
+    assert.match(panel, /Bake Motion to Children\.\.\./);
+    assert.match(panel, /child\.object\.matrixWorld\.clone\(\)/);
+    assert.match(panel, /inverseSourceWorld/);
+    assert.match(panel, /simplifyBakedTrack/);
+    assert.match(panel, /model\.beginTransaction\(\)/);
+    assert.match(binding, /channel\.transformTarget = source/);
+    assert.match(ik, /getEditorAnimationParent\(\)/);
+    assert.match(ik, /getEditorAnimationWorldMatrix\(\)/);
+});
+
 test('Double-clicking an action asset opens and loads the Action Editor', () => {
     const source = read('engine/editor/assets/AssetDirectoryController.js');
     const panel = read('engine/editor/animation/ActionEditorPanel.js');

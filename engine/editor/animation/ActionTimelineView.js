@@ -117,6 +117,7 @@ export class ActionTimelineView {
         this.onSelectionChange = options.onSelectionChange || (() => {});
         this.onActiveChannelsChange = options.onActiveChannelsChange || (() => {});
         this.onChange = options.onChange || (() => {});
+        this.onChannelContextMenu = options.onChannelContextMenu || (() => false);
         this.onCurrentTimeChange = options.onCurrentTimeChange || (() => {});
         this.onScrubStart = options.onScrubStart || (() => {});
         this._build();
@@ -980,6 +981,13 @@ export class ActionTimelineView {
                     this.onSelectionChange(this.model.selection);
                     this.render();
                 }
+            });
+            element.addEventListener('contextmenu', (event) => {
+                if (this.mode !== 'dope') return;
+                const handled = this.onChannelContextMenu(row, event) === true;
+                if (!handled) return;
+                event.preventDefault();
+                event.stopPropagation();
             });
             this.treeRows.appendChild(element);
         });
