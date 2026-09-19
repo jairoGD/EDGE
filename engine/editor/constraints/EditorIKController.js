@@ -340,6 +340,74 @@ function resolveBoneByName(owner, boneName) {
     return found;
 }
 
+function worldPositionToIKStorage(reference, worldPosition) {
+    if (!reference?.worldToLocal) {
+        return { x: worldPosition.x, y: worldPosition.y, z: worldPosition.z };
+    }
+    reference.updateWorldMatrix?.(true, false);
+    const local = reference.worldToLocal(worldPosition.clone());
+    return { x: local.x, y: local.y, z: local.z };
+}
+
+function worldRotationToIKStorage(THREE, reference, worldRotation) {
+    const local = worldRotation.clone().normalize();
+    if (reference?.getWorldQuaternion) {
+        reference.updateWorldMatrix?.(true, false);
+        local.premultiply(reference.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
+    }
+    return { x: local.x, y: local.y, z: local.z, w: local.w };
+}
+
+export function captureEditorIKFKPoseSettings(THREE, owner, settings) {
+    if (!THREE || !owner || !settings?.boneName) return null;
+    const effector = resolveBoneByName(owner, settings.boneName);
+    const chain = collectEditorBoneIKChain(effector, settings.parentDepth);
+    if (chain.length < 2) return null;
+
+    const root = chain[0];
+    const bendIndex = Math.max(1, Math.floor((chain.length - 1) / 2));
+    const bendBone = chain[Math.min(bendIndex, chain.length - 2)];
+    root.updateWorldMatrix?.(true, true);
+    const rootWorld = root.getWorldPosition(new THREE.Vector3());
+    const effectorWorld = effector.getWorldPosition(new THREE.Vector3());
+    const effectorWorldRotation = effector.getWorldQuaternion(new THREE.Quaternion()).normalize();
+    const axis = effectorWorld.clone().sub(rootWorld);
+    const reach = Math.sqrt(axis.lengthSq());
+    if (reach < 1e-8) return null;
+    axis.normalize();
+
+    const bendDirection = bendBone.getWorldPosition(new THREE.Vector3()).sub(rootWorld);
+    bendDirection.addScaledVector(axis, -bendDirection.dot(axis));
+    if (bendDirection.lengthSq() < 1e-10) {
+        bendDirection.set(0, 0, 1).applyQuaternion(
+            root.getWorldQuaternion(new THREE.Quaternion())
+        );
+        bendDirection.addScaledVector(axis, -bendDirection.dot(axis));
+    }
+    if (bendDirection.lengthSq() < 1e-10) {
+        bendDirection.set(1, 0, 0);
+        bendDirection.addScaledVector(axis, -bendDirection.dot(axis));
+    }
+    if (bendDirection.lengthSq() < 1e-10) return null;
+    bendDirection.normalize();
+
+    const poleAngleRadians = (Number(settings.poleAngle) || 0) * (Math.PI / 180);
+    if (Math.abs(poleAngleRadians) > 1e-8) {
+        bendDirection.applyQuaternion(
+            new THREE.Quaternion().setFromAxisAngle(axis, -poleAngleRadians)
+        ).normalize();
+    }
+    const poleWorld = rootWorld.clone()
+        .addScaledVector(axis, reach * 0.5)
+        .addScaledVector(bendDirection, Math.max(reach * 0.5, 0.45));
+    const reference = resolveBoneByName(owner, settings.referenceBoneName) || owner.mesh || null;
+    return {
+        targetPosition: worldPositionToIKStorage(reference, effectorWorld),
+        targetRotation: worldRotationToIKStorage(THREE, reference, effectorWorldRotation),
+        polePosition: worldPositionToIKStorage(reference, poleWorld)
+    };
+}
+
 export function resolveEditorIKTargetVisualCorrection(THREE, effectorBone) {
     let connectedChild = null;
     let connectedOffsetSq = Infinity;
@@ -535,9 +603,24 @@ export function createEditorIKController(options = {}) {
         state.chain[0]?.updateWorldMatrix?.(true, true);
     }
 
-    function clearState(key) {
+    function clearState(key, preserveSolvedPose = false) {
         const state = states.get(key);
+        const solvedPose = preserveSolvedPose && state?.chain
+            ? state.chain.map((bone) => ({
+                bone,
+                position: bone.position?.clone?.() || null,
+                quaternion: bone.quaternion?.clone?.() || null,
+                scale: bone.scale?.clone?.() || null
+            }))
+            : null;
         if (state) restoreState(state);
+        solvedPose?.forEach((snapshot) => {
+            if (snapshot.position && snapshot.bone.position?.copy) snapshot.bone.position.copy(snapshot.position);
+            if (snapshot.quaternion && snapshot.bone.quaternion?.copy) snapshot.bone.quaternion.copy(snapshot.quaternion);
+            if (snapshot.scale && snapshot.bone.scale?.copy) snapshot.bone.scale.copy(snapshot.scale);
+            snapshot.bone.updateMatrix?.();
+        });
+        solvedPose?.[0]?.bone?.updateWorldMatrix?.(true, true);
         states.delete(key);
     }
 
@@ -607,10 +690,7 @@ export function createEditorIKController(options = {}) {
     }
 
     function worldPositionToStored(reference, worldPosition) {
-        if (!reference) return { x: worldPosition.x, y: worldPosition.y, z: worldPosition.z };
-        reference.updateWorldMatrix?.(true, false);
-        const local = reference.worldToLocal(worldPosition.clone());
-        return { x: local.x, y: local.y, z: local.z };
+        return worldPositionToIKStorage(reference, worldPosition);
     }
 
     function storedRotationToWorld(reference, stored) {
@@ -622,12 +702,7 @@ export function createEditorIKController(options = {}) {
     }
 
     function worldRotationToStored(reference, worldRotation) {
-        const local = worldRotation.clone().normalize();
-        if (reference) {
-            reference.updateWorldMatrix?.(true, false);
-            local.premultiply(reference.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
-        }
-        return { x: local.x, y: local.y, z: local.z, w: local.w };
+        return worldRotationToIKStorage(THREE, reference, worldRotation);
     }
 
     function setObjectWorldTransform(object, worldPosition, worldQuaternion, scale = null) {
@@ -1127,8 +1202,32 @@ export function createEditorIKController(options = {}) {
     }
 
     function notifySettingsChanged(owner, boneName) {
-        clearState(stateKey(owner, boneName));
+        const settings = normalizeEditorBoneIKSettingsList(owner?.editorBoneIK)
+            .find((entry) => entry.boneName === String(boneName || '')) || null;
+        clearState(stateKey(owner, boneName), settings?.enabled !== true);
         update();
+    }
+
+    function setConstraintEnabled(owner, boneName, enabled) {
+        const name = String(boneName || '').trim();
+        if (!owner || !name) return null;
+        const current = normalizeEditorBoneIKSettingsList(owner.editorBoneIK)
+            .find((entry) => entry.boneName === name) || null;
+        const nextEnabled = enabled === true;
+        if (current?.enabled === nextEnabled) return current;
+
+        if (!nextEnabled) {
+            const next = upsertEditorBoneIKSettings(owner, name, { enabled: false });
+            notifySettingsChanged(owner, name);
+            return next;
+        }
+
+        clearState(stateKey(owner, name));
+        let next = upsertEditorBoneIKSettings(owner, name, { enabled: true });
+        const fkMatch = captureEditorIKFKPoseSettings(THREE, owner, next);
+        if (fkMatch) next = upsertEditorBoneIKSettings(owner, name, fkMatch);
+        update();
+        return next;
     }
 
     function frame() {
@@ -1148,6 +1247,7 @@ export function createEditorIKController(options = {}) {
     const controller = {
         update,
         notifySettingsChanged,
+        setConstraintEnabled,
         resetConstraint: notifySettingsChanged,
         suspend() {
             suspended = true;

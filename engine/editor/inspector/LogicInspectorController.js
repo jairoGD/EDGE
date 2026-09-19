@@ -10,6 +10,25 @@ import {
 } from '../../core/BonePhysicsRuntime.js?v=1';
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 
+const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
+    Object.freeze({
+        type: 'inverseKinematics',
+        title: 'Inverse Kinematics',
+        shortTitle: 'Inverse Kinematics',
+        category: 'Tracking',
+        sectionKey: 'boneIK',
+        allowMultiple: false
+    }),
+    Object.freeze({
+        type: 'bonePhysics',
+        title: 'Bone Physics',
+        shortTitle: 'Bone Physics',
+        category: 'Physics',
+        sectionKey: 'bonePhysics',
+        allowMultiple: false
+    })
+]);
+
 export function createLogicInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
 
@@ -28,11 +47,77 @@ export function createLogicInspectorController(options = {}) {
             .replace(/'/g, '&#39;');
     }
 
+    function buildBoneConstraintSection(definition, content, instanceId, sectionKey = definition.sectionKey) {
+        const sectionState = windowRef.inspectorSectionState || {};
+        const isOpen = sectionState[sectionKey] !== false;
+        const arrow = isOpen ? '&#x25BE;' : '&#x25B8;';
+        const displayStyle = isOpen ? 'block' : 'none';
+        return `
+            <div class="inspector-section bone-constraint-card"
+                 data-bone-constraint-type="${escapeHtml(definition.type)}"
+                 data-constraint-instance-id="${escapeHtml(instanceId)}"
+                 data-allows-multiple="${definition.allowMultiple ? 'true' : 'false'}">
+                <div class="bone-constraint-card-header">
+                    <button type="button"
+                            class="section-header inspector-section-header bone-constraint-card-toggle"
+                            data-bone-constraint-section="${escapeHtml(sectionKey)}"
+                            aria-expanded="${isOpen ? 'true' : 'false'}">
+                        <span class="ins-section-arrow">${arrow}</span>
+                        <span class="ins-section-title">${escapeHtml(definition.title)}</span>
+                    </button>
+                    <button type="button"
+                            class="bone-constraint-remove"
+                            data-bone-constraint-remove="${escapeHtml(definition.type)}"
+                            data-constraint-instance-id="${escapeHtml(instanceId)}"
+                            title="Remove ${escapeHtml(definition.title)}"
+                            aria-label="Remove ${escapeHtml(definition.title)}">&times;</button>
+                </div>
+                <div id="section-${escapeHtml(sectionKey)}" class="inspector-section-content" style="display: ${displayStyle};">
+                    ${content}
+                </div>
+            </div>`;
+    }
+
+    function buildBoneConstraintPicker(activeTypes) {
+        const categories = [];
+        BONE_CONSTRAINT_DEFINITIONS.forEach((definition) => {
+            let category = categories.find((entry) => entry.name === definition.category);
+            if (!category) {
+                category = { name: definition.category, definitions: [] };
+                categories.push(category);
+            }
+            category.definitions.push(definition);
+        });
+        const menu = categories.map((category) => `
+            <div class="bone-constraint-menu-group">
+                <div class="bone-constraint-menu-label">${escapeHtml(category.name)}</div>
+                ${category.definitions.map((definition) => {
+                    const unavailable = !definition.allowMultiple && activeTypes.has(definition.type);
+                    return `<button type="button"
+                                    class="bone-constraint-menu-item"
+                                    data-add-bone-constraint="${escapeHtml(definition.type)}"
+                                    role="menuitem"
+                                    ${unavailable ? 'disabled' : ''}>
+                                <span>${escapeHtml(definition.shortTitle)}</span>
+                                ${unavailable ? '<span class="bone-constraint-menu-added">Added</span>' : ''}
+                            </button>`;
+                }).join('')}
+            </div>`).join('');
+        return `
+            <div id="bone-constraint-picker" class="bone-constraint-picker">
+                <button type="button" id="bone-constraint-add-button" class="bone-constraint-add-button" aria-haspopup="menu" aria-expanded="false">
+                    <span class="bone-constraint-add-icon">+</span>
+                    <span>Add Bone Constraint</span>
+                    <span class="bone-constraint-add-caret">&#x25BE;</span>
+                </button>
+                <div id="bone-constraint-menu" class="bone-constraint-menu" role="menu" hidden>${menu}</div>
+            </div>`;
+    }
+
     function buildBonePhysicsInspectorContent(obj) {
-        const createInspectorSection = getCreateInspectorSection();
         const owner = obj && obj.parent;
         const boneName = String(obj && obj.name || '').trim();
-        if (!owner || !boneName || typeof createInspectorSection !== 'function') return '';
+        if (!owner || !boneName) return '';
 
         const saved = findBonePhysicsSettings(owner, boneName);
         const settings = saved || createBonePhysicsPresetSettings('hair', { boneName });
@@ -70,14 +155,14 @@ export function createLogicInspectorController(options = {}) {
                     The selected bone and its configured child levels receive secondary motion after animation is evaluated.
                 </div>
             </div>`;
-        return createInspectorSection('Bone Physics', content, 'bonePhysics');
+        const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'bonePhysics');
+        return buildBoneConstraintSection(definition, content, `bonePhysics:${boneName}`);
     }
 
     function buildBoneIKInspectorContent(obj) {
-        const createInspectorSection = getCreateInspectorSection();
         const owner = obj && obj.parent;
         const boneName = String(obj && obj.name || '').trim();
-        if (!owner || !boneName || typeof createInspectorSection !== 'function') return '';
+        if (!owner || !boneName) return '';
 
         const settings = findEditorBoneIKSettings(owner, boneName) || {
             enabled: false,
@@ -148,13 +233,29 @@ export function createLogicInspectorController(options = {}) {
                     </span>
                 </label>
             </div>`;
-        return createInspectorSection('Inverse Kinematics', content, 'boneIK');
+        const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'inverseKinematics');
+        return buildBoneConstraintSection(definition, content, `inverseKinematics:${boneName}`);
     }
 
     function buildLogicInspectorContent(obj) {
         if (!obj) return '';
         if (obj.isVirtual === true && obj.type === 'Bone') {
-            return buildBoneIKInspectorContent(obj) + buildBonePhysicsInspectorContent(obj);
+            const owner = obj.parent;
+            const boneName = String(obj.name || '').trim();
+            const hasIK = !!findEditorBoneIKSettings(owner, boneName);
+            const hasBonePhysics = !!findBonePhysicsSettings(owner, boneName);
+            const activeTypes = new Set([
+                ...(hasIK ? ['inverseKinematics'] : []),
+                ...(hasBonePhysics ? ['bonePhysics'] : [])
+            ]);
+            const constraints = [
+                ...(hasIK ? [buildBoneIKInspectorContent(obj)] : []),
+                ...(hasBonePhysics ? [buildBonePhysicsInspectorContent(obj)] : [])
+            ].join('');
+            const emptyState = activeTypes.size === 0
+                ? '<div class="bone-constraint-empty">No constraints added to this bone.</div>'
+                : '';
+            return `${buildBoneConstraintPicker(activeTypes)}${emptyState}${constraints}`;
         }
 
         const createInspectorSection = getCreateInspectorSection();

@@ -14,6 +14,12 @@ class Vector3 {
     add(other) { this.x += other.x; this.y += other.y; this.z += other.z; return this; }
     sub(other) { this.x -= other.x; this.y -= other.y; this.z -= other.z; return this; }
     addScaledVector(other, scale) { this.x += other.x * scale; this.y += other.y * scale; this.z += other.z * scale; return this; }
+    lerp(other, alpha) {
+        this.x += (other.x - this.x) * alpha;
+        this.y += (other.y - this.y) * alpha;
+        this.z += (other.z - this.z) * alpha;
+        return this;
+    }
     dot(other) { return this.x * other.x + this.y * other.y + this.z * other.z; }
     cross(other) {
         const x = this.y * other.z - this.z * other.y;
@@ -93,6 +99,7 @@ class Bone {
         this.isBone = true;
         this.position = new Vector3(x, y, z);
         this.quaternion = new Quaternion();
+        this.scale = new Vector3(1, 1, 1);
         this.parent = null;
         this.children = [];
     }
@@ -106,6 +113,14 @@ class Bone {
         const parentPosition = this.parent.getWorldPosition(new Vector3());
         const parentQuaternion = this.parent.getWorldQuaternion(new Quaternion());
         return out.copy(this.position).applyQuaternion(parentQuaternion).add(parentPosition);
+    }
+    localToWorld(vector) {
+        return vector.applyQuaternion(this.getWorldQuaternion(new Quaternion()))
+            .add(this.getWorldPosition(new Vector3()));
+    }
+    worldToLocal(vector) {
+        return vector.sub(this.getWorldPosition(new Vector3()))
+            .applyQuaternion(this.getWorldQuaternion(new Quaternion()).invert());
     }
     updateMatrix() {}
     updateWorldMatrix() {}
@@ -180,6 +195,100 @@ test('enabling editor IK chooses the topmost ancestor as Handle Root and preserv
 
     const disabledPreservation = ik.upsertEditorBoneIKSettings(owner, 'Hand.L', { preserveRootRoll: false });
     assert.equal(disabledPreservation.preserveRootRoll, false);
+});
+
+test('IK and FK switching preserves the currently visible pose in both directions', async () => {
+    const ik = await loadEsmModuleFromRepo('engine/editor/constraints/EditorIKController.js');
+    const THREE = {
+        Vector3,
+        Quaternion,
+        MathUtils: { clamp: (value, min, max) => Math.min(max, Math.max(min, value)) }
+    };
+    const root = new Bone('Root', 0, 0, 0);
+    const middle = new Bone('Middle', 0, 1, 0);
+    const hand = new Bone('Hand', 0, 1, 0);
+    root.add(middle);
+    middle.add(hand);
+    const bones = [root, middle, hand];
+    root.getObjectByName = (name) => bones.find((bone) => bone.name === name) || null;
+    root.traverse = (callback) => bones.forEach(callback);
+    const owner = {
+        uuid: 'rig',
+        mesh: root,
+        editorBoneIK: [{
+            boneName: 'Hand',
+            enabled: true,
+            parentDepth: 2,
+            referenceBoneName: 'Root',
+            targetPosition: { x: 0.7, y: 1.65, z: 0.35 },
+            targetRotation: { x: 0, y: 0, z: 0, w: 1 },
+            polePosition: { x: 0, y: 0.8, z: 1 }
+        }]
+    };
+    const engine = {
+        isEditorMode: true,
+        isPlaying: false,
+        gameObjects: [owner]
+    };
+    const controller = ik.createEditorIKController({
+        windowRef: {},
+        documentRef: {},
+        THREE,
+        getEngine: () => engine,
+        getSelectedObjects: () => []
+    });
+
+    controller.update();
+    const solvedPose = bones.map((bone) => bone.quaternion.clone());
+    controller.setConstraintEnabled(owner, 'Hand', false);
+    assert.equal(owner.editorBoneIK[0].enabled, false);
+    bones.forEach((bone, index) => {
+        assert.ok(1 - Math.abs(bone.quaternion.dot(solvedPose[index])) < 1e-7);
+    });
+
+    root.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), 0.28);
+    middle.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -0.52);
+    hand.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), 0.33);
+    const fkPose = bones.map((bone) => bone.quaternion.clone());
+    const fkTarget = hand.getWorldPosition(new Vector3());
+    controller.setConstraintEnabled(owner, 'Hand', true);
+    assert.equal(owner.editorBoneIK[0].enabled, true);
+    const storedTarget = owner.editorBoneIK[0].targetPosition;
+    const matchedTarget = root.localToWorld(new Vector3(storedTarget.x, storedTarget.y, storedTarget.z));
+    assert.ok(matchedTarget.distanceToSquared(fkTarget) < 1e-10);
+    bones.forEach((bone, index) => {
+        assert.ok(1 - Math.abs(bone.quaternion.dot(fkPose[index])) < 1e-5);
+    });
+});
+
+test('bone Logic inspector only renders constraints that were explicitly added', async () => {
+    const { createLogicInspectorController } = await loadEsmModuleFromRepo('engine/editor/inspector/LogicInspectorController.js');
+    const windowRef = { inspectorSectionState: {} };
+    const controller = createLogicInspectorController({ windowRef });
+    const bone = { isVirtual: true, type: 'Bone', name: 'Hand.L' };
+    const owner = {
+        editorBoneIK: [],
+        bonePhysics: [],
+        mesh: { traverse() {} }
+    };
+    bone.parent = owner;
+
+    const empty = controller.buildLogicInspectorContent(bone);
+    assert.match(empty, /Add Bone Constraint/);
+    assert.match(empty, /No constraints added to this bone/);
+    assert.doesNotMatch(empty, /id="bone-ik-panel"/);
+    assert.doesNotMatch(empty, /id="bone-physics-panel"/);
+
+    owner.editorBoneIK.push({ boneName: 'Hand.L', enabled: true });
+    const ikOnly = controller.buildLogicInspectorContent(bone);
+    assert.match(ikOnly, /id="bone-ik-panel"/);
+    assert.doesNotMatch(ikOnly, /id="bone-physics-panel"/);
+    assert.match(ikOnly, /data-constraint-instance-id="inverseKinematics:Hand\.L"/);
+
+    owner.bonePhysics.push({ boneName: 'Hand.L', enabled: false });
+    const both = controller.buildLogicInspectorContent(bone);
+    assert.ok(both.indexOf('id="bone-ik-panel"') < both.indexOf('id="bone-physics-panel"'));
+    assert.match(both, /data-constraint-instance-id="bonePhysics:Hand\.L"/);
 });
 
 test('IK end-handle rest target comes from skeleton bind pose without changing the edited pose', async () => {
@@ -432,7 +541,7 @@ test('IK target rotation is copied to the effector in world space', async () => 
     );
 });
 
-test('IK is shown above Bone Physics, serialized as editor data, and suspended during play', async () => {
+test('IK is available in the bone constraint stack, serialized as editor data, and suspended during play', async () => {
     const [inspector, gameObject, controller, playController, viewport, selectionHelpers] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'engine/editor/inspector/LogicInspectorController.js'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'engine/core/GameObject.js'), 'utf8'),
@@ -441,7 +550,14 @@ test('IK is shown above Bone Physics, serialized as editor data, and suspended d
         fs.readFile(path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'engine/editor/selection/SelectionHelpersController.js'), 'utf8')
     ]);
-    assert.match(inspector, /return buildBoneIKInspectorContent\(obj\) \+ buildBonePhysicsInspectorContent\(obj\)/);
+    assert.match(inspector, /id="bone-constraint-add-button"/);
+    assert.match(inspector, /data-add-bone-constraint="\$\{escapeHtml\(definition\.type\)\}"/);
+    assert.match(inspector, /hasIK \? \[buildBoneIKInspectorContent\(obj\)\] : \[\]/);
+    assert.match(inspector, /hasBonePhysics \? \[buildBonePhysicsInspectorContent\(obj\)\] : \[\]/);
+    assert.ok(inspector.indexOf("...(hasIK ? [buildBoneIKInspectorContent(obj)] : [])")
+        < inspector.indexOf("...(hasBonePhysics ? [buildBonePhysicsInspectorContent(obj)] : [])"));
+    assert.match(inspector, /data-constraint-instance-id=/);
+    assert.match(inspector, /allowMultiple: false/);
     assert.match(inspector, /id="bone-ik-parent-depth"/);
     assert.match(inspector, /id="bone-ik-reference-bone"/);
     assert.match(inspector, /class="bone-ik-pole-offset ins-input"/);

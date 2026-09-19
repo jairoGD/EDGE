@@ -192,6 +192,123 @@ test('ActionSourceModel edits the active layer and supports source-wide undo', a
     assert.equal(model.layers.length, 2);
 });
 
+test('ActionSourceModel merges the active layer down as one undoable baked result', async () => {
+    const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    model.setActiveLayer('detail');
+    const sampleTimes = Array.from({ length: 31 }, (_entry, frame) => frame / 30);
+    const before = sampleTimes.map((time) => (
+        evaluateActionSource(model.sourceDocument, time).get('Object.position')
+    ));
+
+    assert.equal(model.canMergeActiveLayerDown(), true);
+    assert.equal(model.mergeActiveLayerDown({ fps: 30 }), true);
+    assert.equal(model.layers.length, 1);
+    assert.equal(model.activeLayerId, 'base');
+    assert.equal(model.activeLayer.blendMode, 'override');
+    assert.equal(model.activeLayer.weight, 1);
+    assert.equal(model.activeLayer.clip.tracks[0].times.length, 2);
+    sampleTimes.forEach((time, index) => {
+        const after = evaluateActionSource(model.sourceDocument, time).get('Object.position');
+        assert.deepEqual(
+            after.map((value) => Number(value.toFixed(7))),
+            before[index].map((value) => Number(value.toFixed(7)))
+        );
+    });
+
+    assert.equal(model.undo(), true);
+    assert.equal(model.layers.length, 2);
+    assert.equal(model.activeLayerId, 'detail');
+    assert.equal(model.redo(), true);
+    assert.equal(model.layers.length, 1);
+    assert.equal(model.activeLayerId, 'base');
+});
+
+test('ActionSourceModel merge bake honors smart reduction and frame sampling interval', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const fullBake = new ActionSourceModel(makeSource());
+    fullBake.setActiveLayer('detail');
+
+    assert.equal(fullBake.mergeActiveLayerDown({
+        fps: 30,
+        simplify: false,
+        sampleIntervalFrames: 2
+    }), true);
+    assert.equal(fullBake.activeLayer.clip.tracks[0].times.length, 16);
+    assert.deepEqual(fullBake.activeLayer.clip.tracks[0].times.slice(0, 3), [0, 0.066666667, 0.133333333]);
+    assert.equal(fullBake.activeLayer.clip.tracks[0].times.at(-1), 1);
+
+    const smartBake = new ActionSourceModel(makeSource());
+    smartBake.setActiveLayer('detail');
+    assert.equal(smartBake.mergeActiveLayerDown({
+        fps: 30,
+        simplify: true,
+        relativeTolerance: 0.001,
+        sampleIntervalFrames: 2
+    }), true);
+    assert.equal(smartBake.activeLayer.clip.tracks[0].times.length, 2);
+});
+
+test('ActionSourceModel prevents merge-down on the base layer and across locked layers', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    assert.equal(model.canMergeActiveLayerDown(), false);
+    assert.equal(model.mergeActiveLayerDown(), false);
+
+    model.setActiveLayer('detail');
+    model.layers[0].locked = true;
+    assert.equal(model.canMergeActiveLayerDown(), false);
+    assert.equal(model.mergeActiveLayerDown(), false);
+    assert.equal(model.layers.length, 2);
+});
+
+test('ActionSource merge-down preserves offset blocks, scale, and quaternion composition', async () => {
+    const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = makeSource();
+    source.layers[0].clip.tracks.push(
+        { name: 'Object.scale', type: 'vector', times: [0, 1], values: [1, 1, 1, 2, 2, 2] },
+        { name: 'Object.quaternion', type: 'quaternion', times: [0, 1], values: [0, 0, 0, 1, 0, 0, Math.SQRT1_2, Math.SQRT1_2] }
+    );
+    source.layers[1].blendMode = 'combine';
+    source.layers[1].referencePose['Object.scale'] = [1, 1, 1];
+    source.layers[1].clip.tracks.push(
+        { name: 'Object.scale', type: 'vector', times: [0, 1], values: [1, 1, 1, 1.5, 1.5, 1.5] },
+        { name: 'Object.quaternion', type: 'quaternion', times: [0, 1], values: [0, 0, 0, 1, Math.SQRT1_2, 0, 0, Math.SQRT1_2] }
+    );
+    source.layers[0].blocks[0].start = 0.5;
+    source.layers[1].blocks[0].start = 1;
+    const model = new ActionSourceModel(source);
+    model.setActiveLayer('detail');
+    const sampleTimes = Array.from({ length: 16 }, (_entry, frame) => 0.5 + frame / 10);
+    const before = sampleTimes.map((time) => evaluateActionSource(model.sourceDocument, time));
+
+    assert.equal(model.mergeActiveLayerDown({ fps: 10 }), true);
+    sampleTimes.forEach((time, timeIndex) => {
+        const after = evaluateActionSource(model.sourceDocument, time);
+        ['Object.position', 'Object.scale', 'Object.quaternion'].forEach((name) => {
+            const expected = before[timeIndex].get(name);
+            const actual = after.get(name);
+            if (name === 'Object.quaternion') {
+                const dot = Math.abs(actual.reduce((sum, value, index) => sum + value * expected[index], 0));
+                const angularError = 2 * Math.acos(Math.max(-1, Math.min(1, dot)));
+                assert.ok(angularError <= (0.1 * Math.PI / 180) + 1e-7);
+                return;
+            }
+            const error = Math.sqrt(actual.reduce((sum, value, index) => {
+                const delta = value - expected[index];
+                return sum + delta * delta;
+            }, 0));
+            assert.ok(error <= 0.003);
+        });
+    });
+    model.activeLayer.clip.tracks.forEach((track) => {
+        assert.ok(track.times.length < sampleTimes.length);
+    });
+    assert.ok(model.activeLayer.clip.tracks.find((track) => track.name === 'Object.quaternion').times.length > 2);
+    assert.equal(evaluateActionSource(model.sourceDocument, 0.25).size, 0);
+    assert.equal(evaluateActionSource(model.sourceDocument, 2.25).size, 0);
+});
+
 test('ActionSourceModel keeps a clicked key selected when a drag transaction is cancelled', async () => {
     const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const model = new ActionSourceModel(makeSource());

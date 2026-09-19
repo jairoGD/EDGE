@@ -4005,6 +4005,147 @@
             margin-top: 10px;
         }
 
+        #panel-inspector-container .bone-constraint-picker {
+            position: relative;
+            margin-bottom: 10px;
+        }
+
+        #panel-inspector-container .bone-constraint-add-button {
+            width: 100%;
+            min-height: 30px;
+            display: grid;
+            grid-template-columns: 18px minmax(0, 1fr) 14px;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 8px;
+            color: var(--editor-text);
+            background: var(--editor-surface-2);
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 4px;
+            font-size: 11px;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        #panel-inspector-container .bone-constraint-add-button:hover,
+        #panel-inspector-container .bone-constraint-add-button[aria-expanded="true"] {
+            border-color: var(--editor-accent);
+            background: var(--editor-surface-3);
+        }
+
+        #panel-inspector-container .bone-constraint-add-icon {
+            color: var(--editor-accent);
+            font-size: 17px;
+            line-height: 1;
+            text-align: center;
+        }
+
+        #panel-inspector-container .bone-constraint-add-caret {
+            color: var(--editor-text-muted);
+            text-align: right;
+        }
+
+        #panel-inspector-container .bone-constraint-menu {
+            position: absolute;
+            z-index: 40;
+            top: calc(100% + 4px);
+            left: 0;
+            right: 0;
+            padding: 6px;
+            background: var(--editor-surface-3);
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 5px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, .38);
+        }
+
+        #panel-inspector-container .bone-constraint-menu[hidden] {
+            display: none;
+        }
+
+        #panel-inspector-container .bone-constraint-menu-group + .bone-constraint-menu-group {
+            margin-top: 5px;
+            padding-top: 5px;
+            border-top: 1px solid var(--editor-border);
+        }
+
+        #panel-inspector-container .bone-constraint-menu-label {
+            padding: 3px 6px 4px;
+            color: var(--editor-text-muted);
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+        }
+
+        #panel-inspector-container .bone-constraint-menu-item {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px;
+            color: var(--editor-text);
+            background: transparent;
+            border: 0;
+            border-radius: 3px;
+            font-size: 11px;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        #panel-inspector-container .bone-constraint-menu-item:hover:not(:disabled) {
+            background: var(--editor-accent-soft);
+        }
+
+        #panel-inspector-container .bone-constraint-menu-item:disabled {
+            color: var(--editor-text-muted);
+            cursor: default;
+            opacity: .68;
+        }
+
+        #panel-inspector-container .bone-constraint-menu-added {
+            font-size: 9px;
+        }
+
+        #panel-inspector-container .bone-constraint-empty {
+            margin: 4px 0 10px;
+            padding: 12px 8px;
+            color: var(--editor-text-muted);
+            border: 1px dashed var(--editor-border);
+            border-radius: 4px;
+            font-size: 10px;
+            text-align: center;
+        }
+
+        #panel-inspector-container .bone-constraint-card-header {
+            display: flex;
+            align-items: stretch;
+        }
+
+        #panel-inspector-container .section-header.inspector-section-header.bone-constraint-card-toggle {
+            width: auto;
+            flex: 1;
+            min-width: 0;
+        }
+
+        #panel-inspector-container .bone-constraint-remove {
+            width: 31px;
+            flex: none;
+            color: var(--editor-text-muted);
+            background: var(--editor-surface-2);
+            border: 0;
+            border-left: 1px solid var(--editor-border);
+            border-radius: 0;
+            font-size: 16px;
+            line-height: 1;
+            cursor: pointer;
+        }
+
+        #panel-inspector-container .bone-constraint-remove:hover {
+            color: var(--editor-danger);
+            background: var(--editor-surface-3);
+        }
+
         #panel-inspector-container .ins-row {
             margin-bottom: 8px;
         }

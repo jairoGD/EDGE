@@ -10,8 +10,9 @@ import {
     applyActionSourceTargetPreview,
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
-    isActionSourceData
-} from './ActionSourceModel.js?v=14';
+    isActionSourceData,
+    normalizeActionSourceData
+} from './ActionSourceModel.js?v=17';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -27,9 +28,26 @@ import {
     validateActionTargetCompatibility
 } from './ActionTargetBinding.js?v=18';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=1';
+import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
+const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
+
+function getGlobalTimelineState() {
+    const existing = window[GLOBAL_TIMELINE_STATE_KEY];
+    if (existing?.listeners instanceof Set) return existing;
+    const state = { time: 0, listeners: new Set() };
+    window[GLOBAL_TIMELINE_STATE_KEY] = state;
+    return state;
+}
+
+function publishGlobalTimelineTime(state, time, source) {
+    const nextTime = Math.max(0, Number(time) || 0);
+    state.time = nextTime;
+    state.listeners.forEach((listener) => listener(nextTime, source));
+    return nextTime;
+}
 
 function ensureStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -65,9 +83,19 @@ function ensureStyles() {
         .action-layer-editor { width:clamp(250px, 22vw, 340px); max-width:40%; min-width:230px; min-height:0; flex:0 0 clamp(250px, 22vw, 340px); overflow-x:hidden; overflow-y:auto; border-left:1px solid var(--editor-border, #3a3d43); background:#181a1f; }
         .action-layer-toolbar { position:sticky; top:0; z-index:2; min-height:54px; display:flex; flex-direction:column; align-items:stretch; gap:5px; padding:6px; box-sizing:border-box; background:#24272d; border-bottom:1px solid #343840; }
         .action-layer-toolbar-title { color:#d9dce1; font-size:11px; font-weight:700; }
-        .action-layer-toolbar-actions { display:flex; align-items:center; gap:4px; min-width:0; }
+        .action-layer-toolbar-actions { position:relative; display:flex; align-items:center; gap:4px; min-width:0; }
         .action-layer-toolbar-actions .gc-btn-small { min-width:0; padding-left:6px; padding-right:6px; }
-        .action-layer-row { min-height:82px; display:grid; grid-template-columns:minmax(0, 1fr); grid-template-rows:auto auto 22px; align-items:center; gap:5px; padding:7px; box-sizing:border-box; border-bottom:1px solid #292c32; color:#cfd3da; }
+        .action-layer-merge-popover { position:absolute; z-index:4; top:calc(100% + 6px); right:0; width:250px; padding:10px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:6px; background:var(--editor-surface-1, #202226); box-shadow:0 8px 24px rgba(0,0,0,.4); color:var(--editor-text, #ddd); }
+        .action-layer-merge-popover[hidden] { display:none; }
+        .action-layer-merge-title { margin-bottom:9px; font-size:11px; font-weight:700; }
+        .action-layer-merge-field { display:grid; grid-template-columns:88px minmax(0, 1fr) 44px; align-items:center; gap:6px; min-height:28px; font-size:10px; color:var(--editor-text-muted, #aaa); }
+        .action-layer-merge-field input[type="range"] { width:100%; min-width:0; accent-color:var(--editor-accent, #568bd8); }
+        .action-layer-merge-field input[type="number"] { width:100%; height:23px; box-sizing:border-box; padding:2px 5px; border:1px solid #454a54; border-radius:3px; background:#191b20; color:#d9dce1; }
+        .action-layer-merge-field output { text-align:right; color:#d9dce1; font-variant-numeric:tabular-nums; }
+        .action-layer-merge-check { display:flex; align-items:center; gap:7px; min-height:28px; color:#d9dce1; font-size:10px; }
+        .action-layer-merge-help { margin:5px 0 9px; color:#858c97; font-size:9px; line-height:1.35; }
+        .action-layer-merge-actions { display:flex; justify-content:flex-end; gap:5px; padding-top:8px; border-top:1px solid #343840; }
+        .action-layer-row { min-height:55px; display:grid; grid-template-columns:minmax(0, 1fr); grid-template-rows:auto auto; align-items:center; gap:5px; padding:7px; box-sizing:border-box; border-bottom:1px solid #292c32; color:#cfd3da; }
         .action-layer-row:hover { background:#22252b; }
         .action-layer-row.is-active { background:rgba(86,139,216,.18); box-shadow:inset 3px 0 0 var(--editor-accent, #568bd8); }
         .action-layer-row.is-muted { opacity:.58; }
@@ -77,9 +105,6 @@ function ensureStyles() {
         .action-layer-mini.is-active { color:#fff; background:#7855a6; border-color:#9b72ce; }
         .action-layer-blend { min-width:70px; flex:1 1 auto; height:22px; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
         .action-layer-weight { width:48px; height:22px; box-sizing:border-box; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
-        .action-layer-lane { position:relative; width:100%; min-width:0; height:21px; overflow:hidden; border:1px solid #343840; border-radius:3px; background:repeating-linear-gradient(90deg,#16181c 0,#16181c 24px,#1b1e23 25px); }
-        .action-layer-block { position:absolute; top:2px; bottom:2px; min-width:4px; border:1px solid #8c6aba; border-radius:3px; box-sizing:border-box; overflow:hidden; padding:1px 4px; background:linear-gradient(90deg,rgba(112,77,158,.85),rgba(79,116,173,.85)); color:#fff; font-size:9px; line-height:13px; white-space:nowrap; text-overflow:ellipsis; }
-        .action-layer-empty-block { position:absolute; inset:0; display:flex; align-items:center; padding-left:5px; color:#6f7580; font-size:9px; font-style:italic; }
         .action-editor-timeline-host { flex:1 1 auto; min-width:0; min-height:0; }
         .action-editor-status { display:flex; align-items:center; gap:12px; min-height:23px; padding:2px 8px; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-top:1px solid var(--editor-border, #3a3d43); color:var(--editor-text-muted, #aaa); font-size:11px; }
         .action-editor-status .is-dirty { color:#ffb84d; }
@@ -196,7 +221,18 @@ export function createActionEditorPanelContent(panel) {
     let onlyShowSelectedChannels = false;
     let actionAssets = [];
     let selectionSyncSerial = 0;
+    let scenePreviewRefreshSerial = 0;
     let startupComplete = false;
+    let syncingGlobalTimeline = false;
+    const globalTimelineState = getGlobalTimelineState();
+    const globalTimelineSource = Symbol('action-editor-panel');
+    const scenePreviewBindings = new Map();
+    const sceneActionCache = new Map();
+    const mergeBakeSettings = {
+        smartBake: true,
+        thresholdPercent: 0.1,
+        sampleIntervalFrames: 1
+    };
     let startupRequestedPath = normalizePath(
         panel?.options?.openActionPath || panel?.state?.openActionPath || ''
     );
@@ -448,6 +484,19 @@ export function createActionEditorPanelContent(panel) {
     status.append(statusMain, statusDirty, statusSelection);
     root.append(toolbar, tabs, workspace, status);
 
+    const onGlobalTimelineTime = (time, source) => {
+        if (source === globalTimelineSource) return;
+        currentFrameInput.value = String(Math.round(time * Number(fpsInput.value || 60)));
+        if (!timelineView || Math.abs((Number(timelineView.currentTime) || 0) - time) <= 1e-9) return;
+        syncingGlobalTimeline = true;
+        try {
+            timelineView.setCurrentTime(time, { snap: false });
+        } finally {
+            syncingGlobalTimeline = false;
+        }
+    };
+    globalTimelineState.listeners.add(onGlobalTimelineTime);
+
     function isSourceMode() {
         return model?.isActionSource === true;
     }
@@ -572,6 +621,7 @@ export function createActionEditorPanelContent(panel) {
         const serial = ++selectionSyncSerial;
         await actionAssociations.ensureLoaded();
         await ensureEditorTargetsLoaded();
+        await refreshScenePreviewBindings();
         if (serial !== selectionSyncSerial) return false;
         const context = getSelectedObjectContext();
         if (!context) {
@@ -616,6 +666,8 @@ export function createActionEditorPanelContent(panel) {
             if (context) {
                 setBoundTarget(context.descriptor.key, { silent: true });
                 await actionAssociations.set(context.objectId, '');
+                await refreshScenePreviewBindings();
+                previewBoundTargetAtTime(globalTimelineState.time);
             }
             return true;
         }
@@ -636,16 +688,18 @@ export function createActionEditorPanelContent(panel) {
             if (!saved && typeof window.showToast === 'function') {
                 window.showToast('The animation opened, but its editor-only object association could not be saved.', 'warning');
             }
+            await refreshScenePreviewBindings();
+            previewBoundTargetAtTime(globalTimelineState.time);
         }
         syncActionSelectValue();
         return true;
     }
 
     function syncSourceTimelineExtent() {
-        if (!isSourceMode() || !timelineView) return;
+        if (!timelineView) return;
         timelineView.timelineExtent = Math.max(
             Number(timelineView.currentTime) || 0,
-            getDocumentDuration()
+            getScenePreviewDuration()
         );
         timelineView.renderCanvas();
     }
@@ -669,7 +723,10 @@ export function createActionEditorPanelContent(panel) {
 
     function renderLayerEditor() {
         const previous = workspace.querySelector('.action-layer-editor');
-        if (previous) previous.remove();
+        if (previous) {
+            previous.__mergePopoverAbort?.abort();
+            previous.remove();
+        }
         if (!isSourceMode()) return null;
 
         const editor = document.createElement('div');
@@ -682,14 +739,83 @@ export function createActionEditorPanelContent(panel) {
         const addButton = createButton('+ Layer', 'Add an animation layer');
         const duplicateButton = createButton('Duplicate', 'Duplicate the active animation layer');
         const removeButton = createButton('− Layer', 'Remove the active animation layer');
+        const mergeButton = createButton('Merge', 'Bake the active layer into the layer directly below it');
         const upButton = createButton('↑', 'Move the active layer up in the blend stack');
         const downButton = createButton('↓', 'Move the active layer down in the blend stack');
         removeButton.disabled = model.layers.length <= 1;
+        mergeButton.disabled = !model.canMergeActiveLayerDown();
         const toolbarActions = document.createElement('div');
         toolbarActions.className = 'action-layer-toolbar-actions';
-        toolbarActions.append(addButton, duplicateButton, removeButton, upButton, downButton);
+        toolbarActions.append(addButton, duplicateButton, removeButton, mergeButton, upButton, downButton);
+
+        const mergePopover = document.createElement('div');
+        mergePopover.className = 'action-layer-merge-popover';
+        mergePopover.hidden = true;
+        mergePopover.setAttribute('role', 'dialog');
+        mergePopover.setAttribute('aria-label', 'Merge bake settings');
+        const mergeTitle = document.createElement('div');
+        mergeTitle.className = 'action-layer-merge-title';
+        mergeTitle.textContent = 'Merge Layer Down';
+        const smartBakeLabel = document.createElement('label');
+        smartBakeLabel.className = 'action-layer-merge-check';
+        const smartBakeInput = document.createElement('input');
+        smartBakeInput.type = 'checkbox';
+        smartBakeInput.checked = mergeBakeSettings.smartBake;
+        smartBakeInput.setAttribute('aria-label', 'Smart Bake');
+        smartBakeLabel.append(smartBakeInput, document.createTextNode('Smart Bake'));
+        const thresholdLabel = document.createElement('label');
+        thresholdLabel.className = 'action-layer-merge-field';
+        const thresholdText = document.createElement('span');
+        thresholdText.textContent = 'Threshold';
+        const thresholdInput = document.createElement('input');
+        thresholdInput.type = 'range';
+        thresholdInput.min = '0';
+        thresholdInput.max = '5';
+        thresholdInput.step = '0.05';
+        thresholdInput.value = String(mergeBakeSettings.thresholdPercent);
+        const thresholdOutput = document.createElement('output');
+        thresholdOutput.textContent = `${mergeBakeSettings.thresholdPercent.toFixed(2)}%`;
+        thresholdLabel.append(thresholdText, thresholdInput, thresholdOutput);
+        const intervalLabel = document.createElement('label');
+        intervalLabel.className = 'action-layer-merge-field';
+        const intervalText = document.createElement('span');
+        intervalText.textContent = 'Bake Every';
+        const intervalInput = document.createElement('input');
+        intervalInput.type = 'number';
+        intervalInput.min = '1';
+        intervalInput.max = '120';
+        intervalInput.step = '1';
+        intervalInput.value = String(mergeBakeSettings.sampleIntervalFrames);
+        intervalInput.setAttribute('aria-label', 'Bake interval in frames');
+        const intervalUnit = document.createElement('output');
+        intervalUnit.textContent = 'frame';
+        intervalLabel.append(intervalText, intervalInput, intervalUnit);
+        const mergeHelp = document.createElement('p');
+        mergeHelp.className = 'action-layer-merge-help';
+        mergeHelp.textContent = 'Threshold limits the allowed deviation from the baked motion. Bake Every 1 records every frame; higher values skip frames.';
+        const mergeActions = document.createElement('div');
+        mergeActions.className = 'action-layer-merge-actions';
+        const cancelMergeButton = createButton('Cancel');
+        const confirmMergeButton = createButton('Merge Down');
+        mergeActions.append(cancelMergeButton, confirmMergeButton);
+        mergePopover.append(mergeTitle, smartBakeLabel, thresholdLabel, intervalLabel, mergeHelp, mergeActions);
+        toolbarActions.appendChild(mergePopover);
         layerToolbar.append(title, toolbarActions);
         editor.appendChild(layerToolbar);
+
+        const mergePopoverAbort = new AbortController();
+        editor.__mergePopoverAbort = mergePopoverAbort;
+        const closeMergePopover = () => {
+            mergePopover.hidden = true;
+            mergeButton.setAttribute('aria-expanded', 'false');
+        };
+        const syncSmartBakeControls = () => {
+            thresholdInput.disabled = !smartBakeInput.checked;
+            thresholdLabel.classList.toggle('is-disabled', !smartBakeInput.checked);
+        };
+        mergeButton.setAttribute('aria-haspopup', 'dialog');
+        mergeButton.setAttribute('aria-expanded', 'false');
+        syncSmartBakeControls();
 
         addButton.addEventListener('click', () => commitLayerChange(
             () => model.addLayer('', getBoundTargetReferencePose()),
@@ -697,10 +823,56 @@ export function createActionEditorPanelContent(panel) {
         ));
         duplicateButton.addEventListener('click', () => commitLayerChange(() => model.duplicateActiveLayer(), { recreateTimeline: true }));
         removeButton.addEventListener('click', () => commitLayerChange(() => model.removeActiveLayer(), { recreateTimeline: true }));
+        mergeButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            mergePopover.hidden = !mergePopover.hidden;
+            mergeButton.setAttribute('aria-expanded', String(!mergePopover.hidden));
+            if (!mergePopover.hidden) {
+                smartBakeInput.checked = mergeBakeSettings.smartBake;
+                thresholdInput.value = String(mergeBakeSettings.thresholdPercent);
+                thresholdOutput.textContent = `${mergeBakeSettings.thresholdPercent.toFixed(2)}%`;
+                intervalInput.value = String(mergeBakeSettings.sampleIntervalFrames);
+                intervalUnit.textContent = mergeBakeSettings.sampleIntervalFrames === 1 ? 'frame' : 'frames';
+                syncSmartBakeControls();
+                smartBakeInput.focus();
+            }
+        });
+        smartBakeInput.addEventListener('change', () => {
+            syncSmartBakeControls();
+        });
+        thresholdInput.addEventListener('input', () => {
+            const thresholdPercent = Math.max(0, Math.min(5, Number(thresholdInput.value) || 0));
+            thresholdOutput.textContent = `${thresholdPercent.toFixed(2)}%`;
+        });
+        intervalInput.addEventListener('change', () => {
+            const sampleIntervalFrames = Math.max(1, Math.min(120, Math.round(Number(intervalInput.value) || 1)));
+            intervalInput.value = String(sampleIntervalFrames);
+            intervalUnit.textContent = sampleIntervalFrames === 1 ? 'frame' : 'frames';
+        });
+        cancelMergeButton.addEventListener('click', closeMergePopover);
+        confirmMergeButton.addEventListener('click', () => {
+            mergeBakeSettings.smartBake = smartBakeInput.checked;
+            mergeBakeSettings.thresholdPercent = Math.max(0, Math.min(5, Number(thresholdInput.value) || 0));
+            mergeBakeSettings.sampleIntervalFrames = Math.max(1, Math.min(120, Math.round(Number(intervalInput.value) || 1)));
+            closeMergePopover();
+            commitLayerChange(() => model.mergeActiveLayerDown({
+                fps: Number(fpsInput.value) || model.sourceDocument?.fps || 60,
+                baseValues: getBoundTargetBaseValues(),
+                simplify: mergeBakeSettings.smartBake,
+                relativeTolerance: mergeBakeSettings.thresholdPercent / 100,
+                rotationToleranceDegrees: mergeBakeSettings.thresholdPercent,
+                sampleIntervalFrames: mergeBakeSettings.sampleIntervalFrames
+            }), { recreateTimeline: true });
+        });
+        document.addEventListener('pointerdown', (event) => {
+            if (!mergePopover.hidden && !toolbarActions.contains(event.target)) closeMergePopover();
+        }, { signal: mergePopoverAbort.signal });
+        document.addEventListener('keydown', (event) => {
+            if (!mergePopover.hidden && event.key === 'Escape') closeMergePopover();
+        }, { signal: mergePopoverAbort.signal });
         upButton.addEventListener('click', () => commitLayerChange(() => model.moveActiveLayer(1)));
         downButton.addEventListener('click', () => commitLayerChange(() => model.moveActiveLayer(-1)));
 
-        const duration = Math.max(getDocumentDuration(), 1 / Math.max(1, Number(fpsInput.value) || 60));
         [...model.layers].reverse().forEach((layer) => {
             const row = document.createElement('div');
             row.className = `action-layer-row${layer.id === model.activeLayerId ? ' is-active' : ''}${layer.muted ? ' is-muted' : ''}`;
@@ -761,34 +933,7 @@ export function createActionEditorPanelContent(panel) {
             blendSelect.addEventListener('change', () => commitLayerChange(() => model.updateLayer(layer.id, { blendMode: blendSelect.value })));
             weightInput.addEventListener('change', () => commitLayerChange(() => model.updateLayer(layer.id, { weight: Number(weightInput.value) })));
 
-            const lane = document.createElement('div');
-            lane.className = 'action-layer-lane';
-            const keyBlocks = (layer.blocks || []).filter((block) => block.type === 'keyframes' && block.enabled !== false);
-            if (!keyBlocks.length || !layer.clip?.tracks?.length) {
-                const empty = document.createElement('span');
-                empty.className = 'action-layer-empty-block';
-                empty.textContent = 'Empty layer';
-                lane.appendChild(empty);
-            } else {
-                keyBlocks.forEach((block) => {
-                    const start = Math.max(0, Number(block.start) || 0);
-                    const sourceStart = Math.max(0, Number(block.sourceStart) || 0);
-                    const timeScale = Math.max(0.0001, Number(block.timeScale) || 1);
-                    const automaticEnd = start + Math.max(0, Number(layer.clip.duration) - sourceStart) / timeScale;
-                    const end = block.end === null ? automaticEnd : Math.max(start, Number(block.end) || automaticEnd);
-                    const blockElement = document.createElement('div');
-                    blockElement.className = 'action-layer-block';
-                    blockElement.style.left = `${Math.min(100, (start / duration) * 100)}%`;
-                    blockElement.style.width = `${Math.max(0.75, Math.min(100, ((end - start) / duration) * 100))}%`;
-                    blockElement.textContent = block.name || layer.name;
-                    blockElement.title = `${blockElement.textContent}: ${start.toFixed(3)}s – ${end.toFixed(3)}s`;
-                    lane.appendChild(blockElement);
-                });
-            }
-            lane.addEventListener('click', () => {
-                commitLayerChange(() => model.setActiveLayer(layer.id), { recreateTimeline: true });
-            });
-            row.append(name, controls, lane);
+            row.append(name, controls);
             editor.appendChild(row);
         });
         workspace.appendChild(editor);
@@ -877,15 +1022,17 @@ export function createActionEditorPanelContent(panel) {
     }
 
     function previewBoundTargetAtTime(time) {
-        if (!boundTarget || !model.document || !availableChannels.length) return false;
+        if (getEditorEngine()?.isPlaying === true) return false;
+        const sceneApplied = previewSceneObjectsAtTime(time);
+        if (!boundTarget || !model.document || !availableChannels.length) return sceneApplied;
         if (boundTarget.kind === 'widget') {
             const controllers = getVisibleGUIEditorControllers();
             const liveWidget = resolveBoundTargetWidget();
-            if (!liveWidget) return false;
+            if (!liveWidget) return sceneApplied;
             const appliedChannels = isSourceMode()
                 ? applyPreviewAtTime(time)
                 : applyActionTargetPreview(model.document, availableChannels, time);
-            if (!appliedChannels.length) return false;
+            if (!appliedChannels.length) return sceneApplied;
             const properties = appliedChannels.map((channel) => channel.property).filter(Boolean);
             controllers.forEach((controller) => {
                 if (typeof controller.previewActionTargetWidget === 'function') {
@@ -896,14 +1043,7 @@ export function createActionEditorPanelContent(panel) {
             });
             return true;
         }
-        if (!hasVisibleViewport()) {
-            return false;
-        }
-        ensureBoundTargetPreviewSnapshot();
-        const appliedChannels = applyPreviewAtTime(time);
-        if (!appliedChannels.length) return false;
-        scheduleObjectPreviewRender();
-        return true;
+        return sceneApplied;
     }
 
     async function ensureEditorTargetsLoaded() {
@@ -952,6 +1092,149 @@ export function createActionEditorPanelContent(panel) {
                 });
             });
         });
+    }
+
+    function getSceneActionDuration(data, sourceFile = isActionSourceData(data)) {
+        if (sourceFile) return calculateActionSourceDuration(data);
+        let finalKeyTime = 0;
+        (data?.tracks || []).forEach((track) => {
+            (track?.times || []).forEach((time) => {
+                finalKeyTime = Math.max(finalKeyTime, Number(time) || 0);
+            });
+        });
+        return Math.max(0, Number(data?.duration) || finalKeyTime);
+    }
+
+    async function loadSceneAction(actionPath, force = false) {
+        const normalizedPath = normalizePath(actionPath);
+        const cacheKey = normalizedPath.toLowerCase();
+        if (!force && sceneActionCache.has(cacheKey)) return sceneActionCache.get(cacheKey);
+        const response = await fetch(`/fs/read?path=${encodeURIComponent(normalizedPath)}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Could not read scene action (${response.status})`);
+        const rawData = JSON.parse(await response.text());
+        const sourceFile = normalizedPath.toLowerCase().endsWith('.actionsrc') || isActionSourceData(rawData);
+        const data = sourceFile
+            ? normalizeActionSourceData(rawData)
+            : new ActionClipModel(rawData).document;
+        if (!data) throw new Error('Invalid scene action data.');
+        const loaded = {
+            path: normalizedPath,
+            sourceFile,
+            data,
+            duration: getSceneActionDuration(data, sourceFile)
+        };
+        sceneActionCache.set(cacheKey, loaded);
+        return loaded;
+    }
+
+    async function refreshScenePreviewBindings(options = {}) {
+        const serial = ++scenePreviewRefreshSerial;
+        await actionAssociations.ensureLoaded();
+        await ensureEditorTargetsLoaded();
+        collectTargetDescriptors();
+        const descriptorsByObjectId = new Map();
+        Array.from(targetDescriptors.values()).filter((descriptor) => descriptor.kind === 'object').forEach((descriptor) => {
+            [descriptor.object?.uuid, descriptor.object?.id, descriptor.object?.mesh?.uuid]
+                .filter((value) => value !== undefined && value !== null && String(value))
+                .forEach((value) => descriptorsByObjectId.set(String(value), descriptor));
+        });
+        const associations = actionAssociations.document?.objectActions || {};
+        const loadedBindings = await Promise.all(Object.keys(associations).map(async (objectId) => {
+            const descriptor = descriptorsByObjectId.get(String(objectId));
+            const actionPath = actionAssociations.get(objectId);
+            if (!descriptor || !actionPath) return null;
+            try {
+                const loaded = await loadSceneAction(actionPath, options.force === true);
+                const bindingClip = loaded.sourceFile ? buildActionSourceBindingClip(loaded.data) : loaded.data;
+                const channels = buildActionTargetChannels(descriptor, bindingClip);
+                const existing = scenePreviewBindings.get(String(objectId));
+                const matchesBoundTarget = descriptor.object === boundTarget?.object;
+                const snapshot = matchesBoundTarget && boundTargetPreviewSnapshot
+                    ? boundTargetPreviewSnapshot
+                    : (existing?.object === descriptor.object ? existing.snapshot : captureActionTargetState(channels));
+                return {
+                    ...loaded,
+                    objectId: String(objectId),
+                    object: descriptor.object,
+                    descriptor,
+                    channels,
+                    snapshot
+                };
+            } catch (error) {
+                console.warn(`[ActionEditor] Could not prepare ${actionPath} for global preview:`, error);
+                return null;
+            }
+        }));
+        if (serial !== scenePreviewRefreshSerial) return false;
+        scenePreviewBindings.clear();
+        loadedBindings.filter(Boolean).forEach((binding) => scenePreviewBindings.set(binding.objectId, binding));
+        if (timelineView) {
+            timelineView.timelineExtent = Math.max(
+                Number(timelineView.currentTime) || 0,
+                getScenePreviewDuration()
+            );
+            timelineView.renderCanvas();
+        }
+        return true;
+    }
+
+    function getScenePreviewDuration() {
+        let duration = getDocumentDuration();
+        scenePreviewBindings.forEach((binding) => {
+            const usesOpenAction = normalizePath(binding.path).toLowerCase() === normalizePath(currentPath).toLowerCase();
+            duration = Math.max(duration, usesOpenAction ? getDocumentDuration() : binding.duration);
+        });
+        return duration;
+    }
+
+    function previewSceneObjectsAtTime(time) {
+        const engine = getEditorEngine();
+        if (engine?.isPlaying === true || !hasVisibleViewport()) return false;
+        const evaluatedObjects = new Set();
+        const previewBindings = [];
+        scenePreviewBindings.forEach((binding) => {
+            const usesOpenAction = currentPath
+                && normalizePath(binding.path).toLowerCase() === normalizePath(currentPath).toLowerCase();
+            const sourceFile = usesOpenAction ? isSourceMode() : binding.sourceFile;
+            const data = usesOpenAction
+                ? (sourceFile ? model.sourceDocument : model.document)
+                : binding.data;
+            if (!data) return;
+            const bindingClip = sourceFile ? buildActionSourceBindingClip(data) : data;
+            const isBoundObject = binding.object === boundTarget?.object;
+            const channels = isBoundObject && usesOpenAction
+                ? availableChannels
+                : buildActionTargetChannels(binding.descriptor, bindingClip);
+            const snapshot = isBoundObject && boundTargetPreviewSnapshot
+                ? boundTargetPreviewSnapshot
+                : binding.snapshot;
+            previewBindings.push({
+                object: binding.object,
+                objectId: binding.objectId,
+                sourceFile,
+                data,
+                channels,
+                snapshot
+            });
+            evaluatedObjects.add(binding.object);
+        });
+
+        if (boundTarget?.kind === 'object' && model.document && !evaluatedObjects.has(boundTarget.object)) {
+            ensureBoundTargetPreviewSnapshot();
+            previewBindings.push({
+                object: boundTarget.object,
+                objectId: String(boundTarget.object?.uuid || boundTarget.object?.id || ''),
+                sourceFile: isSourceMode(),
+                data: isSourceMode() ? model.sourceDocument : model.document,
+                channels: availableChannels,
+                snapshot: boundTargetPreviewSnapshot
+            });
+        }
+        const result = applyActionEditorScenePreview(previewBindings, time, {
+            isGameplayPlaying: engine?.isPlaying === true
+        });
+        if (result.appliedChannels > 0) scheduleObjectPreviewRender();
+        return result.appliedChannels > 0;
     }
 
     function refreshTargetOptions(options = {}) {
@@ -1092,7 +1375,7 @@ export function createActionEditorPanelContent(panel) {
     }
 
     function getPlaybackDuration() {
-        return getDocumentDuration();
+        return getScenePreviewDuration();
     }
 
     function getPlaybackRate() {
@@ -1118,7 +1401,7 @@ export function createActionEditorPanelContent(panel) {
 
     function playbackTick(timestamp) {
         playbackFrame = null;
-        if (!isPlaying || !timelineView || !model.document) {
+        if (!isPlaying || !timelineView || !model.document || getEditorEngine()?.isPlaying === true) {
             stopPlayback();
             return;
         }
@@ -1149,7 +1432,10 @@ export function createActionEditorPanelContent(panel) {
 
     function startPlayback() {
         const duration = getPlaybackDuration();
-        if (!timelineView || duration <= 0 || typeof window.requestAnimationFrame !== 'function') return false;
+        if (getEditorEngine()?.isPlaying === true
+            || !timelineView
+            || duration <= 0
+            || typeof window.requestAnimationFrame !== 'function') return false;
         stopPlayback();
         playbackTime = timelineView.currentTime;
         if (playbackTime >= duration || playbackTime < 0) {
@@ -1244,7 +1530,7 @@ export function createActionEditorPanelContent(panel) {
 
     function createTimeline(options = {}) {
         const preservedCurrentTime = options.resetTime === true
-            ? 0
+            ? globalTimelineState.time
             : Number(timelineView?.currentTime) || 0;
         if (timelineView) timelineView.destroy();
         workspace.replaceChildren();
@@ -1276,6 +1562,8 @@ export function createActionEditorPanelContent(panel) {
             onScrubStart: stopPlayback,
             onCurrentTimeChange: (time) => {
                 currentFrameInput.value = String(Math.round(time * Number(fpsInput.value || 60)));
+                if (syncingGlobalTimeline) return;
+                publishGlobalTimelineTime(globalTimelineState, time, globalTimelineSource);
                 previewBoundTargetAtTime(time);
             }
         });
@@ -1358,6 +1646,8 @@ export function createActionEditorPanelContent(panel) {
             if (preloader && typeof preloader.invalidateAsset === 'function') {
                 preloader.invalidateAsset(currentPath, { clearPending: true });
             }
+            sceneActionCache.delete(normalizePath(currentPath).toLowerCase());
+            await refreshScenePreviewBindings({ force: true });
             updateUi();
             if (window.showToast) window.showToast(`${getFilename(currentPath)} saved.`, 'success');
             return true;
@@ -1735,6 +2025,7 @@ export function createActionEditorPanelContent(panel) {
 
     setTimeout(async () => {
         await actionAssociations.load();
+        await refreshScenePreviewBindings();
         await refreshActionAssets();
         if (startupRequestedPath) {
             while (startupRequestedPath) {
@@ -1759,6 +2050,7 @@ export function createActionEditorPanelContent(panel) {
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);
+        globalTimelineState.listeners.delete(onGlobalTimelineTime);
         toolbarMenus.forEach((entry) => entry.destroy());
         timelineView?.destroy();
         if (window.uiActionEditorLoad === loadHandler) delete window.uiActionEditorLoad;

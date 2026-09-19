@@ -1,9 +1,13 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import {
     createBonePhysicsPresetSettings,
+    removeBonePhysicsSettings,
     upsertBonePhysicsSettings
 } from '../../core/BonePhysicsRuntime.js?v=1';
-import { upsertEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
+import {
+    removeEditorBoneIKSettings,
+    upsertEditorBoneIKSettings
+} from '../../shared/EditorBoneIK.js?v=10';
 
 export function createLogicInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -108,6 +112,12 @@ export function createLogicInspectorBindingController(options = {}) {
 
         const enabledInput = panel.querySelector('#bone-ik-enabled');
         enabledInput?.addEventListener('change', () => {
+            if (typeof windowRef.editorIKController?.setConstraintEnabled === 'function') {
+                windowRef.editorIKController.setConstraintEnabled(owner, boneName, enabledInput.checked);
+                markSceneDirty();
+                refreshInspector();
+                return;
+            }
             commit({ enabled: enabledInput.checked }, true);
         });
 
@@ -154,6 +164,92 @@ export function createLogicInspectorBindingController(options = {}) {
         const isolateRootRollInput = panel.querySelector('#bone-ik-isolate-root-roll');
         isolateRootRollInput?.addEventListener('change', () => {
             commit({ isolateRootRoll: isolateRootRollInput.checked });
+        });
+    }
+
+    function bindBoneConstraintControls(obj) {
+        const owner = obj && obj.parent;
+        const boneName = String(obj && obj.name || '').trim();
+        const picker = document.getElementById('bone-constraint-picker');
+        if (!owner || !boneName || !picker) return;
+
+        const addButton = picker.querySelector('#bone-constraint-add-button');
+        const menu = picker.querySelector('#bone-constraint-menu');
+        const constraintRoot = picker.parentElement || document;
+        const setMenuOpen = (open) => {
+            if (!addButton || !menu) return;
+            menu.hidden = !open;
+            addButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+
+        addButton?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            setMenuOpen(menu?.hidden !== false);
+        });
+        menu?.addEventListener('click', (event) => {
+            const item = event.target.closest('[data-add-bone-constraint]');
+            if (!item || item.disabled) return;
+            const type = String(item.dataset.addBoneConstraint || '');
+            if (type === 'inverseKinematics') {
+                if (typeof owner.setEditorBoneIKSettings === 'function') owner.setEditorBoneIKSettings(boneName, {});
+                else upsertEditorBoneIKSettings(owner, boneName, {});
+                windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
+            } else if (type === 'bonePhysics') {
+                const settings = createBonePhysicsPresetSettings('hair', { boneName });
+                if (typeof owner.setBonePhysicsSettings === 'function') owner.setBonePhysicsSettings(boneName, settings);
+                else {
+                    upsertBonePhysicsSettings(owner, boneName, settings);
+                    owner.resetBonePhysicsRuntime?.(true);
+                }
+            } else {
+                return;
+            }
+            markSceneDirty();
+            refreshInspector();
+        });
+
+        addButton?.addEventListener('blur', () => {
+            windowRef.setTimeout?.(() => {
+                if (!picker.contains(document.activeElement)) setMenuOpen(false);
+            }, 0);
+        });
+        picker.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                setMenuOpen(false);
+                addButton?.focus();
+            }
+        });
+
+        constraintRoot.querySelectorAll('.bone-constraint-card-toggle').forEach((button) => {
+            button.addEventListener('click', () => {
+                const sectionKey = String(button.dataset.boneConstraintSection || '');
+                if (!sectionKey || typeof windowRef.toggleInspectorSection !== 'function') return;
+                windowRef.toggleInspectorSection(sectionKey);
+            });
+        });
+
+        constraintRoot.querySelectorAll('[data-bone-constraint-remove]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const type = String(button.dataset.boneConstraintRemove || '');
+                let removed = false;
+                if (type === 'inverseKinematics') {
+                    removed = typeof owner.removeEditorBoneIKSettings === 'function'
+                        ? owner.removeEditorBoneIKSettings(boneName)
+                        : removeEditorBoneIKSettings(owner, boneName);
+                    if (removed) windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
+                } else if (type === 'bonePhysics') {
+                    removed = typeof owner.removeBonePhysicsSettings === 'function'
+                        ? owner.removeBonePhysicsSettings(boneName)
+                        : removeBonePhysicsSettings(owner, boneName);
+                    if (removed) {
+                        owner.resetBonePhysicsRuntime?.(true);
+                        windowRef.refreshOutliner?.();
+                    }
+                }
+                if (!removed) return;
+                markSceneDirty();
+                refreshInspector();
+            });
         });
     }
 
@@ -229,6 +325,7 @@ export function createLogicInspectorBindingController(options = {}) {
     function bindLogicInspectorControls(obj) {
         if (!obj) return;
         if (obj.isVirtual === true && obj.type === 'Bone') {
+            bindBoneConstraintControls(obj);
             bindBoneIKControls(obj);
             bindBonePhysicsControls(obj);
             return;
@@ -417,6 +514,7 @@ export function createLogicInspectorBindingController(options = {}) {
 
     const controller = {
         ensureAssetPickerHelper,
+        bindBoneConstraintControls,
         bindBonePhysicsControls,
         bindBoneIKControls,
         bindLogicInspectorControls,

@@ -393,6 +393,254 @@ export function remapActionSourceCombineKeyframes(source, layerId, entries, time
     });
 }
 
+function normalizeBaseValues(baseValues) {
+    const result = new Map();
+    if (baseValues instanceof Map) {
+        baseValues.forEach((values, name) => result.set(name, Array.from(values || [])));
+    } else if (baseValues && typeof baseValues === 'object') {
+        Object.entries(baseValues).forEach(([name, values]) => result.set(name, Array.from(values || [])));
+    }
+    return result;
+}
+
+function getLayerBlockIntervals(layer) {
+    const clipDuration = Math.max(0, finiteNumber(layer?.clip?.duration, calculateActionDuration(layer?.clip)));
+    return (layer?.blocks || []).flatMap((block) => {
+        if (block?.enabled === false || block?.type !== 'keyframes') return [];
+        const start = Math.max(0, finiteNumber(block.start));
+        const sourceStart = Math.max(0, finiteNumber(block.sourceStart));
+        const timeScale = Math.max(0.0001, finiteNumber(block.timeScale, 1));
+        const automaticEnd = start + Math.max(0, clipDuration - sourceStart) / timeScale;
+        const end = block.end === null || block.end === undefined
+            ? automaticEnd
+            : Math.max(start, finiteNumber(block.end, automaticEnd));
+        return [{ start, end }];
+    });
+}
+
+function mergeTimeIntervals(intervals) {
+    const sorted = (intervals || [])
+        .filter((interval) => interval && interval.end >= interval.start)
+        .map((interval) => ({ start: interval.start, end: interval.end }))
+        .sort((left, right) => left.start - right.start || left.end - right.end);
+    const merged = [];
+    sorted.forEach((interval) => {
+        const previous = merged[merged.length - 1];
+        if (!previous || interval.start > previous.end + 1e-7) {
+            merged.push(interval);
+            return;
+        }
+        previous.end = Math.max(previous.end, interval.end);
+    });
+    return merged;
+}
+
+function createMergeBakeTimes(intervals, fps, options = {}) {
+    const frameRate = Math.max(1, Math.min(240, Math.round(finiteNumber(fps, DEFAULT_FPS))));
+    const frameInterval = Math.max(1, Math.min(120, Math.round(finiteNumber(options.sampleIntervalFrames, 1))));
+    const times = [];
+    intervals.forEach((interval) => {
+        const firstFrame = Math.ceil((interval.start - 1e-8) * frameRate);
+        const lastFrame = Math.floor((interval.end + 1e-8) * frameRate);
+        for (let frame = firstFrame; frame <= lastFrame; frame += frameInterval) {
+            const time = frame / frameRate;
+            if (time >= interval.start - 1e-7 && time <= interval.end + 1e-7) times.push(time);
+        }
+        times.push(interval.start, interval.end);
+    });
+    return Array.from(new Set(times.map((time) => Math.max(0, finiteNumber(time)).toFixed(9))))
+        .map(Number)
+        .sort((left, right) => left - right);
+}
+
+function readTrackSample(track, keyIndex) {
+    const stride = getTrackStride(track);
+    return track.values.slice(keyIndex * stride, (keyIndex + 1) * stride);
+}
+
+function interpolateBakedSamples(type, start, end, alpha) {
+    if (type === 'quaternion') return slerpQuaternion(start, end, alpha);
+    return start.map((value, index) => (
+        finiteNumber(value) + (finiteNumber(end[index]) - finiteNumber(value)) * alpha
+    ));
+}
+
+function bakedSampleError(type, expected, reconstructed) {
+    if (type === 'quaternion') {
+        const left = normalizeQuaternion(expected);
+        const right = normalizeQuaternion(reconstructed);
+        const dot = Math.abs(left.reduce((sum, value, index) => sum + value * right[index], 0));
+        return 2 * Math.acos(clamp(dot, -1, 1));
+    }
+    return Math.sqrt(expected.reduce((sum, value, index) => {
+        const delta = finiteNumber(value) - finiteNumber(reconstructed[index]);
+        return sum + delta * delta;
+    }, 0));
+}
+
+function calculateTrackReductionTolerance(track, options = {}) {
+    const type = String(track?.type || '').toLowerCase();
+    if (type === 'quaternion') {
+        const degrees = Math.max(0, finiteNumber(options.rotationToleranceDegrees, 0.1));
+        return degrees * (Math.PI / 180);
+    }
+    const stride = getTrackStride(track);
+    const ranges = Array.from({ length: stride }, () => ({ minimum: Infinity, maximum: -Infinity }));
+    for (let keyIndex = 0; keyIndex < track.times.length; keyIndex += 1) {
+        readTrackSample(track, keyIndex).forEach((value, componentIndex) => {
+            const numeric = finiteNumber(value);
+            ranges[componentIndex].minimum = Math.min(ranges[componentIndex].minimum, numeric);
+            ranges[componentIndex].maximum = Math.max(ranges[componentIndex].maximum, numeric);
+        });
+    }
+    const magnitude = Math.sqrt(ranges.reduce((sum, range) => {
+        const componentRange = Number.isFinite(range.minimum) && Number.isFinite(range.maximum)
+            ? range.maximum - range.minimum
+            : 0;
+        return sum + componentRange * componentRange;
+    }, 0));
+    const relativeTolerance = Math.max(0, finiteNumber(options.relativeTolerance, 0.001));
+    const absoluteTolerance = Math.max(0, finiteNumber(options.absoluteTolerance, 1e-5));
+    return Math.max(absoluteTolerance, magnitude * relativeTolerance);
+}
+
+function reduceBakedTrackRange(track, startIndex, endIndex, tolerance, keptIndices) {
+    const type = String(track?.type || '').toLowerCase();
+    if (endIndex <= startIndex + 1) return;
+    const pending = [[startIndex, endIndex]];
+    while (pending.length) {
+        const [leftIndex, rightIndex] = pending.pop();
+        if (rightIndex <= leftIndex + 1) continue;
+        const leftTime = track.times[leftIndex];
+        const rightTime = track.times[rightIndex];
+        const duration = Math.max(1e-9, rightTime - leftTime);
+        const leftValues = readTrackSample(track, leftIndex);
+        const rightValues = readTrackSample(track, rightIndex);
+        let maximumError = -1;
+        let maximumIndex = -1;
+        for (let keyIndex = leftIndex + 1; keyIndex < rightIndex; keyIndex += 1) {
+            const alpha = clamp((track.times[keyIndex] - leftTime) / duration, 0, 1);
+            const reconstructed = interpolateBakedSamples(type, leftValues, rightValues, alpha);
+            const error = bakedSampleError(type, readTrackSample(track, keyIndex), reconstructed);
+            if (error > maximumError) {
+                maximumError = error;
+                maximumIndex = keyIndex;
+            }
+        }
+        if (maximumIndex < 0 || maximumError <= tolerance) continue;
+        keptIndices.add(maximumIndex);
+        pending.push([leftIndex, maximumIndex], [maximumIndex, rightIndex]);
+    }
+}
+
+function simplifyBakedTrack(track, intervals, options = {}) {
+    if (options.simplify === false || !track?.times || track.times.length <= 2) return track;
+    const type = String(track.type || '').toLowerCase();
+    const keptIndices = new Set();
+    const ranges = [];
+    intervals.forEach((interval) => {
+        const indices = track.times
+            .map((time, index) => ({ time, index }))
+            .filter((entry) => entry.time >= interval.start - 1e-7 && entry.time <= interval.end + 1e-7)
+            .map((entry) => entry.index);
+        if (!indices.length) return;
+        const startIndex = indices[0];
+        const endIndex = indices[indices.length - 1];
+        keptIndices.add(startIndex);
+        keptIndices.add(endIndex);
+        ranges.push([startIndex, endIndex]);
+    });
+
+    if (['bool', 'boolean', 'string'].includes(type)) {
+        ranges.forEach(([startIndex, endIndex]) => {
+            let previous = readTrackSample(track, startIndex);
+            for (let keyIndex = startIndex + 1; keyIndex <= endIndex; keyIndex += 1) {
+                const current = readTrackSample(track, keyIndex);
+                if (signature(current) !== signature(previous)) keptIndices.add(keyIndex);
+                previous = current;
+            }
+        });
+    } else {
+        const tolerance = calculateTrackReductionTolerance(track, options);
+        ranges.forEach(([startIndex, endIndex]) => (
+            reduceBakedTrackRange(track, startIndex, endIndex, tolerance, keptIndices)
+        ));
+    }
+
+    const indices = Array.from(keptIndices).sort((left, right) => left - right);
+    if (!indices.length || indices.length === track.times.length) return track;
+    const stride = getTrackStride(track);
+    return {
+        ...track,
+        times: indices.map((index) => track.times[index]),
+        values: indices.flatMap((index) => track.values.slice(index * stride, (index + 1) * stride))
+    };
+}
+
+function makeMergedLayerClip(source, lowerLayer, activeLayer, activeIndex, options = {}) {
+    const trackDefinitions = new Map();
+    [...(lowerLayer.clip?.tracks || []), ...(activeLayer.clip?.tracks || [])].forEach((track) => {
+        if (track?.name) trackDefinitions.set(track.name, track);
+    });
+    if (!trackDefinitions.size) return null;
+
+    const intervals = mergeTimeIntervals([
+        ...getLayerBlockIntervals(lowerLayer),
+        ...getLayerBlockIntervals(activeLayer)
+    ]);
+    if (!intervals.length) return null;
+    const fps = options.fps ?? source.fps ?? DEFAULT_FPS;
+    const times = createMergeBakeTimes(intervals, fps, options);
+    if (!times.length) return null;
+    const baseValues = normalizeBaseValues(options.baseValues);
+    const prefix = { ...source, layers: source.layers.slice(0, activeIndex + 1) };
+    const evaluatedSamples = times.map((time) => evaluateActionSource(prefix, time, baseValues));
+    const tracks = Array.from(trackDefinitions.entries()).map(([name, definition]) => {
+        const type = String(definition.type || 'number').toLowerCase();
+        const fallback = baseValues.get(name) || defaultTrackValue(definition);
+        const values = [];
+        let previousQuaternion = null;
+        times.forEach((_time, timeIndex) => {
+            const evaluated = evaluatedSamples[timeIndex];
+            let sample = Array.from(evaluated.get(name) || fallback);
+            if (type === 'quaternion') {
+                sample = normalizeQuaternion(sample);
+                if (previousQuaternion
+                    && sample.reduce((sum, value, index) => sum + value * previousQuaternion[index], 0) < 0) {
+                    sample = sample.map((value) => -value);
+                }
+                previousQuaternion = sample;
+            }
+            values.push(...sample);
+        });
+        return simplifyBakedTrack({
+            name,
+            type,
+            times: times.slice(),
+            values,
+            interpolation: ['bool', 'boolean', 'string'].includes(type) ? 2300 : 2301
+        }, intervals, options);
+    });
+    const finalTime = times[times.length - 1] || 0;
+    return {
+        clip: normalizeActionClipData({
+            name: lowerLayer.name,
+            duration: finalTime,
+            tracks
+        }),
+        blocks: intervals.map((interval) => normalizeBlock({
+            id: createId('block'),
+            name: `${lowerLayer.name} Keys`,
+            type: 'keyframes',
+            start: interval.start,
+            end: interval.end,
+            sourceStart: interval.start,
+            timeScale: 1,
+            enabled: true
+        }, lowerLayer.name))
+    };
+}
+
 export function applyActionSourceTargetPreview(source, channels, time = 0, snapshot = []) {
     const channelsByName = new Map((channels || []).map((channel) => [channel.name, channel]));
     const baseValues = new Map();
@@ -444,6 +692,8 @@ export class ActionSourceModel {
         this.savedSignature = '';
         this.undoStack = [];
         this.redoStack = [];
+        this.undoActiveLayerIds = [];
+        this.redoActiveLayerIds = [];
         this.transaction = null;
         this.activeLayerId = '';
         this.clipModel = new ActionClipModel();
@@ -487,6 +737,8 @@ export class ActionSourceModel {
         this.savedSignature = signature(this.sourceDocument);
         this.undoStack = [];
         this.redoStack = [];
+        this.undoActiveLayerIds = [];
+        this.redoActiveLayerIds = [];
         this.transaction = null;
         this.activeLayerId = this.sourceDocument.layers[0]?.id || '';
         this._loadActiveClip();
@@ -505,15 +757,22 @@ export class ActionSourceModel {
         this.sourceDocument.duration = calculateActionSourceDuration(this.sourceDocument);
     }
 
-    _pushUndo(snapshot) {
+    _pushUndo(snapshot, activeLayerId = this.activeLayerId) {
         this.undoStack.push(clone(snapshot));
-        if (this.undoStack.length > 100) this.undoStack.shift();
+        this.undoActiveLayerIds.push(String(activeLayerId || ''));
+        if (this.undoStack.length > 100) {
+            this.undoStack.shift();
+            this.undoActiveLayerIds.shift();
+        }
         this.redoStack = [];
+        this.redoActiveLayerIds = [];
     }
 
-    _restoreSnapshot(snapshot) {
+    _restoreSnapshot(snapshot, preferredActiveLayerId = '') {
         this.sourceDocument = normalizeActionSourceData(clone(snapshot));
-        if (!this.layers.some((layer) => layer.id === this.activeLayerId)) {
+        if (preferredActiveLayerId && this.layers.some((layer) => layer.id === preferredActiveLayerId)) {
+            this.activeLayerId = preferredActiveLayerId;
+        } else if (!this.layers.some((layer) => layer.id === this.activeLayerId)) {
             this.activeLayerId = this.layers[0]?.id || '';
         }
         this._loadActiveClip();
@@ -537,7 +796,8 @@ export class ActionSourceModel {
         if (!this.undoStack.length) return false;
         this._syncActiveClip();
         this.redoStack.push(clone(this.sourceDocument));
-        this._restoreSnapshot(this.undoStack.pop());
+        this.redoActiveLayerIds.push(this.activeLayerId);
+        this._restoreSnapshot(this.undoStack.pop(), this.undoActiveLayerIds.pop());
         return true;
     }
 
@@ -545,7 +805,8 @@ export class ActionSourceModel {
         if (!this.redoStack.length) return false;
         this._syncActiveClip();
         this.undoStack.push(clone(this.sourceDocument));
-        this._restoreSnapshot(this.redoStack.pop());
+        this.undoActiveLayerIds.push(this.activeLayerId);
+        this._restoreSnapshot(this.redoStack.pop(), this.redoActiveLayerIds.pop());
         return true;
     }
 
@@ -561,6 +822,7 @@ export class ActionSourceModel {
     addLayer(name = '', referencePose = {}) {
         this._syncActiveClip();
         const before = clone(this.sourceDocument);
+        const beforeActiveLayerId = this.activeLayerId;
         const layer = createActionSourceLayer(
             name || `Layer ${this.layers.length + 1}`,
             'combine',
@@ -569,7 +831,7 @@ export class ActionSourceModel {
         this.sourceDocument.layers.push(layer);
         this.activeLayerId = layer.id;
         this._loadActiveClip();
-        this._pushUndo(before);
+        this._pushUndo(before, beforeActiveLayerId);
         return layer;
     }
 
@@ -578,6 +840,7 @@ export class ActionSourceModel {
         if (!active) return null;
         this._syncActiveClip();
         const before = clone(this.sourceDocument);
+        const beforeActiveLayerId = this.activeLayerId;
         const copy = normalizeLayer({
             ...clone(active),
             id: createId('layer'),
@@ -588,7 +851,7 @@ export class ActionSourceModel {
         this.sourceDocument.layers.splice(index + 1, 0, copy);
         this.activeLayerId = copy.id;
         this._loadActiveClip();
-        this._pushUndo(before);
+        this._pushUndo(before, beforeActiveLayerId);
         return copy;
     }
 
@@ -596,13 +859,71 @@ export class ActionSourceModel {
         if (this.layers.length <= 1) return false;
         this._syncActiveClip();
         const before = clone(this.sourceDocument);
+        const beforeActiveLayerId = this.activeLayerId;
         const index = this.layers.findIndex((layer) => layer.id === this.activeLayerId);
         if (index < 0) return false;
         this.sourceDocument.layers.splice(index, 1);
         this.activeLayerId = this.layers[Math.min(index, this.layers.length - 1)]?.id || '';
         this._loadActiveClip();
         this.sourceDocument.duration = calculateActionSourceDuration(this.sourceDocument);
-        this._pushUndo(before);
+        this._pushUndo(before, beforeActiveLayerId);
+        return true;
+    }
+
+    canMergeActiveLayerDown() {
+        const index = this.layers.findIndex((layer) => layer.id === this.activeLayerId);
+        if (index <= 0) return false;
+        const lowerLayer = this.layers[index - 1];
+        const activeLayer = this.layers[index];
+        return lowerLayer?.locked !== true && activeLayer?.locked !== true;
+    }
+
+    mergeActiveLayerDown(options = {}) {
+        if (!this.canMergeActiveLayerDown()) return false;
+        this._syncActiveClip();
+        const index = this.layers.findIndex((layer) => layer.id === this.activeLayerId);
+        const lowerLayer = this.layers[index - 1];
+        const activeLayer = this.layers[index];
+        if (!lowerLayer || !activeLayer) return false;
+
+        const before = clone(this.sourceDocument);
+        const beforeActiveLayerId = this.activeLayerId;
+        const activeContributes = activeLayer.muted !== true && (
+            (finiteNumber(activeLayer.weight, 1) > 0 && (activeLayer.clip?.tracks || []).length > 0)
+            || activeLayer.solo === true
+        );
+        if (activeContributes) {
+            const baked = makeMergedLayerClip(
+                this.sourceDocument,
+                lowerLayer,
+                activeLayer,
+                index,
+                options
+            );
+            if (baked) {
+                lowerLayer.clip = baked.clip;
+                lowerLayer.blocks = baked.blocks;
+                lowerLayer.blendMode = 'override';
+                lowerLayer.weight = 1;
+                lowerLayer.muted = false;
+                lowerLayer.solo = lowerLayer.solo === true || activeLayer.solo === true;
+                lowerLayer.mask = {
+                    bones: Array.from(new Set([
+                        ...(lowerLayer.mask?.bones || []),
+                        ...(activeLayer.mask?.bones || [])
+                    ].map(String))),
+                    channels: Array.from(new Set([
+                        ...(lowerLayer.mask?.channels || []),
+                        ...(activeLayer.mask?.channels || [])
+                    ].map(String)))
+                };
+            }
+        }
+        this.sourceDocument.layers.splice(index, 1);
+        this.activeLayerId = lowerLayer.id;
+        this.sourceDocument.duration = calculateActionSourceDuration(this.sourceDocument);
+        this._loadActiveClip();
+        this._pushUndo(before, beforeActiveLayerId);
         return true;
     }
 
@@ -672,7 +993,7 @@ export class ActionSourceModel {
         const changed = this.clipModel.commitTransaction();
         this._syncActiveClip();
         this.transaction = null;
-        if (changed) this._pushUndo(transaction.before);
+        if (changed) this._pushUndo(transaction.before, transaction.activeLayerId);
         return changed;
     }
 
@@ -680,8 +1001,7 @@ export class ActionSourceModel {
         if (!this.transaction) return false;
         const transaction = this.transaction;
         this.transaction = null;
-        this.activeLayerId = transaction.activeLayerId;
-        this._restoreSnapshot(transaction.before);
+        this._restoreSnapshot(transaction.before, transaction.activeLayerId);
         this.setSelection(transaction.selection);
         return true;
     }

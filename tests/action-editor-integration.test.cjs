@@ -467,6 +467,17 @@ test('Action Editor opens .actionsrc assets with simultaneous NLA layers and tim
     assert.match(panel, /\[\['override', 'Override'\], \['combine', 'Combine'\], \['additive', 'Additive'\]\]/);
     assert.match(panel, /model\.addLayer\('', getBoundTargetReferencePose\(\)\)/);
     assert.match(panel, /model\.duplicateActiveLayer\(\)/);
+    assert.match(panel, /createButton\('Merge', 'Bake the active layer into the layer directly below it'\)/);
+    assert.match(panel, /toolbarActions\.append\(addButton, duplicateButton, removeButton, mergeButton, upButton, downButton\)/);
+    assert.match(panel, /model\.mergeActiveLayerDown\(\{/);
+    assert.match(panel, /mergePopover\.setAttribute\('role', 'dialog'\)/);
+    assert.match(panel, /document\.createTextNode\('Smart Bake'\)/);
+    assert.match(panel, /thresholdInput\.type = 'range'/);
+    assert.match(panel, /intervalInput\.setAttribute\('aria-label', 'Bake interval in frames'\)/);
+    assert.match(panel, /simplify: mergeBakeSettings\.smartBake/);
+    assert.match(panel, /relativeTolerance: mergeBakeSettings\.thresholdPercent \/ 100/);
+    assert.match(panel, /sampleIntervalFrames: mergeBakeSettings\.sampleIntervalFrames/);
+    assert.doesNotMatch(panel, /action-layer-lane/);
     assert.doesNotMatch(panel, /\.actionsrc · Non-destructive/);
     assert.match(assets, /ext === 'action' \|\| ext === 'actionsrc'/);
 });
@@ -476,7 +487,7 @@ test('Action Editor places animation layers in a compact sidebar to the right of
 
     assert.match(panel, /\.action-editor-workspace \{[^}]*flex-direction:row;[^}]*overflow:hidden;/);
     assert.match(panel, /\.action-layer-editor \{[^}]*width:clamp\(250px, 22vw, 340px\);[^}]*border-left:/);
-    assert.match(panel, /\.action-layer-row \{[^}]*grid-template-columns:minmax\(0, 1fr\);[^}]*grid-template-rows:auto auto 22px;/);
+    assert.match(panel, /\.action-layer-row \{[^}]*min-height:55px;[^}]*grid-template-columns:minmax\(0, 1fr\);[^}]*grid-template-rows:auto auto;/);
     assert.match(panel, /workspace\.appendChild\(host\);\s*\n\s*renderLayerEditor\(\)/);
     assert.match(panel, /workspace\.appendChild\(editor\)/);
     assert.doesNotMatch(panel, /workspace\.prepend\(editor\)/);
@@ -963,10 +974,11 @@ test('Action Editor consumes keyframe shortcuts before they reach other panels',
     assert.match(panel, /consumeShortcut\(\);\s*\n\s*if \(model\.deleteKeys\(\)\)/);
 });
 
-test('Action layer changes preserve the playhead while loading another action resets it', () => {
+test('Action layer and action switches preserve the global playhead', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(panel, /const preservedCurrentTime = options\.resetTime === true/);
+    assert.match(panel, /\? globalTimelineState\.time/);
     assert.match(panel, /timelineView\.setCurrentTime\(preservedCurrentTime, \{ snap: false \}\)/);
     assert.match(panel, /createTimeline\(\{ resetTime: true \}\)/);
     assert.match(panel, /preserveViewport: \['keys', 'move', 'scale', 'duplicate', 'handle'\]\.includes\(change\.kind\)/);
@@ -1033,12 +1045,27 @@ test('Action Editor derives its target from the selected object and exposes an A
 test('Action Editor keeps animated widget values in the live widget state', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const widgetBranchStart = panel.indexOf("if (boundTarget.kind === 'widget')", panel.indexOf('function previewBoundTargetAtTime'));
-    const objectBranchStart = panel.indexOf('if (!hasVisibleViewport())', widgetBranchStart);
-    const widgetBranch = panel.slice(widgetBranchStart, objectBranchStart);
+    const widgetBranchEnd = panel.indexOf('\n    }\n\n    async function ensureEditorTargetsLoaded', widgetBranchStart);
+    const widgetBranch = panel.slice(widgetBranchStart, widgetBranchEnd);
 
     assert.match(widgetBranch, /applyActionTargetPreview\(model\.document, availableChannels, time\)/);
     assert.match(widgetBranch, /previewActionTargetWidget/);
     assert.doesNotMatch(widgetBranch, /restoreActionTargetState/);
+});
+
+test('Action Editor uses one global time to preview every associated scene object without touching gameplay', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const scenePreview = read('engine/editor/animation/ActionEditorScenePreview.js');
+
+    assert.match(panel, /GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline'/);
+    assert.match(panel, /publishGlobalTimelineTime\(globalTimelineState, time, globalTimelineSource\)/);
+    assert.match(panel, /globalTimelineState\.listeners\.add\(onGlobalTimelineTime\)/);
+    assert.match(panel, /Object\.keys\(associations\)\.map\(async \(objectId\)/);
+    assert.match(panel, /getScenePreviewDuration\(\)/);
+    assert.match(panel, /applyActionEditorScenePreview\(previewBindings, time/);
+    assert.match(panel, /getEditorEngine\(\)\?\.isPlaying === true/);
+    assert.match(scenePreview, /if \(options\.isGameplayPlaying === true\)/);
+    assert.match(scenePreview, /\(bindings \|\| \[\]\)\.forEach/);
 });
 
 test('Action Editor provides Play and Loop timeline playback', () => {
