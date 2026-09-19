@@ -125,6 +125,59 @@ test('Action curve runtime installs default Bezier interpolation and normalizes 
     assert.ok(result[3] > 0.95);
 });
 
+test('Quaternion tracks preserve winding across 360 degrees by keeping adjacent keys in one hemisphere', async () => {
+    const {
+        applyActionCurveHandlesToClip,
+        stabilizeActionQuaternionTrack
+    } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const halfRootThree = Math.sqrt(3) / 2;
+    const track = {
+        name: '.bones[Root].quaternion',
+        type: 'quaternion',
+        interpolation: 2302,
+        times: [0, 1, 2, 3],
+        // The final two orientations use the equivalent, but discontinuous,
+        // quaternion sign commonly emitted when Euler rotation crosses 180/360.
+        values: [
+            0, 0, 0, 1,
+            0, halfRootThree, 0, 0.5,
+            0, -halfRootThree, 0, 0.5,
+            0, 0, 0, 1
+        ],
+        edgeBezierHandles: [
+            null,
+            null,
+            { in: [null, { time: -0.1, value: 0.2 }, null, { time: -0.1, value: -0.1 }], out: [] },
+            null
+        ]
+    };
+
+    assert.equal(stabilizeActionQuaternionTrack(track), true);
+    assert.ok(track.values[9] > 0);
+    assert.ok(track.values[11] < 0);
+    assert.equal(track.values[15], -1);
+    assert.equal(track.edgeBezierHandles[2].in[1].value, -0.2);
+    assert.equal(track.edgeBezierHandles[2].in[3].value, 0.1);
+
+    class Interpolant {}
+    const runtimeValues = new Float32Array([
+        0, 0, 0, 1,
+        0, halfRootThree, 0, 0.5,
+        0, -halfRootThree, 0, 0.5,
+        0, 0, 0, 1
+    ]);
+    const runtimeTrack = { times: new Float32Array(track.times), values: runtimeValues };
+    applyActionCurveHandlesToClip({ Interpolant }, { tracks: [runtimeTrack] }, { tracks: [{ ...track, values: [
+        0, 0, 0, 1,
+        0, halfRootThree, 0, 0.5,
+        0, -halfRootThree, 0, 0.5,
+        0, 0, 0, 1
+    ] }] });
+    assert.ok(runtimeTrack.values[9] > 0);
+    assert.ok(runtimeTrack.values[11] < 0);
+    assert.equal(runtimeTrack.values[15], -1);
+});
+
 test('Action curve runtime ignores stored handles outside Smooth mode', async () => {
     const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
     const runtimeTrack = {

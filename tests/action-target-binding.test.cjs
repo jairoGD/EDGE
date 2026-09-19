@@ -607,3 +607,26 @@ test('Action target preview samples normalized Bezier quaternion curves', async 
     assert.ok(quaternion[1] < 0.25);
     assert.ok(quaternion[3] > 0.95);
 });
+
+test('Action target preview removes antipodal quaternion flips before Smooth sampling', async () => {
+    const { sampleActionTrack } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const halfRootThree = Math.sqrt(3) / 2;
+    const track = {
+        name: '.bones[Root].quaternion',
+        type: 'quaternion',
+        interpolation: 2302,
+        times: [0, 1, 2, 3],
+        values: [
+            0, 0, 0, 1,
+            0, halfRootThree, 0, 0.5,
+            0, -halfRootThree, 0, 0.5,
+            0, 0, 0, 1
+        ]
+    };
+
+    const sample = sampleActionTrack(track, 2.5);
+    assert.ok(Math.abs(Math.hypot(...sample) - 1) < 1e-6);
+    assert.ok(sample[1] > 0);
+    assert.ok(sample[3] < 0);
+    assert.equal(track.values[15], -1);
+});

@@ -76,6 +76,23 @@ test('viewport toolbar exposes a gizmo-free Dynamic transform mode', async () =>
     assert.match(viewportSource, /applyWorldRotationToSelection\(window\.axisVector, rotationAmount\)/);
 });
 
+test('axis rotation persists selected IK handlers when the skeleton root is not selected', async () => {
+    const source = await read('engine/editor/gizmos/ViewportInteractionController.js');
+    const rotationStart = source.indexOf('function applyWorldRotationToSelection');
+    const rotationEnd = source.indexOf('function applyCapturedTransform', rotationStart);
+    const rotationBranch = source.slice(rotationStart, rotationEnd);
+
+    assert.ok(rotationStart >= 0 && rotationEnd > rotationStart);
+    assert.match(rotationBranch, /const entries = captureWorldTransformEntries\(\)/);
+    assert.match(rotationBranch, /setTargetWorldPosition\(entry\.target, nextWorldPosition\)/);
+    assert.match(rotationBranch, /setTargetWorldQuaternion\(entry\.target, nextWorldQuaternion\)/);
+    assert.match(rotationBranch, /syncModalRotationEntries\(entries\)/);
+    assert.ok(
+        rotationBranch.indexOf('syncModalRotationEntries(entries)')
+        > rotationBranch.indexOf('entries.forEach((entry) =>')
+    );
+});
+
 test('viewport pivot menu supports active, median, and individual origins for bones', async () => {
     const [html, gizmoSource, viewportSource] = await Promise.all([
         read('index.html'),

@@ -40,4 +40,7 @@ test('Action editor associations store project-relative action paths outside run
     assert.equal(await store.set('hero', actionPath), true);
     assert.equal(savedPayload.path, 'C:/Projects/Demo/.edge-editor/action-bindings.json');
     assert.equal(JSON.parse(savedPayload.content).objectActions.hero, 'actions/Walk.actionsrc');
+    assert.equal(store.getTimelineFps(), 60);
+    assert.equal(await store.setTimelineFps(24), true);
+    assert.equal(JSON.parse(savedPayload.content).timelineFps, 24);
 });

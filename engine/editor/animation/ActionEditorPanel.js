@@ -1,10 +1,9 @@
 import {
     ActionClipModel,
-    estimateActionFrameRate,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=15';
-import { ActionTimelineView } from './ActionTimelineView.js?v=34';
+} from './ActionClipModel.js?v=16';
+import { ActionTimelineView } from './ActionTimelineView.js?v=35';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -12,7 +11,7 @@ import {
     calculateActionSourceDuration,
     isActionSourceData,
     normalizeActionSourceData
-} from './ActionSourceModel.js?v=17';
+} from './ActionSourceModel.js?v=18';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -26,9 +25,9 @@ import {
     getActionKeyingTargetLabelsForSelection,
     restoreActionTargetState,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=18';
-import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=1';
-import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=1';
+} from './ActionTargetBinding.js?v=19';
+import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=2';
+import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=2';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -36,10 +35,22 @@ const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
 
 function getGlobalTimelineState() {
     const existing = window[GLOBAL_TIMELINE_STATE_KEY];
-    if (existing?.listeners instanceof Set) return existing;
-    const state = { time: 0, listeners: new Set() };
+    if (existing?.listeners instanceof Set) {
+        if (!(existing.fpsListeners instanceof Set)) existing.fpsListeners = new Set();
+        if (!Number.isFinite(Number(existing.fps))) existing.fps = null;
+        if (typeof existing.projectRoot !== 'string') existing.projectRoot = '';
+        return existing;
+    }
+    const state = { time: 0, fps: null, projectRoot: '', listeners: new Set(), fpsListeners: new Set() };
     window[GLOBAL_TIMELINE_STATE_KEY] = state;
     return state;
+}
+
+function publishGlobalTimelineFps(state, fps, source) {
+    const nextFps = Math.max(1, Math.min(240, Math.round(Number(fps) || 60)));
+    state.fps = nextFps;
+    state.fpsListeners.forEach((listener) => listener(nextFps, source));
+    return nextFps;
 }
 
 function publishGlobalTimelineTime(state, time, source) {
@@ -399,7 +410,7 @@ export function createActionEditorPanelContent(panel) {
     fpsInput.min = '1';
     fpsInput.max = '240';
     fpsInput.step = '1';
-    fpsInput.value = '60';
+    fpsInput.value = String(globalTimelineState.fps || 60);
     fpsLabel.appendChild(fpsInput);
 
     const frameLabel = document.createElement('label');
@@ -496,6 +507,20 @@ export function createActionEditorPanelContent(panel) {
         }
     };
     globalTimelineState.listeners.add(onGlobalTimelineTime);
+    const applyGlobalTimelineFps = (fps) => {
+        const nextFps = Math.max(1, Math.min(240, Math.round(Number(fps) || 60)));
+        fpsInput.value = String(nextFps);
+        actionAssociations.updateTimelineFps(nextFps);
+        timelineView?.setFps(nextFps);
+        currentFrameInput.value = String(Math.round((timelineView?.currentTime || globalTimelineState.time) * nextFps));
+        updateUi();
+        return nextFps;
+    };
+    const onGlobalTimelineFps = (fps, source) => {
+        if (source === globalTimelineSource) return;
+        applyGlobalTimelineFps(fps);
+    };
+    globalTimelineState.fpsListeners.add(onGlobalTimelineFps);
 
     function isSourceMode() {
         return model?.isActionSource === true;
@@ -1610,11 +1635,6 @@ export function createActionEditorPanelContent(panel) {
             } else {
                 refreshBoundTargetChannels(false);
             }
-            const fps = isSourceMode()
-                ? Math.max(1, Number(model.sourceDocument?.fps) || 60)
-                : estimateActionFrameRate(model.document);
-            playbackReferenceFps = fps;
-            fpsInput.value = String(fps);
             currentFrameInput.value = '0';
             createTimeline({ resetTime: true });
             if (panel) {
@@ -1716,7 +1736,7 @@ export function createActionEditorPanelContent(panel) {
 
         stopPlayback();
         const duration = model.duration;
-        const fps = Math.max(1, Number(model.sourceDocument.fps) || Number(fpsInput.value) || 60);
+        const fps = Math.max(1, Number(fpsInput.value) || Number(model.sourceDocument.fps) || 60);
         ensureBoundTargetPreviewSnapshot();
         const baseSnapshot = boundTargetPreviewSnapshot || captureActionTargetState(availableChannels);
         const visiblePoseSnapshot = captureActionTargetState(availableChannels);
@@ -1870,13 +1890,14 @@ export function createActionEditorPanelContent(panel) {
     });
 
     fpsInput.addEventListener('change', () => {
-        const fps = Math.max(1, Math.min(240, Number(fpsInput.value) || 60));
-        fpsInput.value = String(fps);
-        if (isSourceMode()) model.setFps(fps);
-        timelineView?.setFps(fps);
-        currentFrameInput.value = String(Math.round((timelineView?.currentTime || 0) * fps));
+        const fps = applyGlobalTimelineFps(fpsInput.value);
+        publishGlobalTimelineFps(globalTimelineState, fps, globalTimelineSource);
+        actionAssociations.setTimelineFps(fps).then((saved) => {
+            if (!saved) console.warn('[ActionEditor] Could not save the global timeline FPS.');
+        }).catch((error) => {
+            console.warn('[ActionEditor] Could not save the global timeline FPS:', error);
+        });
         renderLayerEditor();
-        updateUi();
     });
     currentFrameInput.addEventListener('change', () => {
         stopPlayback();
@@ -2025,6 +2046,16 @@ export function createActionEditorPanelContent(panel) {
 
     setTimeout(async () => {
         await actionAssociations.load();
+        const activeProjectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '');
+        if (globalTimelineState.fps === null || globalTimelineState.projectRoot !== activeProjectRoot) {
+            const storedFps = actionAssociations.getTimelineFps();
+            globalTimelineState.projectRoot = activeProjectRoot;
+            playbackReferenceFps = storedFps;
+            publishGlobalTimelineFps(globalTimelineState, storedFps, null);
+        } else {
+            playbackReferenceFps = globalTimelineState.fps;
+            applyGlobalTimelineFps(globalTimelineState.fps);
+        }
         await refreshScenePreviewBindings();
         await refreshActionAssets();
         if (startupRequestedPath) {
@@ -2051,6 +2082,7 @@ export function createActionEditorPanelContent(panel) {
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);
         globalTimelineState.listeners.delete(onGlobalTimelineTime);
+        globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);
         toolbarMenus.forEach((entry) => entry.destroy());
         timelineView?.destroy();
         if (window.uiActionEditorLoad === loadHandler) delete window.uiActionEditorLoad;

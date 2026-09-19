@@ -376,6 +376,23 @@ test('ActionClipModel defaults every new transform track to Bezier', async () =>
     assert.equal(getTrackInterpolation(model.document.tracks[1]), 'smooth');
 });
 
+test('ActionClipModel stabilizes recorded quaternion signs and keeps the change undoable', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({ name: 'Quaternion continuity', duration: 0, tracks: [] });
+    const halfRootThree = Math.sqrt(3) / 2;
+
+    model.insertKeyframes([{ name: '.bones[Root].quaternion', type: 'quaternion', values: [0, halfRootThree, 0, 0.5] }], 1);
+    model.insertKeyframes([{ name: '.bones[Root].quaternion', type: 'quaternion', values: [0, -halfRootThree, 0, 0.5] }], 2);
+
+    const track = model.document.tracks[0];
+    assert.ok(track.values[5] > 0);
+    assert.ok(track.values[7] < 0);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.document.tracks[0].times, [1]);
+    assert.equal(model.redo(), true);
+    assert.ok(model.document.tracks[0].values[5] > 0);
+});
+
 test('ActionClipModel changes an existing transform track to Bezier when a new key is inserted', async () => {
     const { ActionClipModel, getTrackInterpolation } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const model = new ActionClipModel({

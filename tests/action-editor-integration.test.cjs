@@ -1082,13 +1082,20 @@ test('Action Editor provides Play and Loop timeline playback', () => {
     assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        loopLabel') >= 0);
 });
 
-test('Action Editor FPS controls preview playback speed', () => {
+test('Action Editor FPS is global and controls preview playback speed', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const associations = read('engine/editor/animation/ActionEditorAssociationStore.js');
 
     assert.match(panel, /let playbackReferenceFps = 60;/);
     assert.match(panel, /return selectedFps \/ Math\.max\(1, playbackReferenceFps\);/);
     assert.match(panel, /playbackTime \+= delta \* getPlaybackRate\(\);/);
-    assert.match(panel, /playbackReferenceFps = fps;/);
+    assert.match(panel, /publishGlobalTimelineFps\(globalTimelineState, fps, globalTimelineSource\)/);
+    assert.match(panel, /globalTimelineState\.fpsListeners\.add\(onGlobalTimelineFps\)/);
+    assert.match(panel, /actionAssociations\.setTimelineFps\(fps\)/);
+    assert.match(panel, /timelineView\?\.setFps\(nextFps\)/);
+    assert.doesNotMatch(panel, /model\.setFps\(fps\)/);
+    assert.match(associations, /timelineFps/);
+    assert.match(associations, /async setTimelineFps\(fps\)/);
 });
 
 test('Action Editor lists action assets and stores editor-only object associations', () => {

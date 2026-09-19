@@ -4,8 +4,8 @@ import {
     cloneActionClipData,
     getTrackStride,
     normalizeActionClipData
-} from './ActionClipModel.js?v=15';
-import { sampleActionTrack } from './ActionTargetBinding.js?v=18';
+} from './ActionClipModel.js?v=16';
+import { sampleActionTrack } from './ActionTargetBinding.js?v=19';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
 const ACTION_SOURCE_VERSION = 1;

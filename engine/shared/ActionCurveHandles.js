@@ -43,6 +43,58 @@ function getTrackStride(track) {
     return times.length > 0 ? Math.max(1, Math.floor(values.length / times.length)) : 1;
 }
 
+function flipQuaternionCurveHandles(track, keyIndex) {
+    const entry = track?.edgeBezierHandles?.[keyIndex];
+    if (!entry || typeof entry !== 'object') return;
+    ['in', 'out'].forEach((direction) => {
+        if (!Array.isArray(entry[direction])) return;
+        entry[direction].forEach((handle, componentIndex) => {
+            if (componentIndex >= 4 || !handle || typeof handle !== 'object') return;
+            const value = Number(handle.value);
+            if (Number.isFinite(value)) handle.value = -value;
+        });
+    });
+}
+
+/**
+ * Keeps equivalent quaternion keys on the same hemisphere. q and -q encode the
+ * same orientation, but component/Bezier interpolation between opposite signs
+ * passes close to the invalid zero quaternion and produces visible flips.
+ */
+export function stabilizeActionQuaternionTrack(track) {
+    if (String(track?.type || '').toLowerCase() !== 'quaternion') return false;
+    const times = track?.times || [];
+    const values = track?.values || [];
+    const stride = getTrackStride(track);
+    if (!times.length || stride !== 4 || values.length < times.length * stride) return false;
+
+    let changed = false;
+    let previous = null;
+    for (let keyIndex = 0; keyIndex < times.length; keyIndex += 1) {
+        const offset = keyIndex * stride;
+        let current = Array.from({ length: 4 }, (_entry, componentIndex) => (
+            finiteNumber(values[offset + componentIndex], componentIndex === 3 ? 1 : 0)
+        ));
+        const length = Math.hypot(...current);
+        current = length > 1e-8
+            ? current.map((value) => value / length)
+            : [0, 0, 0, 1];
+        const shouldFlip = previous
+            && current.reduce((sum, value, componentIndex) => sum + value * previous[componentIndex], 0) < 0;
+        if (shouldFlip) {
+            current = current.map((value) => -value);
+            flipQuaternionCurveHandles(track, keyIndex);
+            changed = true;
+        }
+        current.forEach((value, componentIndex) => {
+            if (Math.abs(finiteNumber(values[offset + componentIndex]) - value) > 1e-12) changed = true;
+            values[offset + componentIndex] = value;
+        });
+        previous = current;
+    }
+    return changed;
+}
+
 function getComponentValue(track, keyIndex, componentIndex) {
     return finiteNumber(track?.values?.[keyIndex * getTrackStride(track) + componentIndex]);
 }
@@ -212,24 +264,40 @@ export function applyActionCurveHandlesToClip(THREERef, clip, sourceData) {
     if (!THREERef?.Interpolant || !clip || !Array.isArray(sourceData?.tracks)) return clip;
     (clip.tracks || []).forEach((track, trackIndex) => {
         const sourceTrack = sourceData.tracks[trackIndex];
-        const hasKeyInterpolation = Array.isArray(sourceTrack?.edgeKeyInterpolations)
-            && sourceTrack.edgeKeyInterpolations.some((value) => normalizeActionKeyInterpolation(value) !== null);
-        if (!sourceTrack || (Number(sourceTrack.interpolation) !== INTERPOLATION_SMOOTH && !hasKeyInterpolation)) return;
-        const handles = Array.isArray(sourceTrack.edgeBezierHandles)
-            ? JSON.parse(JSON.stringify(sourceTrack.edgeBezierHandles))
+        let stabilizedSourceTrack = sourceTrack;
+        if (String(sourceTrack?.type || '').toLowerCase() === 'quaternion') {
+            stabilizedSourceTrack = {
+                ...sourceTrack,
+                times: Array.from(sourceTrack.times || []),
+                values: Array.from(sourceTrack.values || []),
+                edgeBezierHandles: Array.isArray(sourceTrack.edgeBezierHandles)
+                    ? JSON.parse(JSON.stringify(sourceTrack.edgeBezierHandles))
+                    : undefined
+            };
+            stabilizeActionQuaternionTrack(stabilizedSourceTrack);
+            if (track?.values?.length === stabilizedSourceTrack.values.length) {
+                if (typeof track.values.set === 'function') track.values.set(stabilizedSourceTrack.values);
+                else stabilizedSourceTrack.values.forEach((value, index) => { track.values[index] = value; });
+            }
+        }
+        const hasKeyInterpolation = Array.isArray(stabilizedSourceTrack?.edgeKeyInterpolations)
+            && stabilizedSourceTrack.edgeKeyInterpolations.some((value) => normalizeActionKeyInterpolation(value) !== null);
+        if (!stabilizedSourceTrack || (Number(stabilizedSourceTrack.interpolation) !== INTERPOLATION_SMOOTH && !hasKeyInterpolation)) return;
+        const handles = Array.isArray(stabilizedSourceTrack.edgeBezierHandles)
+            ? JSON.parse(JSON.stringify(stabilizedSourceTrack.edgeBezierHandles))
             : [];
-        const keyInterpolations = Array.isArray(sourceTrack.edgeKeyInterpolations)
-            ? sourceTrack.edgeKeyInterpolations.map((value) => normalizeActionKeyInterpolation(value))
+        const keyInterpolations = Array.isArray(stabilizedSourceTrack.edgeKeyInterpolations)
+            ? stabilizedSourceTrack.edgeKeyInterpolations.map((value) => normalizeActionKeyInterpolation(value))
             : [];
-        const normalizeQuaternion = String(sourceTrack.type || '').toLowerCase() === 'quaternion';
+        const normalizeQuaternion = String(stabilizedSourceTrack.type || '').toLowerCase() === 'quaternion';
         track.edgeBezierHandles = handles;
         track.edgeKeyInterpolations = keyInterpolations;
         track.createInterpolant = function createEdgeBezierInterpolant(resultBuffer) {
             const valueSize = this.getValueSize();
             const interpolant = new THREERef.Interpolant(this.times, this.values, valueSize, resultBuffer);
             const sampleTrack = {
-                type: sourceTrack.type,
-                interpolation: sourceTrack.interpolation,
+                type: stabilizedSourceTrack.type,
+                interpolation: stabilizedSourceTrack.interpolation,
                 times: this.times,
                 values: this.values,
                 edgeBezierHandles: handles,

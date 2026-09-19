@@ -1632,6 +1632,11 @@ export function createViewportInteractionController(options = {}) {
                 target.getWorldQuaternion(proxyWorldQuaternion);
                 setTargetWorldQuaternion(target, qDelta.clone().multiply(proxyWorldQuaternion));
             }
+            // Axis-constrained rotation must persist virtual pose controls too.
+            // Without this, IK handles move visually for one frame, then the IK
+            // controller rebuilds them from their stale stored transform. This is
+            // especially visible when the skeleton root is not part of selection.
+            syncModalRotationEntries(entries);
         }
 
         function applyCapturedTransform(target, capturedData) {

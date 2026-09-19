@@ -1,5 +1,8 @@
-import { getKeyframeInterpolation, getTrackStride } from './ActionClipModel.js?v=15';
-import { sampleActionCurveSegment } from '../../shared/ActionCurveHandles.js?v=4';
+import { getKeyframeInterpolation, getTrackStride } from './ActionClipModel.js?v=16';
+import {
+    sampleActionCurveSegment,
+    stabilizeActionQuaternionTrack
+} from '../../shared/ActionCurveHandles.js?v=5';
 
 const OBJECT_PROPERTIES = Object.freeze([
     { property: 'position', label: 'Position', type: 'vector' },
@@ -504,6 +507,7 @@ function slerpQuaternion(start, end, alpha) {
 }
 
 export function sampleActionTrack(track, time = 0) {
+    stabilizeActionQuaternionTrack(track);
     const times = track?.times || [];
     const stride = getTrackStride(track);
     if (!times.length || stride < 1) return [];

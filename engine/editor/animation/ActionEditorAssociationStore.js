@@ -1,5 +1,5 @@
 const ASSOCIATION_FORMAT = 'edge-action-editor-associations';
-const ASSOCIATION_VERSION = 1;
+const ASSOCIATION_VERSION = 2;
 const ASSOCIATION_RELATIVE_PATH = '.edge-editor/action-bindings.json';
 
 function normalizePath(value) {
@@ -13,6 +13,7 @@ function isAbsolutePath(value) {
 
 export function normalizeActionEditorAssociations(data) {
     const source = data && typeof data === 'object' ? data : {};
+    const timelineFps = Math.max(1, Math.min(240, Math.round(Number(source.timelineFps) || 60)));
     const objectActions = {};
     Object.entries(source.objectActions && typeof source.objectActions === 'object' ? source.objectActions : {})
         .forEach(([objectId, actionPath]) => {
@@ -24,6 +25,7 @@ export function normalizeActionEditorAssociations(data) {
     return {
         format: ASSOCIATION_FORMAT,
         version: ASSOCIATION_VERSION,
+        timelineFps,
         objectActions
     };
 }
@@ -82,6 +84,21 @@ export class ActionEditorAssociationStore {
     get(objectId) {
         const storedPath = this.document.objectActions[String(objectId || '')] || '';
         return resolveProjectActionPath(this.getProjectRoot(), storedPath);
+    }
+
+    getTimelineFps() {
+        return Math.max(1, Math.min(240, Math.round(Number(this.document.timelineFps) || 60)));
+    }
+
+    updateTimelineFps(fps) {
+        this.document.timelineFps = Math.max(1, Math.min(240, Math.round(Number(fps) || 60)));
+        return this.document.timelineFps;
+    }
+
+    async setTimelineFps(fps) {
+        await this.ensureLoaded();
+        this.updateTimelineFps(fps);
+        return this.save();
     }
 
     async set(objectId, actionPath) {

@@ -1,8 +1,9 @@
 import {
     getActionKeyInterpolation,
     normalizeActionCurveHandle,
-    normalizeActionKeyInterpolation
-} from '../../shared/ActionCurveHandles.js?v=4';
+    normalizeActionKeyInterpolation,
+    stabilizeActionQuaternionTrack
+} from '../../shared/ActionCurveHandles.js?v=5';
 
 const INTERPOLATION_DISCRETE = 2300;
 const INTERPOLATION_LINEAR = 2301;
@@ -64,6 +65,7 @@ function normalizeTrack(track) {
             delete normalized.edgeKeyInterpolations;
         }
     }
+    stabilizeActionQuaternionTrack(normalized);
     return normalized;
 }
 

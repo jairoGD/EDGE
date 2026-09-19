@@ -126,7 +126,7 @@ export class GUI3DViewerService {
         this.dependenciesPromise = Promise.all([
             import('three'),
             import('three/addons/utils/SkeletonUtils.js'),
-            import('../shared/ActionCurveHandles.js?v=4')
+            import('../shared/ActionCurveHandles.js?v=5')
         ]).then(([THREE, SkeletonUtils, actionCurves]) => {
             if (this.disposed) return false;
             this.THREE = THREE;

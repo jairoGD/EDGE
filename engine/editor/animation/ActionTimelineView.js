@@ -4,11 +4,11 @@ import {
     getTrackComponents,
     getTrackInterpolation,
     getTrackStride
-} from './ActionClipModel.js?v=15';
+} from './ActionClipModel.js?v=16';
 import {
     getActionCurveControlPoint,
     hasActionCurveHandles
-} from '../../shared/ActionCurveHandles.js?v=4';
+} from '../../shared/ActionCurveHandles.js?v=5';
 
 const ROW_HEIGHT = 24;
 const RULER_HEIGHT = 28;
