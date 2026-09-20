@@ -24,6 +24,17 @@ test('Action Editor is registered as a panel with a dedicated factory', () => {
     assert.match(panels, /createActionEditorPanelContent/);
 });
 
+test('associated scene animations are evaluated by a persistent editor service outside the Action Editor panel', () => {
+    const dependencies = read('engine/editor/app/EditorStartupInteractionBootstrapDependencies.js');
+    const bootstrap = read('engine/editor/app/EditorInteractionBootstrapController.js');
+    const service = read('engine/editor/animation/ActionEditorSceneAnimationService.js');
+    assert.match(dependencies, /createActionEditorSceneAnimationService/);
+    assert.match(bootstrap, /createActionEditorSceneAnimationServiceRef/);
+    assert.match(service, /requestAnimationFrame\(frame\)/);
+    assert.match(service, /bindings\.forEach\(restoreBinding\)/);
+    assert.match(service, /if \(!panelActive && !getEngine\(\)\?\.isPlaying\) evaluate/);
+});
+
 test('Bake Motion to Children resolves direct bones and external IK handlers generically', async () => {
     const { collectDirectActionTransformChildren } = await loadEsmModuleFromRepo(
         'engine/editor/animation/ActionEditorPanel.js'
@@ -149,7 +160,7 @@ test('Action Editor keeps the evaluated pose through deselection and empty sourc
 
     assert.doesNotMatch(noSelectionBranch, /clearLoadedAction|setBoundTarget/);
     assert.doesNotMatch(panel, /restoreBoundTargetPreview/);
-    assert.match(panel, /function releaseBoundTargetPreview\(\)/);
+    assert.match(panel, /function releaseBoundTargetPreview\(options = \{\}\)/);
     assert.doesNotMatch(source, /entry\.channel\.write\(entry\.values\)/);
 });
 
@@ -164,7 +175,41 @@ test('Action Editor does not resample the timeline when only the selected bone c
     assert.match(sameActionBranch, /if \(boundTargetKey !== context\.descriptor\.key\)/);
     assert.match(sameActionBranch, /refreshBoundTargetChannels\(false\)/);
     assert.doesNotMatch(sameActionBranch, /previewBoundTargetAtTime/);
-    assert.match(panel, /if \(targetChanged \|\| options\.evaluatePose === true\) \{\s*previewBoundTargetAtTime/);
+    assert.match(panel, /if \(options\.evaluatePose !== false && \(targetChanged \|\| options\.evaluatePose === true\)\) \{\s*previewBoundTargetAtTime/);
+});
+
+test('Action Editor preserves an unkeyed pose across object selection until timeline time changes', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const syncStart = panel.indexOf('async function syncActionFromSelectedObject');
+    const syncEnd = panel.indexOf('async function chooseActionForSelectedObject', syncStart);
+    const selectionSync = panel.slice(syncStart, syncEnd);
+    const globalTimeStart = panel.indexOf('const onGlobalTimelineTime');
+    const globalTimeEnd = panel.indexOf('globalTimelineState.listeners.add', globalTimeStart);
+    const globalTimeHandler = panel.slice(globalTimeStart, globalTimeEnd);
+
+    assert.match(selectionSync, /clearLoadedAction\(\{ evaluatePose: false \}\)/);
+    assert.match(selectionSync, /setBoundTarget\(context\.descriptor\.key, \{ silent: true, evaluatePose: false \}\)/);
+    assert.match(selectionSync, /loadAction\(associatedPath, \{[\s\S]*evaluatePose: false/);
+    assert.match(panel, /const preservedAnimationSnapshot = options\.evaluatePose === false/);
+    assert.match(panel, /binding\.object === candidate\.object/);
+    assert.match(panel, /boundTargetPreviewSnapshot = preservedAnimationSnapshot/);
+    assert.match(panel, /if \(options\.evaluatePose !== false\) previewBoundTargetAtTime\(timelineView\.currentTime\)/);
+    assert.match(globalTimeHandler, /previewBoundTargetAtTime\(time\)/);
+});
+
+test('Action Editor preserves evaluated Child Of properties while changing object selection', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const releaseStart = panel.indexOf('function releaseBoundTargetPreview');
+    const releaseEnd = panel.indexOf('function ensureBoundTargetPreviewSnapshot', releaseStart);
+    const release = panel.slice(releaseStart, releaseEnd);
+    const selectionStart = panel.indexOf('async function syncActionFromSelectedObject');
+    const selectionEnd = panel.indexOf('async function chooseActionForSelectedObject', selectionStart);
+    const selectionSync = panel.slice(selectionStart, selectionEnd);
+
+    assert.match(release, /options\.preservePropertyState !== true/);
+    assert.match(selectionSync, /evaluatePose: false/);
+    assert.match(panel, /releaseBoundTargetPreview\(\{ preservePropertyState: options\.evaluatePose === false \}\)/);
+    assert.match(panel, /prepareActionEditorForGameplay[\s\S]*restorePropertyPreviews\(\)/);
 });
 
 test('Action Editor exposes Dope Sheet, Graph Editor, and key editing controls', () => {
@@ -173,9 +218,46 @@ test('Action Editor exposes Dope Sheet, Graph Editor, and key editing controls',
     assert.match(source, /Dope Sheet/);
     assert.match(source, /Graph Editor/);
     assert.match(source, /model\.copyKeys\(/);
-    assert.match(source, /model\.deleteKeys\(/);
+    assert.match(source, /timelineView\?\.deleteSelection\(/);
     assert.match(source, /model\.setInterpolation\(/);
-    assert.match(source, /\/api\/save/);
+    assert.match(source, /actionWorkingSet\.save\(/);
+});
+
+test('Action Editor keeps unsaved Actions in a shared working set while selection changes', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const workingSet = read('engine/editor/animation/ActionEditorWorkingSet.js');
+    const projectSave = read('engine/editor/project/ProjectSaveController.js');
+
+    assert.match(panel, /actionWorkingSet\.get\(normalizedPath\)/);
+    assert.match(panel, /model = workingEntry\.model/);
+    assert.doesNotMatch(panel, /Discard unsaved changes to the current animation/);
+    assert.doesNotMatch(panel, /Discard unsaved changes to \$\{getFilename\(currentPath\)\}/);
+    assert.match(panel, /saveDirtyActions\(\)/);
+    assert.match(workingSet, /getPreviewData\(path\)/);
+    assert.match(workingSet, /async saveAll\(fetchRef, options = \{\}\)/);
+    assert.match(projectSave, /getActionEditorWorkingSet\(windowRef\)\.saveAll/);
+    assert.match(projectSave, /\{ projectRoot \}/);
+});
+
+test('Action Source exposes constraint property strips with modal timeline editing', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    const inspector = read('engine/editor/inspector/LogicInspectorBindingController.js');
+    const registry = read('engine/editor/animation/BoneConstraintPropertyRegistry.js');
+
+    assert.match(inspector, /Set Animation Strip/);
+    assert.match(inspector, /uiActionEditorSetPropertyStrip/);
+    assert.match(inspector, /constraintId/);
+    assert.match(panel, /evaluateActionSourcePropertyStrips/);
+    assert.match(panel, /applyBoneConstraintAnimatedProperty/);
+    assert.match(registry, /registerBoneConstraintPropertyAdapter\('childOf'/);
+    assert.match(registry, /influence:\s*\{ type: 'number' \}/);
+    assert.match(panel, /restorePropertyPreviews/);
+    assert.match(timeline, /kind:\s*'property-strip'/);
+    assert.match(timeline, /previewPropertyStripTransform/);
+    assert.match(timeline, /startScaleSelection/);
+    assert.match(timeline, /startDuplicateSelection/);
+    assert.match(timeline, /deletePropertyStrips/);
 });
 
 test('Action Editor presents smooth curve interpolation as Bezier', () => {
@@ -1074,7 +1156,7 @@ test('Action Editor consumes keyframe shortcuts before they reach other panels',
     assert.match(panel, /key === 'x'/);
     assert.match(panel, /key === 'a'/);
     assert.match(panel, /timelineView\?\.toggleSelectAllKeys\(\)/);
-    assert.match(panel, /consumeShortcut\(\);\s*\n\s*if \(model\.deleteKeys\(\)\)/);
+    assert.match(panel, /consumeShortcut\(\);\s*\n\s*timelineView\?\.deleteSelection\(\)/);
 });
 
 test('Action layer and action switches preserve the global playhead', () => {
@@ -1083,7 +1165,7 @@ test('Action layer and action switches preserve the global playhead', () => {
     assert.match(panel, /const preservedCurrentTime = options\.resetTime === true/);
     assert.match(panel, /\? globalTimelineState\.time/);
     assert.match(panel, /timelineView\.setCurrentTime\(preservedCurrentTime, \{ snap: false \}\)/);
-    assert.match(panel, /createTimeline\(\{ resetTime: true \}\)/);
+    assert.match(panel, /createTimeline\(\{ resetTime: true, evaluatePose: options\.evaluatePose !== false \}\)/);
     assert.match(panel, /preserveViewport: \['keys', 'move', 'scale', 'duplicate', 'handle'\]\.includes\(change\.kind\)/);
 });
 

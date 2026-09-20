@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
@@ -169,6 +170,129 @@ test('editor IK settings normalize, persist per bone, and build a chain from par
     assert.deepEqual(ik.collectEditorBoneIKChain(hand, 2).map((bone) => bone.name), ['UpperArm', 'Forearm', 'Hand']);
 });
 
+test('Child Of settings support multiple constraints per bone and stable updates by instance id', async () => {
+    const childOf = await loadEsmModuleFromRepo('engine/shared/EditorBoneChildOf.js');
+    const owner = { editorBoneChildOf: [] };
+    const first = childOf.addEditorBoneChildOfSettings(owner, 'Hand.L', {
+        targetObjectId: 'door',
+        targetObjectName: 'Door Handle',
+        influence: 2
+    });
+    const second = childOf.addEditorBoneChildOfSettings(owner, 'Hand.L', {
+        targetObjectId: 'gear',
+        targetObjectName: 'Gear Stick',
+        enabled: false
+    });
+    assert.notEqual(first.id, second.id);
+    assert.equal(owner.editorBoneChildOf.length, 2);
+    assert.equal(first.influence, 1);
+    assert.equal(second.enabled, false);
+    assert.equal(second.affect, 'auto');
+    assert.equal(second.direction, 'ownerFollowsTarget');
+
+    const inverseMatrix = Array.from({ length: 16 }, (_value, index) => index);
+    const updated = childOf.updateEditorBoneChildOfSettings(owner, first.id, {
+        influence: 0.25,
+        inverseMatrix
+    });
+    assert.equal(updated.influence, 0.25);
+    assert.deepEqual(updated.inverseMatrix, inverseMatrix);
+    assert.equal(childOf.getEditorBoneChildOfSettings(owner, 'Hand.L').length, 2);
+    assert.equal(childOf.removeEditorBoneChildOfSettings(owner, second.id), true);
+    assert.equal(childOf.findEditorBoneChildOfSettings(owner, second.id), null);
+});
+
+test('reverse Child Of keeps its offset and makes an external object follow the owner bone', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-runtime-test`);
+    const rigMesh = new THREE.Group();
+    const root = new THREE.Bone();
+    root.name = 'Root';
+    const hand = new THREE.Bone();
+    hand.name = 'Hand';
+    hand.position.set(0, 1, 0);
+    root.add(hand);
+    rigMesh.add(root);
+    const rig = {
+        uuid: 'rig-child-of-test',
+        mesh: rigMesh,
+        editorBoneIK: [],
+        editorBoneChildOf: [{
+            id: 'hold-prop',
+            boneName: 'Hand',
+            enabled: true,
+            direction: 'targetFollowsOwner',
+            affect: 'bone',
+            targetObjectId: 'prop',
+            influence: 1
+        }]
+    };
+    const propMesh = new THREE.Group();
+    propMesh.position.set(5, 0, 0);
+    const prop = {
+        uuid: 'prop',
+        name: 'Prop',
+        mesh: propMesh,
+        position: propMesh.position.clone(),
+        rotation: propMesh.rotation.clone(),
+        scale: propMesh.scale.clone(),
+        children: []
+    };
+    const engine = {
+        isEditorMode: true,
+        isPlaying: false,
+        gameObjects: [rig, prop],
+        gizmoScene: new THREE.Group(),
+        camera: new THREE.PerspectiveCamera()
+    };
+    const controller = ik.createEditorIKController({
+        windowRef: {},
+        documentRef: {},
+        THREE,
+        getEngine: () => engine,
+        getSelectedObjects: () => []
+    });
+    controller.update();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [5, 0, 0]);
+    assert.equal(rig.editorBoneChildOf[0].inverseMatrix.length, 16);
+
+    hand.position.x = 2;
+    hand.updateMatrix();
+    controller.update();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [7, 0, 0]);
+
+    rig.editorBoneChildOf[0].enabled = false;
+    controller.update();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [5, 0, 0]);
+    controller.dispose();
+});
+
+test('constraint property registry animates one Child Of instance without touching its siblings', async () => {
+    const registry = await loadEsmModuleFromRepo('engine/editor/animation/BoneConstraintPropertyRegistry.js');
+    const owner = {
+        editorBoneChildOf: [
+            { id: 'first', boneName: 'Hand', enabled: true, influence: 1 },
+            { id: 'second', boneName: 'Hand', enabled: true, influence: 1 }
+        ]
+    };
+    let notifications = 0;
+    const context = {
+        windowRef: {
+            editorIKController: { notifySettingsChanged() { notifications += 1; } }
+        }
+    };
+    assert.equal(registry.applyBoneConstraintAnimatedProperty(owner, {
+        kind: 'bone-constraint',
+        constraintType: 'childOf',
+        constraintId: 'second',
+        boneName: 'Hand',
+        property: 'enabled'
+    }, false, context), true);
+    assert.equal(owner.editorBoneChildOf[0].enabled, true);
+    assert.equal(owner.editorBoneChildOf[1].enabled, false);
+    assert.equal(notifications, 1);
+});
+
 test('enabling editor IK chooses the topmost ancestor as Handle Root and preserves root roll by default', async () => {
     const ik = await loadEsmModuleFromRepo('engine/shared/EditorBoneIK.js');
     const root = new Bone('RigRoot', 0, 0, 0);
@@ -268,6 +392,7 @@ test('bone Logic inspector only renders constraints that were explicitly added',
     const bone = { isVirtual: true, type: 'Bone', name: 'Hand.L' };
     const owner = {
         editorBoneIK: [],
+        editorBoneChildOf: [],
         bonePhysics: [],
         mesh: { traverse() {} }
     };
@@ -289,6 +414,25 @@ test('bone Logic inspector only renders constraints that were explicitly added',
     const both = controller.buildLogicInspectorContent(bone);
     assert.ok(both.indexOf('id="bone-ik-panel"') < both.indexOf('id="bone-physics-panel"'));
     assert.match(both, /data-constraint-instance-id="bonePhysics:Hand\.L"/);
+
+    owner.editorBoneChildOf.push({
+        id: 'hold-door',
+        boneName: 'Hand.L',
+        targetObjectId: 'door',
+        targetObjectName: 'Door Handle'
+    });
+    owner.editorBoneChildOf.push({
+        id: 'hold-gear',
+        boneName: 'Hand.L',
+        targetObjectId: 'gear',
+        targetObjectName: 'Gear Stick'
+    });
+    const withChildOf = controller.buildLogicInspectorContent(bone);
+    assert.equal((withChildOf.match(/class="bone-child-of-panel"/g) || []).length, 2);
+    assert.match(withChildOf, /Auto \(IK Handler \/ Bone\)/);
+    assert.match(withChildOf, /Target controls Owner/);
+    assert.match(withChildOf, /Owner controls Target/);
+    assert.match(withChildOf, /data-constraint-instance-id="hold-door"/);
 });
 
 test('IK end-handle rest target comes from skeleton bind pose without changing the edited pose', async () => {
@@ -568,6 +712,12 @@ test('IK is available in the bone constraint stack, serialized as editor data, a
     assert.doesNotMatch(inspector, /The yellow billboard ring controls the effector/);
     assert.match(gameObject, /editorBoneIK:\s*normalizeEditorBoneIKSettingsList\(this\.editorBoneIK\)/);
     assert.match(gameObject, /this\.editorBoneIK\s*=\s*normalizeEditorBoneIKSettingsList\(data\.editorBoneIK\)/);
+    assert.match(gameObject, /editorBoneChildOf:\s*normalizeEditorBoneChildOfSettingsList\(this\.editorBoneChildOf\)/);
+    assert.match(gameObject, /this\.editorBoneChildOf\s*=\s*normalizeEditorBoneChildOfSettingsList\(data\.editorBoneChildOf\)/);
+    assert.match(inspector, /type: 'childOf'/);
+    assert.match(inspector, /allowMultiple: true/);
+    assert.match(controller, /targetObject\.matrixWorld\.clone\(\)\.multiply\(inverseMatrix\)/);
+    assert.match(controller, /setChildOfInverse/);
     assert.match(controller, /engine\.isPlaying === true/);
     assert.match(controller, /userData\.editorIKHandle = 'target'/);
     assert.match(controller, /userData\.editorIKHandle = 'pole'/);

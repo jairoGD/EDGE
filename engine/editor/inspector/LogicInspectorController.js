@@ -9,6 +9,7 @@ import {
     findBonePhysicsSettings
 } from '../../core/BonePhysicsRuntime.js?v=1';
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
+import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=1';
 
 const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
     Object.freeze({
@@ -18,6 +19,14 @@ const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
         category: 'Tracking',
         sectionKey: 'boneIK',
         allowMultiple: false
+    }),
+    Object.freeze({
+        type: 'childOf',
+        title: 'Child Of',
+        shortTitle: 'Child Of',
+        category: 'Relationship',
+        sectionKey: 'boneChildOf',
+        allowMultiple: true
     }),
     Object.freeze({
         type: 'bonePhysics',
@@ -37,6 +46,7 @@ export function createLogicInspectorController(options = {}) {
 
     const getCreateInspectorSection = () => (typeof options.createInspectorSection === 'function' ? options.createInspectorSection : windowRef.createInspectorSection);
     const getEditorUI = () => (typeof options.getEditorUI === 'function' ? options.getEditorUI() : windowRef.editorUI);
+    const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
 
     function escapeHtml(value) {
         return String(value == null ? '' : value)
@@ -237,6 +247,84 @@ export function createLogicInspectorController(options = {}) {
         return buildBoneConstraintSection(definition, content, `inverseKinematics:${boneName}`);
     }
 
+    function buildBoneChildOfInspectorContent(obj, settings, index) {
+        const boneName = String(obj?.name || '').trim();
+        const targetLabel = settings.targetObjectName || (settings.targetObjectId ? 'Missing Object' : 'None');
+        const allObjects = [];
+        const visit = (entry) => {
+            if (!entry || allObjects.includes(entry)) return;
+            allObjects.push(entry);
+            (Array.isArray(entry.children) ? entry.children : []).forEach(visit);
+        };
+        (Array.isArray(getEngine()?.gameObjects) ? getEngine().gameObjects : []).forEach(visit);
+        const targetObject = allObjects.find((entry) => (
+            String(entry?.uuid || entry?.id || '') === String(settings.targetObjectId || '')
+        ));
+        const targetBoneNames = [];
+        targetObject?.mesh?.traverse?.((node) => {
+            const name = String(node?.name || '').trim();
+            if (node?.isBone === true && name && !targetBoneNames.includes(name)) targetBoneNames.push(name);
+        });
+        const targetBoneOptions = [
+            `<option value="" ${settings.targetBoneName ? '' : 'selected'}>Object Transform</option>`,
+            ...targetBoneNames.map((name) => `<option value="${escapeHtml(name)}" ${settings.targetBoneName === name ? 'selected' : ''}>${escapeHtml(name)}</option>`)
+        ].join('');
+        const content = `
+            <div class="bone-child-of-panel" data-bone-name="${escapeHtml(boneName)}" data-constraint-id="${escapeHtml(settings.id)}" style="display:flex; flex-direction:column; gap:8px; min-width:0;">
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enabled</span>
+                    <span style="display:flex; justify-content:flex-end; min-width:0;">
+                        <input type="checkbox" class="bone-child-of-enabled" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                    </span>
+                </label>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Direction</span>
+                    <select class="bone-child-of-direction ins-input" style="width:100%; min-width:0; box-sizing:border-box;">
+                        <option value="ownerFollowsTarget" ${settings.direction === 'ownerFollowsTarget' ? 'selected' : ''}>Target controls Owner</option>
+                        <option value="targetFollowsOwner" ${settings.direction === 'targetFollowsOwner' ? 'selected' : ''}>Owner controls Target</option>
+                    </select>
+                </label>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Owner Element</span>
+                    <select class="bone-child-of-affect ins-input" style="width:100%; min-width:0; box-sizing:border-box;">
+                        <option value="auto" ${settings.affect === 'auto' ? 'selected' : ''}>Auto (IK Handler / Bone)</option>
+                        <option value="bone" ${settings.affect === 'bone' ? 'selected' : ''}>Bone</option>
+                        <option value="ikTarget" ${settings.affect === 'ikTarget' ? 'selected' : ''}>IK Target Handler</option>
+                    </select>
+                </label>
+                <div style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Parent Target</span>
+                    <span style="display:flex; gap:4px; min-width:0;">
+                        <input type="text" class="bone-child-of-target ins-input" value="${escapeHtml(targetLabel)}" readonly title="${escapeHtml(settings.targetObjectId)}" style="width:100%; min-width:0; box-sizing:border-box;">
+                        <button type="button" class="bone-child-of-target-pick ins-button" title="Choose object" style="flex:0 0 auto;">...</button>
+                        <button type="button" class="bone-child-of-target-clear ins-button" title="Clear target" style="flex:0 0 auto;">&times;</button>
+                    </span>
+                </div>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Target Bone</span>
+                    <select class="bone-child-of-target-bone ins-input" ${targetObject ? '' : 'disabled'} style="width:100%; min-width:0; box-sizing:border-box;">${targetBoneOptions}</select>
+                </label>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Influence</span>
+                    <input type="number" class="bone-child-of-influence ins-input" value="${Number(settings.influence)}" min="0" max="1" step="0.01" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">
+                </label>
+                <div style="display:flex; gap:5px;">
+                    <button type="button" class="bone-child-of-set-inverse ins-button" style="flex:1;">Set Inverse</button>
+                    <button type="button" class="bone-child-of-clear-inverse ins-button" style="flex:1;">Clear Inverse</button>
+                </div>
+                <div style="padding:7px 8px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); color:var(--editor-text-muted); font-size:9px; line-height:1.45;">
+                    Auto uses the IK Target Handler while IK is enabled and the bone otherwise. Target Bone is optional; leaving it empty uses the object transform.
+                </div>
+            </div>`;
+        const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'childOf');
+        return buildBoneConstraintSection(
+            definition,
+            content,
+            settings.id,
+            `${definition.sectionKey}:${settings.id}:${index}`
+        );
+    }
+
     function buildLogicInspectorContent(obj) {
         if (!obj) return '';
         if (obj.isVirtual === true && obj.type === 'Bone') {
@@ -244,12 +332,15 @@ export function createLogicInspectorController(options = {}) {
             const boneName = String(obj.name || '').trim();
             const hasIK = !!findEditorBoneIKSettings(owner, boneName);
             const hasBonePhysics = !!findBonePhysicsSettings(owner, boneName);
+            const childOfSettings = getEditorBoneChildOfSettings(owner, boneName);
             const activeTypes = new Set([
                 ...(hasIK ? ['inverseKinematics'] : []),
+                ...(childOfSettings.length ? ['childOf'] : []),
                 ...(hasBonePhysics ? ['bonePhysics'] : [])
             ]);
             const constraints = [
                 ...(hasIK ? [buildBoneIKInspectorContent(obj)] : []),
+                ...childOfSettings.map((settings, index) => buildBoneChildOfInspectorContent(obj, settings, index)),
                 ...(hasBonePhysics ? [buildBonePhysicsInspectorContent(obj)] : [])
             ].join('');
             const emptyState = activeTypes.size === 0

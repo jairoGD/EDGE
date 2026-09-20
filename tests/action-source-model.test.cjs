@@ -77,6 +77,77 @@ test('ActionSource evaluates override and additive layers together', async () =>
     assert.deepEqual(evaluateActionSource(source, 1).get('Object.position'), [2, 0, 0]);
 });
 
+test('ActionSource property strips evaluate independently and edit as one undoable operation', async () => {
+    const {
+        ActionSourceModel,
+        evaluateActionSourcePropertyStrips
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    const target = {
+        kind: 'bone-constraint',
+        ownerId: 'rig-1',
+        boneName: 'Foot.R',
+        constraintType: 'inverseKinematics',
+        property: 'enabled'
+    };
+    const ref = model.addPropertyStrip({
+        label: 'Foot.R (Enable IK)',
+        valueType: 'boolean',
+        value: true,
+        defaultValue: false,
+        target
+    }, 2, 1);
+
+    assert.ok(ref);
+    assert.equal(model.duration, 3);
+    assert.equal(evaluateActionSourcePropertyStrips(model.sourceDocument, 1)[0].value, false);
+    assert.equal(evaluateActionSourcePropertyStrips(model.sourceDocument, 2.5)[0].value, true);
+
+    assert.equal(model.beginPropertyStripTransaction(), true);
+    const moved = model.previewPropertyStripTransform([ref], {
+        kind: 'move',
+        deltaTime: 1,
+        snap: false
+    });
+    assert.deepEqual(moved, [ref]);
+    assert.equal(model.commitPropertyStripTransaction(), true);
+    assert.equal(model.getPropertyStripChannels()[0].strips[0].start, 3);
+    assert.equal(model.undo(), true);
+    assert.equal(model.getPropertyStripChannels()[0].strips[0].start, 2);
+    assert.equal(model.redo(), true);
+    assert.equal(model.getPropertyStripChannels()[0].strips[0].start, 3);
+
+    assert.equal(model.beginPropertyStripTransaction(), true);
+    const duplicates = model.previewPropertyStripTransform([ref], {
+        kind: 'move',
+        duplicate: true,
+        deltaTime: 2,
+        snap: false
+    });
+    assert.equal(duplicates.length, 1);
+    assert.notEqual(duplicates[0].stripId, ref.stripId);
+    assert.equal(model.commitPropertyStripTransaction(), true);
+    assert.equal(model.getPropertyStripChannels()[0].strips.length, 2);
+    assert.equal(model.deletePropertyStrips(duplicates), true);
+    assert.equal(model.getPropertyStripChannels()[0].strips.length, 1);
+
+    model.addPropertyStrip({
+        label: 'Hand (Child Of A)',
+        valueType: 'boolean',
+        value: true,
+        defaultValue: false,
+        target: { ...target, constraintType: 'childOf', constraintId: 'child-a' }
+    }, 0, 1);
+    model.addPropertyStrip({
+        label: 'Hand (Child Of B)',
+        valueType: 'boolean',
+        value: true,
+        defaultValue: false,
+        target: { ...target, constraintType: 'childOf', constraintId: 'child-b' }
+    }, 0, 1);
+    assert.equal(model.getPropertyStripChannels().length, 3);
+});
+
 test('ActionSource Combine uses delta, proportional scale, and quaternion composition', async () => {
     const { evaluateActionSource, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const source = normalizeActionSourceData({

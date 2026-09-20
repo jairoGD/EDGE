@@ -93,6 +93,7 @@ export class ActionTimelineView {
         this.expandedChannelGroups = new Set();
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
+        this.propertyStripSelection = [];
         this.channelSearch = '';
         this.visibleChannelNames = null;
         this.visibleTrackIndices = new Set();
@@ -118,6 +119,7 @@ export class ActionTimelineView {
         this.onActiveChannelsChange = options.onActiveChannelsChange || (() => {});
         this.onChange = options.onChange || (() => {});
         this.onChannelContextMenu = options.onChannelContextMenu || (() => false);
+        this.onPropertyStripSelectionChange = options.onPropertyStripSelectionChange || (() => {});
         this.onCurrentTimeChange = options.onCurrentTimeChange || (() => {});
         this.onScrubStart = options.onScrubStart || (() => {});
         this._build();
@@ -244,6 +246,7 @@ export class ActionTimelineView {
     setMode(mode) {
         const nextMode = mode === 'graph' ? 'graph' : 'dope';
         if (nextMode !== this.mode && nextMode === 'graph') this.graphRangeManual = false;
+        if (nextMode === 'graph' && (this.propertyStripSelection || []).length) this._setPropertyStripSelection([]);
         this.mode = nextMode;
         this.treeScroll.scrollTop = 0;
         this.canvasScroll.scrollTop = 0;
@@ -471,7 +474,69 @@ export class ActionTimelineView {
         this._scrollTimeToViewportOffset(pointerTime, pointerOffset);
     }
 
+    _propertyStripRefKey(ref) {
+        return `${ref?.channelId || ''}:${ref?.stripId || ''}`;
+    }
+
+    _setPropertyStripSelection(refs = [], options = {}) {
+        const incoming = (refs || []).filter((ref) => ref?.channelId && ref?.stripId);
+        if (options.additive === true) {
+            const selected = new Map((this.propertyStripSelection || []).map((ref) => [this._propertyStripRefKey(ref), ref]));
+            incoming.forEach((ref) => {
+                const key = this._propertyStripRefKey(ref);
+                if (selected.has(key)) selected.delete(key);
+                else selected.set(key, { ...ref });
+            });
+            this.propertyStripSelection = Array.from(selected.values());
+        } else {
+            this.propertyStripSelection = incoming.map((ref) => ({ ...ref }));
+        }
+        if ((this.propertyStripSelection || []).length) this.model.setSelection([]);
+        this.onPropertyStripSelectionChange(this.getSelectedPropertyStripRefs());
+        this.onSelectionChange(this.model.selection);
+        return this.propertyStripSelection;
+    }
+
+    getSelectedPropertyStripRefs() {
+        return (this.propertyStripSelection || []).map((ref) => ({ ...ref }));
+    }
+
+    setPropertyStripSelection(refs = []) {
+        this._setPropertyStripSelection(refs);
+        this.render();
+        return this.getSelectedPropertyStripRefs();
+    }
+
+    deleteSelection() {
+        if ((this.propertyStripSelection || []).length && typeof this.model.deletePropertyStrips === 'function') {
+            const changed = this.model.deletePropertyStrips(this.propertyStripSelection);
+            if (changed) {
+                this.propertyStripSelection = [];
+                this.onPropertyStripSelectionChange([]);
+                this.onChange({ kind: 'property-strip-delete' });
+                this.render();
+            }
+            return changed;
+        }
+        const changed = this.model.deleteKeys() === true;
+        if (changed) {
+            this.onChange({ kind: 'key-delete' });
+            this.render();
+        }
+        return changed;
+    }
+
     toggleSelectAllKeys() {
+        if ((this.propertyStripSelection || []).length && typeof this.model.getPropertyStripChannels === 'function') {
+            const all = this.model.getPropertyStripChannels().flatMap((channel) => (
+                (channel.strips || []).map((strip) => ({ channelId: channel.id, stripId: strip.id }))
+            ));
+            const selected = new Set((this.propertyStripSelection || []).map((ref) => this._propertyStripRefKey(ref)));
+            const allSelected = all.length > 0 && all.every((ref) => selected.has(this._propertyStripRefKey(ref)));
+            this._setPropertyStripSelection(allSelected ? [] : all);
+            this.renderCanvas();
+            return this.propertyStripSelection;
+        }
         const allKeys = [];
         (this.model.document?.tracks || []).forEach((track, trackIndex) => {
             (track.times || []).forEach((_time, keyIndex) => {
@@ -488,6 +553,21 @@ export class ActionTimelineView {
     }
 
     frameSelection() {
+        if ((this.propertyStripSelection || []).length && typeof this.model.getPropertyStripChannels === 'function') {
+            const selected = new Set((this.propertyStripSelection || []).map((ref) => this._propertyStripRefKey(ref)));
+            const times = [];
+            this.model.getPropertyStripChannels().forEach((channel) => {
+                (channel.strips || []).forEach((strip) => {
+                    if (!selected.has(`${channel.id}:${strip.id}`)) return;
+                    times.push(Number(strip.start) || 0, Number(strip.end) || 0);
+                });
+            });
+            if (!times.length) return;
+            const center = (Math.min(...times) + Math.max(...times)) / 2;
+            this.canvasScroll.scrollLeft = Math.max(0, this._timeToX(center) - this.canvasScroll.clientWidth / 2);
+            this._drawRuler();
+            return;
+        }
         const selected = this.model.selection || [];
         if (!selected.length) return;
         const times = selected.map((ref) => this.model.document?.tracks?.[ref.trackIndex]?.times?.[ref.keyIndex]).filter(Number.isFinite);
@@ -523,6 +603,7 @@ export class ActionTimelineView {
 
     _startModalTransform(kind) {
         if (this.drag || this.modalTransform || this.boxSelectArmed) return false;
+        if ((this.propertyStripSelection || []).length) return this._startPropertyStripModalTransform(kind);
         const refs = (this.model.selection || []).map((ref) => ({ ...ref }));
         if (!refs.length) return false;
         const times = refs
@@ -573,10 +654,87 @@ export class ActionTimelineView {
         return true;
     }
 
+    _startPropertyStripModalTransform(kind) {
+        if (typeof this.model.beginPropertyStripTransaction !== 'function') return false;
+        const refs = this.getSelectedPropertyStripRefs();
+        const selected = new Set(refs.map((ref) => this._propertyStripRefKey(ref)));
+        const times = [];
+        this.model.getPropertyStripChannels?.().forEach((channel) => {
+            (channel.strips || []).forEach((strip) => {
+                if (!selected.has(`${channel.id}:${strip.id}`)) return;
+                times.push(Number(strip.start) || 0, Number(strip.end) || 0);
+            });
+        });
+        if (!times.length || !this.model.beginPropertyStripTransaction()) return false;
+        const minimumTime = Math.min(...times);
+        const maximumTime = Math.max(...times);
+        const pivotTime = kind === 'scale'
+            ? Number(this.currentTime) || 0
+            : (minimumTime + maximumTime) / 2;
+        const scaleReferenceDuration = Math.max(
+            Math.abs(minimumTime - pivotTime),
+            Math.abs(maximumTime - pivotTime)
+        );
+        if (kind === 'scale' && scaleReferenceDuration < 1e-9) {
+            this.model.cancelPropertyStripTransaction();
+            return false;
+        }
+        this.modalTransform = {
+            kind,
+            propertyStrips: true,
+            refs,
+            startPoint: this.lastPointerPoint ? { ...this.lastPointerPoint } : {
+                x: this._timeToX(kind === 'scale' ? pivotTime : (minimumTime + maximumTime) / 2),
+                y: Math.max(0, Number(this.canvas.height) || 0) / 2
+            },
+            pivotTime,
+            referencePixels: Math.max(
+                80,
+                (kind === 'scale' ? scaleReferenceDuration : maximumTime - minimumTime) * this.pixelsPerSecond
+            ),
+            moved: false
+        };
+        if (kind === 'duplicate') {
+            const duplicateRefs = this.model.previewPropertyStripTransform(refs, {
+                duplicate: true,
+                kind: 'move',
+                deltaTime: 0,
+                snapInterval: this._getSnapInterval(),
+                snap: this.snap
+            });
+            this._setPropertyStripSelection(duplicateRefs);
+        }
+        this.canvas.classList.add('is-modal-transform');
+        this.render();
+        return true;
+    }
+
     _previewModalTransform(point) {
         if (!this.modalTransform) return false;
         const operation = this.modalTransform;
         const deltaX = point.x - operation.startPoint.x;
+        if (operation.propertyStrips === true) {
+            const options = operation.kind === 'scale'
+                ? {
+                    kind: 'scale',
+                    scaleFactor: Math.max(0.001, 1 + deltaX / operation.referencePixels),
+                    pivotTime: operation.pivotTime
+                }
+                : {
+                    kind: 'move',
+                    deltaTime: deltaX / this.pixelsPerSecond,
+                    duplicate: operation.kind === 'duplicate'
+                };
+            const nextSelection = this.model.previewPropertyStripTransform(operation.refs, {
+                ...options,
+                snapInterval: this._getSnapInterval(),
+                snap: this.snap
+            });
+            operation.moved = operation.moved || Math.abs(deltaX) >= 1;
+            this._setPropertyStripSelection(nextSelection);
+            this.render();
+            return true;
+        }
         let nextSelection = [];
         if (operation.kind === 'scale') {
             const factor = Math.max(0.001, 1 + deltaX / operation.referencePixels);
@@ -615,7 +773,11 @@ export class ActionTimelineView {
         if (!this.modalTransform) return false;
         const operation = this.modalTransform;
         const shouldCommit = operation.moved || operation.kind === 'duplicate';
-        const changed = shouldCommit ? this.model.commitTransaction() : this.model.cancelTransaction();
+        const changed = operation.propertyStrips === true
+            ? (shouldCommit
+                ? this.model.commitPropertyStripTransaction()
+                : this.model.cancelPropertyStripTransaction())
+            : (shouldCommit ? this.model.commitTransaction() : this.model.cancelTransaction());
         this.modalTransform = null;
         this.canvas.classList.remove('is-modal-transform');
         if (changed && shouldCommit) this.onChange({ kind: operation.kind });
@@ -626,7 +788,8 @@ export class ActionTimelineView {
 
     cancelModalOperation() {
         if (this.modalTransform) {
-            this.model.cancelTransaction();
+            if (this.modalTransform.propertyStrips === true) this.model.cancelPropertyStripTransaction();
+            else this.model.cancelTransaction();
             this.modalTransform = null;
             this.canvas.classList.remove('is-modal-transform');
             this.onSelectionChange(this.model.selection);
@@ -645,7 +808,7 @@ export class ActionTimelineView {
             this.renderCanvas();
             return true;
         }
-        if (this.drag?.kind === 'keys' || this.drag?.kind === 'handle') {
+        if (this.drag?.kind === 'keys' || this.drag?.kind === 'handle' || this.drag?.kind === 'property-strip') {
             this._cancelDrag();
             return true;
         }
@@ -889,6 +1052,19 @@ export class ActionTimelineView {
                 entry.tracks.forEach((track) => appendTrackRows(track, 2, true));
             });
         });
+        if (this.mode === 'dope' && typeof this.model.getPropertyStripChannels === 'function') {
+            this.model.getPropertyStripChannels().forEach((channel) => {
+                const label = String(channel?.label || 'Animated Property');
+                if (search && !label.toLowerCase().includes(search)) return;
+                this.rows.push({
+                    kind: 'property-strip',
+                    id: `property-strip-channel:${channel.id}`,
+                    label,
+                    depth: 0,
+                    propertyChannel: channel
+                });
+            });
+        }
     }
 
     _renderTree() {
@@ -935,6 +1111,15 @@ export class ActionTimelineView {
                 element.title = 'Click to use only this channel. Shift-click to add or remove it from the keying set.';
             }
 
+            if (row.kind === 'property-strip') {
+                const selectedIds = new Set((this.propertyStripSelection || []).map((ref) => `${ref.channelId}:${ref.stripId}`));
+                const hasSelectedStrip = (row.propertyChannel?.strips || []).some((strip) => (
+                    selectedIds.has(`${row.propertyChannel.id}:${strip.id}`)
+                ));
+                element.classList.toggle('is-property-strip-selected', hasSelectedStrip);
+                element.title = 'Animated property strip channel';
+            }
+
             const label = createElement('span', 'action-timeline-row-label', row.label);
             label.title = row.kind === 'track'
                 ? row.channelDefinition?.name || this.model.document.tracks[row.trackIndex]?.name || row.label
@@ -948,6 +1133,17 @@ export class ActionTimelineView {
             }
 
             element.addEventListener('click', (event) => {
+                if (row.kind === 'property-strip') {
+                    const refs = (row.propertyChannel?.strips || []).map((strip) => ({
+                        channelId: row.propertyChannel.id,
+                        stripId: strip.id
+                    }));
+                    this._setPropertyStripSelection(refs, {
+                        additive: event.shiftKey || event.ctrlKey || event.metaKey
+                    });
+                    this.render();
+                    return;
+                }
                 if (row.kind === 'target') {
                     if (this.expandedTargets.has(row.id)) this.expandedTargets.delete(row.id);
                     else this.expandedTargets.add(row.id);
@@ -1123,6 +1319,7 @@ export class ActionTimelineView {
         const height = this.canvas.height;
         this._drawBackground(context, width, height);
         const selected = new Set((this.model.selection || []).map(selectionKey));
+        const selectedPropertyStrips = new Set((this.propertyStripSelection || []).map((ref) => this._propertyStripRefKey(ref)));
         const keyframeColor = getThemeColor('--editor-keyframe', DEFAULT_KEYFRAME_COLOR);
         const selectedKeyframeColor = getThemeColor('--editor-keyframe-selected', DEFAULT_SELECTED_KEYFRAME_COLOR);
         this.rows.forEach((row, rowIndex) => {
@@ -1136,6 +1333,33 @@ export class ActionTimelineView {
             context.moveTo(0, y + this.rowHeight - 0.5);
             context.lineTo(width, y + this.rowHeight - 0.5);
             context.stroke();
+            if (row.kind === 'property-strip') {
+                const centerY = y + this.rowHeight / 2;
+                (row.propertyChannel?.strips || []).forEach((strip) => {
+                    if (strip?.enabled === false) return;
+                    const x1 = this._timeToX(Number(strip.start) || 0);
+                    const x2 = this._timeToX(Number(strip.end) || 0);
+                    const left = Math.min(x1, x2);
+                    const stripWidth = Math.max(3, Math.abs(x2 - x1));
+                    const selectedStrip = selectedPropertyStrips.has(`${row.propertyChannel.id}:${strip.id}`);
+                    context.fillStyle = selectedStrip ? '#ffb84d' : '#586f9d';
+                    context.strokeStyle = selectedStrip ? '#ffe0a3' : '#83a1da';
+                    context.lineWidth = 1;
+                    context.fillRect(left, centerY - 6, stripWidth, 12);
+                    context.strokeRect(left + 0.5, centerY - 5.5, Math.max(0, stripWidth - 1), 11);
+                    context.fillStyle = selectedStrip ? '#4a2d00' : '#eef4ff';
+                    context.font = '9px Arial,sans-serif';
+                    context.textBaseline = 'middle';
+                    const valueLabel = row.propertyChannel.valueType === 'boolean'
+                        ? (strip.value === false ? 'OFF' : 'ON')
+                        : formatNumber(Number(strip.value) || 0);
+                    if (stripWidth >= 24) context.fillText(valueLabel, left + 5, centerY + 0.5, Math.max(0, stripWidth - 9));
+                    context.fillStyle = selectedStrip ? '#fff1d0' : '#b9c9e8';
+                    context.fillRect(left + 2, centerY - 4, 2, 8);
+                    context.fillRect(left + stripWidth - 4, centerY - 4, 2, 8);
+                });
+                return;
+            }
             if (row.kind === 'summary' || row.kind === 'channel-group') {
                 const centerY = y + this.rowHeight / 2;
                 const keyGroups = row.kind === 'summary'
@@ -1399,6 +1623,18 @@ export class ActionTimelineView {
     _findDopeHit(point) {
         const rowIndex = Math.floor(point.y / this.rowHeight);
         const row = this.rows[rowIndex];
+        if (row?.kind === 'property-strip') {
+            const strips = (row.propertyChannel?.strips || []).slice().reverse();
+            const strip = strips.find((candidate) => {
+                if (candidate?.enabled === false) return false;
+                const left = this._timeToX(Number(candidate.start) || 0);
+                const right = this._timeToX(Number(candidate.end) || 0);
+                return point.x >= Math.min(left, right) - 2 && point.x <= Math.max(left, right) + 2;
+            });
+            return strip ? {
+                propertyStripRef: { channelId: row.propertyChannel.id, stripId: strip.id }
+            } : null;
+        }
         if (row?.kind === 'summary' || row?.kind === 'channel-group') {
             let bestGroup = null;
             const keyGroups = row.kind === 'summary'
@@ -1514,6 +1750,23 @@ export class ActionTimelineView {
         const hit = this.mode === 'graph' ? this._findGraphHit(point) : this._findDopeHit(point);
         if (!hit) {
             this._closeKeyInterpolationMenu();
+            return;
+        }
+        if (hit.propertyStripRef) {
+            this.lastPointerPoint = point;
+            const selected = new Set((this.propertyStripSelection || []).map((ref) => this._propertyStripRefKey(ref)));
+            if (!selected.has(this._propertyStripRefKey(hit.propertyStripRef))) {
+                this._setPropertyStripSelection([hit.propertyStripRef]);
+                this.render();
+            }
+            if (typeof globalThis.showContextMenu === 'function') {
+                globalThis.showContextMenu(event, [
+                    { label: 'Move', action: () => this.startMoveSelection() },
+                    { label: 'Scale', action: () => this.startScaleSelection() },
+                    { label: 'Duplicate', action: () => this.startDuplicateSelection() },
+                    { label: 'Delete', action: () => this.deleteSelection() }
+                ]);
+            }
             return;
         }
         this._openKeyInterpolationMenu(event, hit);
@@ -1694,12 +1947,39 @@ export class ActionTimelineView {
         }
         const hit = this.mode === 'graph' ? this._findGraphHit(point) : this._findDopeHit(point);
         if (!hit) {
+            if ((this.propertyStripSelection || []).length) this._setPropertyStripSelection([]);
             this.model.setSelection([]);
             this.onSelectionChange(this.model.selection);
             this._startScrub(event, this._xToTime(point.x), this.canvas);
             return;
         }
 
+        if (hit.propertyStripRef) {
+            const current = new Set((this.propertyStripSelection || []).map((ref) => this._propertyStripRefKey(ref)));
+            const isSelected = current.has(this._propertyStripRefKey(hit.propertyStripRef));
+            if (event.shiftKey || event.ctrlKey || event.metaKey) {
+                this._setPropertyStripSelection([hit.propertyStripRef], { additive: true });
+            } else if (!isSelected) {
+                this._setPropertyStripSelection([hit.propertyStripRef]);
+            }
+            if (!(this.propertyStripSelection || []).length || !this.model.beginPropertyStripTransaction?.()) {
+                this.renderCanvas();
+                return;
+            }
+            this.drag = {
+                kind: 'property-strip',
+                pointerId: event.pointerId,
+                startPoint: point,
+                refs: this.getSelectedPropertyStripRefs(),
+                moved: false
+            };
+            this.canvas.setPointerCapture(event.pointerId);
+            this.renderCanvas();
+            event.preventDefault();
+            return;
+        }
+
+        if ((this.propertyStripSelection || []).length) this._setPropertyStripSelection([]);
         const currentSelection = this.model.selection || [];
         const hitRefs = Array.isArray(hit.summaryRefs) ? hit.summaryRefs : [hit];
         const hitKeys = new Set(hitRefs.map(selectionKey));
@@ -1826,6 +2106,21 @@ export class ActionTimelineView {
             event.preventDefault();
             return;
         }
+        if (this.drag.kind === 'property-strip') {
+            const deltaX = point.x - this.drag.startPoint.x;
+            if (!this.drag.moved && Math.abs(deltaX) < 2) return;
+            this.drag.moved = true;
+            const nextSelection = this.model.previewPropertyStripTransform(this.drag.refs, {
+                kind: 'move',
+                deltaTime: deltaX / this.pixelsPerSecond,
+                snapInterval: this._getSnapInterval(),
+                snap: this.snap
+            });
+            this._setPropertyStripSelection(nextSelection);
+            this.render();
+            event.preventDefault();
+            return;
+        }
         const deltaX = point.x - this.drag.startPoint.x;
         const deltaY = point.y - this.drag.startPoint.y;
         if (!this.drag.moved && Math.hypot(deltaX, deltaY) < 2) return;
@@ -1870,7 +2165,11 @@ export class ActionTimelineView {
             return;
         }
         const completedDrag = this.drag;
-        const changed = completedDrag.moved ? this.model.commitTransaction() : this.model.cancelTransaction();
+        const changed = completedDrag.kind === 'property-strip'
+            ? (completedDrag.moved
+                ? this.model.commitPropertyStripTransaction()
+                : this.model.cancelPropertyStripTransaction())
+            : (completedDrag.moved ? this.model.commitTransaction() : this.model.cancelTransaction());
         this.drag = null;
         if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
         if (changed) this.onChange({ kind: completedDrag.kind });
@@ -1881,6 +2180,7 @@ export class ActionTimelineView {
     _cancelDrag() {
         if (!this.drag) return;
         if (this.drag.kind === 'keys' || this.drag.kind === 'handle') this.model.cancelTransaction();
+        if (this.drag.kind === 'property-strip') this.model.cancelPropertyStripTransaction?.();
         if (this.drag.kind === 'box-select') {
             this.boxSelectArmed = false;
             this.boxSelectionMode = null;

@@ -4,6 +4,12 @@ import {
     normalizeEditorBoneIKSettingsList,
     upsertEditorBoneIKSettings
 } from '../../shared/EditorBoneIK.js?v=10';
+import {
+    findEditorBoneChildOfSettings,
+    getEditorBoneChildOfSettings,
+    normalizeEditorBoneChildOfSettingsList,
+    updateEditorBoneChildOfSettings
+} from '../../shared/EditorBoneChildOf.js?v=1';
 
 const IK_HANDLE_LAYER = 1;
 const IK_SOLVER_ITERATIONS = 12;
@@ -450,9 +456,12 @@ export function createEditorIKController(options = {}) {
     const states = new Map();
     const helperEntries = new Map();
     const selectionObjects = new Map();
+    const externalChildOfStates = new Map();
     let helpersRoot = null;
     let animationFrame = null;
     let suspended = false;
+    let externalUpdateSerial = 0;
+    let lastActiveContexts = new Map();
 
     function stateKey(owner, boneName) {
         return `${String(owner?.uuid || '')}:${String(boneName || '')}`;
@@ -709,6 +718,239 @@ export function createEditorIKController(options = {}) {
 
     function worldRotationToStored(reference, worldRotation) {
         return worldRotationToIKStorage(THREE, reference, worldRotation);
+    }
+
+    function resolveChildOfTarget(settings) {
+        const targetId = String(settings?.targetObjectId || '');
+        if (!targetId) return null;
+        return collectOwners(getEngine()).find((candidate) => (
+            String(candidate?.uuid || candidate?.id || '') === targetId
+        )) || null;
+    }
+
+    function resolveChildOfTargetObject(settings) {
+        const target = resolveChildOfTarget(settings);
+        if (!target?.mesh) return null;
+        const boneName = String(settings?.targetBoneName || '').trim();
+        if (!boneName) return target.mesh;
+        return resolveBoneByName(target, boneName);
+    }
+
+    function resolveChildOfOwnerElement(owner, settings, activeContexts = lastActiveContexts) {
+        const ikSettings = normalizeEditorBoneIKSettingsList(owner?.editorBoneIK)
+            .find((entry) => entry.boneName === settings.boneName && entry.enabled) || null;
+        const affect = settings.affect === 'auto'
+            ? (ikSettings ? 'ikTarget' : 'bone')
+            : settings.affect;
+        if (affect === 'ikTarget') {
+            const context = activeContexts.get(stateKey(owner, settings.boneName));
+            if (!context) return null;
+            return {
+                kind: 'matrix',
+                matrixWorld: new THREE.Matrix4().compose(
+                    context.targetWorld.clone(),
+                    context.targetWorldRotation.clone(),
+                    new THREE.Vector3(1, 1, 1)
+                )
+            };
+        }
+        const bone = resolveBoneByName(owner, settings.boneName);
+        return bone ? { kind: 'object', object: bone, wrapper: null } : null;
+    }
+
+    function endpointWorldMatrix(endpoint) {
+        if (endpoint?.kind === 'matrix') return endpoint.matrixWorld.clone();
+        const object = endpoint?.object || endpoint;
+        if (!object) return null;
+        object.updateWorldMatrix?.(true, false);
+        return object.matrixWorld?.clone?.() || null;
+    }
+
+    function matricesMatch(a, b, epsilon = 1e-7) {
+        if (!a?.elements || !b?.elements) return false;
+        return a.elements.every((value, index) => Math.abs(value - b.elements[index]) <= epsilon);
+    }
+
+    function syncControlledWrapper(endpoint) {
+        const wrapper = endpoint?.wrapper;
+        const object = endpoint?.object;
+        if (!wrapper || !object) return;
+        wrapper.position?.copy?.(object.position);
+        wrapper.rotation?.copy?.(object.rotation);
+        wrapper.scale?.copy?.(object.scale);
+    }
+
+    function restoreExternalChildOfState(state) {
+        const object = state?.object;
+        if (!object || !state.baseLocal) return;
+        object.updateMatrix?.();
+        if (state.appliedLocal && !matricesMatch(object.matrix, state.appliedLocal)) return;
+        state.baseLocal.decompose(object.position, object.quaternion, object.scale);
+        object.updateMatrix?.();
+        object.updateWorldMatrix?.(false, true);
+        syncControlledWrapper(state.endpoint);
+    }
+
+    function prepareExternalControlledEndpoint(endpoint) {
+        const object = endpoint?.object;
+        if (!object) return null;
+        let state = externalChildOfStates.get(object);
+        if (!state) {
+            object.updateMatrix?.();
+            state = { object, endpoint, baseLocal: object.matrix.clone(), appliedLocal: null, serial: 0, active: false };
+            externalChildOfStates.set(object, state);
+        }
+        state.endpoint = endpoint;
+        state.active = true;
+        if (state.serial === externalUpdateSerial) return state;
+        object.updateMatrix?.();
+        if (state.appliedLocal && matricesMatch(object.matrix, state.appliedLocal)) {
+            state.baseLocal.decompose(object.position, object.quaternion, object.scale);
+            object.updateMatrix?.();
+        } else {
+            state.baseLocal = object.matrix.clone();
+        }
+        object.updateWorldMatrix?.(true, false);
+        state.serial = externalUpdateSerial;
+        return state;
+    }
+
+    function setEndpointWorldMatrix(endpoint, worldMatrix) {
+        const object = endpoint?.object;
+        if (!object || !worldMatrix) return false;
+        const localMatrix = worldMatrix.clone();
+        if (object.parent?.matrixWorld) {
+            object.parent.updateWorldMatrix?.(true, false);
+            localMatrix.premultiply(object.parent.matrixWorld.clone().invert());
+        }
+        localMatrix.decompose(object.position, object.quaternion, object.scale);
+        object.updateMatrix?.();
+        object.updateWorldMatrix?.(false, true);
+        syncControlledWrapper(endpoint);
+        const state = externalChildOfStates.get(object);
+        if (state) state.appliedLocal = object.matrix.clone();
+        return true;
+    }
+
+    function blendChildOfWorldMatrix(currentMatrix, constrainedMatrix, influence) {
+        if (influence >= 1 - 1e-8) return constrainedMatrix;
+        const currentPosition = new THREE.Vector3();
+        const currentRotation = new THREE.Quaternion();
+        const currentScale = new THREE.Vector3();
+        const constrainedPosition = new THREE.Vector3();
+        const constrainedRotation = new THREE.Quaternion();
+        const constrainedScale = new THREE.Vector3();
+        currentMatrix.decompose(currentPosition, currentRotation, currentScale);
+        constrainedMatrix.decompose(constrainedPosition, constrainedRotation, constrainedScale);
+        currentPosition.lerp(constrainedPosition, influence);
+        currentRotation.slerp(constrainedRotation, influence).normalize();
+        currentScale.lerp(constrainedScale, influence);
+        return new THREE.Matrix4().compose(currentPosition, currentRotation, currentScale);
+    }
+
+    function applyChildOfConstraints(state, targetWorld, targetWorldRotation) {
+        const constraints = getEditorBoneChildOfSettings(state.owner, state.settings.boneName);
+        if (!constraints.length) return { targetWorld, targetWorldRotation };
+        let worldMatrix = new THREE.Matrix4().compose(
+            targetWorld.clone(),
+            targetWorldRotation.clone().normalize(),
+            new THREE.Vector3(1, 1, 1)
+        );
+        constraints.forEach((constraint) => {
+            const affect = constraint.affect === 'auto' ? 'ikTarget' : constraint.affect;
+            if (!constraint.enabled || constraint.influence <= 0
+                || constraint.direction !== 'ownerFollowsTarget' || affect !== 'ikTarget') return;
+            const targetOwner = resolveChildOfTarget(constraint);
+            const targetObject = resolveChildOfTargetObject(constraint);
+            if (!targetObject || (targetOwner === state.owner && !constraint.targetBoneName)) return;
+            targetObject.updateWorldMatrix?.(true, false);
+            let inverseMatrix = constraint.inverseMatrix
+                ? new THREE.Matrix4().fromArray(constraint.inverseMatrix)
+                : null;
+            if (!inverseMatrix) {
+                inverseMatrix = targetObject.matrixWorld.clone().invert().multiply(worldMatrix.clone());
+                updateEditorBoneChildOfSettings(state.owner, constraint.id, {
+                    inverseMatrix: inverseMatrix.toArray()
+                });
+                windowRef.markSceneDirty?.();
+            }
+            const constrainedMatrix = targetObject.matrixWorld.clone().multiply(inverseMatrix);
+            const influence = Math.max(0, Math.min(1, Number(constraint.influence) || 0));
+            worldMatrix = blendChildOfWorldMatrix(worldMatrix, constrainedMatrix, influence);
+        });
+        const position = new THREE.Vector3();
+        const rotation = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        worldMatrix.decompose(position, rotation, scale);
+        return { targetWorld: position, targetWorldRotation: rotation.normalize() };
+    }
+
+    function resolveChildOfTargetEndpoint(settings) {
+        const targetOwner = resolveChildOfTarget(settings);
+        const object = resolveChildOfTargetObject(settings);
+        if (!targetOwner || !object) return null;
+        return {
+            kind: 'object',
+            object,
+            wrapper: settings.targetBoneName ? null : targetOwner,
+            owner: targetOwner
+        };
+    }
+
+    function applyExternalChildOfConstraints(activeContexts) {
+        externalUpdateSerial += 1;
+        externalChildOfStates.forEach((state) => { state.active = false; });
+        collectOwners(getEngine()).forEach((owner) => {
+            normalizeEditorBoneChildOfSettingsList(owner.editorBoneChildOf).forEach((constraint) => {
+                if (!constraint.enabled || constraint.influence <= 0 || !constraint.targetObjectId) return;
+                const ownerEndpoint = resolveChildOfOwnerElement(owner, constraint, activeContexts);
+                const targetEndpoint = resolveChildOfTargetEndpoint(constraint);
+                if (!ownerEndpoint || !targetEndpoint) return;
+                const ownerObject = ownerEndpoint.object || null;
+                const targetObject = targetEndpoint.object || null;
+                if (ownerObject && ownerObject === targetObject) return;
+                if (constraint.direction === 'targetFollowsOwner' && targetEndpoint.owner === owner) return;
+
+                const controlled = constraint.direction === 'targetFollowsOwner'
+                    ? targetEndpoint
+                    : ownerEndpoint;
+                const driver = constraint.direction === 'targetFollowsOwner'
+                    ? ownerEndpoint
+                    : targetEndpoint;
+                if (controlled.kind !== 'object') return;
+                const effectiveAffect = constraint.affect === 'auto'
+                    ? (activeContexts.has(stateKey(owner, constraint.boneName)) ? 'ikTarget' : 'bone')
+                    : constraint.affect;
+                if (constraint.direction === 'ownerFollowsTarget' && effectiveAffect === 'ikTarget') return;
+
+                const controlledState = prepareExternalControlledEndpoint(controlled);
+                if (!controlledState) return;
+                const controlledWorld = endpointWorldMatrix(controlled);
+                const driverWorld = endpointWorldMatrix(driver);
+                if (!controlledWorld || !driverWorld) return;
+                let inverseMatrix = constraint.inverseMatrix
+                    ? new THREE.Matrix4().fromArray(constraint.inverseMatrix)
+                    : null;
+                if (!inverseMatrix) {
+                    inverseMatrix = driverWorld.clone().invert().multiply(controlledWorld.clone());
+                    updateEditorBoneChildOfSettings(owner, constraint.id, {
+                        inverseMatrix: inverseMatrix.toArray()
+                    });
+                    windowRef.markSceneDirty?.();
+                }
+                const constrainedWorld = driverWorld.clone().multiply(inverseMatrix);
+                const influence = Math.max(0, Math.min(1, Number(constraint.influence) || 0));
+                setEndpointWorldMatrix(
+                    controlled,
+                    blendChildOfWorldMatrix(controlledWorld, constrainedWorld, influence)
+                );
+            });
+        });
+        [...externalChildOfStates.entries()].forEach(([object, state]) => {
+            if (state.active) return;
+            restoreExternalChildOfState(state);
+            externalChildOfStates.delete(object);
+        });
     }
 
     function setObjectWorldTransform(object, worldPosition, worldQuaternion, scale = null) {
@@ -991,16 +1233,19 @@ export function createEditorIKController(options = {}) {
                 createDefaultPoleWorld(state, rootWorld, effectorWorld)
             );
         }
+        const targetWorld = storedPositionToWorld(
+            reference,
+            state.settings.targetPosition || state.defaultTargetPosition
+        );
+        const targetWorldRotation = storedRotationToWorld(
+            reference,
+            state.settings.targetRotation || state.defaultTargetRotation
+        );
+        const constrainedTarget = applyChildOfConstraints(state, targetWorld, targetWorldRotation);
         return {
             reference,
-            targetWorld: storedPositionToWorld(
-                reference,
-                state.settings.targetPosition || state.defaultTargetPosition
-            ),
-            targetWorldRotation: storedRotationToWorld(
-                reference,
-                state.settings.targetRotation || state.defaultTargetRotation
-            ),
+            targetWorld: constrainedTarget.targetWorld,
+            targetWorldRotation: constrainedTarget.targetWorldRotation,
             poleWorld: storedPositionToWorld(
                 reference,
                 state.settings.polePosition || state.defaultPolePosition
@@ -1203,6 +1448,9 @@ export function createEditorIKController(options = {}) {
         if (suspended || !engine || engine.isEditorMode === false || engine.isPlaying === true) {
             states.forEach((state) => restoreState(state));
             states.clear();
+            externalChildOfStates.forEach(restoreExternalChildOfState);
+            externalChildOfStates.clear();
+            lastActiveContexts = new Map();
             hideHelpers();
             return false;
         }
@@ -1222,6 +1470,8 @@ export function createEditorIKController(options = {}) {
         [...states.keys()].forEach((key) => {
             if (!activeKeys.has(key)) clearState(key);
         });
+        lastActiveContexts = activeContexts;
+        applyExternalChildOfConstraints(activeContexts);
         updateHelpers(activeContexts);
         return activeContexts.size > 0;
     }
@@ -1255,6 +1505,28 @@ export function createEditorIKController(options = {}) {
         return next;
     }
 
+    function setChildOfInverse(owner, constraintId, clear = false) {
+        update();
+        const constraint = findEditorBoneChildOfSettings(owner, constraintId);
+        if (!constraint) return false;
+        const ownerEndpoint = resolveChildOfOwnerElement(owner, constraint, lastActiveContexts);
+        const targetEndpoint = resolveChildOfTargetEndpoint(constraint);
+        if (!ownerEndpoint || !targetEndpoint) return false;
+        const controlled = constraint.direction === 'targetFollowsOwner' ? targetEndpoint : ownerEndpoint;
+        const driver = constraint.direction === 'targetFollowsOwner' ? ownerEndpoint : targetEndpoint;
+        const controlledWorld = endpointWorldMatrix(controlled);
+        const driverWorld = endpointWorldMatrix(driver);
+        if (!controlledWorld || !driverWorld) return false;
+        let inverseMatrix = new THREE.Matrix4();
+        if (!clear) {
+            inverseMatrix = driverWorld.clone().invert().multiply(controlledWorld.clone());
+        }
+        updateEditorBoneChildOfSettings(owner, constraint.id, { inverseMatrix: inverseMatrix.toArray() });
+        windowRef.markSceneDirty?.();
+        update();
+        return true;
+    }
+
     function frame() {
         update();
         if (typeof windowRef.requestAnimationFrame === 'function') {
@@ -1273,11 +1545,15 @@ export function createEditorIKController(options = {}) {
         update,
         notifySettingsChanged,
         setConstraintEnabled,
+        setChildOfInverse,
         resetConstraint: notifySettingsChanged,
         suspend() {
             suspended = true;
             states.forEach((state) => restoreState(state));
             states.clear();
+            externalChildOfStates.forEach(restoreExternalChildOfState);
+            externalChildOfStates.clear();
+            lastActiveContexts = new Map();
             hideHelpers();
         },
         resume() {
@@ -1290,6 +1566,8 @@ export function createEditorIKController(options = {}) {
             }
             states.forEach((state) => restoreState(state));
             states.clear();
+            externalChildOfStates.forEach(restoreExternalChildOfState);
+            externalChildOfStates.clear();
             helpersRoot?.parent?.remove?.(helpersRoot);
             if (windowRef.resolveEditorIKSelectionObject === resolveSelectionObject) {
                 delete windowRef.resolveEditorIKSelectionObject;

@@ -12,6 +12,7 @@ export function createEditorInteractionBootstrapController(options = {}) {
     const createEditorHotkeysControllerRef = options.createEditorHotkeysController || null;
     const createViewportInteractionControllerRef = options.createViewportInteractionController || null;
     const createEditorIKControllerRef = options.createEditorIKController || null;
+    const createActionEditorSceneAnimationServiceRef = options.createActionEditorSceneAnimationService || null;
     const createContextActionPanelControllerRef = options.createContextActionPanelController || null;
 
     if (!createPilotCameraControllerRef
@@ -84,6 +85,15 @@ export function createEditorInteractionBootstrapController(options = {}) {
             getEngine: () => getEngine(),
             getSelectedObjects: () => getSelectedObjects(),
             getCanvas: () => getCanvas()
+        })
+        : null;
+
+    const actionEditorSceneAnimationService = createActionEditorSceneAnimationServiceRef
+        ? createActionEditorSceneAnimationServiceRef({
+            windowRef,
+            documentRef,
+            getEngine: () => getEngine(),
+            getProjectRoot: () => windowRef.projectRoot || getEngine()?.projectRoot || ''
         })
         : null;
 

@@ -84,6 +84,7 @@ export function createProjectPlayController(options = {}) {
         }
 
         clearEditorConsoleOnPlay(windowRef);
+        windowRef.uiActionEditorPrepareForGameplay?.();
 
         // AUTO-SAVE BEFORE PLAY
         try {
@@ -145,6 +146,7 @@ export function createProjectPlayController(options = {}) {
         if (engine && engine.isPlaying) return true;
 
         try {
+            windowRef.uiActionEditorPrepareForGameplay?.();
             if (!await compilePythonScriptsBeforePlay(projectRoot)) return false;
             windowRef.editorIKController?.suspend?.();
             if (typeof windowRef.startEditorSimulation === 'function') {
@@ -173,11 +175,13 @@ export function createProjectPlayController(options = {}) {
             if (typeof windowRef.stopEditorSimulation === 'function') {
                 await windowRef.stopEditorSimulation();
                 windowRef.editorIKController?.resume?.();
+                windowRef.uiActionEditorRefreshPropertyPreview?.();
                 return true;
             }
             if (typeof windowRef.toggleSimulation === 'function') {
                 await windowRef.toggleSimulation();
                 windowRef.editorIKController?.resume?.();
+                windowRef.uiActionEditorRefreshPropertyPreview?.();
                 return true;
             }
         } catch (error) {

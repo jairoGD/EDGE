@@ -35,6 +35,18 @@ function signature(value) {
     return JSON.stringify(value);
 }
 
+function propertyTargetKey(target) {
+    const source = target && typeof target === 'object' ? target : {};
+    return [
+        source.kind,
+        source.ownerId,
+        source.boneName,
+        source.constraintType,
+        source.constraintId,
+        source.property
+    ].map((value) => String(value || '')).join('|');
+}
+
 function normalizeBlendMode(value, fallback = 'override') {
     const normalized = String(value || '').trim().toLowerCase();
     return ['override', 'combine', 'additive'].includes(normalized) ? normalized : fallback;
@@ -53,6 +65,44 @@ function normalizeBlock(block, layerName) {
         timeScale: Math.max(0.0001, finiteNumber(source.timeScale, 1)),
         enabled: source.enabled !== false,
         constraintIds: Array.isArray(source.constraintIds) ? source.constraintIds.map(String) : []
+    };
+}
+
+function normalizePropertyStrip(strip, fallbackValue = true) {
+    const source = strip && typeof strip === 'object' ? strip : {};
+    const start = Math.max(0, finiteNumber(source.start));
+    const end = Math.max(start + 1e-6, finiteNumber(source.end, start + 1));
+    return {
+        id: String(source.id || createId('property-strip')),
+        start,
+        end,
+        value: source.value === undefined ? fallbackValue : source.value,
+        enabled: source.enabled !== false
+    };
+}
+
+function normalizeSourceConstraint(constraint, index = 0) {
+    const source = constraint && typeof constraint === 'object' ? constraint : {};
+    if (String(source.type || '') !== 'property-strip') return clone(source);
+    const valueType = ['boolean', 'number'].includes(String(source.valueType || '').toLowerCase())
+        ? String(source.valueType).toLowerCase()
+        : 'boolean';
+    const defaultValue = valueType === 'number'
+        ? finiteNumber(source.defaultValue)
+        : source.defaultValue === true;
+    const fallbackValue = valueType === 'number'
+        ? finiteNumber(source.value, defaultValue)
+        : source.value !== false;
+    return {
+        id: String(source.id || createId('property-channel')),
+        type: 'property-strip',
+        label: String(source.label || `Property ${index + 1}`),
+        valueType,
+        defaultValue,
+        target: source.target && typeof source.target === 'object' ? clone(source.target) : {},
+        strips: Array.isArray(source.strips)
+            ? source.strips.map((strip) => normalizePropertyStrip(strip, fallbackValue))
+            : []
     };
 }
 
@@ -120,6 +170,13 @@ export function calculateActionSourceDuration(source) {
             duration = Math.max(duration, block.end === null ? automaticEnd : finiteNumber(block.end));
         });
     });
+    (source?.constraints || []).forEach((constraint) => {
+        if (constraint?.type !== 'property-strip') return;
+        (constraint.strips || []).forEach((strip) => {
+            if (strip?.enabled === false) return;
+            duration = Math.max(duration, Math.max(0, finiteNumber(strip?.end)));
+        });
+    });
     return Math.max(0, duration);
 }
 
@@ -133,10 +190,33 @@ export function normalizeActionSourceData(data) {
     source.layers = Array.isArray(source.layers) && source.layers.length
         ? source.layers.map(normalizeLayer)
         : [createActionSourceLayer()];
-    source.constraints = Array.isArray(source.constraints) ? source.constraints.map((constraint) => clone(constraint)) : [];
+    source.constraints = Array.isArray(source.constraints)
+        ? source.constraints.map((constraint, index) => normalizeSourceConstraint(constraint, index))
+        : [];
     source.markers = Array.isArray(source.markers) ? source.markers.map((marker) => clone(marker)) : [];
     source.duration = calculateActionSourceDuration(source);
     return source;
+}
+
+export function evaluateActionSourcePropertyStrips(source, time = 0) {
+    const normalizedTime = Math.max(0, finiteNumber(time));
+    return (source?.constraints || []).flatMap((constraint) => {
+        if (constraint?.type !== 'property-strip') return [];
+        let value = constraint.defaultValue;
+        (constraint.strips || []).forEach((strip) => {
+            if (strip?.enabled === false) return;
+            const start = Math.max(0, finiteNumber(strip.start));
+            const end = Math.max(start, finiteNumber(strip.end, start));
+            if (normalizedTime >= start - 1e-8 && normalizedTime <= end + 1e-8) value = strip.value;
+        });
+        return [{
+            channelId: String(constraint.id || ''),
+            label: String(constraint.label || 'Property'),
+            valueType: String(constraint.valueType || 'boolean'),
+            target: clone(constraint.target || {}),
+            value
+        }];
+    });
 }
 
 export function isActionSourceData(data) {
@@ -695,6 +775,7 @@ export class ActionSourceModel {
         this.undoActiveLayerIds = [];
         this.redoActiveLayerIds = [];
         this.transaction = null;
+        this.propertyStripTransaction = null;
         this.activeLayerId = '';
         this.clipModel = new ActionClipModel();
         if (data) this.load(data);
@@ -740,6 +821,7 @@ export class ActionSourceModel {
         this.undoActiveLayerIds = [];
         this.redoActiveLayerIds = [];
         this.transaction = null;
+        this.propertyStripTransaction = null;
         this.activeLayerId = this.sourceDocument.layers[0]?.id || '';
         this._loadActiveClip();
         return this.sourceDocument;
@@ -793,7 +875,7 @@ export class ActionSourceModel {
     }
 
     undo() {
-        if (!this.undoStack.length) return false;
+        if (!this.undoStack.length || this.transaction || this.propertyStripTransaction) return false;
         this._syncActiveClip();
         this.redoStack.push(clone(this.sourceDocument));
         this.redoActiveLayerIds.push(this.activeLayerId);
@@ -802,7 +884,7 @@ export class ActionSourceModel {
     }
 
     redo() {
-        if (!this.redoStack.length) return false;
+        if (!this.redoStack.length || this.transaction || this.propertyStripTransaction) return false;
         this._syncActiveClip();
         this.undoStack.push(clone(this.sourceDocument));
         this.undoActiveLayerIds.push(this.activeLayerId);
@@ -970,7 +1052,7 @@ export class ActionSourceModel {
     }
 
     beginTransaction() {
-        if (this.transaction || this.activeLayer?.locked === true) return false;
+        if (this.transaction || this.propertyStripTransaction || this.activeLayer?.locked === true) return false;
         this._syncActiveClip();
         this.transaction = {
             before: clone(this.sourceDocument),
@@ -1023,7 +1105,7 @@ export class ActionSourceModel {
     }
 
     _commitClipMutation(callback) {
-        if (this.activeLayer?.locked === true) return false;
+        if (this.propertyStripTransaction || this.activeLayer?.locked === true) return false;
         this._syncActiveClip();
         const before = clone(this.sourceDocument);
         const result = callback();
@@ -1068,6 +1150,154 @@ export class ActionSourceModel {
 
     setKeyframeInterpolation(refs = this.selection, mode) {
         return this._commitClipMutation(() => this.clipModel.setKeyframeInterpolation(refs, mode));
+    }
+
+    getPropertyStripChannels() {
+        return (this.sourceDocument?.constraints || []).filter((constraint) => constraint?.type === 'property-strip');
+    }
+
+    addPropertyStrip(definition = {}, startTime = 0, duration = 1) {
+        if (!this.sourceDocument || this.transaction || this.propertyStripTransaction) return null;
+        this._syncActiveClip();
+        const before = clone(this.sourceDocument);
+        const target = definition.target && typeof definition.target === 'object' ? clone(definition.target) : {};
+        const targetKey = propertyTargetKey(target);
+        let channel = this.getPropertyStripChannels().find((candidate) => (
+            propertyTargetKey(candidate.target) === targetKey
+        ));
+        const valueType = String(definition.valueType || 'boolean').toLowerCase() === 'number'
+            ? 'number'
+            : 'boolean';
+        const value = valueType === 'number'
+            ? finiteNumber(definition.value)
+            : definition.value !== false;
+        if (!channel) {
+            channel = normalizeSourceConstraint({
+                type: 'property-strip',
+                label: definition.label,
+                valueType,
+                defaultValue: definition.defaultValue,
+                value,
+                target,
+                strips: []
+            }, this.getPropertyStripChannels().length);
+            this.sourceDocument.constraints.push(channel);
+        }
+        const start = Math.max(0, finiteNumber(startTime));
+        const strip = normalizePropertyStrip({
+            start,
+            end: start + Math.max(1 / Math.max(1, this.sourceDocument.fps || DEFAULT_FPS), finiteNumber(duration, 1)),
+            value
+        }, value);
+        channel.strips.push(strip);
+        this.sourceDocument.duration = calculateActionSourceDuration(this.sourceDocument);
+        this._pushUndo(before);
+        return { channelId: channel.id, stripId: strip.id };
+    }
+
+    beginPropertyStripTransaction() {
+        if (!this.sourceDocument || this.transaction || this.propertyStripTransaction) return false;
+        this._syncActiveClip();
+        this.propertyStripTransaction = {
+            before: clone(this.sourceDocument),
+            activeLayerId: this.activeLayerId
+        };
+        return true;
+    }
+
+    _restorePropertyStripTransactionBase() {
+        if (!this.propertyStripTransaction) return false;
+        const activeLayerId = this.propertyStripTransaction.activeLayerId;
+        this.sourceDocument = normalizeActionSourceData(clone(this.propertyStripTransaction.before));
+        this.activeLayerId = this.layers.some((layer) => layer.id === activeLayerId)
+            ? activeLayerId
+            : (this.layers[0]?.id || '');
+        this._loadActiveClip();
+        return true;
+    }
+
+    previewPropertyStripTransform(refs = [], options = {}) {
+        if (!this._restorePropertyStripTransactionBase()) return [];
+        const selected = new Set((refs || []).map((ref) => `${ref.channelId}:${ref.stripId}`));
+        const duplicate = options.duplicate === true;
+        const transformedRefs = [];
+        const fps = Math.max(1, this.sourceDocument.fps || DEFAULT_FPS);
+        const minimumDuration = 1 / fps;
+        const snapInterval = Math.max(minimumDuration, finiteNumber(options.snapInterval, minimumDuration));
+        const snapValue = (value) => options.snap === true
+            ? Math.round(value / snapInterval) * snapInterval
+            : value;
+        this.getPropertyStripChannels().forEach((channel) => {
+            const additions = [];
+            (channel.strips || []).forEach((strip) => {
+                if (!selected.has(`${channel.id}:${strip.id}`)) return;
+                const target = duplicate
+                    ? { ...clone(strip), id: createId('property-strip') }
+                    : strip;
+                if (duplicate) additions.push(target);
+                let start = finiteNumber(strip.start);
+                let end = Math.max(start + minimumDuration, finiteNumber(strip.end, start + minimumDuration));
+                if (options.kind === 'scale') {
+                    const pivot = finiteNumber(options.pivotTime);
+                    const factor = Math.max(0.001, finiteNumber(options.scaleFactor, 1));
+                    start = pivot + (start - pivot) * factor;
+                    end = pivot + (end - pivot) * factor;
+                    start = snapValue(start);
+                    end = snapValue(end);
+                    if (end < start + minimumDuration) end = start + minimumDuration;
+                } else {
+                    const duration = end - start;
+                    start = snapValue(start + finiteNumber(options.deltaTime));
+                    end = start + duration;
+                }
+                if (start < 0) {
+                    end -= start;
+                    start = 0;
+                }
+                target.start = start;
+                target.end = Math.max(start + minimumDuration, end);
+                transformedRefs.push({ channelId: channel.id, stripId: target.id });
+            });
+            channel.strips.push(...additions);
+        });
+        this.sourceDocument.duration = calculateActionSourceDuration(this.sourceDocument);
+        return transformedRefs;
+    }
+
+    commitPropertyStripTransaction() {
+        if (!this.propertyStripTransaction) return false;
+        const transaction = this.propertyStripTransaction;
+        this.propertyStripTransaction = null;
+        const changed = signature(transaction.before) !== signature(this.sourceDocument);
+        if (changed) this._pushUndo(transaction.before, transaction.activeLayerId);
+        return changed;
+    }
+
+    cancelPropertyStripTransaction() {
+        if (!this.propertyStripTransaction) return false;
+        const transaction = this.propertyStripTransaction;
+        this.propertyStripTransaction = null;
+        this._restoreSnapshot(transaction.before, transaction.activeLayerId);
+        return true;
+    }
+
+    deletePropertyStrips(refs = []) {
+        if (!this.sourceDocument || this.transaction || this.propertyStripTransaction) return false;
+        const selected = new Set((refs || []).map((ref) => `${ref.channelId}:${ref.stripId}`));
+        if (!selected.size) return false;
+        this._syncActiveClip();
+        const before = clone(this.sourceDocument);
+        this.sourceDocument.constraints = (this.sourceDocument.constraints || []).filter((constraint) => {
+            if (constraint?.type !== 'property-strip') return true;
+            constraint.strips = (constraint.strips || []).filter((strip) => (
+                !selected.has(`${constraint.id}:${strip.id}`)
+            ));
+            return constraint.strips.length > 0;
+        });
+        if (signature(before) === signature(this.sourceDocument)) return false;
+        this.sourceDocument.duration = calculateActionSourceDuration(this.sourceDocument);
+        this._pushUndo(before);
+        return true;
     }
 
     serialize() {

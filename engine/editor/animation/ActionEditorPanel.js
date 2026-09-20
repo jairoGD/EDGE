@@ -3,17 +3,23 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=16';
-import { ActionTimelineView } from './ActionTimelineView.js?v=36';
+import { ActionTimelineView } from './ActionTimelineView.js?v=38';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
+    evaluateActionSourcePropertyStrips,
     isActionSourceData,
     normalizeActionSourceData,
     remapActionSourceCombineKeyframes,
     simplifyBakedTrack
-} from './ActionSourceModel.js?v=20';
+} from './ActionSourceModel.js?v=22';
+import {
+    applyBoneConstraintAnimatedProperty,
+    getBoneConstraintAnimatedPropertyKey,
+    readBoneConstraintAnimatedProperty
+} from './BoneConstraintPropertyRegistry.js?v=2';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -29,7 +35,8 @@ import {
     validateActionTargetCompatibility
 } from './ActionTargetBinding.js?v=21';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=2';
-import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=4';
+import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=5';
+import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -229,6 +236,8 @@ function ensureStyles() {
         .action-timeline-tree-row.is-target { color:#fff; font-weight:700; background:#24272d; }
         .action-timeline-tree-row.is-channel-group { color:#e2e5ea; font-weight:700; background:rgba(255,255,255,.025); }
         .action-timeline-tree-row.is-summary { color:#f4b44c; font-weight:700; background:#25221c; }
+        .action-timeline-tree-row.is-property-strip { color:#c4d4f2; border-top:1px solid #3a4050; font-size:10px; }
+        .action-timeline-tree-row.is-property-strip-selected { color:#fff; background:rgba(88,111,157,.32); }
         .action-timeline-tree-row.is-active-channel { color:#fff; background:rgba(86,139,216,.22); }
         .action-timeline-disclosure { width:11px; flex:0 0 11px; color:#aeb4bf; text-align:center; }
         .action-timeline-channel-toggle { width:13px; height:13px; flex:0 0 13px; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid #69717e; border-radius:3px; background:#15171b; color:#fff; font:10px/1 Arial,sans-serif; }
@@ -333,8 +342,12 @@ export function createActionEditorPanelContent(panel) {
     let syncingGlobalTimeline = false;
     const globalTimelineState = getGlobalTimelineState();
     const globalTimelineSource = Symbol('action-editor-panel');
+    const persistentAnimationService = window.__actionEditorSceneAnimationService || null;
+    const actionWorkingSet = getActionEditorWorkingSet(window);
+    persistentAnimationService?.setPanelActive?.(true);
     const scenePreviewBindings = new Map();
     const sceneActionCache = new Map();
+    const propertyPreviewSnapshots = new Map();
     const mergeBakeSettings = {
         smartBake: true,
         thresholdPercent: 0.1,
@@ -595,13 +608,15 @@ export function createActionEditorPanelContent(panel) {
     const onGlobalTimelineTime = (time, source) => {
         if (source === globalTimelineSource) return;
         currentFrameInput.value = String(Math.round(time * Number(fpsInput.value || 60)));
-        if (!timelineView || Math.abs((Number(timelineView.currentTime) || 0) - time) <= 1e-9) return;
-        syncingGlobalTimeline = true;
-        try {
-            timelineView.setCurrentTime(time, { snap: false });
-        } finally {
-            syncingGlobalTimeline = false;
+        if (timelineView && Math.abs((Number(timelineView.currentTime) || 0) - time) > 1e-9) {
+            syncingGlobalTimeline = true;
+            try {
+                timelineView.setCurrentTime(time, { snap: false });
+            } finally {
+                syncingGlobalTimeline = false;
+            }
         }
+        previewBoundTargetAtTime(time);
     };
     globalTimelineState.listeners.add(onGlobalTimelineTime);
     const applyGlobalTimelineFps = (fps) => {
@@ -621,6 +636,76 @@ export function createActionEditorPanelContent(panel) {
 
     function isSourceMode() {
         return model?.isActionSource === true;
+    }
+
+    function capturePropertyPreviewSnapshot(owner, target) {
+        const key = getBoneConstraintAnimatedPropertyKey(owner, target);
+        if (!owner || !key || propertyPreviewSnapshots.has(key)) return;
+        const original = readBoneConstraintAnimatedProperty(owner, target);
+        if (!original.found) return;
+        propertyPreviewSnapshots.set(key, { owner, target: { ...target }, value: original.value });
+    }
+
+    function restorePropertyPreviews() {
+        propertyPreviewSnapshots.forEach((snapshot) => {
+            if (!snapshot.owner) return;
+            applyBoneConstraintAnimatedProperty(
+                snapshot.owner,
+                snapshot.target,
+                snapshot.value,
+                { windowRef: window }
+            );
+            syncVisibleConstraintCheckbox(snapshot.target, snapshot.value);
+        });
+        propertyPreviewSnapshots.clear();
+        window.editorIKController?.update?.();
+    }
+
+    function syncVisibleConstraintCheckbox(target, value) {
+        const panelId = target.constraintType === 'inverseKinematics'
+            ? 'bone-ik-panel'
+            : (target.constraintType === 'bonePhysics' ? 'bone-physics-panel' : '');
+        const inputId = target.constraintType === 'inverseKinematics'
+            ? 'bone-ik-enabled'
+            : (target.constraintType === 'bonePhysics' ? 'bone-physics-enabled' : '');
+        if (target.constraintType === 'childOf') {
+            const panelElement = [...document.querySelectorAll('.bone-child-of-panel')].find((element) => (
+                String(element.dataset.constraintId || '') === String(target.constraintId || '')
+            ));
+            const input = target.property === 'influence'
+                ? panelElement?.querySelector('.bone-child-of-influence')
+                : panelElement?.querySelector('.bone-child-of-enabled');
+            if (input) {
+                if (input.type === 'checkbox') input.checked = value === true;
+                else input.value = String(value);
+            }
+            return;
+        }
+        if (!panelId || !inputId) return;
+        const panelElement = document.getElementById(panelId);
+        const input = document.getElementById(inputId);
+        if (String(panelElement?.dataset?.boneName || '') === String(target.boneName || '') && input) {
+            input.checked = value === true;
+        }
+    }
+
+    function applyPropertyStripValue(owner, entry) {
+        const target = entry?.target || {};
+        if (!owner || target.kind !== 'bone-constraint') return false;
+        const boneName = String(target.boneName || '').trim();
+        if (!boneName) return false;
+        capturePropertyPreviewSnapshot(owner, target);
+        if (!applyBoneConstraintAnimatedProperty(owner, target, entry.value, { windowRef: window })) return false;
+        syncVisibleConstraintCheckbox(target, entry.value);
+        return true;
+    }
+
+    function applySourcePropertyStrips(source, time, owner) {
+        let applied = 0;
+        evaluateActionSourcePropertyStrips(source, time).forEach((entry) => {
+            if (applyPropertyStripValue(owner, entry)) applied += 1;
+        });
+        return applied;
     }
 
     function getBindingClip() {
@@ -720,16 +805,12 @@ export function createActionEditorPanelContent(panel) {
     }
 
     async function clearLoadedAction(options = {}) {
-        if (model.isDirty && options.confirmDiscard !== false) {
-            const shouldDiscard = await confirmAction('Change Selected Object', 'Discard unsaved changes to the current animation?');
-            if (!shouldDiscard) return false;
-        }
         stopPlayback();
-        releaseBoundTargetPreview();
+        releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
         currentPath = '';
         model = new ActionClipModel();
         availableChannels = [];
-        createTimeline({ resetTime: true });
+        createTimeline({ resetTime: true, evaluatePose: options.evaluatePose !== false });
         if (panel) {
             panel.state = panel.state || {};
             panel.state.openActionPath = '';
@@ -755,15 +836,15 @@ export function createActionEditorPanelContent(panel) {
 
         const associatedPath = actionAssociations.get(context.objectId);
         if (!associatedPath) {
-            if (!await clearLoadedAction()) return false;
-            setBoundTarget(context.descriptor.key, { silent: true });
+            if (!await clearLoadedAction({ evaluatePose: false })) return false;
+            setBoundTarget(context.descriptor.key, { silent: true, evaluatePose: false });
             syncActionSelectValue();
             return true;
         }
 
         if (normalizePath(associatedPath).toLowerCase() === normalizePath(currentPath).toLowerCase()) {
             if (boundTargetKey !== context.descriptor.key) {
-                setBoundTarget(context.descriptor.key, { silent: true });
+                setBoundTarget(context.descriptor.key, { silent: true, evaluatePose: false });
             } else {
                 // A bone-selection change only changes which channels are keyed.
                 // It must not resample the action and overwrite the live pose.
@@ -774,7 +855,10 @@ export function createActionEditorPanelContent(panel) {
             syncActionSelectValue();
             return true;
         }
-        return loadAction(associatedPath, { targetKey: context.descriptor.key });
+        return loadAction(associatedPath, {
+            targetKey: context.descriptor.key,
+            evaluatePose: false
+        });
     }
 
     async function chooseActionForSelectedObject(actionPath) {
@@ -789,6 +873,7 @@ export function createActionEditorPanelContent(panel) {
                 setBoundTarget(context.descriptor.key, { silent: true });
                 await actionAssociations.set(context.objectId, '');
                 await refreshScenePreviewBindings();
+                await persistentAnimationService?.refresh?.({ reloadAssociations: true });
                 previewBoundTargetAtTime(globalTimelineState.time);
             }
             return true;
@@ -811,6 +896,7 @@ export function createActionEditorPanelContent(panel) {
                 window.showToast('The animation opened, but its editor-only object association could not be saved.', 'warning');
             }
             await refreshScenePreviewBindings();
+            await persistentAnimationService?.refresh?.({ reloadAssociations: true, force: true });
             previewBoundTargetAtTime(globalTimelineState.time);
         }
         syncActionSelectValue();
@@ -1109,8 +1195,9 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
-    function releaseBoundTargetPreview() {
+    function releaseBoundTargetPreview(options = {}) {
         boundTargetPreviewSnapshot = null;
+        if (options.preservePropertyState !== true) restorePropertyPreviews();
     }
 
     function ensureBoundTargetPreviewSnapshot() {
@@ -1230,6 +1317,15 @@ export function createActionEditorPanelContent(panel) {
     async function loadSceneAction(actionPath, force = false) {
         const normalizedPath = normalizePath(actionPath);
         const cacheKey = normalizedPath.toLowerCase();
+        const workingPreview = !force ? actionWorkingSet.getPreviewData(normalizedPath) : null;
+        if (workingPreview) {
+            const loaded = {
+                ...workingPreview,
+                duration: getSceneActionDuration(workingPreview.data, workingPreview.sourceFile)
+            };
+            sceneActionCache.set(cacheKey, loaded);
+            return loaded;
+        }
         if (!force && sceneActionCache.has(cacheKey)) return sceneActionCache.get(cacheKey);
         const response = await fetch(`/fs/read?path=${encodeURIComponent(normalizedPath)}`, { cache: 'no-store' });
         if (!response.ok) throw new Error(`Could not read scene action (${response.status})`);
@@ -1311,7 +1407,10 @@ export function createActionEditorPanelContent(panel) {
 
     function previewSceneObjectsAtTime(time) {
         const engine = getEditorEngine();
-        if (engine?.isPlaying === true || !hasVisibleViewport()) return false;
+        if (engine?.isPlaying === true) {
+            restorePropertyPreviews();
+            return false;
+        }
         const evaluatedObjects = new Set();
         const previewBindings = [];
         scenePreviewBindings.forEach((binding) => {
@@ -1353,10 +1452,13 @@ export function createActionEditorPanelContent(panel) {
             });
         }
         const result = applyActionEditorScenePreview(previewBindings, time, {
-            isGameplayPlaying: engine?.isPlaying === true
+            isGameplayPlaying: engine?.isPlaying === true,
+            applyPropertyStrips: (source, previewTime, binding) => (
+                applySourcePropertyStrips(source, previewTime, binding.object)
+            )
         });
-        if (result.appliedChannels > 0) scheduleObjectPreviewRender();
-        return result.appliedChannels > 0;
+        if (result.appliedChannels > 0 || result.appliedProperties > 0) scheduleObjectPreviewRender();
+        return result.appliedChannels > 0 || result.appliedProperties > 0;
     }
 
     function refreshTargetOptions(options = {}) {
@@ -1390,6 +1492,9 @@ export function createActionEditorPanelContent(panel) {
         refreshTargetOptions();
         const previousKey = boundTargetKey;
         const candidate = targetDescriptors.get(String(targetKey || '')) || null;
+        const preservedAnimationSnapshot = options.evaluatePose === false && candidate?.kind === 'object'
+            ? Array.from(scenePreviewBindings.values()).find((binding) => binding.object === candidate.object)?.snapshot || null
+            : null;
         if (candidate && model.document) {
             const compatibility = validateActionTargetCompatibility(getBindingClip(), candidate);
             if (!compatibility.compatible) {
@@ -1404,12 +1509,15 @@ export function createActionEditorPanelContent(panel) {
             }
         }
         const targetChanged = (candidate?.key || '') !== previousKey;
-        if (targetChanged) releaseBoundTargetPreview();
+        if (targetChanged) {
+            releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
+        }
         boundTargetKey = candidate?.key || '';
         boundTarget = candidate;
         refreshBoundTargetChannels(targetChanged);
+        if (preservedAnimationSnapshot) boundTargetPreviewSnapshot = preservedAnimationSnapshot;
         ensureBoundTargetPreviewSnapshot();
-        if (targetChanged || options.evaluatePose === true) {
+        if (options.evaluatePose !== false && (targetChanged || options.evaluatePose === true)) {
             previewBoundTargetAtTime(timelineView?.currentTime || 0);
         }
         updateUi();
@@ -1914,7 +2022,9 @@ export function createActionEditorPanelContent(panel) {
 
     function updateUi() {
         const hasDocument = !!model.document;
-        const selectionCount = model.selection.length;
+        const keySelectionCount = model.selection.length;
+        const stripSelectionCount = timelineView?.getSelectedPropertyStripRefs?.().length || 0;
+        const selectionCount = keySelectionCount + stripSelectionCount;
         const layerLocked = isSourceMode() && model.activeLayer?.locked === true;
         fileInfo.textContent = currentPath ? `${getFilename(currentPath)}${model.isDirty ? ' *' : ''}` : 'No animation selected';
         fileInfo.title = currentPath;
@@ -1925,9 +2035,9 @@ export function createActionEditorPanelContent(panel) {
         revertButton.disabled = !hasDocument || !model.isDirty;
         undoButton.disabled = !model.undoStack.length;
         redoButton.disabled = !model.redoStack.length;
-        copyButton.disabled = !selectionCount;
+        copyButton.disabled = !keySelectionCount;
         pasteButton.disabled = !model.clipboard || layerLocked;
-        deleteButton.disabled = !selectionCount || layerLocked;
+        deleteButton.disabled = !selectionCount || (layerLocked && !stripSelectionCount);
         frameButton.disabled = !selectionCount;
         cleanRepeatedButton.disabled = !hasDocument || selectedTrackIndices().length === 0 || layerLocked;
         selectionFilterButton.disabled = !hasDocument || !boundTarget;
@@ -1962,6 +2072,35 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
+    function setAnimationPropertyStrip(definition = {}) {
+        if (!isSourceMode() || !model.sourceDocument || !timelineView) {
+            window.showToast?.('Open an .actionsrc in the Action Editor before creating a property strip.', 'warning');
+            return false;
+        }
+        if (mode !== 'dope') {
+            setMode('dope');
+        }
+        const ownerId = String(definition?.target?.ownerId || '');
+        const boundOwnerIds = [boundTarget?.object?.uuid, boundTarget?.object?.id, boundTarget?.object?.mesh?.uuid]
+            .filter((value) => value !== undefined && value !== null)
+            .map(String);
+        if (!ownerId || !boundOwnerIds.includes(ownerId)) {
+            window.showToast?.('The open Action Source is not bound to this constraint owner.', 'warning');
+            return false;
+        }
+        stopPlayback();
+        const fps = Math.max(1, Number(fpsInput.value) || model.sourceDocument.fps || 60);
+        const reference = model.addPropertyStrip(definition, timelineView.currentTime, 1);
+        if (!reference) return false;
+        timelineView.resetTimelineEnd({ preserveViewport: true });
+        timelineView.setPropertyStripSelection([reference]);
+        syncSourceTimelineExtent();
+        previewBoundTargetAtTime(timelineView.currentTime);
+        updateUi();
+        window.showToast?.(`${definition.label || 'Property'} strip added (${fps} frames).`, 'success');
+        return true;
+    }
+
     function createTimeline(options = {}) {
         const preservedCurrentTime = options.resetTime === true
             ? globalTimelineState.time
@@ -1984,6 +2123,7 @@ export function createActionEditorPanelContent(panel) {
             snapStep: Number(snapStepInput.value),
             availableChannels,
             onSelectionChange: updateUi,
+            onPropertyStripSelectionChange: updateUi,
             onActiveChannelsChange: ({ additive }) => {
                 if (additive) keyingSelect.value = 'available';
                 else syncTimelineKeyingChannels();
@@ -2002,37 +2142,41 @@ export function createActionEditorPanelContent(panel) {
                 previewBoundTargetAtTime(time);
             }
         });
-        timelineView.setCurrentTime(preservedCurrentTime, { snap: false });
+        syncingGlobalTimeline = true;
+        try {
+            timelineView.setCurrentTime(preservedCurrentTime, { snap: false });
+        } finally {
+            syncingGlobalTimeline = false;
+        }
         syncTimelineKeyingChannels();
         syncTimelineSelectionFilter();
         syncSourceTimelineExtent();
-        previewBoundTargetAtTime(timelineView.currentTime);
+        if (options.evaluatePose !== false) previewBoundTargetAtTime(timelineView.currentTime);
     }
 
     async function loadAction(path, options = {}) {
         const normalizedPath = normalizePath(path);
         if (!normalizedPath) return false;
-        if (!options.force && currentPath && currentPath !== normalizedPath && model.isDirty) {
-            const shouldDiscard = await confirmAction(
-                'Discard Action Changes',
-                `Discard unsaved changes to ${getFilename(currentPath)}?`
-            );
-            if (!shouldDiscard) return false;
-        }
         const serial = ++loadingSerial;
         stopPlayback();
         try {
-            const response = await fetch(`/fs/read?path=${encodeURIComponent(normalizedPath)}`, { cache: 'no-store' });
-            if (!response.ok) throw new Error(`Could not read action (${response.status})`);
-            const data = JSON.parse(await response.text());
-            const sourceFile = normalizedPath.toLowerCase().endsWith('.actionsrc') || isActionSourceData(data);
-            if (!data || (!sourceFile && !Array.isArray(data.tracks))) {
-                throw new Error('Invalid animation file: expected .action tracks or .actionsrc layers.');
+            let workingEntry = options.force ? null : actionWorkingSet.get(normalizedPath);
+            if (!workingEntry) {
+                const response = await fetch(`/fs/read?path=${encodeURIComponent(normalizedPath)}`, { cache: 'no-store' });
+                if (!response.ok) throw new Error(`Could not read action (${response.status})`);
+                const data = JSON.parse(await response.text());
+                const sourceFile = normalizedPath.toLowerCase().endsWith('.actionsrc') || isActionSourceData(data);
+                if (!data || (!sourceFile && !Array.isArray(data.tracks))) {
+                    throw new Error('Invalid animation file: expected .action tracks or .actionsrc layers.');
+                }
+                const loadedModel = sourceFile ? new ActionSourceModel(data) : new ActionClipModel(data);
+                workingEntry = actionWorkingSet.set(normalizedPath, loadedModel, { sourceFile });
             }
             if (serial !== loadingSerial) return false;
-            releaseBoundTargetPreview();
+            releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
             currentPath = normalizedPath;
-            model = sourceFile ? new ActionSourceModel(data) : new ActionClipModel(data);
+            model = workingEntry.model;
+            sceneActionCache.delete(normalizedPath.toLowerCase());
             await ensureEditorTargetsLoaded();
             if (serial !== loadingSerial) return false;
             refreshTargetOptions();
@@ -2041,12 +2185,14 @@ export function createActionEditorPanelContent(panel) {
                 ? options.targetKey
                 : (selectedContext?.descriptor?.key || boundTargetKey);
             if (requestedTargetKey) {
-                if (!setBoundTarget(requestedTargetKey, { silent: true })) setBoundTarget('', { silent: true });
+                if (!setBoundTarget(requestedTargetKey, { silent: true, evaluatePose: options.evaluatePose })) {
+                    setBoundTarget('', { silent: true, evaluatePose: options.evaluatePose });
+                }
             } else {
                 refreshBoundTargetChannels(false);
             }
             currentFrameInput.value = '0';
-            createTimeline({ resetTime: true });
+            createTimeline({ resetTime: true, evaluatePose: options.evaluatePose !== false });
             if (panel) {
                 panel.state = panel.state || {};
                 panel.state.openActionPath = currentPath;
@@ -2065,13 +2211,7 @@ export function createActionEditorPanelContent(panel) {
     async function saveAction() {
         if (!currentPath || !model.document) return false;
         try {
-            const response = await fetch('/api/save', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ path: currentPath, content: model.serialize() })
-            });
-            if (!response.ok) throw new Error(await response.text() || `Save failed (${response.status})`);
-            model.markSaved();
+            await actionWorkingSet.save(currentPath, window.fetch.bind(window));
             const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
             if (preloader && typeof preloader.invalidateAsset === 'function') {
                 preloader.invalidateAsset(currentPath, { clearPending: true });
@@ -2086,6 +2226,28 @@ export function createActionEditorPanelContent(panel) {
             if (window.showToast) window.showToast(error.message || String(error), 'error');
             return false;
         }
+    }
+
+    async function saveDirtyActions() {
+        const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '');
+        const dirtyEntries = actionWorkingSet.getDirtyEntries({ projectRoot });
+        if (!dirtyEntries.length) return true;
+        const result = await actionWorkingSet.saveAll(window.fetch.bind(window), { projectRoot });
+        const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
+        result.saved.forEach((entry) => {
+            preloader?.invalidateAsset?.(entry.path, { clearPending: true });
+            sceneActionCache.delete(normalizePath(entry.path).toLowerCase());
+        });
+        await refreshScenePreviewBindings({ force: true });
+        updateUi();
+        if (result.failed.length) {
+            const firstFailure = result.failed[0];
+            console.error('[ActionEditor] Failed to save Action:', firstFailure.error);
+            window.showToast?.(`Could not save ${getFilename(firstFailure.entry.path)}.`, 'error');
+            return false;
+        }
+        window.showToast?.(`${result.saved.length} Action${result.saved.length === 1 ? '' : 's'} saved.`, 'success');
+        return true;
     }
 
     function collectBoundArmatureBones() {
@@ -2170,6 +2332,7 @@ export function createActionEditorPanelContent(panel) {
                         time,
                         baseSnapshot
                     );
+                    applySourcePropertyStrips(model.sourceDocument, time, boundTarget?.object);
                     boundTarget.object?.mesh?.updateMatrixWorld?.(true);
                 }
             });
@@ -2179,6 +2342,11 @@ export function createActionEditorPanelContent(panel) {
             return false;
         } finally {
             restoreActionTargetState(visiblePoseSnapshot);
+            applySourcePropertyStrips(
+                model.sourceDocument,
+                Number(timelineView?.currentTime) || 0,
+                boundTarget?.object
+            );
             scheduleObjectPreviewRender();
             bakeActionButton.disabled = false;
         }
@@ -2260,7 +2428,7 @@ export function createActionEditorPanelContent(panel) {
         if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();
     });
     deleteButton.addEventListener('click', () => {
-        if (model.deleteKeys()) renderAfterMutation({ resetTimelineEnd: true });
+        timelineView?.deleteSelection();
     });
     frameButton.addEventListener('click', () => timelineView?.frameSelection());
     cleanRepeatedButton.addEventListener('click', () => {
@@ -2370,7 +2538,7 @@ export function createActionEditorPanelContent(panel) {
             togglePlayback();
         } else if (command && key === 's') {
             consumeShortcut();
-            saveAction();
+            saveDirtyActions();
         } else if (command && key === 'z' && !event.shiftKey) {
             consumeShortcut();
             if (model.undo()) renderAfterMutation();
@@ -2405,7 +2573,7 @@ export function createActionEditorPanelContent(panel) {
             timelineView?.startScaleSelection();
         } else if (key === 'delete' || key === 'backspace' || (!command && !event.altKey && key === 'x')) {
             consumeShortcut();
-            if (model.deleteKeys()) renderAfterMutation({ resetTimelineEnd: true });
+            timelineView?.deleteSelection();
         } else if (!command && !event.altKey && key === 'a') {
             consumeShortcut();
             timelineView?.toggleSelectAllKeys();
@@ -2443,7 +2611,26 @@ export function createActionEditorPanelContent(panel) {
         });
     };
     window.addEventListener('edge-object-selection-changed', onSelectedObjectChanged);
+    const unsubscribeWorkingSet = actionWorkingSet.subscribe((change) => {
+        const affectsCurrent = (change?.entries || []).some((entry) => (
+            normalizePath(entry.path).toLowerCase() === normalizePath(currentPath).toLowerCase()
+        ));
+        if (affectsCurrent) updateUi();
+    });
     window.uiActionEditorLoad = loadHandler;
+    window.uiActionEditorSetPropertyStrip = setAnimationPropertyStrip;
+    const persistentPrepareForGameplay = window.uiActionEditorPrepareForGameplay;
+    const persistentRefreshPropertyPreview = window.uiActionEditorRefreshPropertyPreview;
+    const prepareActionEditorForGameplay = () => {
+        restorePropertyPreviews();
+        persistentPrepareForGameplay?.();
+    };
+    const refreshActionEditorPropertyPreview = () => {
+        persistentRefreshPropertyPreview?.();
+        previewBoundTargetAtTime(timelineView?.currentTime || 0);
+    };
+    window.uiActionEditorPrepareForGameplay = prepareActionEditorForGameplay;
+    window.uiActionEditorRefreshPropertyPreview = refreshActionEditorPropertyPreview;
     window.uiOpenActionEditor = (path) => {
         if (window.layoutMgr && typeof window.layoutMgr.openPanel === 'function') {
             window.layoutMgr.openPanel('actioneditor', {
@@ -2488,15 +2675,26 @@ export function createActionEditorPanelContent(panel) {
             objectPreviewRenderFrame = null;
         }
         releaseBoundTargetPreview();
+        persistentAnimationService?.setPanelActive?.(false);
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);
+        unsubscribeWorkingSet();
         globalTimelineState.listeners.delete(onGlobalTimelineTime);
         globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);
         toolbarMenus.forEach((entry) => entry.destroy());
         closeBakeMotionPopup();
         timelineView?.destroy();
         if (window.uiActionEditorLoad === loadHandler) delete window.uiActionEditorLoad;
+        if (window.uiActionEditorSetPropertyStrip === setAnimationPropertyStrip) delete window.uiActionEditorSetPropertyStrip;
+        if (window.uiActionEditorPrepareForGameplay === prepareActionEditorForGameplay) {
+            if (persistentPrepareForGameplay) window.uiActionEditorPrepareForGameplay = persistentPrepareForGameplay;
+            else delete window.uiActionEditorPrepareForGameplay;
+        }
+        if (window.uiActionEditorRefreshPropertyPreview === refreshActionEditorPropertyPreview) {
+            if (persistentRefreshPropertyPreview) window.uiActionEditorRefreshPropertyPreview = persistentRefreshPropertyPreview;
+            else delete window.uiActionEditorRefreshPropertyPreview;
+        }
         if (window.uiOpenActionEditor) delete window.uiOpenActionEditor;
     };
     return root;

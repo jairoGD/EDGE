@@ -8,6 +8,11 @@ import {
     removeEditorBoneIKSettings,
     upsertEditorBoneIKSettings
 } from '../../shared/EditorBoneIK.js?v=10';
+import {
+    addEditorBoneChildOfSettings,
+    removeEditorBoneChildOfSettings,
+    updateEditorBoneChildOfSettings
+} from '../../shared/EditorBoneChildOf.js?v=1';
 
 export function createLogicInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -46,6 +51,63 @@ export function createLogicInspectorBindingController(options = {}) {
         if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
     };
 
+    function bindConstraintPropertyStripMenu(input, owner, boneName, constraintType, propertyLabel, constraintId = '') {
+        if (!input || !owner || !boneName) return;
+        input.addEventListener('contextmenu', (event) => {
+            if (typeof windowRef.showContextMenu !== 'function') return;
+            event.preventDefault();
+            event.stopPropagation();
+            const canCreate = typeof windowRef.uiActionEditorSetPropertyStrip === 'function';
+            windowRef.showContextMenu(event, [{
+                label: 'Set Animation Strip',
+                disabled: !canCreate,
+                action: () => windowRef.uiActionEditorSetPropertyStrip?.({
+                    label: `${boneName} (${propertyLabel})`,
+                    valueType: 'boolean',
+                    value: input.checked === true,
+                    defaultValue: input.checked !== true,
+                    target: {
+                        kind: 'bone-constraint',
+                        ownerId: String(owner.uuid || owner.id || owner.mesh?.uuid || ''),
+                        boneName,
+                        constraintType,
+                        constraintId: String(constraintId || ''),
+                        property: 'enabled'
+                    }
+                })
+            }]);
+        });
+    }
+
+    function bindConstraintNumberStripMenu(input, owner, boneName, constraintType, property, propertyLabel, constraintId = '') {
+        if (!input || !owner || !boneName) return;
+        input.addEventListener('contextmenu', (event) => {
+            if (typeof windowRef.showContextMenu !== 'function') return;
+            event.preventDefault();
+            event.stopPropagation();
+            const value = Number(input.value);
+            const canCreate = Number.isFinite(value) && typeof windowRef.uiActionEditorSetPropertyStrip === 'function';
+            windowRef.showContextMenu(event, [{
+                label: 'Set Animation Strip',
+                disabled: !canCreate,
+                action: () => windowRef.uiActionEditorSetPropertyStrip?.({
+                    label: `${boneName} (${propertyLabel})`,
+                    valueType: 'number',
+                    value,
+                    defaultValue: property === 'influence' ? 0 : value,
+                    target: {
+                        kind: 'bone-constraint',
+                        ownerId: String(owner.uuid || owner.id || owner.mesh?.uuid || ''),
+                        boneName,
+                        constraintType,
+                        constraintId: String(constraintId || ''),
+                        property
+                    }
+                })
+            }]);
+        });
+    }
+
     function bindBonePhysicsControls(obj) {
         const owner = obj && obj.parent;
         const boneName = String(obj && obj.name || '').trim();
@@ -67,6 +129,7 @@ export function createLogicInspectorBindingController(options = {}) {
         const enabledInput = panel.querySelector('#bone-physics-enabled');
         if (enabledInput) {
             enabledInput.addEventListener('change', () => commit({ enabled: enabledInput.checked }, true, true));
+            bindConstraintPropertyStripMenu(enabledInput, owner, boneName, 'bonePhysics', 'Enable Simulation');
         }
 
         const presetInput = panel.querySelector('#bone-physics-preset');
@@ -111,6 +174,7 @@ export function createLogicInspectorBindingController(options = {}) {
         };
 
         const enabledInput = panel.querySelector('#bone-ik-enabled');
+        bindConstraintPropertyStripMenu(enabledInput, owner, boneName, 'inverseKinematics', 'Enable IK');
         enabledInput?.addEventListener('change', () => {
             if (typeof windowRef.editorIKController?.setConstraintEnabled === 'function') {
                 windowRef.editorIKController.setConstraintEnabled(owner, boneName, enabledInput.checked);
@@ -167,6 +231,92 @@ export function createLogicInspectorBindingController(options = {}) {
         });
     }
 
+    function bindBoneChildOfControls(obj) {
+        const owner = obj && obj.parent;
+        const boneName = String(obj && obj.name || '').trim();
+        if (!owner || !boneName) return;
+        document.querySelectorAll('.bone-child-of-panel').forEach((panel) => {
+            if (String(panel.dataset.boneName || '') !== boneName) return;
+            const constraintId = String(panel.dataset.constraintId || '');
+            if (!constraintId) return;
+            const targetDisplayName = String(panel.querySelector('.bone-child-of-target')?.value || 'Child Of');
+            const commit = (patch, refresh = false) => {
+                const next = typeof owner.updateEditorBoneChildOfSettings === 'function'
+                    ? owner.updateEditorBoneChildOfSettings(constraintId, patch)
+                    : updateEditorBoneChildOfSettings(owner, constraintId, patch);
+                if (!next) return;
+                windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
+                markSceneDirty();
+                if (refresh) refreshInspector();
+            };
+
+            panel.querySelector('.bone-child-of-enabled')?.addEventListener('change', (event) => {
+                commit({ enabled: event.currentTarget.checked });
+            });
+            bindConstraintPropertyStripMenu(
+                panel.querySelector('.bone-child-of-enabled'),
+                owner,
+                boneName,
+                'childOf',
+                `Enable Child Of: ${targetDisplayName}`,
+                constraintId
+            );
+            panel.querySelector('.bone-child-of-direction')?.addEventListener('change', (event) => {
+                commit({ direction: String(event.currentTarget.value || 'ownerFollowsTarget'), inverseMatrix: null }, true);
+            });
+            panel.querySelector('.bone-child-of-affect')?.addEventListener('change', (event) => {
+                commit({ affect: String(event.currentTarget.value || 'auto'), inverseMatrix: null }, true);
+            });
+            panel.querySelector('.bone-child-of-influence')?.addEventListener('change', (event) => {
+                commit({ influence: Number(event.currentTarget.value) });
+            });
+            bindConstraintNumberStripMenu(
+                panel.querySelector('.bone-child-of-influence'),
+                owner,
+                boneName,
+                'childOf',
+                'influence',
+                `Child Of Influence: ${targetDisplayName}`,
+                constraintId
+            );
+            panel.querySelector('.bone-child-of-target-bone')?.addEventListener('change', (event) => {
+                commit({ targetBoneName: String(event.currentTarget.value || ''), inverseMatrix: null });
+            });
+            panel.querySelector('.bone-child-of-target-pick')?.addEventListener('click', () => {
+                ensureAssetPickerHelper();
+                windowRef.uiShowAssetPicker?.((target) => {
+                    if (!target || target === owner) {
+                        windowRef.showToast?.('A Child Of target cannot be the armature itself.', 'warning');
+                        return;
+                    }
+                    commit({
+                        targetObjectId: String(target.uuid || target.id || ''),
+                        targetObjectName: String(target.name || 'Object'),
+                        targetBoneName: '',
+                        inverseMatrix: null
+                    }, true);
+                });
+            });
+            panel.querySelector('.bone-child-of-target-clear')?.addEventListener('click', () => {
+                commit({ targetObjectId: '', targetObjectName: '', targetBoneName: '', inverseMatrix: null }, true);
+            });
+            panel.querySelector('.bone-child-of-set-inverse')?.addEventListener('click', () => {
+                if (!windowRef.editorIKController?.setChildOfInverse?.(owner, constraintId, false)) {
+                    windowRef.showToast?.('Enable IK and choose a valid target before setting the inverse.', 'warning');
+                    return;
+                }
+                markSceneDirty();
+            });
+            panel.querySelector('.bone-child-of-clear-inverse')?.addEventListener('click', () => {
+                if (!windowRef.editorIKController?.setChildOfInverse?.(owner, constraintId, true)) {
+                    windowRef.showToast?.('Choose a valid target before clearing the inverse.', 'warning');
+                    return;
+                }
+                markSceneDirty();
+            });
+        });
+    }
+
     function bindBoneConstraintControls(obj) {
         const owner = obj && obj.parent;
         const boneName = String(obj && obj.name || '').trim();
@@ -200,6 +350,12 @@ export function createLogicInspectorBindingController(options = {}) {
                 else {
                     upsertBonePhysicsSettings(owner, boneName, settings);
                     owner.resetBonePhysicsRuntime?.(true);
+                }
+            } else if (type === 'childOf') {
+                if (typeof owner.addEditorBoneChildOfSettings === 'function') {
+                    owner.addEditorBoneChildOfSettings(boneName, {});
+                } else {
+                    addEditorBoneChildOfSettings(owner, boneName, {});
                 }
             } else {
                 return;
@@ -245,6 +401,12 @@ export function createLogicInspectorBindingController(options = {}) {
                         owner.resetBonePhysicsRuntime?.(true);
                         windowRef.refreshOutliner?.();
                     }
+                } else if (type === 'childOf') {
+                    const constraintId = String(button.dataset.constraintInstanceId || '');
+                    removed = typeof owner.removeEditorBoneChildOfSettings === 'function'
+                        ? owner.removeEditorBoneChildOfSettings(constraintId)
+                        : removeEditorBoneChildOfSettings(owner, constraintId);
+                    if (removed) windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
                 }
                 if (!removed) return;
                 markSceneDirty();
@@ -289,7 +451,16 @@ export function createLogicInspectorBindingController(options = {}) {
 
             const renderAssets = (filter = '') => {
                 listDiv.innerHTML = '';
-                const objects = engine.gameObjects.filter((gameObject) => {
+                const allObjects = [];
+                const seen = new Set();
+                const visit = (gameObject) => {
+                    if (!gameObject || seen.has(gameObject)) return;
+                    seen.add(gameObject);
+                    allObjects.push(gameObject);
+                    (Array.isArray(gameObject.children) ? gameObject.children : []).forEach(visit);
+                };
+                (Array.isArray(engine?.gameObjects) ? engine.gameObjects : []).forEach(visit);
+                const objects = allObjects.filter((gameObject) => {
                     if (typeFilter && gameObject.type !== typeFilter) return false;
                     if (filter && !gameObject.name.toLowerCase().includes(filter.toLowerCase())) return false;
                     return true;
@@ -325,8 +496,10 @@ export function createLogicInspectorBindingController(options = {}) {
     function bindLogicInspectorControls(obj) {
         if (!obj) return;
         if (obj.isVirtual === true && obj.type === 'Bone') {
+            ensureAssetPickerHelper();
             bindBoneConstraintControls(obj);
             bindBoneIKControls(obj);
+            bindBoneChildOfControls(obj);
             bindBonePhysicsControls(obj);
             return;
         }
@@ -517,6 +690,7 @@ export function createLogicInspectorBindingController(options = {}) {
         bindBoneConstraintControls,
         bindBonePhysicsControls,
         bindBoneIKControls,
+        bindBoneChildOfControls,
         bindLogicInspectorControls,
         installGlobals() {
             windowRef.bindLogicInspectorControls = bindLogicInspectorControls;
