@@ -9,15 +9,15 @@ import { createPilotCameraController } from '../camera/PilotCameraController.js?
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
 import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=29';
 import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=70';
-import { createEditorIKController } from '../constraints/EditorIKController.js?v=26';
-import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=5';
+import { createEditorIKController } from '../constraints/EditorIKController.js?v=35';
+import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=10';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=3';
 import {
     DeleteObjectCommand,
     CompositeCommand,
     DuplicateObjectCommand,
     SetTransformCommand
-} from '../history/Commands.js?v=22';
+} from '../history/Commands.js?v=24';
 
 export function getEditorStartupInteractionBootstrapDependencies() {
     return {

@@ -12,7 +12,7 @@ import {
     addEditorBoneChildOfSettings,
     removeEditorBoneChildOfSettings,
     updateEditorBoneChildOfSettings
-} from '../../shared/EditorBoneChildOf.js?v=1';
+} from '../../shared/EditorBoneChildOf.js?v=5';
 
 export function createLogicInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

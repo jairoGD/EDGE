@@ -178,6 +178,8 @@ export class TransformCommand {
                 target.updateMatrixWorld(true);
             }
 
+            window.editorIKController?.update?.();
+
             // Keep the physics body aligned on Undo/Redo. Scaling requires a
             // collider rebuild; position and rotation only need a regular sync.
             if (typeof obj.syncEditorTransform === 'function') {

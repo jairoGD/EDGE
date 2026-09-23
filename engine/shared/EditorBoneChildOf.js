@@ -32,7 +32,12 @@ export function normalizeEditorBoneChildOfSettings(value = {}, fallbackBoneName 
         targetObjectName: String(source.targetObjectName || '').trim(),
         targetBoneName: String(source.targetBoneName || '').trim(),
         influence: Math.max(0, Math.min(1, finiteNumber(source.influence, 1))),
-        inverseMatrix: normalizeMatrix(source.inverseMatrix)
+        inverseMatrix: normalizeMatrix(source.inverseMatrix),
+        // Identifies the space `inverseMatrix` was captured in. A mismatch means
+        // the driver, direction, affect or affected element changed, so the
+        // stored offset cannot be reused and the constraint re-anchors instead
+        // of applying a stale offset.
+        inverseSpaceKey: String(source.inverseSpaceKey || '').trim()
     };
 }
 

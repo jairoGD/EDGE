@@ -9,7 +9,19 @@ import {
     getEditorBoneChildOfSettings,
     normalizeEditorBoneChildOfSettingsList,
     updateEditorBoneChildOfSettings
-} from '../../shared/EditorBoneChildOf.js?v=1';
+} from '../../shared/EditorBoneChildOf.js?v=5';
+import {
+    buildChildOfInverseKey,
+    blendChildOfLocalMatrices,
+    clampChildOfInfluence,
+    computeChildOfInverseMatrix,
+    evaluateChildOfLocalMatrix,
+    matrixAlmostEqual,
+    normalizeChildOfDirection,
+    resolveChildOfAffect,
+    toSpaceLocalMatrix,
+    toSpaceWorldMatrix
+} from '../../shared/ChildOfSolver.js?v=1';
 
 const IK_HANDLE_LAYER = 1;
 const IK_SOLVER_ITERATIONS = 12;
@@ -462,6 +474,13 @@ export function createEditorIKController(options = {}) {
     let suspended = false;
     let externalUpdateSerial = 0;
     let lastActiveContexts = new Map();
+    // Anchor captured in memory per constraint instance, so a writer that drops
+    // the space key from the saved settings cannot cause a per-frame re-anchor.
+    const inverseCache = new Map();
+    // While this is > 0 the timeline/Action system is writing elements' OWN
+    // transforms. Any other change to a constrained element is a user edit of the
+    // pose on screen (gizmo, inspector, script) and has to be converted back.
+    let authoredWriteDepth = 0;
 
     function stateKey(owner, boneName) {
         return `${String(owner?.uuid || '')}:${String(boneName || '')}`;
@@ -736,22 +755,28 @@ export function createEditorIKController(options = {}) {
         return resolveBoneByName(target, boneName);
     }
 
+    function findEnabledEditorIKSettings(owner, boneName) {
+        return normalizeEditorBoneIKSettingsList(owner?.editorBoneIK)
+            .find((entry) => entry.boneName === String(boneName || '') && entry.enabled) || null;
+    }
+
     function resolveChildOfOwnerElement(owner, settings, activeContexts = lastActiveContexts) {
-        const ikSettings = normalizeEditorBoneIKSettingsList(owner?.editorBoneIK)
-            .find((entry) => entry.boneName === settings.boneName && entry.enabled) || null;
-        const affect = settings.affect === 'auto'
-            ? (ikSettings ? 'ikTarget' : 'bone')
-            : settings.affect;
+        const ikSettings = findEnabledEditorIKSettings(owner, settings.boneName);
+        const affect = resolveChildOfAffect(settings.affect, !!ikSettings);
         if (affect === 'ikTarget') {
             const context = activeContexts.get(stateKey(owner, settings.boneName));
             if (!context) return null;
             return {
                 kind: 'matrix',
+                // The IK handle is authored inside the IK reference space, so that
+                // object is the space parent the child-of math must solve in.
+                spaceParentObject: resolveHandleReference(owner, ikSettings),
                 matrixWorld: new THREE.Matrix4().compose(
                     context.targetWorld.clone(),
                     context.targetWorldRotation.clone(),
                     new THREE.Vector3(1, 1, 1)
-                )
+                ),
+                localMatrix: context.resolveTargetLocalMatrix().clone()
             };
         }
         const bone = resolveBoneByName(owner, settings.boneName);
@@ -766,9 +791,102 @@ export function createEditorIKController(options = {}) {
         return object.matrixWorld?.clone?.() || null;
     }
 
-    function matricesMatch(a, b, epsilon = 1e-7) {
-        if (!a?.elements || !b?.elements) return false;
-        return a.elements.every((value, index) => Math.abs(value - b.elements[index]) <= epsilon);
+    /**
+     * The space the controlled element's local matrix lives in: its parent, or
+     * the IK reference object for a virtual IK handle.
+     */
+    function resolveEndpointSpaceParentWorld(endpoint) {
+        const spaceParentObject = endpoint?.spaceParentObject;
+        if (spaceParentObject) {
+            spaceParentObject.updateWorldMatrix?.(true, false);
+            return spaceParentObject.matrixWorld?.clone?.() || new THREE.Matrix4();
+        }
+        const object = endpoint?.object;
+        if (!object) return null;
+        // A constrained element is moved under an editor proxy; its real parent
+        // space stays the one it had before the constraint took over.
+        const state = externalChildOfStates.get(object);
+        const parent = state?.parentingMode ? state.originalParent : object.parent;
+        if (!parent) return new THREE.Matrix4();
+        parent.updateWorldMatrix?.(true, false);
+        return parent.matrixWorld?.clone?.() || new THREE.Matrix4();
+    }
+
+    /**
+     * A Child Of instance that drives a scene object is implemented as REAL
+     * parenting, exactly like a GameObject parented to another GameObject:
+     *
+     *   - a proxy node is inserted where the element used to live,
+     *   - the element is moved under that proxy without touching its transform,
+     *   - the proxy carries the driver (plus the captured offset) every frame.
+     *
+     * The element's own transform therefore stays its LOCAL space. Animation,
+     * keying, dragging and the inspector all write local values and the scene
+     * graph composes them with the driver, instead of the constraint rewriting
+     * the element and then trying to recover what it wrote.
+     */
+    function isProxyableChildOfObject(endpoint) {
+        const object = endpoint?.object;
+        return !!object
+            && object.isBone !== true
+            && typeof object.add === 'function'
+            && typeof object.remove === 'function';
+    }
+
+    function attachChildOfProxy(state) {
+        if (state.proxy) return state.proxy;
+        const object = state.object;
+        if (!object) return null;
+        const proxy = new THREE.Group();
+        proxy.name = 'EDGE Child Of Proxy';
+        proxy.userData.isEditorConstraintProxy = true;
+        // `originalParent` is captured once when the state is created (a null value
+        // means the element lives at the scene root) and must never be re-read from
+        // the object, which by now hangs under the proxy.
+        const originalParent = state.originalParent ?? null;
+        state.proxy = proxy;
+        if (originalParent) originalParent.add(proxy);
+        proxy.add(object);
+        return proxy;
+    }
+
+    function updateChildOfProxy(state, driverWorld, parentWorld, inverseMatrix, influence) {
+        const proxy = state.proxy;
+        if (!proxy || !driverWorld || !parentWorld) return;
+        const desired = toSpaceLocalMatrix(THREE, driverWorld, parentWorld).multiply(inverseMatrix);
+        const blended = blendChildOfLocalMatrices(THREE, new THREE.Matrix4(), desired, influence);
+        blended.decompose(proxy.position, proxy.quaternion, proxy.scale);
+        proxy.updateMatrix();
+        proxy.updateMatrixWorld?.(true, true);
+    }
+
+    function detachChildOfProxy(state) {
+        const proxy = state?.proxy;
+        if (!proxy) return false;
+        const object = state.object;
+        const originalParent = state.originalParent || null;
+        state.proxy = null;
+        // The element's own transform was never rewritten, so moving it back is
+        // all that is needed to undo the constraint.
+        if (originalParent) originalParent.add(object);
+        else object?.parent?.remove?.(object);
+        proxy.parent?.remove?.(proxy);
+        object?.updateMatrixWorld?.(true);
+        return true;
+    }
+
+    function matricesMatch(a, b) {
+        return matrixAlmostEqual(a, b);
+    }
+
+    function applyEndpointLocalMatrix(endpoint, localMatrix) {
+        const object = endpoint?.object;
+        if (!object || !localMatrix) return false;
+        localMatrix.decompose(object.position, object.quaternion, object.scale);
+        object.updateMatrix?.();
+        object.updateWorldMatrix?.(false, true);
+        syncControlledWrapper(endpoint);
+        return true;
     }
 
     function syncControlledWrapper(endpoint) {
@@ -783,7 +901,15 @@ export function createEditorIKController(options = {}) {
     function restoreExternalChildOfState(state) {
         const object = state?.object;
         if (!object || !state.baseLocal) return;
+        // Parented elements were never rewritten, so there is nothing to restore:
+        // their own transform already is the authored value.
+        if (state.parentingMode === true) return;
         object.updateMatrix?.();
+        // The timeline just authored the element's own transform, so that value
+        // IS its transform: restoring the stale owned one would discard the
+        // keyframe (this is what made a release key look ignored during playback
+        // while scrubbing appeared to work).
+        if (authoredWriteDepth > 0) return;
         if (state.appliedLocal && !matricesMatch(object.matrix, state.appliedLocal)) return;
         state.baseLocal.decompose(object.position, object.quaternion, object.scale);
         object.updateMatrix?.();
@@ -791,93 +917,223 @@ export function createEditorIKController(options = {}) {
         syncControlledWrapper(state.endpoint);
     }
 
-    function prepareExternalControlledEndpoint(endpoint) {
+    /**
+     * Picks up the controlled element's own transform for this frame.
+     *
+     * `baseLocal` is what the element owns (its animation/inspector value) and
+     * `stackLocal` is the input of the next constraint in the stack, so several
+     * Child Of instances on the same element compose like Blender's stack.
+     */
+    function prepareExternalControlledEndpoint(endpoint, spaceKey = '') {
         const object = endpoint?.object;
         if (!object) return null;
         let state = externalChildOfStates.get(object);
         if (!state) {
             object.updateMatrix?.();
-            state = { object, endpoint, baseLocal: object.matrix.clone(), appliedLocal: null, serial: 0, active: false };
+            state = {
+                object,
+                endpoint,
+                baseLocal: object.matrix.clone(),
+                appliedLocal: null,
+                stackLocal: null,
+                spaceKey: '',
+                serial: -1,
+                active: false
+            };
             externalChildOfStates.set(object, state);
         }
         state.endpoint = endpoint;
         state.active = true;
         if (state.serial === externalUpdateSerial) return state;
-        object.updateMatrix?.();
-        if (state.appliedLocal && matricesMatch(object.matrix, state.appliedLocal)) {
-            state.baseLocal.decompose(object.position, object.quaternion, object.scale);
-            object.updateMatrix?.();
-        } else {
-            state.baseLocal = object.matrix.clone();
-        }
-        object.updateWorldMatrix?.(true, false);
         state.serial = externalUpdateSerial;
+
+        object.updateMatrix?.();
+        const currentLocal = object.matrix.clone();
+        const appliedMatches = !!state.appliedLocal && matricesMatch(currentLocal, state.appliedLocal);
+
+        const pendingFromCapture = state.pendingDisplayedLocal;
+        if (state.spaceKey !== spaceKey) {
+            // The constraint setup changed (new target, direction, affect or a
+            // brand new instance). Adopt the pose that is currently on screen as
+            // the element's own transform so it never jumps, then let the new
+            // driver anchor its offset from here.
+            state.baseLocal = currentLocal;
+            state.spaceKey = spaceKey;
+            state.pendingDisplayedLocal = null;
+        } else if (pendingFromCapture) {
+            // An explicit commit (captureChildOfLocalEdit) already claimed this
+            // pose; the solve pass converts it back into the owned transform.
+        } else if (appliedMatches) {
+            // Nothing else touched the element since our last write, so the
+            // element's own transform is still authoritative.
+            state.pendingDisplayedLocal = null;
+        } else if (authoredWriteDepth > 0) {
+            // The Action/timeline wrote the element's own transform: use it as is.
+            state.baseLocal = currentLocal;
+            state.pendingDisplayedLocal = null;
+        } else {
+            // Anything else edits the pose the user sees. Keep it on screen by
+            // solving the constraint backwards: displayed = chain * owned, so
+            // owned = chain^-1 * displayed. The chain is resolved in the solve
+            // pass, which knows every driver and inverse for this element.
+            state.pendingDisplayedLocal = currentLocal;
+        }
+        state.stackLocal = state.baseLocal.clone();
+        object.updateWorldMatrix?.(true, false);
         return state;
     }
 
-    function setEndpointWorldMatrix(endpoint, worldMatrix) {
-        const object = endpoint?.object;
-        if (!object || !worldMatrix) return false;
-        const localMatrix = worldMatrix.clone();
-        if (object.parent?.matrixWorld) {
-            object.parent.updateWorldMatrix?.(true, false);
-            localMatrix.premultiply(object.parent.matrixWorld.clone().invert());
+    /**
+     * Builds the identity of the space a constraint currently solves in. Storing
+     * it next to the inverse is what stops a retarget (or a direction/affect
+     * change) from reusing an offset that belongs to another configuration.
+     */
+    function buildChildOfEntrySpaceKey(owner, constraint, controlled, state = null) {
+        // A parented element lives under the editor proxy, so its real parent space
+        // is the one it had before the constraint took over. That one may be null
+        // (scene root), so never fall back to the current parent: after the first
+        // pass that is the proxy itself, which would change the key every frame and
+        // make the constraint re-anchor (losing the carry).
+        const parentObject = state?.parentingMode === true
+            ? (state.originalParent || null)
+            : (controlled?.object?.parent || null);
+        return buildChildOfInverseKey({
+            ownerId: owner?.uuid || owner?.id || '',
+            boneName: constraint.boneName,
+            direction: normalizeChildOfDirection(constraint.direction),
+            affect: resolveChildOfAffect(
+                constraint.affect,
+                !!findEnabledEditorIKSettings(owner, constraint.boneName)
+            ),
+            controlledId: controlled?.wrapper?.uuid
+                || controlled?.object?.userData?.gameObject?.uuid
+                || controlled?.object?.uuid
+                || controlled?.object?.id
+                || controlled?.spaceParentObject?.uuid
+                || '',
+            driverId: constraint.targetObjectId,
+            driverBoneName: constraint.targetBoneName,
+            spaceParentId: controlled?.spaceParentObject?.userData?.gameObject?.uuid
+                || controlled?.spaceParentObject?.uuid
+                || parentObject?.userData?.gameObject?.uuid
+                || (parentObject?.isScene ? 'scene' : parentObject?.uuid)
+                || ''
+        });
+    }
+
+    function isLegacyChildOfInverseKey(storedKey, currentKey) {
+        const storedParts = String(storedKey || '').split('|');
+        const currentParts = String(currentKey || '').split('|');
+        if (storedParts.length !== 8 || currentParts.length !== 9 || currentParts[0] !== 'v2') return false;
+        // Older scenes stored ephemeral mesh and Scene UUIDs in positions 4
+        // and 7. The owner, bone, direction, affect and target are persistent.
+        return [0, 1, 2, 3, 5, 6].every((index) => (
+            storedParts[index] === currentParts[index + 1]
+        ));
+    }
+
+    function readStoredChildOfInverse(constraint) {
+        return Array.isArray(constraint?.inverseMatrix) && constraint.inverseMatrix.length === 16
+            ? new THREE.Matrix4().fromArray(constraint.inverseMatrix)
+            : null;
+    }
+
+    /**
+     * Returns the offset for this constraint, capturing it once per space (the
+     * equivalent of Blender's "Set Inverse"). A stale offset is never reused:
+     * when the configuration changed the constraint re-anchors on the current
+     * pose instead of applying an offset that belongs to another setup.
+     */
+    function ensureChildOfInverse(owner, constraint, spaceKey, driverLocalMatrix) {
+        const cacheId = `${String(owner?.uuid || owner?.id || '')}|${constraint.id}`;
+        const stored = readStoredChildOfInverse(constraint);
+        const cached = inverseCache.get(cacheId);
+        if (stored && constraint.inverseSpaceKey === spaceKey) {
+            if (!cached || cached.key !== spaceKey || !matricesMatch(cached.matrix, stored)) {
+                inverseCache.set(cacheId, { key: spaceKey, matrix: stored.clone() });
+            }
+            return stored;
         }
-        localMatrix.decompose(object.position, object.quaternion, object.scale);
-        object.updateMatrix?.();
-        object.updateWorldMatrix?.(false, true);
-        syncControlledWrapper(endpoint);
-        const state = externalChildOfStates.get(object);
-        if (state) state.appliedLocal = object.matrix.clone();
-        return true;
+        if (stored && isLegacyChildOfInverseKey(constraint.inverseSpaceKey, spaceKey)) {
+            inverseCache.set(cacheId, { key: spaceKey, matrix: stored.clone() });
+            updateEditorBoneChildOfSettings(owner, constraint.id, { inverseSpaceKey: spaceKey });
+            windowRef.markSceneDirty?.();
+            return stored;
+        }
+        // A settings writer that drops `inverseSpaceKey` (an older module instance
+        // or an older saved scene) must not make the constraint re-anchor on every
+        // frame: that silently removes the carry. Keep the anchor we captured.
+        if (cached && cached.key === spaceKey) return cached.matrix.clone();
+        const inverseMatrix = computeChildOfInverseMatrix(THREE, driverLocalMatrix);
+        inverseCache.set(cacheId, { key: spaceKey, matrix: inverseMatrix.clone() });
+        updateEditorBoneChildOfSettings(owner, constraint.id, {
+            inverseMatrix: inverseMatrix.toArray(),
+            inverseSpaceKey: spaceKey
+        });
+        windowRef.markSceneDirty?.();
+        return inverseMatrix;
     }
 
-    function blendChildOfWorldMatrix(currentMatrix, constrainedMatrix, influence) {
-        if (influence >= 1 - 1e-8) return constrainedMatrix;
-        const currentPosition = new THREE.Vector3();
-        const currentRotation = new THREE.Quaternion();
-        const currentScale = new THREE.Vector3();
-        const constrainedPosition = new THREE.Vector3();
-        const constrainedRotation = new THREE.Quaternion();
-        const constrainedScale = new THREE.Vector3();
-        currentMatrix.decompose(currentPosition, currentRotation, currentScale);
-        constrainedMatrix.decompose(constrainedPosition, constrainedRotation, constrainedScale);
-        currentPosition.lerp(constrainedPosition, influence);
-        currentRotation.slerp(constrainedRotation, influence).normalize();
-        currentScale.lerp(constrainedScale, influence);
-        return new THREE.Matrix4().compose(currentPosition, currentRotation, currentScale);
-    }
-
-    function applyChildOfConstraints(state, targetWorld, targetWorldRotation) {
+    /**
+     * IK-handle variant of Child Of. The handle is authored inside the IK
+     * reference space, so the whole solve happens there and the resulting
+     * handle matrix is converted back to world space afterwards.
+     */
+    function applyChildOfConstraints(state, targetWorld, targetWorldRotation, resolveTargetLocalMatrix) {
         const constraints = getEditorBoneChildOfSettings(state.owner, state.settings.boneName);
         if (!constraints.length) return { targetWorld, targetWorldRotation };
-        let worldMatrix = new THREE.Matrix4().compose(
-            targetWorld.clone(),
-            targetWorldRotation.clone().normalize(),
-            new THREE.Vector3(1, 1, 1)
-        );
+
+        const reference = resolveHandleReference(state.owner, state.settings);
+        reference?.updateWorldMatrix?.(true, false);
+        const spaceParentWorld = reference?.matrixWorld?.clone?.() || null;
+        if (!spaceParentWorld) return { targetWorld, targetWorldRotation };
+
+        let localMatrix = null;
+        let changed = false;
         constraints.forEach((constraint) => {
-            const affect = constraint.affect === 'auto' ? 'ikTarget' : constraint.affect;
-            if (!constraint.enabled || constraint.influence <= 0
-                || constraint.direction !== 'ownerFollowsTarget' || affect !== 'ikTarget') return;
+            if (normalizeChildOfDirection(constraint.direction) !== 'ownerFollowsTarget') return;
+            const affect = resolveChildOfAffect(
+                constraint.affect,
+                !!findEnabledEditorIKSettings(state.owner, state.settings.boneName)
+            );
+            if (affect !== 'ikTarget') return;
+
             const targetOwner = resolveChildOfTarget(constraint);
-            const targetObject = resolveChildOfTargetObject(constraint);
-            if (!targetObject || (targetOwner === state.owner && !constraint.targetBoneName)) return;
-            targetObject.updateWorldMatrix?.(true, false);
-            let inverseMatrix = constraint.inverseMatrix
-                ? new THREE.Matrix4().fromArray(constraint.inverseMatrix)
-                : null;
-            if (!inverseMatrix) {
-                inverseMatrix = targetObject.matrixWorld.clone().invert().multiply(worldMatrix.clone());
-                updateEditorBoneChildOfSettings(state.owner, constraint.id, {
-                    inverseMatrix: inverseMatrix.toArray()
-                });
-                windowRef.markSceneDirty?.();
+            const driverObject = resolveChildOfTargetObject(constraint);
+            if (!driverObject || (targetOwner === state.owner && !constraint.targetBoneName)) return;
+            driverObject.updateWorldMatrix?.(true, false);
+            const driverWorld = driverObject.matrixWorld;
+            if (!driverWorld) return;
+
+            const controlled = { kind: 'matrix', spaceParentObject: reference };
+            const spaceKey = buildChildOfEntrySpaceKey(state.owner, constraint, controlled);
+            const driverLocalMatrix = toSpaceLocalMatrix(THREE, driverWorld, spaceParentWorld);
+            const inverseMatrix = ensureChildOfInverse(
+                state.owner,
+                constraint,
+                spaceKey,
+                driverLocalMatrix
+            );
+            if (!constraint.enabled || clampChildOfInfluence(constraint.influence) <= 0) return;
+            // The first active instance composes against the authored IK handle.
+            if (!localMatrix) localMatrix = resolveTargetLocalMatrix().clone();
+            const solved = evaluateChildOfLocalMatrix(THREE, {
+                driverLocalMatrix,
+                inverseMatrix,
+                baseLocalMatrix: localMatrix,
+                influence: clampChildOfInfluence(constraint.influence)
+            });
+            if (solved) {
+                localMatrix = solved;
+                changed = true;
             }
-            const constrainedMatrix = targetObject.matrixWorld.clone().multiply(inverseMatrix);
-            const influence = Math.max(0, Math.min(1, Number(constraint.influence) || 0));
-            worldMatrix = blendChildOfWorldMatrix(worldMatrix, constrainedMatrix, influence);
         });
+
+        // Keep the authored world target untouched when no constraint applied, so
+        // IK stays bit-identical to the unconstrained case.
+        if (!changed) return { targetWorld, targetWorldRotation };
+        const worldMatrix = toSpaceWorldMatrix(THREE, localMatrix, spaceParentWorld);
+        if (!worldMatrix) return { targetWorld, targetWorldRotation };
         const position = new THREE.Vector3();
         const rotation = new THREE.Quaternion();
         const scale = new THREE.Vector3();
@@ -897,57 +1153,274 @@ export function createEditorIKController(options = {}) {
         };
     }
 
-    function applyExternalChildOfConstraints(activeContexts) {
-        externalUpdateSerial += 1;
-        externalChildOfStates.forEach((state) => { state.active = false; });
-        collectOwners(getEngine()).forEach((owner) => {
+    /**
+     * Collects Child Of instances for scene objects (bones included), even at
+     * zero influence so their inverse is captured before playback or seeking.
+     * Instances that only move a virtual IK handle are solved by the IK pass.
+     */
+    function collectExternalChildOfEntries(owners, activeContexts) {
+        const entries = [];
+        owners.forEach((owner) => {
             normalizeEditorBoneChildOfSettingsList(owner.editorBoneChildOf).forEach((constraint) => {
-                if (!constraint.enabled || constraint.influence <= 0 || !constraint.targetObjectId) return;
+                if (!constraint.targetObjectId) return;
+
+                const direction = normalizeChildOfDirection(constraint.direction);
+                const affect = resolveChildOfAffect(
+                    constraint.affect,
+                    !!findEnabledEditorIKSettings(owner, constraint.boneName)
+                );
+                // ownerFollowsTarget + ikTarget is applied while solving the IK chain.
+                if (direction === 'ownerFollowsTarget' && affect === 'ikTarget') return;
+
                 const ownerEndpoint = resolveChildOfOwnerElement(owner, constraint, activeContexts);
                 const targetEndpoint = resolveChildOfTargetEndpoint(constraint);
                 if (!ownerEndpoint || !targetEndpoint) return;
-                const ownerObject = ownerEndpoint.object || null;
-                const targetObject = targetEndpoint.object || null;
-                if (ownerObject && ownerObject === targetObject) return;
-                if (constraint.direction === 'targetFollowsOwner' && targetEndpoint.owner === owner) return;
 
-                const controlled = constraint.direction === 'targetFollowsOwner'
-                    ? targetEndpoint
-                    : ownerEndpoint;
-                const driver = constraint.direction === 'targetFollowsOwner'
-                    ? ownerEndpoint
-                    : targetEndpoint;
+                const controlled = direction === 'targetFollowsOwner' ? targetEndpoint : ownerEndpoint;
+                const driver = direction === 'targetFollowsOwner' ? ownerEndpoint : targetEndpoint;
                 if (controlled.kind !== 'object') return;
-                const effectiveAffect = constraint.affect === 'auto'
-                    ? (activeContexts.has(stateKey(owner, constraint.boneName)) ? 'ikTarget' : 'bone')
-                    : constraint.affect;
-                if (constraint.direction === 'ownerFollowsTarget' && effectiveAffect === 'ikTarget') return;
+                if (controlled.object === driver.object) return;
+                // A constraint cannot make its own owner follow itself.
+                if (direction === 'targetFollowsOwner' && targetEndpoint.owner === owner) return;
 
-                const controlledState = prepareExternalControlledEndpoint(controlled);
-                if (!controlledState) return;
-                const controlledWorld = endpointWorldMatrix(controlled);
-                const driverWorld = endpointWorldMatrix(driver);
-                if (!controlledWorld || !driverWorld) return;
-                let inverseMatrix = constraint.inverseMatrix
-                    ? new THREE.Matrix4().fromArray(constraint.inverseMatrix)
-                    : null;
-                if (!inverseMatrix) {
-                    inverseMatrix = driverWorld.clone().invert().multiply(controlledWorld.clone());
-                    updateEditorBoneChildOfSettings(owner, constraint.id, {
-                        inverseMatrix: inverseMatrix.toArray()
-                    });
-                    windowRef.markSceneDirty?.();
-                }
-                const constrainedWorld = driverWorld.clone().multiply(inverseMatrix);
-                const influence = Math.max(0, Math.min(1, Number(constraint.influence) || 0));
-                setEndpointWorldMatrix(
-                    controlled,
-                    blendChildOfWorldMatrix(controlledWorld, constrainedWorld, influence)
-                );
+                entries.push({
+                    owner, constraint, direction, affect, controlled, driver,
+                    active: constraint.enabled && clampChildOfInfluence(constraint.influence) > 0
+                });
             });
         });
+        return entries;
+    }
+
+    /**
+     * Dependency ordering so a chain of constraints (A drives B, B drives C)
+     * resolves in one deterministic pass. Entries left in a cycle keep their
+     * stack order.
+     */
+    function orderExternalChildOfEntries(entries) {
+        if (entries.length < 2) return entries;
+        const objectKey = (endpoint) => String(endpoint?.object?.uuid || endpoint?.object?.id || '');
+        const producers = new Map();
+        entries.forEach((entry) => {
+            const key = objectKey(entry.controlled);
+            if (!producers.has(key)) producers.set(key, []);
+            producers.get(key).push(entry);
+        });
+        const ordered = [];
+        const emitted = new Set();
+        const pending = entries.slice();
+        let progressed = true;
+        while (pending.length && progressed) {
+            progressed = false;
+            for (let index = 0; index < pending.length; index += 1) {
+                const entry = pending[index];
+                const blockers = (producers.get(objectKey(entry.driver)) || [])
+                    .filter((producer) => producer !== entry && !emitted.has(producer));
+                if (blockers.length) continue;
+                pending.splice(index, 1);
+                emitted.add(entry);
+                ordered.push(entry);
+                progressed = true;
+                index -= 1;
+            }
+        }
+        pending.forEach((entry) => ordered.push(entry));
+        return ordered;
+    }
+
+    /**
+     * Solves every Child Of instance driving one element, as a single chain.
+     *
+     * `displayed = (driverLocal_n · inverse_n) · ... · (driverLocal_1 · inverse_1) · owned`
+     *
+     * Because the element's transform is used for display, an on-screen edit is
+     * converted back through that chain first, so what the user manipulates is
+     * exactly what the element keeps as its own transform.
+     */
+    /**
+     * Carries an element by giving it a real parent: the proxy holds the driver's
+     * transform plus the captured offset, and the element keeps its own local
+     * transform. Animation, keying and dragging therefore compose with the carry
+     * exactly like a GameObject parented to another GameObject.
+     */
+    function applyChildOfAsParenting(entry) {
+        const endpoint = entry.controlled;
+        const object = endpoint?.object;
+        if (!object) return false;
+        let state = externalChildOfStates.get(object);
+        if (state && state.parentingMode !== true) {
+            detachChildOfProxy(state);
+            externalChildOfStates.delete(object);
+            state = null;
+        }
+        if (!state) {
+            object.updateMatrix?.();
+            state = {
+                parentingMode: true,
+                object,
+                endpoint,
+                proxy: null,
+                originalParent: object.parent || null,
+                baseLocal: object.matrix.clone(),
+                appliedLocal: null,
+                stackLocal: null,
+                spaceKey: '',
+                serial: -1,
+                active: false,
+                pendingDisplayedLocal: null
+            };
+            externalChildOfStates.set(object, state);
+        }
+        state.endpoint = endpoint;
+        state.active = true;
+        if (state.serial === externalUpdateSerial) return !!state.proxy;
+        state.serial = externalUpdateSerial;
+
+        const driverWorld = endpointWorldMatrix(entry.driver);
+        if (!driverWorld) return false;
+        const originalParent = state.originalParent || null;
+        originalParent?.updateWorldMatrix?.(true, false);
+        const parentWorld = originalParent?.matrixWorld?.clone?.() || new THREE.Matrix4();
+
+        const spaceKey = buildChildOfEntrySpaceKey(entry.owner, entry.constraint, endpoint, state);
+        state.spaceKey = spaceKey;
+        attachChildOfProxy(state);
+
+        const driverLocalMatrix = toSpaceLocalMatrix(THREE, driverWorld, parentWorld);
+        // Capture the anchor even at zero influence. Otherwise the first frame
+        // with nonzero influence decides the inverse, so playback and a direct
+        // seek can produce different poses for the same time.
+        const inverseMatrix = ensureChildOfInverse(entry.owner, entry.constraint, spaceKey, driverLocalMatrix);
+
+        // Keep the element in the same local space while the constraint is
+        // animated off. An identity proxy has exactly the original parent's
+        // transform; removing/recreating it at the influence key would make
+        // adjacent animation samples use different parent spaces.
+        if (entry.active === false) {
+            state.proxy.position.set(0, 0, 0);
+            state.proxy.quaternion.identity();
+            state.proxy.scale.set(1, 1, 1);
+            state.proxy.updateMatrix();
+            state.proxy.updateMatrixWorld?.(true, true);
+            return true;
+        }
+
+        updateChildOfProxy(
+            state,
+            driverWorld,
+            parentWorld,
+            inverseMatrix,
+            clampChildOfInfluence(entry.constraint.influence)
+        );
+        return true;
+    }
+
+    function solveChildOfChain(entries, spaceKey) {
+        const chainObject = entries[0].controlled?.object;
+        const existingState = chainObject ? externalChildOfStates.get(chainObject) : null;
+        if (existingState?.parentingMode) {
+            // Several instances now drive the same element: fall back to the matrix
+            // chain, so undo the single-instance parenting first.
+            detachChildOfProxy(existingState);
+            externalChildOfStates.delete(chainObject);
+        }
+        const state = prepareExternalControlledEndpoint(entries[0].controlled, spaceKey);
+        if (!state) return null;
+        const object = state.object;
+
+        const resolved = entries.map((entry) => {
+            const driverWorld = endpointWorldMatrix(entry.driver);
+            const spaceParentWorld = resolveEndpointSpaceParentWorld(entry.controlled);
+            if (!driverWorld || !spaceParentWorld) return null;
+            const driverLocalMatrix = toSpaceLocalMatrix(THREE, driverWorld, spaceParentWorld);
+            const inverseKey = buildChildOfEntrySpaceKey(entry.owner, entry.constraint, entry.controlled, state);
+            const inverseMatrix = ensureChildOfInverse(entry.owner, entry.constraint, inverseKey, driverLocalMatrix);
+            return { entry, driverLocalMatrix, inverseMatrix };
+        }).filter(Boolean);
+        if (!resolved.length) return null;
+
+        if (state.pendingDisplayedLocal) {
+            const chain = new THREE.Matrix4();
+            resolved.forEach(({ driverLocalMatrix, inverseMatrix }) => {
+                const step = driverLocalMatrix.clone().multiply(inverseMatrix);
+                chain.multiplyMatrices(step, chain);
+            });
+            state.baseLocal = chain.invert().multiply(state.pendingDisplayedLocal);
+            state.pendingDisplayedLocal = null;
+        }
+
+        state.stackLocal = state.baseLocal.clone();
+        resolved.forEach(({ entry, driverLocalMatrix, inverseMatrix }) => {
+            const solved = evaluateChildOfLocalMatrix(THREE, {
+                driverLocalMatrix,
+                inverseMatrix,
+                baseLocalMatrix: state.stackLocal.clone(),
+                influence: clampChildOfInfluence(entry.constraint.influence)
+            });
+            if (!solved) return;
+            applyEndpointLocalMatrix(entry.controlled, solved);
+            state.stackLocal = solved.clone();
+            state.appliedLocal = object.matrix.clone();
+        });
+        return { object, state };
+    }
+
+    function applyExternalChildOfConstraints(activeContexts) {
+        externalUpdateSerial += 1;
+        const entries = orderExternalChildOfEntries(
+            collectExternalChildOfEntries(collectOwners(getEngine()), activeContexts)
+        );
+
+        // The signature covers every constraint that drives the same element, so
+        // adding, removing or retargeting one of them re-anchors the element
+        // instead of jumping it.
+        const entriesByObject = new Map();
+        const spaceKeys = new Map();
+        entries.forEach((entry) => {
+            const object = entry.controlled.object;
+            const key = buildChildOfEntrySpaceKey(
+                entry.owner, entry.constraint, entry.controlled,
+                externalChildOfStates.get(object)
+            );
+            if (entry.active) spaceKeys.set(object, `${spaceKeys.get(object) || ''}||${key}`);
+            if (!entriesByObject.has(object)) entriesByObject.set(object, []);
+            entriesByObject.get(object).push(entry);
+        });
+
+        const activeObjects = new Set();
+        entriesByObject.forEach((objectEntries, object) => {
+            const activeEntries = objectEntries.filter((entry) => entry.active);
+            const applicableEntries = activeEntries.length ? activeEntries : objectEntries.slice(0, 1);
+            // An inactive sibling in a stack still needs a fixed inverse. Its
+            // first active sample must not choose a new anchor based on seek order.
+            objectEntries.filter((entry) => !entry.active && entry !== applicableEntries[0]).forEach((entry) => {
+                const driverWorld = endpointWorldMatrix(entry.driver);
+                const parentWorld = resolveEndpointSpaceParentWorld(entry.controlled);
+                if (!driverWorld || !parentWorld) return;
+                const inverseKey = buildChildOfEntrySpaceKey(
+                    entry.owner, entry.constraint, entry.controlled,
+                    externalChildOfStates.get(object)
+                );
+                ensureChildOfInverse(
+                    entry.owner, entry.constraint, inverseKey,
+                    toSpaceLocalMatrix(THREE, driverWorld, parentWorld)
+                );
+            });
+            // A single instance driving a scene object is plain parenting: the
+            // element keeps its own local transform and a proxy node carries it.
+            if (applicableEntries.length === 1 && isProxyableChildOfObject(applicableEntries[0].controlled)) {
+                if (applyChildOfAsParenting(applicableEntries[0])) activeObjects.add(object);
+                return;
+            }
+            if (!activeEntries.length) return;
+            const solved = solveChildOfChain(activeEntries, spaceKeys.get(object) || '');
+            if (!solved) return;
+            activeObjects.add(object);
+        });
+
         [...externalChildOfStates.entries()].forEach(([object, state]) => {
-            if (state.active) return;
+            if (activeObjects.has(object)) return;
+            detachChildOfProxy(state);
             restoreExternalChildOfState(state);
             externalChildOfStates.delete(object);
         });
@@ -1241,9 +1714,40 @@ export function createEditorIKController(options = {}) {
             reference,
             state.settings.targetRotation || state.defaultTargetRotation
         );
-        const constrainedTarget = applyChildOfConstraints(state, targetWorld, targetWorldRotation);
+        const storedTargetPosition = state.settings.targetPosition || state.defaultTargetPosition;
+        const storedTargetRotation = state.settings.targetRotation || state.defaultTargetRotation;
+        // The handle's own local matrix is only needed when a Child Of instance
+        // actually drives it, so it is built on demand. The IK path without any
+        // constraint therefore stays exactly as it was.
+        let targetLocalMatrix = null;
+        const resolveTargetLocalMatrix = () => {
+            if (!targetLocalMatrix) {
+                targetLocalMatrix = new THREE.Matrix4().compose(
+                    new THREE.Vector3(
+                        Number(storedTargetPosition?.x) || 0,
+                        Number(storedTargetPosition?.y) || 0,
+                        Number(storedTargetPosition?.z) || 0
+                    ),
+                    new THREE.Quaternion(
+                        Number(storedTargetRotation?.x) || 0,
+                        Number(storedTargetRotation?.y) || 0,
+                        Number(storedTargetRotation?.z) || 0,
+                        Number.isFinite(Number(storedTargetRotation?.w)) ? Number(storedTargetRotation.w) : 1
+                    ).normalize(),
+                    new THREE.Vector3(1, 1, 1)
+                );
+            }
+            return targetLocalMatrix;
+        };
+        const constrainedTarget = applyChildOfConstraints(
+            state,
+            targetWorld,
+            targetWorldRotation,
+            resolveTargetLocalMatrix
+        );
         return {
             reference,
+            resolveTargetLocalMatrix,
             targetWorld: constrainedTarget.targetWorld,
             targetWorldRotation: constrainedTarget.targetWorldRotation,
             poleWorld: storedPositionToWorld(
@@ -1448,6 +1952,7 @@ export function createEditorIKController(options = {}) {
         if (suspended || !engine || engine.isEditorMode === false || engine.isPlaying === true) {
             states.forEach((state) => restoreState(state));
             states.clear();
+            externalChildOfStates.forEach(detachChildOfProxy);
             externalChildOfStates.forEach(restoreExternalChildOfState);
             externalChildOfStates.clear();
             lastActiveContexts = new Map();
@@ -1505,6 +2010,14 @@ export function createEditorIKController(options = {}) {
         return next;
     }
 
+    /**
+     * Blender's "Set Inverse" / "Clear Inverse".
+     *
+     * Set Inverse stores the offset that puts the controlled element back on its
+     * own transform at the driver's current pose, so it never jumps afterwards.
+     * Clear Inverse stores the identity offset, which snaps the element onto the
+     * driver's frame.
+     */
     function setChildOfInverse(owner, constraintId, clear = false) {
         update();
         const constraint = findEditorBoneChildOfSettings(owner, constraintId);
@@ -1512,19 +2025,93 @@ export function createEditorIKController(options = {}) {
         const ownerEndpoint = resolveChildOfOwnerElement(owner, constraint, lastActiveContexts);
         const targetEndpoint = resolveChildOfTargetEndpoint(constraint);
         if (!ownerEndpoint || !targetEndpoint) return false;
-        const controlled = constraint.direction === 'targetFollowsOwner' ? targetEndpoint : ownerEndpoint;
-        const driver = constraint.direction === 'targetFollowsOwner' ? ownerEndpoint : targetEndpoint;
-        const controlledWorld = endpointWorldMatrix(controlled);
+        const direction = normalizeChildOfDirection(constraint.direction);
+        const controlled = direction === 'targetFollowsOwner' ? targetEndpoint : ownerEndpoint;
+        const driver = direction === 'targetFollowsOwner' ? ownerEndpoint : targetEndpoint;
         const driverWorld = endpointWorldMatrix(driver);
-        if (!controlledWorld || !driverWorld) return false;
-        let inverseMatrix = new THREE.Matrix4();
-        if (!clear) {
-            inverseMatrix = driverWorld.clone().invert().multiply(controlledWorld.clone());
-        }
-        updateEditorBoneChildOfSettings(owner, constraint.id, { inverseMatrix: inverseMatrix.toArray() });
+        const spaceParentWorld = resolveEndpointSpaceParentWorld(controlled);
+        if (!driverWorld || !spaceParentWorld) return false;
+
+        const spaceKey = buildChildOfEntrySpaceKey(
+            owner, constraint, controlled,
+            externalChildOfStates.get(controlled.object)
+        );
+        const inverseMatrix = clear
+            ? new THREE.Matrix4()
+            : computeChildOfInverseMatrix(
+                THREE,
+                toSpaceLocalMatrix(THREE, driverWorld, spaceParentWorld)
+            );
+        updateEditorBoneChildOfSettings(owner, constraint.id, {
+            inverseMatrix: inverseMatrix.toArray(),
+            inverseSpaceKey: spaceKey
+        });
+        // "Set Inverse" / "Clear Inverse" always win over the in-memory anchor.
+        inverseCache.set(`${String(owner?.uuid || owner?.id || '')}|${constraint.id}`, {
+            key: spaceKey,
+            matrix: inverseMatrix.clone()
+        });
         windowRef.markSceneDirty?.();
         update();
         return true;
+    }
+
+    function captureChildOfLocalEdit(object) {
+        const target = object?.mesh || object;
+        const state = externalChildOfStates.get(target);
+        if (!state) return false;
+        target.updateMatrix?.();
+        // Treat the pose on screen as the edit being committed and re-solve, so
+        // the element keeps exactly what it shows while the transform it owns is
+        // updated to the matching value.
+        state.pendingDisplayedLocal = target.matrix.clone();
+        update();
+        return true;
+    }
+
+    /**
+     * The transform a Child Of controlled element owns *before* the constraint
+     * runs, i.e. the value the solver consumes as its local input.
+     *
+     * The constraint has to write its solved pose into the element so the
+     * viewport can show it, but authoring (keying, Action evaluation) must be
+     * expressed in this value's space. Recording the solved pose instead makes
+     * playback apply the driver a second time, which is why animating a
+     * constrained element used to drift away from its driver.
+     */
+    function resolveChildOfAuthoredTransform(object) {
+        const target = object?.mesh || object;
+        if (!target) return null;
+        const state = externalChildOfStates.get(target);
+        if (state?.parentingMode) {
+            // Parented elements already hold their own local transform: that IS the
+            // authored value the action curve stores.
+            target.updateMatrix?.();
+            const position = new THREE.Vector3();
+            const rotation = new THREE.Quaternion();
+            const scale = new THREE.Vector3();
+            target.matrix.decompose(position, rotation, scale);
+            return {
+                position: position.toArray(),
+                quaternion: rotation.toArray(),
+                scale: scale.toArray()
+            };
+        }
+        if (!state?.baseLocal) return null;
+        const position = new THREE.Vector3();
+        const rotation = new THREE.Quaternion();
+        const scale = new THREE.Vector3();
+        state.baseLocal.decompose(position, rotation, scale);
+        return {
+            position: position.toArray(),
+            quaternion: rotation.toArray(),
+            scale: scale.toArray()
+        };
+    }
+
+    function isChildOfControlled(object) {
+        const target = object?.mesh || object;
+        return !!target && externalChildOfStates.has(target);
     }
 
     function frame() {
@@ -1546,11 +2133,48 @@ export function createEditorIKController(options = {}) {
         notifySettingsChanged,
         setConstraintEnabled,
         setChildOfInverse,
+        captureChildOfLocalEdit,
+        resolveChildOfAuthoredTransform,
+        isChildOfControlled,
+        /**
+         * Marks a window in which the caller writes elements' OWN transforms
+         * (Action/timeline evaluation). Outside such a window a change to a
+         * constrained element is treated as an edit of the displayed pose.
+         */
+        beginAuthoredWrite() {
+            authoredWriteDepth += 1;
+            return authoredWriteDepth;
+        },
+        endAuthoredWrite() {
+            authoredWriteDepth = Math.max(0, authoredWriteDepth - 1);
+            return authoredWriteDepth;
+        },
+        /**
+         * Runs `callback` with every parenting proxy removed, so scene
+         * serialization stores the elements' own transforms and their real
+         * parents. The proxies and the carry come back on the next update.
+         */
+        withChildOfProxiesDetached(callback) {
+            if (typeof callback !== 'function') return undefined;
+            const detached = [];
+            externalChildOfStates.forEach((state) => {
+                if (!state.proxy) return;
+                detachChildOfProxy(state);
+                detached.push(state);
+            });
+            try {
+                return callback();
+            } finally {
+                detached.forEach((state) => attachChildOfProxy(state));
+                if (detached.length) update();
+            }
+        },
         resetConstraint: notifySettingsChanged,
         suspend() {
             suspended = true;
             states.forEach((state) => restoreState(state));
             states.clear();
+            externalChildOfStates.forEach(detachChildOfProxy);
             externalChildOfStates.forEach(restoreExternalChildOfState);
             externalChildOfStates.clear();
             lastActiveContexts = new Map();
@@ -1566,6 +2190,7 @@ export function createEditorIKController(options = {}) {
             }
             states.forEach((state) => restoreState(state));
             states.clear();
+            externalChildOfStates.forEach(detachChildOfProxy);
             externalChildOfStates.forEach(restoreExternalChildOfState);
             externalChildOfStates.clear();
             helpersRoot?.parent?.remove?.(helpersRoot);

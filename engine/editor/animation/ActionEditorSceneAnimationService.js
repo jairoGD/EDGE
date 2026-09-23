@@ -6,7 +6,7 @@ import {
     normalizeActionSourceData
 } from './ActionSourceModel.js?v=22';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=2';
-import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=5';
+import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import {
     buildActionTargetChannels,
     captureActionTargetState,
@@ -16,7 +16,7 @@ import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
     readBoneConstraintAnimatedProperty
-} from './BoneConstraintPropertyRegistry.js?v=2';
+} from './BoneConstraintPropertyRegistry.js?v=5';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 
@@ -68,7 +68,10 @@ export function createActionEditorSceneAnimationService(options = {}) {
     const bindings = new Map();
     const actionCache = new Map();
     const propertySnapshots = new Map();
-    let panelActive = false;
+    // Saved layouts can create the Action Editor before this service exists.
+    // In that case the panel has already registered itself on the shared
+    // timeline state and must own preview evaluation from the first frame.
+    let panelActive = (Number(timelineState.activePanels) || 0) > 0;
     let disposed = false;
     let refreshPromise = null;
     let refreshRequested = true;
@@ -247,12 +250,23 @@ export function createActionEditorSceneAnimationService(options = {}) {
             channels: binding.channels,
             snapshot: binding.snapshot
         }));
-        const result = applyActionEditorScenePreview(previewBindings, Number(time) || 0, {
-            isGameplayPlaying: false,
-            applyPropertyStrips
-        });
+        const controller = windowRef.editorIKController;
+        const canMarkAuthoredWrite = typeof controller?.beginAuthoredWrite === 'function';
+        if (canMarkAuthoredWrite) controller.beginAuthoredWrite();
+        let result;
+        try {
+            result = applyActionEditorScenePreview(previewBindings, Number(time) || 0, {
+                isGameplayPlaying: false,
+                applyPropertyStrips
+            });
+            // Solve inside the authored-write window: outside it the values just
+            // written by the timeline are mistaken for viewport edits and the
+            // constraint cancels itself out.
+            if (result.appliedChannels || result.appliedProperties) controller?.update?.();
+        } finally {
+            if (canMarkAuthoredWrite) controller.endAuthoredWrite();
+        }
         if (result.appliedChannels || result.appliedProperties) {
-            windowRef.editorIKController?.update?.();
             engine?.render?.();
         }
         return result.appliedChannels > 0 || result.appliedProperties > 0;

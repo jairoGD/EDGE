@@ -1,4 +1,4 @@
-import { applyActionSourceTargetPreview } from './ActionSourceModel.js?v=22';
+import { applyActionSourceTargetPreview, calculateActionSourceDuration } from './ActionSourceModel.js?v=22';
 import { applyActionTargetPreview } from './ActionTargetBinding.js?v=21';
 
 export function applyActionEditorScenePreview(bindings, time = 0, options = {}) {
@@ -11,9 +11,15 @@ export function applyActionEditorScenePreview(bindings, time = 0, options = {}) 
     (bindings || []).forEach((binding) => {
         if (!binding?.data) return;
         const channels = Array.isArray(binding.channels) ? binding.channels : [];
+        const sourceDuration = Number(binding.data.duration);
+        const transformTime = binding.sourceFile === true
+            ? Math.min(time, Number.isFinite(sourceDuration)
+                ? Math.max(0, sourceDuration)
+                : calculateActionSourceDuration(binding.data))
+            : time;
         const applied = channels.length
             ? (binding.sourceFile === true
-                ? applyActionSourceTargetPreview(binding.data, channels, time, binding.snapshot || [])
+                ? applyActionSourceTargetPreview(binding.data, channels, transformTime, binding.snapshot || [])
                 : applyActionTargetPreview(binding.data, channels, time))
             : [];
         const propertyCount = binding.sourceFile === true && typeof options.applyPropertyStrips === 'function'

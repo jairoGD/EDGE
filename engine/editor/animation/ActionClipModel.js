@@ -832,13 +832,28 @@ export class ActionClipModel {
                     track.values.splice(existingIndex * stride, stride, ...entry.values);
                 } else {
                     const trackType = String(track.type || '').toLowerCase();
+                    const precedingIndex = track.times.reduce((best, time, index) => (
+                        Number(time) < nextTime - TIME_EPSILON ? index : best
+                    ), -1);
+                    const splitsSegment = precedingIndex >= 0 && precedingIndex < track.times.length - 1;
+                    const inheritedInterpolation = splitsSegment
+                        ? ACTION_INTERPOLATIONS[getActionKeyInterpolation(track, precedingIndex)]
+                        : null;
                     if (!['bool', 'boolean', 'string'].includes(trackType)) {
                         track.interpolation = INTERPOLATION_SMOOTH;
+                    }
+                    if (splitsSegment && !['bool', 'boolean', 'string'].includes(trackType)) {
+                        if (!Array.isArray(track.edgeKeyInterpolations)) {
+                            track.edgeKeyInterpolations = Array.from({ length: track.times.length }, () => null);
+                        }
+                        track.edgeKeyInterpolations[precedingIndex] = inheritedInterpolation;
                     }
                     track.times.push(nextTime);
                     track.values.push(...entry.values);
                     if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles.push(null);
-                    if (Array.isArray(track.edgeKeyInterpolations)) track.edgeKeyInterpolations.push(null);
+                    if (Array.isArray(track.edgeKeyInterpolations)) {
+                        track.edgeKeyInterpolations.push(inheritedInterpolation);
+                    }
                     sortTrackKeys(track);
                 }
             });

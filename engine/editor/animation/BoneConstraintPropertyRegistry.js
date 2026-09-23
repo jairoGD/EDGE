@@ -3,7 +3,7 @@ import { findEditorBoneIKSettings, upsertEditorBoneIKSettings } from '../../shar
 import {
     findEditorBoneChildOfSettings,
     updateEditorBoneChildOfSettings
-} from '../../shared/EditorBoneChildOf.js?v=1';
+} from '../../shared/EditorBoneChildOf.js?v=5';
 
 const adapters = new Map();
 

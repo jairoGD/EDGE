@@ -752,7 +752,7 @@ export function createTransformGizmoController(options = {}) {
         state.dragSession = null;
         state.startTransform = null;
         state.selectedAxis = null;
-        state.isDragging = false;
+        setStandardDragging(false);
 
         if (snapApplied && typeof windowRef.dispatchEvent === 'function') {
             windowRef.dispatchEvent(new CustomEvent(CONTEXT_ACTION_SHOW_EVENT, {
@@ -768,10 +768,18 @@ export function createTransformGizmoController(options = {}) {
         if (typeof windowRef.updateInspectorValues === 'function') windowRef.updateInspectorValues();
     }
 
+    function setStandardDragging(value) {
+        state.isDragging = value === true;
+        // Published for consumers that must tell a viewport drag apart from an
+        // external transform write (for example the Child Of constraint, which
+        // folds drag deltas into the element's own transform).
+        windowRef.editorTransformDragging = state.isDragging;
+    }
+
     function bindStandardControlEvents(controls) {
         controls.addEventListener('mouseDown', () => {
             state.selectedAxis = controls.axis;
-            state.isDragging = true;
+            setStandardDragging(true);
             captureStandardDragSession();
         });
         controls.addEventListener('objectChange', () => {
@@ -783,7 +791,7 @@ export function createTransformGizmoController(options = {}) {
             finishStandardDrag();
         });
         controls.addEventListener('dragging-changed', (event) => {
-            state.isDragging = event.value === true;
+            setStandardDragging(event.value);
         });
     }
 
@@ -942,6 +950,9 @@ export function createTransformGizmoController(options = {}) {
 
         const adapter = createStandardGizmoAdapter(controls, helper);
         state.standardTransformControls = controls;
+        // Also published on the window: viewport tools (gizmo hover, GPU
+        // instance picking, Child Of dragging) read it from there.
+        windowRef.standardTransformControls = controls;
         state.transformHelper = helper;
         state.standardGizmo = adapter;
         state.positionGizmo = adapter;

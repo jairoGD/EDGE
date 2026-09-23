@@ -9,7 +9,7 @@ import {
     findBonePhysicsSettings
 } from '../../core/BonePhysicsRuntime.js?v=1';
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
-import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=1';
+import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 
 const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
     Object.freeze({

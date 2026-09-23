@@ -245,8 +245,9 @@ test('reverse Child Of keeps its offset and makes an external object follow the 
         gizmoScene: new THREE.Group(),
         camera: new THREE.PerspectiveCamera()
     };
+    const windowRef = {};
     const controller = ik.createEditorIKController({
-        windowRef: {},
+        windowRef,
         documentRef: {},
         THREE,
         getEngine: () => engine,
@@ -255,15 +256,194 @@ test('reverse Child Of keeps its offset and makes an external object follow the 
     controller.update();
     assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [5, 0, 0]);
     assert.equal(rig.editorBoneChildOf[0].inverseMatrix.length, 16);
+    // The element becomes a real child of the driver, keeping its own transform.
+    assert.equal(propMesh.parent?.userData?.isEditorConstraintProxy, true);
 
     hand.position.x = 2;
     hand.updateMatrix();
     controller.update();
     assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [7, 0, 0]);
 
+    // A viewport/action write changes the element's own LOCAL transform, exactly
+    // like a parented GameObject: the carry is composed on top of it.
+    windowRef.isDragging = true;
+    propMesh.position.x = 8;
+    propMesh.updateMatrix();
+    controller.update();
+    windowRef.isDragging = false;
+    assert.equal(propMesh.position.x, 8);
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [10, 0, 0]);
+
+    hand.position.x = 3;
+    hand.updateMatrix();
+    controller.update();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [11, 0, 0]);
+
+    propMesh.position.x = 8;
+    propMesh.updateMatrix();
+    assert.equal(controller.captureChildOfLocalEdit(propMesh), true);
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [11, 0, 0]);
+
+    propMesh.position.x = 9;
+    propMesh.updateMatrix();
+    assert.equal(controller.captureChildOfLocalEdit(propMesh), true);
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [12, 0, 0]);
+
     rig.editorBoneChildOf[0].enabled = false;
     controller.update();
-    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [5, 0, 0]);
+    // An identity proxy retains the same authored local space across an
+    // animated release; the visible pose is the element's own transform.
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [9, 0, 0]);
+    assert.equal(propMesh.parent?.userData?.isEditorConstraintProxy, true);
+    assert.equal(propMesh.parent.position.length(), 0);
+    controller.dispose();
+    assert.equal(propMesh.parent, null);
+});
+
+test('Child Of keeps direct bone edits as local motion on top of its target', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-bone-local-test`);
+    const rigMesh = new THREE.Group();
+    const root = new THREE.Bone();
+    root.name = 'Root';
+    const hand = new THREE.Bone();
+    hand.name = 'Hand';
+    hand.position.set(0, 1, 0);
+    root.add(hand);
+    rigMesh.add(root);
+    const targetMesh = new THREE.Group();
+    targetMesh.position.set(5, 0, 0);
+    const rig = {
+        uuid: 'rig-local-bone-test',
+        mesh: rigMesh,
+        editorBoneIK: [],
+        editorBoneChildOf: [{
+            id: 'hand-follows-target',
+            boneName: 'Hand',
+            enabled: true,
+            direction: 'ownerFollowsTarget',
+            affect: 'bone',
+            targetObjectId: 'target-local-bone-test',
+            influence: 1
+        }]
+    };
+    const target = { uuid: 'target-local-bone-test', mesh: targetMesh, children: [] };
+    const engine = {
+        isEditorMode: true,
+        isPlaying: false,
+        gameObjects: [rig, target],
+        gizmoScene: new THREE.Group(),
+        camera: new THREE.PerspectiveCamera()
+    };
+    const windowRef = {};
+    const controller = ik.createEditorIKController({
+        windowRef,
+        documentRef: {},
+        THREE,
+        getEngine: () => engine,
+        getSelectedObjects: () => []
+    });
+
+    controller.update();
+    targetMesh.position.x = 7;
+    targetMesh.updateMatrix();
+    controller.update();
+    assert.deepEqual(hand.getWorldPosition(new THREE.Vector3()).toArray(), [2, 1, 0]);
+
+    windowRef.isDragging = true;
+    hand.position.x = 3;
+    hand.updateMatrix();
+    controller.update();
+    windowRef.isDragging = false;
+    assert.deepEqual(hand.getWorldPosition(new THREE.Vector3()).toArray(), [3, 1, 0]);
+
+    targetMesh.position.x = 8;
+    targetMesh.updateMatrix();
+    controller.update();
+    assert.deepEqual(hand.getWorldPosition(new THREE.Vector3()).toArray(), [4, 1, 0]);
+    controller.dispose();
+});
+
+test('Child Of uses keyed local Action samples without retaining unkeyed edits', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-action-samples-test`);
+    const rigMesh = new THREE.Group();
+    const hand = new THREE.Bone();
+    hand.name = 'Hand';
+    rigMesh.add(hand);
+    const rig = {
+        uuid: 'rig-action-samples-test',
+        mesh: rigMesh,
+        editorBoneIK: [],
+        editorBoneChildOf: [{
+            id: 'hold-animated-prop',
+            boneName: 'Hand',
+            enabled: true,
+            direction: 'targetFollowsOwner',
+            affect: 'bone',
+            targetObjectId: 'animated-prop',
+            influence: 1
+        }]
+    };
+    const propMesh = new THREE.Group();
+    propMesh.position.x = 5;
+    const prop = { uuid: 'animated-prop', mesh: propMesh, children: [] };
+    const engine = {
+        isEditorMode: true,
+        isPlaying: false,
+        gameObjects: [rig, prop],
+        gizmoScene: new THREE.Group(),
+        camera: new THREE.PerspectiveCamera()
+    };
+    const windowRef = {};
+    const controller = ik.createEditorIKController({
+        windowRef,
+        documentRef: {},
+        THREE,
+        getEngine: () => engine,
+        getSelectedObjects: () => []
+    });
+
+    controller.update();
+    hand.position.x = 2;
+    hand.updateMatrix();
+    controller.update();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [7, 0, 0]);
+
+    // A temporary viewport edit affects only the current pose.
+    windowRef.isDragging = true;
+    propMesh.position.x = 8;
+    propMesh.updateMatrix();
+    controller.update();
+    windowRef.isDragging = false;
+    // The edit writes the element's own (local) transform, so the carry is
+    // composed on top of it, exactly like a parented GameObject.
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [10, 0, 0]);
+
+    // The next Action evaluation replaces that unkeyed edit with the sampled
+    // local key value instead of retaining it as a constraint-wide offset.
+    controller.beginAuthoredWrite();
+    propMesh.position.x = 5;
+    propMesh.updateMatrix();
+    controller.update();
+    controller.endAuthoredWrite();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [7, 0, 0]);
+
+    controller.beginAuthoredWrite();
+    propMesh.position.x = 10;
+    propMesh.updateMatrix();
+    controller.update();
+    controller.endAuthoredWrite();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [12, 0, 0]);
+
+    hand.position.x = 3;
+    hand.updateMatrix();
+    controller.update();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [13, 0, 0]);
+
+    rig.editorBoneChildOf[0].enabled = false;
+    controller.update();
+    assert.deepEqual(propMesh.getWorldPosition(new THREE.Vector3()).toArray(), [10, 0, 0]);
     controller.dispose();
 });
 
@@ -716,7 +896,14 @@ test('IK is available in the bone constraint stack, serialized as editor data, a
     assert.match(gameObject, /this\.editorBoneChildOf\s*=\s*normalizeEditorBoneChildOfSettingsList\(data\.editorBoneChildOf\)/);
     assert.match(inspector, /type: 'childOf'/);
     assert.match(inspector, /allowMultiple: true/);
-    assert.match(controller, /targetObject\.matrixWorld\.clone\(\)\.multiply\(inverseMatrix\)/);
+    // Child Of is solved in the controlled element's own space through the
+    // shared Blender-compatible solver instead of mixing world and local matrices.
+    assert.match(controller, /evaluateChildOfLocalMatrix\(THREE,/);
+    assert.match(controller, /toSpaceLocalMatrix\(THREE,/);
+    assert.match(controller, /toSpaceWorldMatrix\(THREE,/);
+    assert.doesNotMatch(controller, /endpointLocalMatrix/);
+    assert.doesNotMatch(controller, /localReferenceMatrix/);
+    assert.doesNotMatch(controller, /localOffsetMatrix/);
     assert.match(controller, /setChildOfInverse/);
     assert.match(controller, /engine\.isPlaying === true/);
     assert.match(controller, /userData\.editorIKHandle = 'target'/);

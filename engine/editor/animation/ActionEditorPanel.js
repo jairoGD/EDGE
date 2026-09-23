@@ -19,7 +19,7 @@ import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
     readBoneConstraintAnimatedProperty
-} from './BoneConstraintPropertyRegistry.js?v=2';
+} from './BoneConstraintPropertyRegistry.js?v=5';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -35,7 +35,7 @@ import {
     validateActionTargetCompatibility
 } from './ActionTargetBinding.js?v=21';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=2';
-import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=5';
+import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
@@ -342,9 +342,9 @@ export function createActionEditorPanelContent(panel) {
     let syncingGlobalTimeline = false;
     const globalTimelineState = getGlobalTimelineState();
     const globalTimelineSource = Symbol('action-editor-panel');
-    const persistentAnimationService = window.__actionEditorSceneAnimationService || null;
+    globalTimelineState.activePanels = Math.max(0, Number(globalTimelineState.activePanels) || 0) + 1;
     const actionWorkingSet = getActionEditorWorkingSet(window);
-    persistentAnimationService?.setPanelActive?.(true);
+    window.__actionEditorSceneAnimationService?.setPanelActive?.(true);
     const scenePreviewBindings = new Map();
     const sceneActionCache = new Map();
     const propertyPreviewSnapshots = new Map();
@@ -1451,14 +1451,32 @@ export function createActionEditorPanelContent(panel) {
                 snapshot: boundTargetPreviewSnapshot
             });
         }
-        const result = applyActionEditorScenePreview(previewBindings, time, {
-            isGameplayPlaying: engine?.isPlaying === true,
-            applyPropertyStrips: (source, previewTime, binding) => (
-                applySourcePropertyStrips(source, previewTime, binding.object)
-            )
-        });
-        if (result.appliedChannels > 0 || result.appliedProperties > 0) scheduleObjectPreviewRender();
-        return result.appliedChannels > 0 || result.appliedProperties > 0;
+        const controller = window.editorIKController;
+        const canMarkAuthoredWrite = typeof controller?.beginAuthoredWrite === 'function';
+        if (canMarkAuthoredWrite) controller.beginAuthoredWrite();
+        let result;
+        let applied = false;
+        try {
+            result = applyActionEditorScenePreview(previewBindings, time, {
+                isGameplayPlaying: engine?.isPlaying === true,
+                applyPropertyStrips: (source, previewTime, binding) => (
+                    applySourcePropertyStrips(source, previewTime, binding.object)
+                )
+            });
+            applied = result.appliedChannels > 0 || result.appliedProperties > 0;
+            // Solve the editor constraints INSIDE the authored-write window, so the
+            // values the timeline just wrote are read as the elements' own
+            // transforms. Solving outside the window makes them look like viewport
+            // edits, which then cancels the constraint (the animation appeared to
+            // override the parenting).
+            if (applied) controller?.update?.();
+        } finally {
+            if (canMarkAuthoredWrite) controller.endAuthoredWrite();
+        }
+        if (applied) {
+            scheduleObjectPreviewRender();
+        }
+        return applied;
     }
 
     function refreshTargetOptions(options = {}) {
@@ -1524,6 +1542,39 @@ export function createActionEditorPanelContent(panel) {
         return true;
     }
 
+    /**
+     * Brings the editor constraints (IK, Child Of) up to date before recording so
+     * any pending gizmo edit or external transform write is folded in first.
+     */
+    function syncEditorConstraintsForKeying() {
+        const controller = window.editorIKController;
+        if (!controller || typeof controller.update !== 'function') return false;
+        controller.update();
+        getEditorEngine()?.render?.();
+        return true;
+    }
+
+    /**
+     * Value a keyframe must store for one channel.
+     *
+     * A Child Of controlled element displays its SOLVED pose but owns a
+     * different, pre-constraint transform. Keys have to record the owned value:
+     * storing the solved pose makes playback feed it back as the element's own
+     * transform and apply the driver a second time, which is what made animating
+     * a constrained element drift away from whatever was carrying it.
+     */
+    function readKeyingValues(channel) {
+        if (channel?.isTransformChannel === true) {
+            const controller = window.editorIKController;
+            const authored = typeof controller?.resolveChildOfAuthoredTransform === 'function'
+                ? controller.resolveChildOfAuthoredTransform(channel.transformTarget)
+                : null;
+            const property = String(channel.property || '');
+            if (authored && Array.isArray(authored[property])) return authored[property].slice();
+        }
+        return channel.read();
+    }
+
     function insertTargetKeyframes() {
         if (!boundTarget || !timelineView || !model.document) return false;
         stopPlayback();
@@ -1534,10 +1585,13 @@ export function createActionEditorPanelContent(panel) {
             }
             return false;
         }
+        // Fold in any pending gizmo edit or external transform write first, then
+        // record the element's authored value (see readKeyingValues).
+        syncEditorConstraintsForKeying();
         const entries = selectedChannels.map((channel) => ({
             name: channel.name,
             type: channel.type,
-            values: channel.read()
+            values: readKeyingValues(channel)
         }));
         const currentTime = timelineView.currentTime || 0;
         if (!model.insertKeyframes(entries, currentTime, getBoundTargetBaseValues())) return false;
@@ -2675,7 +2729,10 @@ export function createActionEditorPanelContent(panel) {
             objectPreviewRenderFrame = null;
         }
         releaseBoundTargetPreview();
-        persistentAnimationService?.setPanelActive?.(false);
+        globalTimelineState.activePanels = Math.max(0, (Number(globalTimelineState.activePanels) || 0) - 1);
+        if (globalTimelineState.activePanels === 0) {
+            window.__actionEditorSceneAnimationService?.setPanelActive?.(false);
+        }
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);

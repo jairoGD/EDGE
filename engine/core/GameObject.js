@@ -20,7 +20,7 @@ import {
     normalizeEditorBoneChildOfSettingsList,
     removeEditorBoneChildOfSettings,
     updateEditorBoneChildOfSettings
-} from '../shared/EditorBoneChildOf.js?v=1';
+} from '../shared/EditorBoneChildOf.js?v=5';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';

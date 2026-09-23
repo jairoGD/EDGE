@@ -175,7 +175,12 @@ export function createProjectSaveController(options = {}) {
             }
         }
 
-        const sceneJson = engine.toJSON();
+        // Child Of parenting inserts editor proxy nodes, so serialize with them
+        // removed: the scene keeps the elements' own transforms and real parents.
+        const childOfController = windowRef.editorIKController;
+        const sceneJson = typeof childOfController?.withChildOfProxiesDetached === 'function'
+            ? childOfController.withChildOfProxiesDetached(() => engine.toJSON())
+            : engine.toJSON();
         const currentSceneName = getCurrentSceneName();
         const currentScenePath = getCurrentScenePath();
         let savePath;

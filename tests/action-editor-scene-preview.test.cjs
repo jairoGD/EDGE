@@ -78,6 +78,45 @@ test('global Action Editor preview evaluates Action Source property strips witho
     assert.deepEqual(result, { appliedChannels: 0, appliedProperties: 1, appliedObjects: 1 });
 });
 
+test('a shorter scene Action Source holds its final key when playback skips over its end', async () => {
+    const { applyActionEditorScenePreview } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionEditorScenePreview.js'
+    );
+    const values = [];
+    const propertyTimes = [];
+    const ball = {
+        assetType: 'edge-action-source',
+        duration: 1,
+        layers: [{
+            blendMode: 'override', weight: 1,
+            clip: { duration: 1, tracks: [{
+                name: '.position', type: 'vector',
+                times: [0.48333333333333334, 1],
+                values: [-0.998, 0.158, -1.21, -1.276, 0.588, -1.677],
+                edgeKeyInterpolations: [2300, null]
+            }] },
+            blocks: [{ type: 'keyframes', start: 0, end: null, sourceStart: 0, timeScale: 1, enabled: true }]
+        }]
+    };
+    const hero = { assetType: 'edge-action-source', duration: 1.4833333333333334, layers: [], constraints: [{ type: 'property-strip' }] };
+    const bindings = [{
+        object: { name: 'Ball' }, sourceFile: true, data: ball,
+        channels: [{ name: '.position', write(value) { values.push(value.slice()); return true; } }]
+    }, { object: { name: 'Hero' }, sourceFile: true, data: hero, channels: [] }];
+    for (const time of [0.95, 1.0166666666666666, 1.4833333333333334]) {
+        applyActionEditorScenePreview(bindings, time, {
+            applyPropertyStrips(source, propertyTime) {
+                if (source === hero) propertyTimes.push(propertyTime);
+                return 0;
+            }
+        });
+    }
+    assert.equal(values.length, 3, 'the final ball key must apply after its clip ends');
+    assert.deepEqual(values[1], [-1.276, 0.588, -1.677]);
+    assert.deepEqual(values[2], values[1]);
+    assert.deepEqual(propertyTimes, [0.95, 1.0166666666666666, 1.4833333333333334]);
+});
+
 test('persistent scene animation service keeps associated poses without an open Action Editor and restores only on unlink', async () => {
     const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Runtime.js')).href);
     const serviceUrl = pathToFileURL(path.join(
@@ -131,6 +170,48 @@ test('persistent scene animation service keeps associated poses without an open 
     linked = false;
     await service.refresh({ reloadAssociations: true });
     assert.equal(mesh.position.x, 0);
+    service.dispose();
+});
+
+test('an Action Editor restored before the animation service owns timeline preview during playback', async () => {
+    const fs = require('node:fs/promises');
+    const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Runtime.js')).href);
+    const serviceUrl = pathToFileURL(path.join(
+        __dirname, '..', 'engine/editor/animation/ActionEditorSceneAnimationService.js'
+    )).href;
+    const { createActionEditorSceneAnimationService } = await import(`${serviceUrl}?panel-before-service`);
+    const mesh = new THREE.Group();
+    const object = { uuid: 'ball', name: 'Ball', mesh, children: [] };
+    const engine = { isPlaying: false, gameObjects: [object], render() {} };
+    const windowRef = {
+        projectRoot: 'C:/Project',
+        engineRef: engine,
+        __edgeActionEditorGlobalTimeline: {
+            time: 0, fps: 60, projectRoot: 'C:/Project',
+            listeners: new Set(), fpsListeners: new Set(), activePanels: 1
+        },
+        fetch: async (url) => ({
+            ok: true,
+            text: async () => JSON.stringify(String(url).includes('action-bindings.json')
+                ? { objectActions: { ball: 'actions/ball.action' } }
+                : { duration: 1, tracks: [{ name: '.position', type: 'vector', times: [0, 1], values: [1, 0, 0, 9, 0, 0] }] })
+        })
+    };
+    const service = createActionEditorSceneAnimationService({
+        windowRef,
+        getEngine: () => engine,
+        getProjectRoot: () => windowRef.projectRoot
+    });
+    await service.refresh({ reloadAssociations: true });
+    assert.equal(service.evaluate(1), false);
+    assert.equal(mesh.position.x, 0, 'the background service must not overwrite the open panel');
+
+    const panelSource = await fs.readFile(path.join(__dirname, '..', 'engine/editor/animation/ActionEditorPanel.js'), 'utf8');
+    assert.match(panelSource, /globalTimelineState\.activePanels\s*=\s*Math\.max\(0, Number\(globalTimelineState\.activePanels\) \|\| 0\) \+ 1/);
+    assert.match(panelSource, /window\.__actionEditorSceneAnimationService\?\.setPanelActive\?\.\(false\)/);
+    service.setPanelActive(false);
+    await service.refresh({ reloadAssociations: true });
+    assert.equal(mesh.position.x, 1);
     service.dispose();
 });
 

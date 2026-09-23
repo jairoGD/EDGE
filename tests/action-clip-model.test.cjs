@@ -363,6 +363,26 @@ test('ActionClipModel inserts and replaces sampled target keyframes transactiona
     assert.deepEqual(model.document.tracks[0].values, [1, 2, 3]);
 });
 
+test('inserting a key inside a constant segment keeps the outgoing segment constant', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { sampleActionTrack } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const model = new ActionClipModel({
+        name: 'Ball', duration: 1,
+        tracks: [{
+            name: '.position', type: 'vector', interpolation: 2302,
+            times: [0.48333333333333334, 1],
+            values: [-1, 0, 0, -2, 1, 0],
+            edgeKeyInterpolations: [2300, null]
+        }]
+    });
+    assert.equal(model.insertKeyframes([{
+        name: '.position', type: 'vector', values: [-1, 0, 0]
+    }], 0.7666666666666666), true);
+    const track = model.document.tracks[0];
+    assert.deepEqual(track.edgeKeyInterpolations, [2300, 2300, null]);
+    assert.deepEqual(sampleActionTrack(track, 0.9), [-1, 0, 0]);
+});
+
 test('ActionClipModel defaults every new transform track to Bezier', async () => {
     const { ActionClipModel, getTrackInterpolation } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const model = new ActionClipModel({ name: 'Transform defaults', duration: 0, tracks: [] });
