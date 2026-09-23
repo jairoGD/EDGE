@@ -780,7 +780,7 @@ export function createEditorIKController(options = {}) {
             };
         }
         const bone = resolveBoneByName(owner, settings.boneName);
-        return bone ? { kind: 'object', object: bone, wrapper: null } : null;
+        return bone ? { kind: 'object', object: bone, wrapper: null, owner } : null;
     }
 
     function endpointWorldMatrix(endpoint) {
@@ -834,6 +834,13 @@ export function createEditorIKController(options = {}) {
     }
 
     function attachChildOfProxy(state) {
+        if (state.proxy && state.object?.parent !== state.proxy) {
+            // Scene loading can attach the mesh to the scene after the constraint
+            // has already installed its proxy. The old proxy then drives nothing.
+            state.proxy.parent?.remove?.(state.proxy);
+            state.proxy = null;
+            state.originalParent = state.object?.parent || state.originalParent || null;
+        }
         if (state.proxy) return state.proxy;
         const object = state.object;
         if (!object) return null;
@@ -997,6 +1004,15 @@ export function createEditorIKController(options = {}) {
         const parentObject = state?.parentingMode === true
             ? (state.originalParent || null)
             : (controlled?.object?.parent || null);
+        const boneOwnerId = controlled?.owner?.uuid || controlled?.owner?.id || owner?.uuid || owner?.id || '';
+        const boneId = (object) => {
+            if (object?.isBone !== true) return '';
+            const path = [];
+            for (let current = object; current?.isBone === true; current = current.parent) {
+                path.unshift(String(current.name || ''));
+            }
+            return `bone:${boneOwnerId}:${path.join('/')}`;
+        };
         return buildChildOfInverseKey({
             ownerId: owner?.uuid || owner?.id || '',
             boneName: constraint.boneName,
@@ -1005,7 +1021,8 @@ export function createEditorIKController(options = {}) {
                 constraint.affect,
                 !!findEnabledEditorIKSettings(owner, constraint.boneName)
             ),
-            controlledId: controlled?.wrapper?.uuid
+            controlledId: boneId(controlled?.object)
+                || controlled?.wrapper?.uuid
                 || controlled?.object?.userData?.gameObject?.uuid
                 || controlled?.object?.uuid
                 || controlled?.object?.id
@@ -1013,10 +1030,14 @@ export function createEditorIKController(options = {}) {
                 || '',
             driverId: constraint.targetObjectId,
             driverBoneName: constraint.targetBoneName,
-            spaceParentId: controlled?.spaceParentObject?.userData?.gameObject?.uuid
+            spaceParentId: boneId(parentObject)
+                || (controlled?.object?.isBone === true && parentObject
+                    ? `owner:${boneOwnerId}` : '')
+                || controlled?.spaceParentObject?.userData?.gameObject?.uuid
                 || controlled?.spaceParentObject?.uuid
                 || parentObject?.userData?.gameObject?.uuid
                 || (parentObject?.isScene ? 'scene' : parentObject?.uuid)
+                || (!parentObject ? 'scene' : '')
                 || ''
         });
     }
@@ -1024,6 +1045,13 @@ export function createEditorIKController(options = {}) {
     function isLegacyChildOfInverseKey(storedKey, currentKey) {
         const storedParts = String(storedKey || '').split('|');
         const currentParts = String(currentKey || '').split('|');
+        if (storedParts.length === 9 && currentParts.length === 9
+            && storedParts[0] === 'v2' && currentParts[0] === 'v2'
+            && currentParts[5].startsWith('bone:') && !storedParts[5].startsWith('bone:')) {
+            // Earlier v2 keys included the model loader's transient bone UUIDs.
+            // The owner, named bone and target still identify the same constraint.
+            return [0, 1, 2, 3, 4, 6, 7].every((index) => storedParts[index] === currentParts[index]);
+        }
         if (storedParts.length !== 8 || currentParts.length !== 9 || currentParts[0] !== 'v2') return false;
         // Older scenes stored ephemeral mesh and Scene UUIDs in positions 4
         // and 7. The owner, bone, direction, affect and target are persistent.
@@ -1278,13 +1306,13 @@ export function createEditorIKController(options = {}) {
 
         const driverWorld = endpointWorldMatrix(entry.driver);
         if (!driverWorld) return false;
+        attachChildOfProxy(state);
         const originalParent = state.originalParent || null;
         originalParent?.updateWorldMatrix?.(true, false);
         const parentWorld = originalParent?.matrixWorld?.clone?.() || new THREE.Matrix4();
 
         const spaceKey = buildChildOfEntrySpaceKey(entry.owner, entry.constraint, endpoint, state);
         state.spaceKey = spaceKey;
-        attachChildOfProxy(state);
 
         const driverLocalMatrix = toSpaceLocalMatrix(THREE, driverWorld, parentWorld);
         // Capture the anchor even at zero influence. Otherwise the first frame

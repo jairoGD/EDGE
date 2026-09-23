@@ -932,6 +932,27 @@ test('Action timeline keeps snap spacing separate from playback FPS', async () =
     assert.match(panel, /snapStep: Number\(snapStepInput\.value\)/);
 });
 
+test('Action playback samples on the active Step grid without anticipating future keys', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.fps = 24;
+    view.snapStep = 2;
+    view.snap = true;
+
+    assert.equal(view.getPlaybackSampleTime(0.12, 1), 2 / 24);
+    assert.equal(view.getPlaybackSampleTime(0.16, 1), 2 / 24);
+    assert.equal(view.getPlaybackSampleTime(0.17, 1), 4 / 24);
+    assert.equal(view.getPlaybackSampleTime(1, 1), 1);
+
+    view.snapStep = 0.25;
+    assert.equal(view.getPlaybackSampleTime(0.02, 1), 0.25 / 24);
+    view.snap = false;
+    assert.equal(view.getPlaybackSampleTime(0.17, 1), 0.17);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /timelineView\.setCurrentTime\(timelineView\.getPlaybackSampleTime\(playbackTime, duration\), \{ snap: false \}\)/);
+});
+
 test('Action timeline maps negative times into editable pre-roll space', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);

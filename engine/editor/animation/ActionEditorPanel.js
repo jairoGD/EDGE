@@ -2013,16 +2013,14 @@ export function createActionEditorPanelContent(panel) {
         if (playbackTime >= duration) {
             if (loopInput.checked) {
                 playbackTime %= duration;
-                timelineView.setCurrentTime(playbackTime, { snap: false });
             } else {
                 playbackTime = duration;
                 timelineView.setCurrentTime(duration, { snap: false });
                 stopPlayback();
                 return;
             }
-        } else {
-            timelineView.setCurrentTime(playbackTime, { snap: false });
         }
+        timelineView.setCurrentTime(timelineView.getPlaybackSampleTime(playbackTime, duration), { snap: false });
         playbackFrame = window.requestAnimationFrame(playbackTick);
     }
 

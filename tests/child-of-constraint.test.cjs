@@ -565,6 +565,78 @@ test('a saved inverse survives transient mesh and Scene UUID changes on project 
     controller.dispose();
 });
 
+test('a bone Child Of keeps its saved inverse when the model bones are recreated', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-reloaded-bones`);
+    const settings = [{
+        id: 'saved-hand-follow',
+        boneName: 'Hand',
+        enabled: true,
+        direction: 'ownerFollowsTarget',
+        affect: 'bone',
+        targetObjectId: 'driver',
+        influence: 1
+    }];
+    const first = await createRigScene(THREE, ik, { constraints: settings });
+    first.controller.update();
+    const saved = JSON.parse(JSON.stringify(first.rig.editorBoneChildOf));
+    first.controller.dispose();
+
+    const reloaded = await createRigScene(THREE, ik, { constraints: saved });
+    const hand = reloaded.bonesByName.get('Hand');
+    const driver = reloaded.targetObjects[0].meshRef;
+    assert.notEqual(hand.uuid, first.bonesByName.get('Hand').uuid);
+    driver.position.x = 7;
+    driver.updateMatrix();
+    reloaded.controller.update();
+    expectPosition(position(hand, THREE), [2, 1, 0], 'the saved offset must survive a new bone UUID');
+    assert.deepEqual(reloaded.rig.editorBoneChildOf[0].inverseMatrix, saved[0].inverseMatrix);
+    reloaded.controller.dispose();
+});
+
+test('a saved bone inverse with transient v2 UUIDs migrates without losing its offset', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-old-bone-key`);
+    const first = await createRigScene(THREE, ik, { constraints: [{
+        id: 'saved-hand-follow', boneName: 'Hand', enabled: true,
+        direction: 'ownerFollowsTarget', affect: 'bone',
+        targetObjectId: 'driver', influence: 1
+    }] });
+    first.controller.update();
+    const saved = JSON.parse(JSON.stringify(first.rig.editorBoneChildOf));
+    first.controller.dispose();
+    const oldKey = saved[0].inverseSpaceKey.split('|');
+    oldKey[5] = 'bone-uuid-from-previous-session';
+    oldKey[8] = 'parent-bone-uuid-from-previous-session';
+    saved[0].inverseSpaceKey = oldKey.join('|');
+
+    const reloaded = await createRigScene(THREE, ik, { constraints: saved });
+    reloaded.targetObjects[0].meshRef.position.x = 7;
+    reloaded.controller.update();
+    expectPosition(position(reloaded.bonesByName.get('Hand'), THREE), [2, 1, 0]);
+    assert.deepEqual(reloaded.rig.editorBoneChildOf[0].inverseMatrix, saved[0].inverseMatrix);
+    assert.match(reloaded.rig.editorBoneChildOf[0].inverseSpaceKey, /\|bone:rig-under-test:Root\/Hand\|/);
+    reloaded.controller.dispose();
+});
+
+test('Child Of reconnects its proxy when scene loading reparents the controlled object', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-scene-reparent`);
+    const { hand, ballMesh, hero, controller } = await buildCarryScene(THREE, ik);
+    const sceneRoot = new THREE.Scene();
+    ballMesh.position.set(5, 0, 0);
+    controller.update();
+    const savedInverse = hero.editorBoneChildOf[0].inverseMatrix.slice();
+
+    // Engine.fromJSON adds loaded meshes to the scene after asynchronous model loading.
+    sceneRoot.add(ballMesh);
+    hand.position.x = 2;
+    controller.update();
+    expectPosition(position(ballMesh, THREE), [7, 0, 0]);
+    assert.deepEqual(hero.editorBoneChildOf[0].inverseMatrix, savedInverse);
+    controller.dispose();
+});
+
 test('an inactive Child Of captures its inverse before playback or a direct seek', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-inactive-anchor`);

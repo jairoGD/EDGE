@@ -273,6 +273,15 @@ export class ActionTimelineView {
         return Math.max(0.01, Number(this.snapStep) || 1) / Math.max(1, Number(this.fps) || 60);
     }
 
+    getPlaybackSampleTime(time, duration) {
+        const end = Math.max(0, Number(duration) || 0);
+        const elapsed = Math.max(0, Number(time) || 0);
+        if (elapsed >= end) return end;
+        if (!this.snap) return elapsed;
+        const interval = this._getSnapInterval();
+        return Math.min(end, Math.floor(elapsed / interval + 1e-9) * interval);
+    }
+
     _getTimelineStart() {
         return Number.isFinite(this.timelineStart) ? this.timelineStart : 0;
     }
