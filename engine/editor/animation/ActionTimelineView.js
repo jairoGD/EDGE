@@ -289,6 +289,7 @@ export class ActionTimelineView {
     startPreviewRangeSelection() {
         if (this.drag || this.modalTransform || this.boxSelectArmed) return false;
         this.previewRangeArmed = true;
+        if (this.canvas.style) this.canvas.style.cursor = '';
         this.canvas.classList.add('is-preview-ranging');
         this.ruler.classList.add('is-preview-ranging');
         return true;
@@ -637,6 +638,7 @@ export class ActionTimelineView {
     startBoxSelection(options = {}) {
         if (this.modalTransform || this.drag || this.boxSelectArmed) return false;
         this.boxSelectArmed = true;
+        if (this.canvas.style) this.canvas.style.cursor = '';
         this.boxSelectionMode = {
             additive: options.additive === true,
             subtract: options.subtract === true
@@ -1745,9 +1747,20 @@ export class ActionTimelineView {
                 const right = this._timeToX(Number(candidate.end) || 0);
                 return point.x >= Math.min(left, right) - 2 && point.x <= Math.max(left, right) + 2;
             });
-            return strip ? {
-                propertyStripRef: { channelId: row.propertyChannel.id, stripId: strip.id }
-            } : null;
+            if (!strip) return null;
+            const left = this._timeToX(Number(strip.start) || 0);
+            const right = this._timeToX(Number(strip.end) || 0);
+            const handleWidth = Math.min(7, Math.max(3, (right - left) / 3));
+            const leftDistance = Math.abs(point.x - left);
+            const rightDistance = Math.abs(point.x - right);
+            const nearStrip = Math.abs(point.y - (rowIndex + 0.5) * this.rowHeight) <= 8;
+            const propertyStripEdge = nearStrip && Math.min(leftDistance, rightDistance) <= handleWidth
+                ? (leftDistance <= rightDistance ? 'start' : 'end')
+                : null;
+            return {
+                propertyStripRef: { channelId: row.propertyChannel.id, stripId: strip.id },
+                propertyStripEdge
+            };
         }
         if (row?.kind === 'summary' || row?.kind === 'channel-group') {
             let bestGroup = null;
@@ -2090,8 +2103,10 @@ export class ActionTimelineView {
                 pointerId: event.pointerId,
                 startPoint: point,
                 refs: this.getSelectedPropertyStripRefs(),
+                transformKind: hit.propertyStripEdge ? `resize-${hit.propertyStripEdge}` : 'move',
                 moved: false
             };
+            this.canvas.style.cursor = hit.propertyStripEdge ? 'ew-resize' : '';
             this.canvas.setPointerCapture(event.pointerId);
             this.renderCanvas();
             event.preventDefault();
@@ -2136,6 +2151,10 @@ export class ActionTimelineView {
     _onPointerMove(event) {
         const point = this._eventCanvasPoint(event);
         this.lastPointerPoint = point;
+        if (!this.drag && !this.modalTransform && !this.boxSelectArmed && !this.previewRangeArmed) {
+            const hit = this.mode === 'dope' ? this._findDopeHit(point) : null;
+            this.canvas.style.cursor = hit?.propertyStripEdge ? 'ew-resize' : '';
+        }
         if (this.drag?.kind === 'preview-range' && this.drag.pointerId === event.pointerId) {
             this.drag.currentFrame = this._previewRangeEventFrame(event, this.canvas);
             this.renderCanvas();
@@ -2236,7 +2255,7 @@ export class ActionTimelineView {
             if (!this.drag.moved && Math.abs(deltaX) < 2) return;
             this.drag.moved = true;
             const nextSelection = this.model.previewPropertyStripTransform(this.drag.refs, {
-                kind: 'move',
+                kind: this.drag.transformKind,
                 deltaTime: deltaX / this.pixelsPerSecond,
                 snapInterval: this._getSnapInterval(),
                 snap: this.snap
@@ -2306,6 +2325,7 @@ export class ActionTimelineView {
                 : this.model.cancelPropertyStripTransaction())
             : (completedDrag.moved ? this.model.commitTransaction() : this.model.cancelTransaction());
         this.drag = null;
+        this.canvas.style.cursor = '';
         if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
         if (changed) this.onChange({ kind: completedDrag.kind });
         this.onSelectionChange(this.model.selection);
@@ -2325,6 +2345,7 @@ export class ActionTimelineView {
             this.boxSelectionMode = null;
         }
         this.drag = null;
+        this.canvas.style.cursor = '';
         this.canvas.classList.remove('is-panning');
         this.canvas.classList.remove('is-box-selecting');
         this.render();

@@ -1237,7 +1237,11 @@ export class ActionSourceModel {
                 if (duplicate) additions.push(target);
                 let start = finiteNumber(strip.start);
                 let end = Math.max(start + minimumDuration, finiteNumber(strip.end, start + minimumDuration));
-                if (options.kind === 'scale') {
+                if (options.kind === 'resize-start') {
+                    start = Math.min(end - minimumDuration, Math.max(0, snapValue(start + finiteNumber(options.deltaTime))));
+                } else if (options.kind === 'resize-end') {
+                    end = Math.max(start + minimumDuration, snapValue(end + finiteNumber(options.deltaTime)));
+                } else if (options.kind === 'scale') {
                     const pivot = finiteNumber(options.pivotTime);
                     const factor = Math.max(0.001, finiteNumber(options.scaleFactor, 1));
                     start = pivot + (start - pivot) * factor;

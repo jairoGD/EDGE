@@ -148,6 +148,35 @@ test('ActionSource property strips evaluate independently and edit as one undoab
     assert.equal(model.getPropertyStripChannels().length, 3);
 });
 
+test('Constraint strip edge resizing changes one boundary, snaps, and remains undoable', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    const ref = model.addPropertyStrip({
+        label: 'Child Of',
+        valueType: 'boolean',
+        value: true,
+        defaultValue: false,
+        target: { kind: 'bone-constraint', ownerId: 'rig', boneName: 'Hand', constraintType: 'childOf', property: 'enabled' }
+    }, 2, 2);
+    const strip = () => model.getPropertyStripChannels()[0].strips[0];
+
+    assert.equal(model.beginPropertyStripTransaction(), true);
+    model.previewPropertyStripTransform([ref], { kind: 'resize-start', deltaTime: 0.53, snap: true, snapInterval: 0.5 });
+    assert.equal(strip().start, 2.5);
+    assert.equal(strip().end, 4);
+    assert.equal(model.commitPropertyStripTransaction(), true);
+
+    assert.equal(model.beginPropertyStripTransaction(), true);
+    model.previewPropertyStripTransform([ref], { kind: 'resize-end', deltaTime: -10, snap: false });
+    assert.equal(strip().start, 2.5);
+    assert.equal(strip().end, 2.5 + 1 / 30);
+    assert.equal(model.commitPropertyStripTransaction(), true);
+    assert.equal(model.undo(), true);
+    assert.equal(strip().end, 4);
+    assert.equal(model.redo(), true);
+    assert.equal(strip().end, 2.5 + 1 / 30);
+});
+
 test('ActionSource Combine uses delta, proportional scale, and quaternion composition', async () => {
     const { evaluateActionSource, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const source = normalizeActionSourceData({

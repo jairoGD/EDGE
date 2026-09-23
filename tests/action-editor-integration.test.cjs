@@ -260,6 +260,21 @@ test('Action Source exposes constraint property strips with modal timeline editi
     assert.match(timeline, /deletePropertyStrips/);
 });
 
+test('Constraint strip endpoints hit resize handles while the middle keeps move', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.rowHeight = 24;
+    view.timelineStart = 0;
+    view.pixelsPerSecond = 100;
+    view.rows = [{
+        kind: 'property-strip',
+        propertyChannel: { id: 'constraint', strips: [{ id: 'strip', start: 1, end: 3, enabled: true }] }
+    }];
+    assert.equal(view._findDopeHit({ x: 101, y: 12 }).propertyStripEdge, 'start');
+    assert.equal(view._findDopeHit({ x: 299, y: 12 }).propertyStripEdge, 'end');
+    assert.equal(view._findDopeHit({ x: 200, y: 12 }).propertyStripEdge, null);
+});
+
 test('Action Editor presents smooth curve interpolation as Bezier', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
