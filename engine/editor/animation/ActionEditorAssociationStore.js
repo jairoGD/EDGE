@@ -14,6 +14,8 @@ function isAbsolutePath(value) {
 export function normalizeActionEditorAssociations(data) {
     const source = data && typeof data === 'object' ? data : {};
     const timelineFps = Math.max(1, Math.min(240, Math.round(Number(source.timelineFps) || 60)));
+    const previewStartFrame = Math.max(0, Math.round(Number(source.previewStartFrame === undefined ? 1 : source.previewStartFrame) || 0));
+    const previewEndFrame = Math.max(previewStartFrame + 1, Math.round(Number(source.previewEndFrame) || 250));
     const objectActions = {};
     Object.entries(source.objectActions && typeof source.objectActions === 'object' ? source.objectActions : {})
         .forEach(([objectId, actionPath]) => {
@@ -26,6 +28,9 @@ export function normalizeActionEditorAssociations(data) {
         format: ASSOCIATION_FORMAT,
         version: ASSOCIATION_VERSION,
         timelineFps,
+        previewRangeEnabled: source.previewRangeEnabled === true,
+        previewStartFrame,
+        previewEndFrame,
         objectActions
     };
 }
@@ -98,6 +103,15 @@ export class ActionEditorAssociationStore {
     async setTimelineFps(fps) {
         await this.ensureLoaded();
         this.updateTimelineFps(fps);
+        return this.save();
+    }
+
+    async setPreviewRange(enabled, startFrame, endFrame) {
+        await this.ensureLoaded();
+        const start = Math.max(0, Math.round(Number(startFrame) || 0));
+        this.document.previewRangeEnabled = enabled === true;
+        this.document.previewStartFrame = start;
+        this.document.previewEndFrame = Math.max(start + 1, Math.round(Number(endFrame) || 0));
         return this.save();
     }
 

@@ -43,4 +43,12 @@ test('Action editor associations store project-relative action paths outside run
     assert.equal(store.getTimelineFps(), 60);
     assert.equal(await store.setTimelineFps(24), true);
     assert.equal(JSON.parse(savedPayload.content).timelineFps, 24);
+    assert.equal(await store.setPreviewRange(true, 12, 48), true);
+    assert.deepEqual(
+        (({ previewRangeEnabled, previewStartFrame, previewEndFrame }) => ({ previewRangeEnabled, previewStartFrame, previewEndFrame }))(
+            JSON.parse(savedPayload.content)
+        ),
+        { previewRangeEnabled: true, previewStartFrame: 12, previewEndFrame: 48 }
+    );
+    assert.equal(normalizeActionEditorAssociations({ previewRangeEnabled: true, previewStartFrame: 9, previewEndFrame: 4 }).previewEndFrame, 10);
 });

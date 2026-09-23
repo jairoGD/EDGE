@@ -82,8 +82,15 @@ export class ActionTimelineView {
         this.fps = Math.max(1, Number(options.fps) || 60);
         this.snap = options.snap !== false;
         this.snapStep = Math.max(0.01, Number(options.snapStep) || 1);
+        this.previewRange = options.previewRange || { enabled: false, startFrame: 1, endFrame: 250 };
+        this.previewRangeArmed = false;
+        this.onPreviewRangeChange = options.onPreviewRangeChange || (() => {});
         this.currentTime = 0;
-        this.timelineExtent = Math.max(0, Number(model.document?.duration) || 0);
+        this.timelineExtent = Math.max(
+            0,
+            Number(model.document?.duration) || 0,
+            this.previewRange.enabled ? Number(this.previewRange.endFrame) / this.fps || 0 : 0
+        );
         this.timelineStart = minimumKeyTime(model.document) - Math.max(2, 120 / this.fps);
         this.horizontalViewInitialized = false;
         this.pendingScrollAdjustment = 0;
@@ -267,6 +274,47 @@ export class ActionTimelineView {
     setSnap(enabled) {
         this.snap = enabled === true;
         if (this.snap) this.setCurrentTime(this.currentTime);
+    }
+
+    setPreviewRange(range) {
+        this.previewRange = { ...range };
+        if (range.enabled) this.timelineExtent = Math.max(this.timelineExtent, Number(range.endFrame) / this.fps || 0);
+        this.renderCanvas();
+    }
+
+    isPointerOverTimeline() {
+        return this.canvas.matches(':hover') || this.ruler.matches(':hover');
+    }
+
+    startPreviewRangeSelection() {
+        if (this.drag || this.modalTransform || this.boxSelectArmed) return false;
+        this.previewRangeArmed = true;
+        this.canvas.classList.add('is-preview-ranging');
+        this.ruler.classList.add('is-preview-ranging');
+        return true;
+    }
+
+    _previewRangeEventFrame(event, captureElement) {
+        const time = captureElement === this.ruler
+            ? this._rulerEventTime(event)
+            : this._xToTime(this._eventCanvasPoint(event).x);
+        return Math.max(0, Math.round(time * this.fps));
+    }
+
+    _beginPreviewRangeDrag(event, captureElement) {
+        if (event.button === 2) {
+            this.cancelModalOperation();
+            event.preventDefault();
+            return true;
+        }
+        if (event.button !== 0) return false;
+        const frame = this._previewRangeEventFrame(event, captureElement);
+        this.drag = { kind: 'preview-range', pointerId: event.pointerId, captureElement, startFrame: frame, currentFrame: frame };
+        this.previewRangeArmed = false;
+        captureElement.setPointerCapture(event.pointerId);
+        this.renderCanvas();
+        event.preventDefault();
+        return true;
     }
 
     _getSnapInterval() {
@@ -796,6 +844,19 @@ export class ActionTimelineView {
     }
 
     cancelModalOperation() {
+        if (this.previewRangeArmed || this.drag?.kind === 'preview-range') {
+            const captureElement = this.drag?.captureElement;
+            const pointerId = this.drag?.pointerId;
+            this.previewRangeArmed = false;
+            this.drag = null;
+            this.canvas.classList.remove('is-preview-ranging');
+            this.ruler.classList.remove('is-preview-ranging');
+            if (Number.isFinite(pointerId) && captureElement?.hasPointerCapture?.(pointerId)) {
+                captureElement.releasePointerCapture(pointerId);
+            }
+            this.renderCanvas();
+            return true;
+        }
         if (this.modalTransform) {
             if (this.modalTransform.propertyStrips === true) this.model.cancelPropertyStripTransaction();
             else this.model.cancelTransaction();
@@ -1224,8 +1285,42 @@ export class ActionTimelineView {
         }
         if (this.mode === 'graph') this._drawGraph();
         else this._drawDopeSheet();
+        this._drawPreviewRangeOnCanvas();
         this._drawBoxSelectionOverlay();
         this._drawRuler();
+    }
+
+    _visiblePreviewRange() {
+        if (this.drag?.kind === 'preview-range') {
+            return {
+                startFrame: Math.min(this.drag.startFrame, this.drag.currentFrame),
+                endFrame: Math.max(this.drag.startFrame, this.drag.currentFrame)
+            };
+        }
+        return this.previewRange?.enabled === true ? this.previewRange : null;
+    }
+
+    _drawPreviewRangeOnCanvas() {
+        const range = this._visiblePreviewRange();
+        if (!range) return;
+        const context = this.canvas.getContext('2d');
+        const left = this._timeToX(range.startFrame / this.fps);
+        const right = this._timeToX(range.endFrame / this.fps);
+        const width = this.canvas.width;
+        const height = this.canvas.height;
+        context.save();
+        context.fillStyle = 'rgba(0, 0, 0, 0.25)';
+        context.fillRect(0, 0, Math.max(0, Math.min(width, left)), height);
+        context.fillRect(Math.max(0, right), 0, Math.max(0, width - right), height);
+        context.strokeStyle = getThemeColor('--editor-accent', '#568bd8');
+        context.lineWidth = 1;
+        [left, right].forEach((x) => {
+            context.beginPath();
+            context.moveTo(Math.round(x) + 0.5, 0);
+            context.lineTo(Math.round(x) + 0.5, height);
+            context.stroke();
+        });
+        context.restore();
     }
 
     _drawBoxSelectionOverlay() {
@@ -1290,6 +1385,16 @@ export class ActionTimelineView {
         context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
         context.fillStyle = '#212329';
         context.fillRect(0, 0, width, RULER_HEIGHT);
+        const range = this._visiblePreviewRange();
+        if (range) {
+            const left = this._timeToX(range.startFrame / this.fps) - this.canvasScroll.scrollLeft;
+            const right = this._timeToX(range.endFrame / this.fps) - this.canvasScroll.scrollLeft;
+            context.save();
+            context.globalAlpha = 0.35;
+            context.fillStyle = getThemeColor('--editor-accent', '#568bd8');
+            context.fillRect(left, 0, Math.max(1, right - left), RULER_HEIGHT);
+            context.restore();
+        }
         context.font = '10px ui-monospace, SFMono-Regular, Consolas, monospace';
         context.textBaseline = 'top';
         const scrollLeft = this.canvasScroll.scrollLeft;
@@ -1751,7 +1856,8 @@ export class ActionTimelineView {
 
     _onContextMenu(event) {
         event.preventDefault();
-        if (this.modalTransform || this.boxSelectArmed || this.drag?.kind === 'box-select') {
+        if (this.modalTransform || this.boxSelectArmed || this.previewRangeArmed
+            || this.drag?.kind === 'box-select' || this.drag?.kind === 'preview-range') {
             this.cancelModalOperation();
             return;
         }
@@ -1889,6 +1995,10 @@ export class ActionTimelineView {
 
     _onPointerDown(event) {
         if (event.button !== 2) this._closeKeyInterpolationMenu();
+        if (this.previewRangeArmed) {
+            this._beginPreviewRangeDrag(event, this.canvas);
+            return;
+        }
         if (this.boxSelectArmed) {
             if (event.button === 2) {
                 this.cancelModalOperation();
@@ -2026,6 +2136,12 @@ export class ActionTimelineView {
     _onPointerMove(event) {
         const point = this._eventCanvasPoint(event);
         this.lastPointerPoint = point;
+        if (this.drag?.kind === 'preview-range' && this.drag.pointerId === event.pointerId) {
+            this.drag.currentFrame = this._previewRangeEventFrame(event, this.canvas);
+            this.renderCanvas();
+            event.preventDefault();
+            return;
+        }
         if (this.modalTransform) {
             this._previewModalTransform(point);
             event.preventDefault();
@@ -2153,6 +2269,16 @@ export class ActionTimelineView {
 
     _onPointerUp(event) {
         if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+        if (this.drag.kind === 'preview-range') {
+            const drag = this.drag;
+            drag.currentFrame = this._previewRangeEventFrame(event, drag.captureElement);
+            const start = Math.min(drag.startFrame, drag.currentFrame);
+            const end = Math.max(drag.startFrame, drag.currentFrame);
+            this.cancelModalOperation();
+            if (end > start) this.onPreviewRangeChange(start, end);
+            event.preventDefault();
+            return;
+        }
         if (this.drag.kind === 'box-select') {
             this.drag.currentPoint = this._eventCanvasPoint(event);
             this._finishBoxSelection();
@@ -2188,6 +2314,10 @@ export class ActionTimelineView {
 
     _cancelDrag() {
         if (!this.drag) return;
+        if (this.drag.kind === 'preview-range') {
+            this.cancelModalOperation();
+            return;
+        }
         if (this.drag.kind === 'keys' || this.drag.kind === 'handle') this.model.cancelTransaction();
         if (this.drag.kind === 'property-strip') this.model.cancelPropertyStripTransaction?.();
         if (this.drag.kind === 'box-select') {
@@ -2219,11 +2349,21 @@ export class ActionTimelineView {
     }
 
     _onRulerPointerDown(event) {
+        if (this.previewRangeArmed) {
+            this._beginPreviewRangeDrag(event, this.ruler);
+            return;
+        }
         if (event.button !== 0) return;
         this._startScrub(event, this._rulerEventTime(event), this.ruler);
     }
 
     _onRulerPointerMove(event) {
+        if (this.drag?.kind === 'preview-range' && this.drag.pointerId === event.pointerId) {
+            this.drag.currentFrame = this._previewRangeEventFrame(event, this.ruler);
+            this.renderCanvas();
+            event.preventDefault();
+            return;
+        }
         if (!this.drag || this.drag.kind !== 'scrub' || this.drag.pointerId !== event.pointerId) return;
         this.setCurrentTime(this._rulerEventTime(event));
         event.preventDefault();

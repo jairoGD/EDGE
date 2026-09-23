@@ -12,6 +12,11 @@ import {
     pasteGameObjectsFromClipboard
 } from '../objects/ObjectClipboard.js?v=1';
 import { exportGameObjectGeometry } from '../objects/GeometryExportController.js?v=2';
+import {
+    copyWorldTransform,
+    hasCopiedWorldTransform,
+    pasteWorldTransform
+} from '../objects/WorldTransformClipboard.js?v=1';
 
 export function createOutlinerController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -26,6 +31,7 @@ export function createOutlinerController(options = {}) {
     const CompositeCommand = options.CompositeCommand || globalThis.CompositeCommand;
     const SelectionCommand = options.SelectionCommand || globalThis.SelectionCommand;
     const ReparentCommand = options.ReparentCommand || globalThis.ReparentCommand;
+    const SetTransformCommand = options.SetTransformCommand || globalThis.SetTransformCommand;
 
     if (!windowRef.hierarchyExpandedState || typeof windowRef.hierarchyExpandedState !== 'object') {
         windowRef.hierarchyExpandedState = {};
@@ -195,6 +201,73 @@ export function createOutlinerController(options = {}) {
             : clickedObject;
         if (!go) return false;
 
+        const isBone = go.type === 'Bone' && go.mesh?.isBone === true;
+        const transformTarget = go.mesh;
+        const transformItems = [
+            {
+                label: 'Copy World Transform',
+                disabled: !transformTarget,
+                submenu: [
+                    { label: 'Location', action: () => copyWorldTransform(transformTarget, { rotation: false, scale: false }) },
+                    { label: 'Rotation', action: () => copyWorldTransform(transformTarget, { position: false, scale: false }) },
+                    { label: 'Scale', action: () => copyWorldTransform(transformTarget, { position: false, rotation: false }) },
+                    { label: 'Location, Rotation, Scale', action: () => copyWorldTransform(transformTarget) }
+                ]
+            },
+            {
+                label: 'Paste Transform',
+                disabled: !transformTarget || !hasCopiedWorldTransform(),
+                action: () => {
+                    const target = go.mesh;
+                    if (!target) return;
+                    const before = {
+                        position: target.position.clone(),
+                        rotation: target.rotation.clone(),
+                        scale: target.scale.clone()
+                    };
+                    if (!pasteWorldTransform(target)) return;
+                    const after = {
+                        position: target.position.clone(),
+                        rotation: target.rotation.clone(),
+                        scale: target.scale.clone()
+                    };
+                    if (isBone) {
+                        const apply = (state) => {
+                            target.position.copy(state.position);
+                            target.rotation.copy(state.rotation);
+                            target.scale.copy(state.scale);
+                            target.updateMatrixWorld(true);
+                            windowRef.editorIKController?.update?.();
+                            windowRef.updateGizmoVisibility?.();
+                            refreshInspectorValues();
+                            windowRef.markSceneDirty?.();
+                        };
+                        if (windowRef.historyRef) {
+                            windowRef.historyRef.execute({
+                                execute: () => apply(after),
+                                undo: () => apply(before)
+                            });
+                        }
+                    } else {
+                        if (windowRef.historyRef && SetTransformCommand) {
+                            windowRef.historyRef.execute(new SetTransformCommand(engine, go.uuid, before, after));
+                        } else {
+                            go.syncEditorTransform?.();
+                        }
+                    }
+                    windowRef.markSceneDirty?.();
+                    refreshInspectorValues();
+                    windowRef.updateGizmoVisibility?.();
+                }
+            }
+        ];
+
+        if (isBone) {
+            event.preventDefault?.();
+            windowRef.showContextMenu?.(event, transformItems);
+            return true;
+        }
+
         if (typeof event.preventDefault === 'function') event.preventDefault();
         const resolvedOptions = (options && typeof options === 'object') ? options : {};
         const shouldSelectOnOpen = resolvedOptions.selectOnOpen !== false;
@@ -240,6 +313,8 @@ export function createOutlinerController(options = {}) {
                 copyGameObjectsToClipboard(windowRef.engineRef, targets.map((target) => target.uuid));
             }
         });
+
+        menuItems.push({ separator: true }, ...transformItems);
 
         if (hasGameObjectsInClipboard()) {
             menuItems.push({
@@ -1005,6 +1080,19 @@ export function createOutlinerController(options = {}) {
                                 e.stopPropagation();
                                 windowRef.selectGameObject(nodeId, e.shiftKey);
                             };
+                            if (isBone) {
+                                nodeEl.oncontextmenu = (e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    if (!windowRef.isObjectSelected(nodeId)) windowRef.selectGameObject(nodeId);
+                                    showGameObjectContextMenu(e, {
+                                        uuid: nodeId,
+                                        type: 'Bone',
+                                        mesh: node,
+                                        parent: ownerGo
+                                    }, { selectOnOpen: false });
+                                };
+                            }
 
                             const exBtn = nodeEl.querySelector('.expand-btn');
                             if (exBtn) {

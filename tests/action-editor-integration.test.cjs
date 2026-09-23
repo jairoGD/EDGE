@@ -950,7 +950,43 @@ test('Action playback samples on the active Step grid without anticipating futur
     assert.equal(view.getPlaybackSampleTime(0.17, 1), 0.17);
 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    assert.match(panel, /timelineView\.setCurrentTime\(timelineView\.getPlaybackSampleTime\(playbackTime, duration\), \{ snap: false \}\)/);
+    assert.match(panel, /timelineView\.setCurrentTime\(Math\.max\(start, timelineView\.getPlaybackSampleTime\(playbackTime, end\)\), \{ snap: false \}\)/);
+});
+
+test('Action Preview Range uses frame limits and P arms a timeline drag', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.fps = 24;
+    view.timelineStart = 0;
+    view.pixelsPerSecond = 240;
+    view.canvas = { classList: { add() {}, remove() {} } };
+    view.ruler = {
+        classList: { add() {}, remove() {} },
+        getBoundingClientRect: () => ({ left: 0, width: 240 }),
+        setPointerCapture() {},
+        hasPointerCapture: () => true,
+        releasePointerCapture() {}
+    };
+    view.canvasScroll = { scrollLeft: 0 };
+    view.renderCanvas = () => {};
+    let appliedRange = null;
+    view.onPreviewRangeChange = (start, end) => { appliedRange = { start, end }; };
+    view.drag = null;
+    view.modalTransform = null;
+    view.boxSelectArmed = false;
+    assert.equal(view.startPreviewRangeSelection(), true);
+    assert.equal(view.previewRangeArmed, true);
+    assert.equal(view._previewRangeEventFrame({ clientX: 120 }, view.ruler), 12);
+    view._beginPreviewRangeDrag({ button: 0, pointerId: 3, clientX: 120, preventDefault() {} }, view.ruler);
+    assert.equal(view.drag.startFrame, 12);
+    view._onPointerUp({ pointerId: 3, clientX: 220, preventDefault() {} });
+    assert.deepEqual(appliedRange, { start: 12, end: 22 });
+    assert.equal(view.drag, null);
+    view.previewRange = { enabled: true, startFrame: 12, endFrame: 48 };
+    assert.deepEqual(view._visiblePreviewRange(), view.previewRange);
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /key === 'p'[\s\S]*timelineView\.startPreviewRangeSelection\(\)/);
+    assert.match(panel, /playbackTime = start \+ \(\(playbackTime - start\) % \(end - start\)\)/);
 });
 
 test('Action timeline maps negative times into editable pre-roll space', async () => {
@@ -1045,8 +1081,8 @@ test('Action Editor playhead can move beyond the final keyframe but not before f
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     assert.match(panel, /currentFrameInput\.min = '0'/);
     assert.match(panel, /const frame = Math\.max\(0, Number\(currentFrameInput\.value\) \|\| 0\)/);
-    assert.match(panel, /if \(playbackTime >= duration \|\| playbackTime < 0\)/);
-    assert.match(panel, /timelineView\.setCurrentTime\(0, \{ snap: false \}\)/);
+    assert.match(panel, /if \(playbackTime >= end \|\| playbackTime < start\)/);
+    assert.match(panel, /timelineView\.setCurrentTime\(start, \{ snap: false \}\)/);
 });
 
 test('Action Editor up and down arrows jump the playhead to adjacent keyframes', async () => {
@@ -1283,7 +1319,7 @@ test('Action Editor provides Play and Loop timeline playback', () => {
     assert.match(panel, /loopInput\.checked = true/);
     assert.match(panel, /window\.requestAnimationFrame\(playbackTick\)/);
     assert.match(panel, /if \(loopInput\.checked\)/);
-    assert.match(panel, /timelineView\.setCurrentTime\(duration, \{ snap: false \}\)/);
+    assert.match(panel, /timelineView\.setCurrentTime\(end, \{ snap: false \}\)/);
     assert.match(panel, /onScrubStart: stopPlayback/);
     assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        loopLabel') >= 0);
 });

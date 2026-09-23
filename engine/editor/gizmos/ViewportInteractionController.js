@@ -222,7 +222,7 @@ export function createViewportInteractionController(options = {}) {
         startX: 0,
         startY: 0,
         exceededMove: false,
-        hitObjectUUID: null
+        hitTarget: null
     };
     const marqueeSelectionState = {
         pending: false,
@@ -452,7 +452,7 @@ export function createViewportInteractionController(options = {}) {
             rightClickContextState.startX = Number(event && event.clientX) || 0;
             rightClickContextState.startY = Number(event && event.clientY) || 0;
             rightClickContextState.exceededMove = false;
-            rightClickContextState.hitObjectUUID = null;
+            rightClickContextState.hitTarget = null;
         }
 
         function updateRightClickContextTracking(event) {
@@ -470,7 +470,7 @@ export function createViewportInteractionController(options = {}) {
             rightClickContextState.startX = 0;
             rightClickContextState.startY = 0;
             rightClickContextState.exceededMove = false;
-            rightClickContextState.hitObjectUUID = null;
+            rightClickContextState.hitTarget = null;
         }
 
         function getActiveBoneOwner() {
@@ -1876,20 +1876,14 @@ export function createViewportInteractionController(options = {}) {
             const isQuickClick = !rightClickContextState.exceededMove
                 && elapsedMs <= QUICK_RIGHT_CLICK_MAX_DURATION_MS;
             const endedInsideViewport = isEventInsideViewport(event);
-            const hitObjectUUID = rightClickContextState.hitObjectUUID;
+            const hitTarget = rightClickContextState.hitTarget;
             clearRightClickContextTracking();
             if (!isQuickClick || !endedInsideViewport) return false;
 
-            let foundGO = null;
-            if (hitObjectUUID && window.engineRef && Array.isArray(window.engineRef.gameObjects)) {
-                foundGO = window.engineRef.gameObjects.find((gameObject) => gameObject && gameObject.uuid === hitObjectUUID) || null;
-                if (foundGO && (foundGO.editorUnpickable || foundGO._editorViewportSuppressed === true)) {
-                    foundGO = null;
-                }
-            }
-            if (!foundGO) {
-                foundGO = raycastViewportGameObject(event);
-            }
+            let foundGO = hitTarget;
+            if (foundGO && (foundGO.editorUnpickable || foundGO._editorViewportSuppressed === true)) foundGO = null;
+            if (!foundGO) foundGO = raycastViewportSelectable(event);
+            if (foundGO?.isEditorIKHandle) foundGO = foundGO.parent || null;
             if (!foundGO) return false;
             if (typeof window.showGameObjectContextMenu !== 'function') return false;
 
@@ -2313,8 +2307,7 @@ export function createViewportInteractionController(options = {}) {
                     return;
                 }
                 beginRightClickContextTracking(event);
-                const rightClickTarget = raycastViewportGameObject(event);
-                rightClickContextState.hitObjectUUID = rightClickTarget ? rightClickTarget.uuid : null;
+                rightClickContextState.hitTarget = raycastViewportSelectable(event);
                 return;
             }
 
