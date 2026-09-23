@@ -139,12 +139,13 @@ export function createLogicInspectorController(options = {}) {
         const content = `
             <div id="bone-physics-panel" data-bone-name="${escapeHtml(boneName)}" style="display:flex; flex-direction:column; gap:8px; min-width:0;">
                 <div style="font-size:9px; font-weight:700; color:var(--editor-accent); text-transform:uppercase; letter-spacing:.06em;">Setup</div>
-                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                <div style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enable Simulation</span>
-                    <span style="display:flex; justify-content:flex-end; min-width:0;">
-                        <input type="checkbox" id="bone-physics-enabled" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                    <span style="display:flex; flex-direction:column; align-items:flex-end; gap:5px; min-width:0;">
+                        <input type="checkbox" id="bone-physics-enabled" aria-label="Enable Simulation" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                        <button type="button" class="bone-physics-enabled-strip ins-button" title="Set Animation Strip for Enable Simulation" style="font-size:10px; white-space:nowrap;">Set Animation Strip</button>
                     </span>
-                </label>
+                </div>
                 <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Effect</span>
                     <select id="bone-physics-preset" class="ins-input" style="width:100%; min-width:0; box-sizing:border-box;">
@@ -161,9 +162,6 @@ export function createLogicInspectorController(options = {}) {
                 ${numberField('Damping', 'damping', settings.damping, 0, 1, 0.01, 'How quickly oscillation loses energy.')}
                 ${numberField('Weight', 'weight', settings.weight, 0, 2, 0.01, 'Downward weight applied to the simulated bone tips.')}
                 ${numberField('Max Angle', 'maxAngle', settings.maxAngle, 0, 180, 1, 'Maximum angular deviation from the animated pose.')}
-                <div style="margin-top:3px; padding:7px 8px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); color:var(--editor-text-muted); font-size:9px; line-height:1.45;">
-                    The selected bone and its configured child levels receive secondary motion after animation is evaluated.
-                </div>
             </div>`;
         const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'bonePhysics');
         return buildBoneConstraintSection(definition, content, `bonePhysics:${boneName}`);
@@ -201,12 +199,13 @@ export function createLogicInspectorController(options = {}) {
             </label>`;
         const content = `
             <div id="bone-ik-panel" data-bone-name="${escapeHtml(boneName)}" style="display:flex; flex-direction:column; gap:8px; min-width:0;">
-                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                <div style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enable IK</span>
-                    <span style="display:flex; justify-content:flex-end; min-width:0;">
-                        <input type="checkbox" id="bone-ik-enabled" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                    <span style="display:flex; flex-direction:column; align-items:flex-end; gap:5px; min-width:0;">
+                        <input type="checkbox" id="bone-ik-enabled" aria-label="Enable IK" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                        <button type="button" class="bone-ik-enabled-strip ins-button" title="Set Animation Strip for Enable IK" style="font-size:10px; white-space:nowrap;">Set Animation Strip</button>
                     </span>
-                </label>
+                </div>
                 <label title="Number of parent-bone levels affected above this IK controller." style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Parent Levels</span>
                     <input type="number" id="bone-ik-parent-depth" class="ins-input" value="${settings.parentDepth}" min="1" max="32" step="1" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">
@@ -249,7 +248,10 @@ export function createLogicInspectorController(options = {}) {
 
     function buildBoneChildOfInspectorContent(obj, settings, index) {
         const boneName = String(obj?.name || '').trim();
-        const targetLabel = settings.targetObjectName || (settings.targetObjectId ? 'Missing Object' : 'None');
+        const isSelfTarget = String(settings.targetObjectId || '') === String(obj?.parent?.uuid || '');
+        const targetLabel = isSelfTarget
+            ? `${obj.parent.name || 'Armature'} (Self)`
+            : settings.targetObjectName || (settings.targetObjectId ? 'Missing Object' : 'None');
         const allObjects = [];
         const visit = (entry) => {
             if (!entry || allObjects.includes(entry)) return;
@@ -271,12 +273,13 @@ export function createLogicInspectorController(options = {}) {
         ].join('');
         const content = `
             <div class="bone-child-of-panel" data-bone-name="${escapeHtml(boneName)}" data-constraint-id="${escapeHtml(settings.id)}" style="display:flex; flex-direction:column; gap:8px; min-width:0;">
-                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                <div style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enabled</span>
-                    <span style="display:flex; justify-content:flex-end; min-width:0;">
-                        <input type="checkbox" class="bone-child-of-enabled" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                    <span style="display:flex; flex-direction:column; align-items:flex-end; gap:5px; min-width:0;">
+                        <input type="checkbox" class="bone-child-of-enabled" aria-label="Enable Child Of" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                        <button type="button" class="bone-child-of-enabled-strip ins-button" title="Set Animation Strip for Child Of enabled state" style="font-size:10px; white-space:nowrap;">Set Animation Strip</button>
                     </span>
-                </label>
+                </div>
                 <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Direction</span>
                     <select class="bone-child-of-direction ins-input" style="width:100%; min-width:0; box-sizing:border-box;">
@@ -296,7 +299,8 @@ export function createLogicInspectorController(options = {}) {
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Parent Target</span>
                     <span style="display:flex; gap:4px; min-width:0;">
                         <input type="text" class="bone-child-of-target ins-input" value="${escapeHtml(targetLabel)}" readonly title="${escapeHtml(settings.targetObjectId)}" style="width:100%; min-width:0; box-sizing:border-box;">
-                        <button type="button" class="bone-child-of-target-pick ins-button" title="Choose object" style="flex:0 0 auto;">...</button>
+                        <button type="button" class="bone-child-of-target-eyedrop ins-button" title="Pick object from viewport (Esc to cancel)" aria-label="Pick Parent Target from viewport" style="flex:0 0 auto; width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center;"><span style="width:14px; height:14px; display:block; background:var(--editor-text); -webkit-mask-image:url('engine/editor/ui/icons/eyedropper.svg'); mask-image:url('engine/editor/ui/icons/eyedropper.svg'); -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; -webkit-mask-position:center; mask-position:center; -webkit-mask-size:contain; mask-size:contain;"></span></button>
+                        <button type="button" class="bone-child-of-target-pick ins-button" title="Choose object from list" style="flex:0 0 auto;">...</button>
                         <button type="button" class="bone-child-of-target-clear ins-button" title="Clear target" style="flex:0 0 auto;">&times;</button>
                     </span>
                 </div>
@@ -311,9 +315,6 @@ export function createLogicInspectorController(options = {}) {
                 <div style="display:flex; gap:5px;">
                     <button type="button" class="bone-child-of-set-inverse ins-button" style="flex:1;">Set Inverse</button>
                     <button type="button" class="bone-child-of-clear-inverse ins-button" style="flex:1;">Clear Inverse</button>
-                </div>
-                <div style="padding:7px 8px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); color:var(--editor-text-muted); font-size:9px; line-height:1.45;">
-                    Auto uses the IK Target Handler while IK is enabled and the bone otherwise. Target Bone is optional; leaving it empty uses the object transform.
                 </div>
             </div>`;
         const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'childOf');

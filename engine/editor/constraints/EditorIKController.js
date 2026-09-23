@@ -1208,8 +1208,11 @@ export function createEditorIKController(options = {}) {
                 const driver = direction === 'targetFollowsOwner' ? ownerEndpoint : targetEndpoint;
                 if (controlled.kind !== 'object') return;
                 if (controlled.object === driver.object) return;
-                // A constraint cannot make its own owner follow itself.
-                if (direction === 'targetFollowsOwner' && targetEndpoint.owner === owner) return;
+                // Driving an ancestor from its own descendant creates a feedback
+                // loop. Sibling bones in the same armature are valid targets.
+                for (let parent = driver.object?.parent; parent; parent = parent.parent) {
+                    if (parent === controlled.object) return;
+                }
 
                 entries.push({
                     owner, constraint, direction, affect, controlled, driver,

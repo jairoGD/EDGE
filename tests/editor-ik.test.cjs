@@ -613,6 +613,195 @@ test('bone Logic inspector only renders constraints that were explicitly added',
     assert.match(withChildOf, /Target controls Owner/);
     assert.match(withChildOf, /Owner controls Target/);
     assert.match(withChildOf, /data-constraint-instance-id="hold-door"/);
+    assert.match(withChildOf, /bone-child-of-target-eyedrop/);
+    assert.match(withChildOf, /bone-ik-enabled-strip/);
+    assert.match(withChildOf, /bone-physics-enabled-strip/);
+    assert.match(withChildOf, /bone-child-of-enabled-strip/);
+    assert.doesNotMatch(withChildOf, /bone-child-of-target-self/);
+});
+
+test('Child Of viewport picker resolves the closest selectable scene object through its mesh', async () => {
+    const { resolveChildOfViewportTarget } = await loadEsmModuleFromRepo(
+        'engine/editor/inspector/LogicInspectorBindingController.js'
+    );
+    const hero = { uuid: 'hero', name: 'Hero', children: [] };
+    const ball = { uuid: 'ball', name: 'Ball', children: [] };
+    const heroRoot = { userData: { gameObject: hero }, parent: null };
+    const heroMesh = { userData: {}, parent: heroRoot };
+    const ballRoot = { userData: { gameObject: ball }, parent: null };
+    const ballMesh = { userData: {}, parent: ballRoot };
+    const helper = { userData: { isHelper: true }, parent: heroRoot };
+
+    assert.equal(resolveChildOfViewportTarget([
+        { object: helper }, { object: ballMesh }, { object: heroMesh }
+    ], [hero, ball]), ball);
+    assert.equal(resolveChildOfViewportTarget([{ object: heroMesh }], [hero, ball]), hero);
+    ball.editorUnpickable = true;
+    assert.equal(resolveChildOfViewportTarget([
+        { object: ballMesh }, { object: heroMesh }
+    ], [hero, ball]), hero);
+});
+
+test('Child Of inspector offers the current armature and its bones as a target', async () => {
+    const { createLogicInspectorController } = await loadEsmModuleFromRepo('engine/editor/inspector/LogicInspectorController.js');
+    const owner = {
+        uuid: 'hero', name: 'Hero', children: [], editorBoneIK: [], bonePhysics: [],
+        editorBoneChildOf: [{ id: 'self', boneName: 'Hand', targetObjectId: 'hero' }],
+        mesh: { traverse(callback) { callback({ isBone: true, name: 'Head' }); } }
+    };
+    const controller = createLogicInspectorController({
+        windowRef: { inspectorSectionState: {} },
+        getEngine: () => ({ gameObjects: [owner] })
+    });
+    const html = controller.buildLogicInspectorContent({ isVirtual: true, type: 'Bone', name: 'Hand', parent: owner });
+    assert.match(html, /Hero \(Self\)/);
+    assert.match(html, /<option value="Head"/);
+});
+
+test('Child Of eyedropper writes the object clicked in the viewport without changing selection', async () => {
+    const { createLogicInspectorBindingController } = await loadEsmModuleFromRepo(
+        'engine/editor/inspector/LogicInspectorBindingController.js'
+    );
+    const previousDocument = globalThis.document;
+    const buttonHandlers = new Map();
+    const windowHandlers = new Map();
+    const button = {
+        addEventListener(type, handler) { buttonHandlers.set(type, handler); },
+        classList: { add() {}, remove() {} },
+        setAttribute() {}
+    };
+    const canvas = {
+        style: {},
+        getBoundingClientRect() { return { left: 10, top: 20, width: 100, height: 100 }; }
+    };
+    const target = { uuid: 'ball', name: 'Ball', children: [] };
+    const hitRoot = { userData: { gameObject: target }, parent: null };
+    const hitMesh = { userData: {}, parent: hitRoot };
+    const owner = {
+        uuid: 'hero', name: 'Hero',
+        updateEditorBoneChildOfSettings(id, patch) {
+            assert.equal(id, 'constraint');
+            this.savedPatch = patch;
+            return patch;
+        }
+    };
+    const panel = {
+        dataset: { boneName: 'Hand', constraintId: 'constraint' },
+        querySelector(selector) {
+            if (selector === '.bone-child-of-target') return { value: 'None' };
+            if (selector === '.bone-child-of-target-eyedrop') return button;
+            return null;
+        }
+    };
+    let rayPoint = null;
+    let refreshed = 0;
+    let prevented = false;
+    let stopped = false;
+    globalThis.document = {
+        querySelectorAll() { return [panel]; },
+        querySelector() { return canvas; }
+    };
+    try {
+        const windowRef = {
+            THREE: { Raycaster: class {
+                constructor() { this.layers = { enable() {} }; }
+                setFromCamera(point) { rayPoint = point; }
+                intersectObject() { return [{ object: hitMesh }]; }
+            } },
+            editorIKController: { notifySettingsChanged() {} },
+            addEventListener(type, handler) { windowHandlers.set(type, handler); },
+            removeEventListener(type) { windowHandlers.delete(type); }
+        };
+        const controller = createLogicInspectorBindingController({
+            windowRef,
+            getEngine: () => ({ canvas, camera: {}, scene: { updateMatrixWorld() {} }, gameObjects: [owner, target] }),
+            markSceneDirty() {},
+            refreshInspector() { refreshed += 1; }
+        });
+        controller.bindBoneChildOfControls({ parent: owner, name: 'Hand' });
+        buttonHandlers.get('click')({ currentTarget: button });
+        windowHandlers.get('pointerdown')({
+            button: 0, target: canvas, clientX: 60, clientY: 70,
+            preventDefault() { prevented = true; },
+            stopImmediatePropagation() { stopped = true; }
+        });
+        assert.deepEqual(rayPoint, { x: 0, y: 0 });
+        assert.equal(owner.savedPatch.targetObjectId, 'ball');
+        assert.equal(owner.savedPatch.targetBoneName, '');
+        assert.equal(refreshed, 1);
+        assert.equal(prevented && stopped, true);
+        assert.equal(windowHandlers.has('pointerdown'), false);
+    } finally {
+        globalThis.document = previousDocument;
+    }
+});
+
+test('each bone constraint exposes a direct enabled-state animation strip button', async () => {
+    const { createLogicInspectorBindingController } = await loadEsmModuleFromRepo(
+        'engine/editor/inspector/LogicInspectorBindingController.js'
+    );
+    const previousDocument = globalThis.document;
+    const strips = [];
+    const makeControl = (checked = false) => ({
+        checked,
+        handlers: new Map(),
+        addEventListener(type, handler) { this.handlers.set(type, handler); }
+    });
+    const physicsInput = makeControl(false);
+    const ikInput = makeControl(true);
+    const childInput = makeControl(false);
+    const physicsButton = makeControl();
+    const ikButton = makeControl();
+    const childButton = makeControl();
+    const physicsPanel = {
+        querySelector(selector) {
+            return { '#bone-physics-enabled': physicsInput, '.bone-physics-enabled-strip': physicsButton }[selector] || null;
+        },
+        querySelectorAll() { return []; }
+    };
+    const ikPanel = {
+        querySelector(selector) {
+            return { '#bone-ik-enabled': ikInput, '.bone-ik-enabled-strip': ikButton }[selector] || null;
+        },
+        querySelectorAll() { return []; }
+    };
+    const childPanel = {
+        dataset: { boneName: 'Hand', constraintId: 'hold-head' },
+        querySelector(selector) {
+            return {
+                '.bone-child-of-enabled': childInput,
+                '.bone-child-of-enabled-strip': childButton,
+                '.bone-child-of-target': { value: 'Head' }
+            }[selector] || null;
+        }
+    };
+    globalThis.document = {
+        getElementById(id) {
+            return { 'bone-physics-panel': physicsPanel, 'bone-ik-panel': ikPanel }[id] || null;
+        },
+        querySelectorAll() { return [childPanel]; }
+    };
+    try {
+        const controller = createLogicInspectorBindingController({
+            windowRef: { uiActionEditorSetPropertyStrip(strip) { strips.push(strip); } }
+        });
+        const bone = { name: 'Hand', parent: { uuid: 'hero' } };
+        controller.bindBonePhysicsControls(bone);
+        controller.bindBoneIKControls(bone);
+        controller.bindBoneChildOfControls(bone);
+        [physicsButton, ikButton, childButton].forEach((button) => {
+            button.handlers.get('click')({ preventDefault() {}, stopPropagation() {} });
+        });
+        assert.deepEqual(strips.map((strip) => strip.target.constraintType), [
+            'bonePhysics', 'inverseKinematics', 'childOf'
+        ]);
+        assert.deepEqual(strips.map((strip) => strip.value), [false, true, false]);
+        assert.deepEqual(strips.map((strip) => strip.defaultValue), [true, false, true]);
+        assert.equal(strips[2].target.constraintId, 'hold-head');
+        assert.ok(strips.every((strip) => strip.target.property === 'enabled'));
+    } finally {
+        globalThis.document = previousDocument;
+    }
 });
 
 test('IK end-handle rest target comes from skeleton bind pose without changing the edited pose', async () => {

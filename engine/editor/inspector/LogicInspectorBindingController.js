@@ -14,6 +14,26 @@ import {
     updateEditorBoneChildOfSettings
 } from '../../shared/EditorBoneChildOf.js?v=5';
 
+export function resolveChildOfViewportTarget(hits, sceneObjects) {
+    const objects = new Set();
+    const visit = (object) => {
+        if (!object || objects.has(object)) return;
+        objects.add(object);
+        (Array.isArray(object.children) ? object.children : []).forEach(visit);
+    };
+    (Array.isArray(sceneObjects) ? sceneObjects : []).forEach(visit);
+    for (const hit of hits || []) {
+        for (let node = hit?.object; node; node = node.parent) {
+            if (node.userData?.isHelper || node.userData?._sceneSystemVisual === true) break;
+            const object = node.userData?.gameObject;
+            if (!objects.has(object)) continue;
+            if (object.editorUnpickable || object._editorViewportSuppressed === true) break;
+            return object;
+        }
+    }
+    return null;
+}
+
 export function createLogicInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
 
@@ -50,9 +70,88 @@ export function createLogicInspectorBindingController(options = {}) {
         }
         if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
     };
+    let cancelChildOfViewportPick = null;
 
-    function bindConstraintPropertyStripMenu(input, owner, boneName, constraintType, propertyLabel, constraintId = '') {
+    function startChildOfViewportPick(button, onPicked) {
+        cancelChildOfViewportPick?.();
+        const engine = getEngine();
+        const canvas = document.querySelector('#gl-canvas') || engine?.canvas;
+        const THREERef = options.THREE || windowRef.THREE || globalThis.THREE;
+        if (!canvas || !engine?.scene || !engine?.camera || !THREERef?.Raycaster) {
+            windowRef.showToast?.('Viewport picker is unavailable.', 'warning');
+            return;
+        }
+        const previousCursor = canvas.style.cursor;
+        canvas.style.cursor = 'crosshair';
+        button.classList.add('is-active');
+        button.setAttribute('aria-pressed', 'true');
+        const cleanup = () => {
+            canvas.style.cursor = previousCursor;
+            button.classList.remove('is-active');
+            button.setAttribute('aria-pressed', 'false');
+            windowRef.removeEventListener('pointerdown', onPointerDown, true);
+            windowRef.removeEventListener('keydown', onKeyDown, true);
+            if (cancelChildOfViewportPick === cleanup) cancelChildOfViewportPick = null;
+        };
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') cleanup();
+        };
+        const onPointerDown = (event) => {
+            if (event.button !== 0 || event.target !== canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+            const raycaster = new THREERef.Raycaster();
+            raycaster.layers.enable(0);
+            raycaster.layers.enable(1);
+            raycaster.setFromCamera({ x, y }, engine.camera);
+            engine.scene.updateMatrixWorld?.(true);
+            const target = resolveChildOfViewportTarget(
+                raycaster.intersectObject(engine.scene, true),
+                engine.gameObjects
+            );
+            if (!target) {
+                windowRef.showToast?.('No scene object under the pointer.', 'warning');
+                return;
+            }
+            cleanup();
+            onPicked(target);
+        };
+        cancelChildOfViewportPick = cleanup;
+        windowRef.addEventListener('pointerdown', onPointerDown, true);
+        windowRef.addEventListener('keydown', onKeyDown, true);
+    }
+
+    function bindConstraintPropertyStripMenu(input, button, owner, boneName, constraintType, propertyLabel, constraintId = '') {
         if (!input || !owner || !boneName) return;
+        const setAnimationStrip = () => {
+            if (typeof windowRef.uiActionEditorSetPropertyStrip !== 'function') {
+                windowRef.showToast?.('Open the Action Editor to set an animation strip.', 'warning');
+                return;
+            }
+            windowRef.uiActionEditorSetPropertyStrip({
+                label: `${boneName} (${propertyLabel})`,
+                valueType: 'boolean',
+                value: input.checked === true,
+                defaultValue: input.checked !== true,
+                target: {
+                    kind: 'bone-constraint',
+                    ownerId: String(owner.uuid || owner.id || owner.mesh?.uuid || ''),
+                    boneName,
+                    constraintType,
+                    constraintId: String(constraintId || ''),
+                    property: 'enabled'
+                }
+            });
+        };
+        button?.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            setAnimationStrip();
+        });
         input.addEventListener('contextmenu', (event) => {
             if (typeof windowRef.showContextMenu !== 'function') return;
             event.preventDefault();
@@ -61,20 +160,7 @@ export function createLogicInspectorBindingController(options = {}) {
             windowRef.showContextMenu(event, [{
                 label: 'Set Animation Strip',
                 disabled: !canCreate,
-                action: () => windowRef.uiActionEditorSetPropertyStrip?.({
-                    label: `${boneName} (${propertyLabel})`,
-                    valueType: 'boolean',
-                    value: input.checked === true,
-                    defaultValue: input.checked !== true,
-                    target: {
-                        kind: 'bone-constraint',
-                        ownerId: String(owner.uuid || owner.id || owner.mesh?.uuid || ''),
-                        boneName,
-                        constraintType,
-                        constraintId: String(constraintId || ''),
-                        property: 'enabled'
-                    }
-                })
+                action: setAnimationStrip
             }]);
         });
     }
@@ -129,7 +215,10 @@ export function createLogicInspectorBindingController(options = {}) {
         const enabledInput = panel.querySelector('#bone-physics-enabled');
         if (enabledInput) {
             enabledInput.addEventListener('change', () => commit({ enabled: enabledInput.checked }, true, true));
-            bindConstraintPropertyStripMenu(enabledInput, owner, boneName, 'bonePhysics', 'Enable Simulation');
+            bindConstraintPropertyStripMenu(
+                enabledInput, panel.querySelector('.bone-physics-enabled-strip'),
+                owner, boneName, 'bonePhysics', 'Enable Simulation'
+            );
         }
 
         const presetInput = panel.querySelector('#bone-physics-preset');
@@ -174,7 +263,10 @@ export function createLogicInspectorBindingController(options = {}) {
         };
 
         const enabledInput = panel.querySelector('#bone-ik-enabled');
-        bindConstraintPropertyStripMenu(enabledInput, owner, boneName, 'inverseKinematics', 'Enable IK');
+        bindConstraintPropertyStripMenu(
+            enabledInput, panel.querySelector('.bone-ik-enabled-strip'),
+            owner, boneName, 'inverseKinematics', 'Enable IK'
+        );
         enabledInput?.addEventListener('change', () => {
             if (typeof windowRef.editorIKController?.setConstraintEnabled === 'function') {
                 windowRef.editorIKController.setConstraintEnabled(owner, boneName, enabledInput.checked);
@@ -232,6 +324,7 @@ export function createLogicInspectorBindingController(options = {}) {
     }
 
     function bindBoneChildOfControls(obj) {
+        cancelChildOfViewportPick?.();
         const owner = obj && obj.parent;
         const boneName = String(obj && obj.name || '').trim();
         if (!owner || !boneName) return;
@@ -255,6 +348,7 @@ export function createLogicInspectorBindingController(options = {}) {
             });
             bindConstraintPropertyStripMenu(
                 panel.querySelector('.bone-child-of-enabled'),
+                panel.querySelector('.bone-child-of-enabled-strip'),
                 owner,
                 boneName,
                 'childOf',
@@ -285,10 +379,17 @@ export function createLogicInspectorBindingController(options = {}) {
             panel.querySelector('.bone-child-of-target-pick')?.addEventListener('click', () => {
                 ensureAssetPickerHelper();
                 windowRef.uiShowAssetPicker?.((target) => {
-                    if (!target || target === owner) {
-                        windowRef.showToast?.('A Child Of target cannot be the armature itself.', 'warning');
-                        return;
-                    }
+                    if (!target) return;
+                    commit({
+                        targetObjectId: String(target.uuid || target.id || ''),
+                        targetObjectName: String(target.name || 'Object'),
+                        targetBoneName: '',
+                        inverseMatrix: null
+                    }, true);
+                });
+            });
+            panel.querySelector('.bone-child-of-target-eyedrop')?.addEventListener('click', (event) => {
+                startChildOfViewportPick(event.currentTarget, (target) => {
                     commit({
                         targetObjectId: String(target.uuid || target.id || ''),
                         targetObjectName: String(target.name || 'Object'),

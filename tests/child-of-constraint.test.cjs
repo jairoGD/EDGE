@@ -174,6 +174,75 @@ test('Child Of keeps a constant offset in the driver frame while the driver rota
     scene.controller.dispose();
 });
 
+test('Child Of can make a hand follow a head bone in the same armature', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-same-rig`);
+    const scene = await createRigScene(THREE, ik, {
+        constraints: [{
+            id: 'hand-follows-head', boneName: 'Hand', enabled: true,
+            direction: 'ownerFollowsTarget', affect: 'bone',
+            targetObjectId: 'rig-under-test', targetBoneName: 'Head', influence: 1
+        }],
+        bones: [
+            { name: 'Hand', position: [0, 1, 0], nestChildren: false },
+            { name: 'Head', position: [0, 2, 0], nestChildren: false }
+        ]
+    });
+    const hand = scene.bonesByName.get('Hand');
+    const head = scene.bonesByName.get('Head');
+    scene.controller.update();
+    head.position.x = 2;
+    scene.controller.update();
+    expectPosition(position(hand, THREE), [2, 1, 0]);
+    scene.controller.dispose();
+});
+
+test('reverse Child Of can drive another bone in the same armature', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-same-rig-reverse`);
+    const scene = await createRigScene(THREE, ik, {
+        constraints: [{
+            id: 'hand-drives-head', boneName: 'Hand', enabled: true,
+            direction: 'targetFollowsOwner', affect: 'bone',
+            targetObjectId: 'rig-under-test', targetBoneName: 'Head', influence: 1
+        }],
+        bones: [
+            { name: 'Hand', position: [0, 1, 0], nestChildren: false },
+            { name: 'Head', position: [0, 2, 0], nestChildren: false }
+        ]
+    });
+    const hand = scene.bonesByName.get('Hand');
+    const head = scene.bonesByName.get('Head');
+    scene.controller.update();
+    hand.position.x = 2;
+    scene.controller.update();
+    expectPosition(position(head, THREE), [2, 2, 0]);
+    scene.controller.dispose();
+});
+
+test('Child Of ignores a descendant target that would feed back into its own bone', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-same-rig-cycle`);
+    const scene = await createRigScene(THREE, ik, {
+        constraints: [{
+            id: 'head-follows-child', boneName: 'Head', enabled: true,
+            direction: 'ownerFollowsTarget', affect: 'bone',
+            targetObjectId: 'rig-under-test', targetBoneName: 'Hand', influence: 1
+        }],
+        bones: [
+            { name: 'Head', position: [0, 2, 0] },
+            { name: 'Hand', position: [0, 1, 0] }
+        ]
+    });
+    const head = scene.bonesByName.get('Head');
+    const hand = scene.bonesByName.get('Hand');
+    scene.controller.update();
+    hand.position.x = 2;
+    scene.controller.update();
+    expectPosition(position(head, THREE), [0, 2, 0]);
+    scene.controller.dispose();
+});
+
 test('Child Of carries the element own animation inside the driver frame', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-own-animation`);
