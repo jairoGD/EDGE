@@ -3,7 +3,7 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=16';
-import { ActionTimelineView } from './ActionTimelineView.js?v=39';
+import { ActionTimelineView } from './ActionTimelineView.js?v=40';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -415,6 +415,21 @@ export function createActionEditorPanelContent(panel) {
         updateUi();
         return true;
     }
+    function setSelectedCameraMarker() {
+        syncCameraMarkers();
+        const selectedId = window.getSingleSelectedUUID?.() || window.selectedObjectUUID;
+        const camera = getCameraObjects().find((entry) => entry.uuid === selectedId);
+        if (!camera) {
+            window.showToast?.('Select a Camera first.', 'warning');
+            return false;
+        }
+        const frame = Math.max(0, Math.round((timelineView?.currentTime ?? globalTimelineState.time ?? 0) * Number(fpsInput.value || 60)));
+        const existingMarker = cameraMarkers.find((marker) => marker.frame === frame);
+        const nextMarkers = existingMarker
+            ? cameraMarkers.map((marker) => marker.id === existingMarker.id ? { ...marker, cameraId: camera.uuid } : marker)
+            : [...cameraMarkers, { id: crypto.randomUUID(), frame, cameraId: camera.uuid }];
+        return commitCameraMarkers(nextMarkers, existingMarker ? 'Bind Camera Marker' : 'Add Camera Marker');
+    }
     function hasCameraMarkerHistory(direction) {
         const history = window.historyRef;
         const stack = direction === 'redo' ? history?.redoStack : history?.undoStack;
@@ -542,8 +557,9 @@ export function createActionEditorPanelContent(panel) {
     const deleteButton = createMenuItem('Delete', 'Delete selected keyframes (Delete)');
     const frameButton = createMenuItem('Frame', 'Center selected keyframes (F)');
     const cleanRepeatedButton = createMenuItem('Clear Repeated', 'Remove consecutive duplicate keyframes from selected channels');
+    const setCameraMarkerButton = createMenuItem('Set Camera Marker', 'Bind the selected camera at the current frame (Ctrl+B)');
     [saveButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
-    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton].forEach((item) => editMenu.addItem(item));
+    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton, setCameraMarkerButton].forEach((item) => editMenu.addItem(item));
     const insertKeyButton = createButton('Insert Key', 'Insert or replace keyframes using the active Keying set (I)');
     const selectionFilterButton = createButton('', 'Only show channels for selected bones and IK handles');
     selectionFilterButton.classList.add('action-editor-selection-filter');
@@ -2736,6 +2752,7 @@ export function createActionEditorPanelContent(panel) {
         } else timelineView?.deleteSelection();
     }
     deleteButton.addEventListener('click', deleteTimelineSelection);
+    setCameraMarkerButton.addEventListener('click', setSelectedCameraMarker);
     frameButton.addEventListener('click', () => timelineView?.frameSelection());
     cleanRepeatedButton.addEventListener('click', () => {
         const removedCount = model.removeConsecutiveDuplicateKeys(selectedTrackIndices());
@@ -2886,19 +2903,7 @@ export function createActionEditorPanelContent(panel) {
             });
         } else if (cameraMarkerShortcut) {
             consumeShortcut();
-            syncCameraMarkers();
-            const selectedId = window.getSingleSelectedUUID?.() || window.selectedObjectUUID;
-            const camera = getCameraObjects().find((entry) => entry.uuid === selectedId);
-            if (!camera) {
-                window.showToast?.('Select a Camera in the scene first.', 'warning');
-                return;
-            }
-            const frame = Math.max(0, Math.round((timelineView?.currentTime || 0) * Number(fpsInput.value || 60)));
-            const existingMarker = cameraMarkers.find((marker) => marker.frame === frame);
-            const nextMarkers = existingMarker
-                ? cameraMarkers.map((marker) => marker.id === existingMarker.id ? { ...marker, cameraId: camera.uuid } : marker)
-                : [...cameraMarkers, { id: crypto.randomUUID(), frame, cameraId: camera.uuid }];
-            commitCameraMarkers(nextMarkers, existingMarker ? 'Bind Camera Marker' : 'Add Camera Marker');
+            setSelectedCameraMarker();
         } else if (previewRangeShortcut) {
             consumeShortcut();
             stopPlayback();

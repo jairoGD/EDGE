@@ -966,6 +966,22 @@ test('Action timeline keeps snap spacing separate from playback FPS', async () =
     assert.match(panel, /snapStep: Number\(snapStepInput\.value\)/);
 });
 
+test('Camera marker dragging follows the Action timeline Snap step', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.snap = true;
+    view.snapStep = 4;
+
+    assert.equal(view._snapCameraMarkerFrame(5.8), 4);
+    assert.equal(view._snapCameraMarkerFrame(6.2), 8);
+    view.snap = false;
+    assert.equal(view._snapCameraMarkerFrame(6.2), 6);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /createMenuItem\('Set Camera Marker'/);
+    assert.match(panel, /setCameraMarkerButton\.addEventListener\('click', setSelectedCameraMarker\)/);
+});
+
 test('Action playback samples on the active Step grid without anticipating future keys', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);

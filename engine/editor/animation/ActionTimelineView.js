@@ -315,6 +315,13 @@ export class ActionTimelineView {
         this.renderCanvas();
     }
 
+    _snapCameraMarkerFrame(frame) {
+        const value = Math.max(0, Number(frame) || 0);
+        if (!this.snap) return Math.round(value);
+        const step = Math.max(0.01, Number(this.snapStep) || 1);
+        return Math.max(0, Math.round(Math.round(value / step) * step));
+    }
+
     _renderCameraMarkers() {
         if (!this.markerContent) return;
         const signature = [this.canvas.width, this.canvasScroll.scrollLeft,
@@ -349,7 +356,10 @@ export class ActionTimelineView {
                 let nextFrame = initialFrame;
                 activeButton.classList.add('is-dragging');
                 const onMove = (moveEvent) => {
-                    nextFrame = Math.max(0, Math.round(initialFrame + (moveEvent.clientX - startX) / this.pixelsPerSecond * this.fps));
+                    const deltaX = moveEvent.clientX - startX;
+                    nextFrame = Math.abs(deltaX) < 2
+                        ? initialFrame
+                        : this._snapCameraMarkerFrame(initialFrame + deltaX / this.pixelsPerSecond * this.fps);
                     activeButton.style.left = `${Math.round(this._timeToX(nextFrame / this.fps)) - 8}px`;
                 };
                 const onUp = () => {
