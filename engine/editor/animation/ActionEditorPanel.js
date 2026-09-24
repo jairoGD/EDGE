@@ -37,6 +37,7 @@ import {
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=3';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
 import { CameraMarkerCommand } from './CameraMarkerCommand.js?v=1';
+import { collectActionBakeTracks, makeActionBakeFrames, readGlobalActionBakeTransform } from './ActionSelectionBake.js?v=2';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
@@ -222,6 +223,12 @@ function ensureStyles() {
         .action-motion-bake-source-pose { margin:7px 0; padding:6px 0; border:0; border-top:1px solid #343840; border-bottom:1px solid #343840; }
         .action-motion-bake-source-pose legend { padding:0 5px 0 0; color:#9da4af; font-size:10px; }
         .action-motion-bake-source-pose label { display:flex; align-items:center; gap:5px; min-height:23px; font-size:10px; }
+        .action-selection-bake-fields { display:grid; grid-template-columns:78px 1fr; align-items:center; gap:6px; font-size:11px; margin:9px 0; }
+        .action-selection-bake-fields input { min-width:0; width:100%; height:24px; box-sizing:border-box; padding:2px 6px; border:1px solid var(--editor-border, #454a54); border-radius:3px; background:var(--editor-bg, #191b20); color:var(--editor-text, #d9dce1); }
+        .action-selection-bake-option { display:flex; align-items:center; gap:6px; min-height:23px; font-size:11px; }
+        .action-selection-bake-option input { accent-color:var(--editor-accent, #568bd8); }
+        .action-selection-bake-actions { display:flex; gap:6px; margin-top:10px; }
+        .action-selection-bake-actions button { flex:1; }
         .action-layer-row { min-height:55px; display:grid; grid-template-columns:minmax(0, 1fr); grid-template-rows:auto auto; align-items:center; gap:5px; padding:7px; box-sizing:border-box; border-bottom:1px solid #292c32; color:#cfd3da; }
         .action-layer-row:hover { background:#22252b; }
         .action-layer-row.is-active { background:rgba(86,139,216,.18); box-shadow:inset 3px 0 0 var(--editor-accent, #568bd8); }
@@ -375,6 +382,7 @@ export function createActionEditorPanelContent(panel) {
         sampleIntervalFrames: 1
     };
     let bakeMotionPopup = null;
+    let bakeSelectionPopup = null;
     let startupRequestedPath = normalizePath(
         panel?.options?.openActionPath || panel?.state?.openActionPath || ''
     );
@@ -557,9 +565,10 @@ export function createActionEditorPanelContent(panel) {
     const deleteButton = createMenuItem('Delete', 'Delete selected keyframes (Delete)');
     const frameButton = createMenuItem('Frame', 'Center selected keyframes (F)');
     const cleanRepeatedButton = createMenuItem('Clear Repeated', 'Remove consecutive duplicate keyframes from selected channels');
+    const bakeSelectionButton = createMenuItem('Bake Action', 'Bake selected objects or bones over a frame range');
     const setCameraMarkerButton = createMenuItem('Set Camera Marker', 'Bind the selected camera at the current frame (Ctrl+B)');
     [saveButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
-    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton, setCameraMarkerButton].forEach((item) => editMenu.addItem(item));
+    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton].forEach((item) => editMenu.addItem(item));
     const insertKeyButton = createButton('Insert Key', 'Insert or replace keyframes using the active Keying set (I)');
     const selectionFilterButton = createButton('', 'Only show channels for selected bones and IK handles');
     selectionFilterButton.classList.add('action-editor-selection-filter');
@@ -1895,6 +1904,264 @@ export function createActionEditorPanelContent(panel) {
         return Array.from({ length: last - first + 1 }, (_entry, index) => (first + index) / fps);
     }
 
+    async function createSelectedBakeAction(tracks, fps, endTime, previousTime) {
+        const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '').replace(/\/$/, '');
+        if (!projectRoot || !currentPath) throw new Error('Open an Action in a project first.');
+        const extension = isSourceMode() ? '.actionsrc' : '.action';
+        const stem = getFilename(currentPath).replace(/\.(actionsrc|action)$/i, '').replace(/\.\d{3}$/, '');
+        let outputPath = '';
+        let outputName = '';
+        for (let index = 1; index <= 9999; index++) {
+            outputName = `${stem}.${String(index).padStart(3, '0')}`;
+            outputPath = `${projectRoot}/actions/${outputName}${extension}`;
+            const existing = await window.fetch(`/fs/read?path=${encodeURIComponent(outputPath)}`, { cache: 'no-store' });
+            if (existing.status === 404) break;
+            if (!existing.ok) throw new Error(`Could not check the Action name (${existing.status}).`);
+            if (index === 9999) throw new Error('No free Action name is available.');
+        }
+        const clip = { name: outputName, duration: endTime, tracks };
+        const data = isSourceMode()
+            ? normalizeActionSourceData({
+                name: outputName,
+                fps,
+                layers: [{ name: 'Base Layer', blendMode: 'override', clip }]
+            })
+            : new ActionClipModel(clip).document;
+        const saved = await window.fetch('/api/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: outputPath, content: JSON.stringify(data, null, 2) })
+        });
+        if (!saved.ok) throw new Error(`Could not create baked Action (${saved.status}).`);
+        const objectId = String(boundTarget?.object?.uuid || boundTarget?.object?.id || '');
+        if (objectId && !await actionAssociations.set(objectId, outputPath)) {
+            throw new Error('Baked Action was created, but could not be assigned to the selected object.');
+        }
+        await refreshActionAssets();
+        const targetKey = boundTargetKey;
+        if (!await loadAction(outputPath, { targetKey })) {
+            throw new Error('Baked Action was created, but could not be opened.');
+        }
+        timelineView?.setCurrentTime(previousTime, { snap: false });
+        await refreshScenePreviewBindings({ force: true });
+        await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true, force: true });
+        return outputName;
+    }
+
+    async function performSelectedActionBake(settings) {
+        if (!model.document || boundTarget?.kind !== 'object') {
+            window.showToast?.('Open an Action for the selected object first.', 'warning');
+            return false;
+        }
+        if (getEditorEngine()?.isPlaying === true) {
+            window.showToast?.('Stop gameplay before baking an Action.', 'warning');
+            return false;
+        }
+        if (settings.overwrite && isSourceMode() && model.activeLayer?.locked === true) {
+            window.showToast?.('Unlock the active layer before baking.', 'warning');
+            return false;
+        }
+        const properties = new Set([
+            settings.location ? 'position' : '',
+            settings.rotation ? 'quaternion' : '',
+            settings.scale ? 'scale' : ''
+        ].filter(Boolean));
+        if (!properties.size) {
+            window.showToast?.('Enable Location, Rotation, or Scale.', 'warning');
+            return false;
+        }
+        const selectedIds = getSelectedSceneIds();
+        const labels = getActionKeyingTargetLabelsForSelection(boundTarget, selectedIds);
+        const ownerIds = [boundTarget.object?.uuid, boundTarget.object?.id, boundTarget.object?.mesh?.uuid]
+            .filter(Boolean).map(String);
+        const handleIds = new Set(availableChannels.map((channel) => channel.editorSelectionId).filter(Boolean).map(String));
+        const foreignSelection = selectedIds.some((id) => !ownerIds.includes(id)
+            && !ownerIds.some((ownerId) => id.startsWith(`${ownerId}_node_`))
+            && !handleIds.has(id));
+        if (foreignSelection) {
+            window.showToast?.('Bake one Action at a time. Select objects or bones from the open Action.', 'warning');
+            return false;
+        }
+        if (selectedIds.some((id) => ownerIds.includes(id)) && !labels.includes(boundTarget.label)) {
+            labels.push(boundTarget.label);
+        }
+        if (!selectedIds.length || !labels.length) {
+            window.showToast?.('Select an object or bone in the open Action first.', 'warning');
+            return false;
+        }
+        const channels = filterActionTargetKeyingChannelsForSelection(
+            availableChannels, 'location_rotation_scale', labels, selectedIds
+        ).filter((channel) => properties.has(channel.property));
+        if (!channels.length) {
+            window.showToast?.('The selection has no transform channels to bake.', 'warning');
+            return false;
+        }
+        if (settings.globalTransform && !window.THREE?.Matrix4) {
+            window.showToast?.('Global transform evaluation is unavailable.', 'error');
+            return false;
+        }
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        const frames = makeActionBakeFrames(settings.startFrame, settings.endFrame, settings.step);
+        if (frames.length > 30000) {
+            window.showToast?.('Reduce the bake range or increase Frame Step.', 'warning');
+            return false;
+        }
+        stopPlayback();
+        const previousTime = Number(timelineView?.currentTime) || 0;
+        const baseValues = getBoundTargetBaseValues();
+        let tracks;
+        try {
+            tracks = collectActionBakeTracks(frames, fps, (_frame, time) => {
+                previewSceneObjectsAtTime(time);
+                window.editorIKController?.update?.();
+                boundTarget.object?.mesh?.updateMatrixWorld?.(true);
+                const globalTransforms = new Map();
+                const readBakeValues = (channel) => {
+                    if (!settings.globalTransform || !channel.isTransformChannel || !channel.transformTarget) {
+                        return readKeyingValues(channel);
+                    }
+                    const target = channel.transformTarget;
+                    if (!globalTransforms.has(target)) {
+                        globalTransforms.set(target, readGlobalActionBakeTransform(window.THREE, target));
+                    }
+                    const values = globalTransforms.get(target)?.[channel.property];
+                    if (!values) throw new Error(`Could not evaluate the global transform of ${channel.targetLabel || channel.name}.`);
+                    return values.slice();
+                };
+                const entries = channels.map((channel) => ({
+                    name: channel.name,
+                    type: channel.type,
+                    values: readBakeValues(channel)
+                }));
+                return settings.overwrite && isSourceMode()
+                    ? remapActionSourceCombineKeyframes(
+                        model.sourceDocument, model.activeLayerId, entries, time, baseValues
+                    )
+                    : entries;
+            });
+        } catch (error) {
+            console.error('[ActionEditor] Selected Action bake failed:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        } finally {
+            previewBoundTargetAtTime(previousTime);
+        }
+        if (!tracks.length) return false;
+        const firstTime = frames[0] / fps;
+        const lastTime = frames[frames.length - 1] / fps;
+        if (!settings.overwrite) {
+            try {
+                const outputName = await createSelectedBakeAction(tracks, fps, lastTime, previousTime);
+                window.showToast?.(`${outputName} baked from the selection.`, 'success');
+                return true;
+            } catch (error) {
+                console.error('[ActionEditor] Could not create selected bake Action:', error);
+                window.showToast?.(error.message || String(error), 'error');
+                return false;
+            }
+        }
+        if (!model.beginTransaction()) {
+            window.showToast?.('The active animation layer is locked.', 'warning');
+            return false;
+        }
+        model.previewTransaction((clip) => replaceBakedActionTrackRange(clip, tracks, firstTime, lastTime));
+        if (!model.commitTransaction()) return false;
+        renderAfterMutation({ resetTimelineEnd: true, preserveViewport: true });
+        window.showToast?.(`${channels.length} selected channel${channels.length === 1 ? '' : 's'} baked.`, 'success');
+        return true;
+    }
+
+    function closeBakeSelectionPopup() {
+        bakeSelectionPopup?.remove();
+        bakeSelectionPopup = null;
+    }
+
+    function openBakeSelectionPopup(event) {
+        if (!model.document || boundTarget?.kind !== 'object') {
+            window.showToast?.('Open an Action for the selected object first.', 'warning');
+            return;
+        }
+        closeBakeSelectionPopup();
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        const previewActive = previewRangeToggle.classList.contains('is-active');
+        const defaults = {
+            start: previewActive ? Number(previewStartInput.value) : 0,
+            end: previewActive ? Number(previewEndInput.value) : Math.max(0, Math.ceil(getScenePreviewDuration() * fps))
+        };
+        const popup = document.createElement('div');
+        popup.className = 'action-motion-bake-popup';
+        popup.setAttribute('role', 'dialog');
+        popup.setAttribute('aria-label', 'Bake Action');
+        const title = document.createElement('div');
+        title.className = 'action-motion-bake-popup-title';
+        title.textContent = 'Bake Action';
+        const fields = document.createElement('div');
+        fields.className = 'action-selection-bake-fields';
+        const addFrameField = (label, value, min) => {
+            const text = document.createElement('span');
+            text.textContent = label;
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = String(min);
+            input.step = '1';
+            input.value = String(value);
+            fields.append(text, input);
+            return input;
+        };
+        const startInput = addFrameField('Start', defaults.start, 0);
+        const endInput = addFrameField('End', defaults.end, 0);
+        const stepInput = addFrameField('Frame Step', 1, 1);
+        const addCheck = (label) => {
+            const row = document.createElement('label');
+            row.className = 'action-selection-bake-option';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = true;
+            row.append(input, document.createTextNode(label));
+            return { row, input };
+        };
+        const location = addCheck('Location');
+        const rotation = addCheck('Rotation');
+        const scale = addCheck('Scale');
+        const globalTransform = addCheck('Global Transform');
+        const overwrite = addCheck('Overwrite Current Action');
+        const actions = document.createElement('div');
+        actions.className = 'action-selection-bake-actions';
+        const bake = createButton('Bake');
+        const cancel = createButton('Cancel');
+        actions.append(bake, cancel);
+        popup.append(title, fields, location.row, rotation.row, scale.row, globalTransform.row, overwrite.row, actions);
+        document.body.appendChild(popup);
+        const x = Number(event?.clientX) || window.innerWidth / 2;
+        const y = Number(event?.clientY) || window.innerHeight / 2;
+        popup.style.left = `${Math.max(8, Math.min(x, window.innerWidth - popup.offsetWidth - 8))}px`;
+        popup.style.top = `${Math.max(8, Math.min(y, window.innerHeight - popup.offsetHeight - 8))}px`;
+        bakeSelectionPopup = popup;
+        cancel.addEventListener('click', closeBakeSelectionPopup);
+        bake.addEventListener('click', async () => {
+            const startFrame = Math.round(Number(startInput.value));
+            const endFrame = Math.round(Number(endInput.value));
+            const step = Math.round(Number(stepInput.value));
+            if (!Number.isFinite(startFrame) || !Number.isFinite(endFrame) || !Number.isFinite(step)
+                || startFrame < 0 || endFrame < startFrame || step < 1) {
+                window.showToast?.('Enter a valid Start, End, and Frame Step.', 'warning');
+                return;
+            }
+            bake.disabled = true;
+            const success = await performSelectedActionBake({
+                startFrame, endFrame, step,
+                location: location.input.checked,
+                rotation: rotation.input.checked,
+                scale: scale.input.checked,
+                globalTransform: globalTransform.input.checked,
+                overwrite: overwrite.input.checked
+            });
+            if (success) closeBakeSelectionPopup();
+            else bake.disabled = false;
+        });
+        startInput.focus();
+    }
+
     function readTransformComponents(object) {
         return {
             position: [Number(object?.position?.x) || 0, Number(object?.position?.y) || 0, Number(object?.position?.z) || 0],
@@ -2752,6 +3019,7 @@ export function createActionEditorPanelContent(panel) {
         } else timelineView?.deleteSelection();
     }
     deleteButton.addEventListener('click', deleteTimelineSelection);
+    bakeSelectionButton.addEventListener('click', openBakeSelectionPopup);
     setCameraMarkerButton.addEventListener('click', setSelectedCameraMarker);
     frameButton.addEventListener('click', () => timelineView?.frameSelection());
     cleanRepeatedButton.addEventListener('click', () => {
@@ -2869,6 +3137,7 @@ export function createActionEditorPanelContent(panel) {
             consumeShortcut();
             timelineView?.cancelModalOperation();
             closeToolbarMenus();
+            closeBakeSelectionPopup();
         } else if (key === 'enter' && timelineView?.confirmModalOperation()) {
             consumeShortcut();
         } else if (event.altKey && !command && key === 'a') {
@@ -3065,6 +3334,7 @@ export function createActionEditorPanelContent(panel) {
         globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);
         toolbarMenus.forEach((entry) => entry.destroy());
         closeBakeMotionPopup();
+        closeBakeSelectionPopup();
         timelineView?.destroy();
         if (window.uiActionEditorLoad === loadHandler) delete window.uiActionEditorLoad;
         if (window.uiActionEditorSetPropertyStrip === setAnimationPropertyStrip) delete window.uiActionEditorSetPropertyStrip;

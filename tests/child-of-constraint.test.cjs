@@ -706,6 +706,34 @@ test('Child Of reconnects its proxy when scene loading reparents the controlled 
     controller.dispose();
 });
 
+test('Global Action bake keeps the carried ball trajectory after Child Of is removed', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-global-bake`);
+    const { readGlobalActionBakeTransform } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionSelectionBake.js'
+    );
+    const { hand, ballMesh, hero, controller } = await buildCarryScene(THREE, ik);
+    new THREE.Scene().add(ballMesh);
+    ballMesh.position.set(0.5, 0, 0);
+    const samples = [0, 1, 2, 3].map((handX) => {
+        hand.position.x = handX;
+        controller.update();
+        return {
+            world: position(ballMesh, THREE),
+            baked: readGlobalActionBakeTransform(THREE, ballMesh)
+        };
+    });
+    hero.editorBoneChildOf = [];
+    controller.update();
+    samples.forEach(({ world, baked }) => {
+        ballMesh.position.fromArray(baked.position);
+        ballMesh.quaternion.fromArray(baked.quaternion);
+        ballMesh.scale.fromArray(baked.scale);
+        expectPosition(position(ballMesh, THREE), world);
+    });
+    controller.dispose();
+});
+
 test('replacing a Child Of controlled mesh releases its old proxy and binds the new mesh', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-mesh-replacement`);
