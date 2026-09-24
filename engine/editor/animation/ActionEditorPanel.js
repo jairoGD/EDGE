@@ -2845,6 +2845,18 @@ export function createActionEditorPanelContent(panel) {
     });
     window.uiActionEditorLoad = loadHandler;
     window.uiActionEditorSetPropertyStrip = setAnimationPropertyStrip;
+    const getAnimationRenderRange = () => {
+        const bounds = getPlaybackBounds();
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        return {
+            fps,
+            startFrame: Math.round(bounds.start * fps),
+            endFrame: Math.round(bounds.end * fps),
+            previewEnabled: previewRangeToggle.classList.contains('is-active')
+        };
+    };
+    window.uiActionEditorGetRenderRange = getAnimationRenderRange;
+    window.uiActionEditorStopPlayback = stopPlayback;
     const persistentPrepareForGameplay = window.uiActionEditorPrepareForGameplay;
     const persistentRefreshPropertyPreview = window.uiActionEditorRefreshPropertyPreview;
     const prepareActionEditorForGameplay = () => {
@@ -2922,6 +2934,8 @@ export function createActionEditorPanelContent(panel) {
         timelineView?.destroy();
         if (window.uiActionEditorLoad === loadHandler) delete window.uiActionEditorLoad;
         if (window.uiActionEditorSetPropertyStrip === setAnimationPropertyStrip) delete window.uiActionEditorSetPropertyStrip;
+        if (window.uiActionEditorGetRenderRange === getAnimationRenderRange) delete window.uiActionEditorGetRenderRange;
+        if (window.uiActionEditorStopPlayback === stopPlayback) delete window.uiActionEditorStopPlayback;
         if (window.uiActionEditorPrepareForGameplay === prepareActionEditorForGameplay) {
             if (persistentPrepareForGameplay) window.uiActionEditorPrepareForGameplay = persistentPrepareForGameplay;
             else delete window.uiActionEditorPrepareForGameplay;

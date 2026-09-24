@@ -1,0 +1,208 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+test('Animation render settings preserve Game Controller aspect and selected format', async () => {
+    const {
+        getAnimationRecorderMime,
+        getAnimationRenderDimensions,
+        resolveAnimationRenderPath
+    } = await loadEsmModuleFromRepo('engine/editor/animation/AnimationRenderOptions.js');
+
+    assert.deepEqual(getAnimationRenderDimensions(1920, 1080, 50), { width: 960, height: 540 });
+    assert.deepEqual(getAnimationRenderDimensions(1920, 1080, 100), { width: 1920, height: 1080 });
+    assert.deepEqual(getAnimationRenderDimensions(1920, 1080, 200), { width: 3840, height: 2160 });
+    assert.equal(resolveAnimationRenderPath('renders/Take.webm', 'C:/Projects/Demo', 'mp4'), 'C:/Projects/Demo/renders/Take.mp4');
+    assert.equal(resolveAnimationRenderPath('', 'C:/Projects/Demo', 'webm'), 'C:/Projects/Demo/renders/Animation.webm');
+
+    const recorder = { isTypeSupported: (mime) => mime === 'video/webm;codecs=vp8' };
+    assert.equal(getAnimationRecorderMime('webm', recorder), 'video/webm;codecs=vp8');
+    assert.equal(getAnimationRecorderMime('mp4', recorder), '');
+});
+
+test('Animation header wires the render menu and shared Action Editor timeline', () => {
+    const root = path.resolve(__dirname, '..');
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const orchestrator = fs.readFileSync(path.join(root, 'engine/editor/app/EditorOrchestratorController.js'), 'utf8');
+    const controller = fs.readFileSync(path.join(root, 'engine/editor/animation/AnimationRenderMenuController.js'), 'utf8');
+    assert.match(html, /id="menu-animation"/);
+    assert.match(orchestrator, /createAnimationRenderMenuController\(\{ windowRef, documentRef, THREE \}\)/);
+    assert.match(controller, /setTimelineTime\(time\)/);
+    assert.match(controller, /canvas\.captureStream\(0\)/);
+    assert.match(controller, /\/api\/save_binary\?path=/);
+});
+
+test('Animation Render captures the requested camera frames and saves the video', async () => {
+    const { createAnimationRenderMenuController } = await loadEsmModuleFromRepo('engine/editor/animation/AnimationRenderMenuController.js');
+    const events = [];
+    const elements = new Map();
+    const element = (id, value = '') => {
+        const item = {
+            value, textContent: '', dataset: {}, options: [],
+            addEventListener() {},
+            replaceChildren(...children) { this.options = children; },
+            appendChild(child) { this.options.push(child); }
+        };
+        elements.set(id, item);
+        return item;
+    };
+    element('menu-animation');
+    element('animation-render-camera', '');
+    element('animation-render-scale', '50');
+    element('animation-render-format', 'webm');
+    element('animation-render-output', 'C:/Demo/renders/Take.webm');
+    element('animation-render-browse');
+    element('animation-render-submit');
+    element('animation-render-summary');
+    element('animation-render-status');
+    const camera = {
+        isCamera: true,
+        isPerspectiveCamera: true,
+        fov: 40,
+        near: 0.2,
+        far: 300,
+        zoom: 1,
+        matrixWorld: { decompose() {} },
+        updateWorldMatrix() {},
+        clone() {
+            return {
+                isPerspectiveCamera: this.isPerspectiveCamera,
+                isOrthographicCamera: this.isOrthographicCamera,
+                fov: this.fov, near: this.near, far: this.far, zoom: this.zoom,
+                left: this.left, right: this.right, top: this.top, bottom: this.bottom,
+                position: {}, quaternion: {}, scale: {},
+                layers: { disable() {} },
+                updateProjectionMatrix() {}, updateMatrixWorld() {}
+            };
+        }
+    };
+    const cameraObject = { uuid: 'camera-1', name: 'Shot', type: 'Camera', cameraComponent: camera };
+    const videoTrack = { requestFrame() { events.push('frame'); }, stop() {} };
+    const stream = { getVideoTracks: () => [videoTrack], getTracks: () => [videoTrack] };
+    const documentRef = {
+        getElementById: (id) => elements.get(id) || null,
+        createElement: (tag) => tag === 'canvas'
+            ? { captureStream: () => stream }
+            : { value: '', disabled: false, textContent: '' }
+    };
+    class Recorder {
+        static isTypeSupported(mime) { return mime === 'video/webm;codecs=vp8'; }
+        constructor() { this.state = 'inactive'; }
+        start() { this.state = 'recording'; }
+        stop() {
+            this.state = 'inactive';
+            this.ondataavailable({ data: new Blob(['encoded']) });
+            this.onstop();
+        }
+    }
+    class Renderer {
+        constructor() { this.shadowMap = {}; }
+        setPixelRatio() {}
+        setSize() {}
+        setViewport(x, y, width, height) { events.push({ viewport: [x, y, width, height] }); }
+        setScissor() {}
+        setScissorTest() {}
+        clear() {}
+        render(_scene, camera) {
+            events.push('render');
+            events.push({ fov: camera.fov, near: camera.near, far: camera.far, zoom: camera.zoom,
+                aspect: camera.aspect, left: camera.left, right: camera.right });
+        }
+        dispose() {}
+        forceContextLoss() {}
+    }
+    let saved = null;
+    const timeline = { time: 0, listeners: new Set() };
+    timeline.listeners.add((time) => {
+        events.push(time);
+        camera.fov = time === 0.5 ? 40 : 75;
+        camera.near = time === 0.5 ? 0.2 : 2;
+        camera.zoom = time === 0.5 ? 1 : 2;
+    });
+    const engine = {
+        scene: {}, camera, renderer: { shadowMap: {} },
+        getAllGameObjects: () => [cameraObject],
+        resolveCameraGameObject: () => cameraObject
+    };
+    const windowRef = {
+        projectRoot: 'C:/Demo', engineRef: engine,
+        gcData: { windowWidth: 1280, windowHeight: 720 },
+        MediaRecorder: Recorder,
+        __edgeActionEditorGlobalTimeline: timeline,
+        uiActionEditorGetRenderRange: () => ({ fps: 2, startFrame: 1, endFrame: 2 }),
+        fetch: async (url, options = {}) => {
+            if (options.method === 'HEAD') return { ok: false, status: 404 };
+            saved = { url, body: options.body };
+            return { ok: true };
+        },
+        performance: { now: () => 0 },
+        setTimeout: (callback) => queueMicrotask(callback),
+        requestAnimationFrame: (callback) => queueMicrotask(callback),
+        showToast() {}
+    };
+    const controller = createAnimationRenderMenuController({
+        windowRef, documentRef,
+        FisheyeCameraRenderer: class {
+            renderScene(_renderer, _scene, renderCamera, object, _target, viewport) {
+                events.push({ fisheye: true, fov: object.fisheyeFov,
+                    zoom: object.fisheyeZoom, feather: object.fisheyeEdgeFeather,
+                    resolution: object.fisheyeResolution, near: renderCamera.near,
+                    viewport: viewport?.width });
+            }
+            dispose() { events.push('fisheye disposed'); }
+        },
+        THREE: { WebGLRenderer: Renderer, SRGBColorSpace: 'srgb', NoToneMapping: 0, PCFShadowMap: 1 }
+    });
+    await controller.renderAnimation();
+    assert.equal(events.filter((event) => event === 'render').length, 2);
+    assert.equal(events.filter((event) => event === 'frame').length, 2);
+    assert.ok(events.includes(0.5));
+    assert.ok(events.includes(1));
+    assert.deepEqual(events.filter((event) => event && typeof event === 'object' && !event.viewport), [
+        { fov: 40, near: 0.2, far: 300, zoom: 1, aspect: 640 / 360,
+            left: undefined, right: undefined },
+        { fov: 75, near: 2, far: 300, zoom: 2, aspect: 640 / 360,
+            left: undefined, right: undefined }
+    ]);
+    assert.equal(timeline.time, 0);
+    assert.match(saved.url, /Take\.webm/);
+    assert.ok(saved.body instanceof Blob);
+
+    events.length = 0;
+    camera.isPerspectiveCamera = false;
+    camera.isOrthographicCamera = true;
+    camera.left = -5;
+    camera.right = 5;
+    camera.top = 5;
+    camera.bottom = -5;
+    cameraObject.projectionType = 'orthographic';
+    await controller.renderAnimation();
+    assert.deepEqual(events.filter((event) => event && typeof event === 'object' && !event.viewport).map((event) => [event.left, event.right]), [
+        [-5 * 640 / 360, 5 * 640 / 360],
+        [-5 * 640 / 360, 5 * 640 / 360]
+    ]);
+
+    events.length = 0;
+    camera.isOrthographicCamera = false;
+    camera.isPerspectiveCamera = true;
+    cameraObject.projectionType = 'fisheye';
+    Object.assign(cameraObject, { fisheyeFov: 220, fisheyeZoom: 1.4,
+        fisheyeEdgeFeather: 0.04, fisheyeResolution: 1024 });
+    await controller.renderAnimation();
+    assert.equal(events.filter((event) => event === 'render').length, 0);
+    assert.deepEqual(events.filter((event) => event?.fisheye), [
+        { fisheye: true, fov: 220, zoom: 1.4, feather: 0.04, resolution: 1024, near: 0.2, viewport: 640 },
+        { fisheye: true, fov: 220, zoom: 1.4, feather: 0.04, resolution: 1024, near: 2, viewport: 640 }
+    ]);
+    assert.ok(events.includes('fisheye disposed'));
+
+    events.length = 0;
+    cameraObject.fixedAspect = true;
+    cameraObject.resolutionWidth = 1;
+    cameraObject.resolutionHeight = 1;
+    await controller.renderAnimation();
+    assert.ok(events.some((event) => event?.viewport?.join(',') === '140,0,360,360'));
+    assert.equal(events.find((event) => event?.fisheye)?.viewport, 360);
+});

@@ -7,6 +7,7 @@ import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDepende
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=7';
 import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=223';
 import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=104';
+import { createAnimationRenderMenuController } from '../animation/AnimationRenderMenuController.js?v=1';
 
 function createStartupProgressReporter(windowRef, documentRef) {
     if (typeof windowRef.__setStartupLoadingProgress === 'function' && typeof windowRef.__finishStartupLoading === 'function') {
@@ -108,6 +109,7 @@ export function startEditorOrchestrator({ windowRef, documentRef, storage }) {
         showToast: (...args) => showToast(...args),
         updateTitle: (...args) => updateTitle(...args)
     });
+    createAnimationRenderMenuController({ windowRef, documentRef, THREE });
     startupProgress.setProgress(74);
 
     const bootstrapPromise = windowRef.__editorBootstrapPromise;
