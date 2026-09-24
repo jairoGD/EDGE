@@ -2167,6 +2167,13 @@ export function createEditorIKController(options = {}) {
         captureChildOfLocalEdit,
         resolveChildOfAuthoredTransform,
         isChildOfControlled,
+        releaseControlledMeshForReplacement(object) {
+            const state = externalChildOfStates.get(object);
+            if (!state?.parentingMode) return false;
+            detachChildOfProxy(state);
+            externalChildOfStates.delete(object);
+            return true;
+        },
         /**
          * Marks a window in which the caller writes elements' OWN transforms
          * (Action/timeline evaluation). Outside such a window a change to a

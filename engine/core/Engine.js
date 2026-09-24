@@ -17380,6 +17380,8 @@ export class Engine {
         if (typeof gameObject.resetBonePhysicsRuntime === 'function') {
             gameObject.resetBonePhysicsRuntime(true);
         }
+        const childOfController = this.isEditorMode ? window.editorIKController : null;
+        const rebindChildOf = childOfController?.releaseControlledMeshForReplacement?.(gameObject.mesh) === true;
 
         // 1. Remove old mesh from parent
         if (gameObject.mesh && gameObject.mesh.parent) {
@@ -17573,6 +17575,7 @@ export class Engine {
         // Force UI updates
         if (window.updateGizmoVisibility) window.updateGizmoVisibility();
         if (window.refreshInspector) window.refreshInspector();
+        if (rebindChildOf) childOfController.update();
     }
     _clearMeshHierarchy(mesh) {
         if (!mesh) return;

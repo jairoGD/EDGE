@@ -42,7 +42,7 @@ import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneC
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
 import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=38';
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
-import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=3';
+import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=4';
 import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=33';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=2';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';

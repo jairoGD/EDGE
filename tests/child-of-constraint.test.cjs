@@ -706,6 +706,34 @@ test('Child Of reconnects its proxy when scene loading reparents the controlled 
     controller.dispose();
 });
 
+test('replacing a Child Of controlled mesh releases its old proxy and binds the new mesh', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-mesh-replacement`);
+    const { hand, ballMesh, hero, engine, controller } = await buildCarryScene(THREE, ik);
+    const sceneRoot = new THREE.Scene();
+    sceneRoot.add(ballMesh);
+    ballMesh.position.set(0.5, 0, 0);
+    controller.update();
+    const originalProxy = ballMesh.parent;
+    const savedInverse = hero.editorBoneChildOf[0].inverseMatrix.slice();
+
+    assert.equal(controller.releaseControlledMeshForReplacement(ballMesh), true);
+    assert.equal(originalProxy.parent, null);
+    sceneRoot.remove(ballMesh);
+    const replacement = new THREE.Group();
+    replacement.position.copy(ballMesh.position);
+    engine.gameObjects[1].mesh = replacement;
+    sceneRoot.add(replacement);
+    hand.position.x = 2;
+    controller.update();
+
+    assert.equal(replacement.parent?.userData?.isEditorConstraintProxy, true);
+    assert.equal(ballMesh.parent, null);
+    expectPosition(position(replacement, THREE), [2.5, 0, 0]);
+    assert.deepEqual(hero.editorBoneChildOf[0].inverseMatrix, savedInverse);
+    controller.dispose();
+});
+
 test('an inactive Child Of captures its inverse before playback or a direct seek', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-inactive-anchor`);

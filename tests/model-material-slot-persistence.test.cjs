@@ -64,6 +64,38 @@ test('changing a model material slot persists the reference and invalidates the 
     });
 });
 
+test('material drop keeps a Child Of controlled mesh under its proxy', async () => {
+    const { createMaterialSlotController } = await loadEsmModuleFromRepo(
+        'engine/editor/inspector/MaterialSlotController.js'
+    );
+    const proxy = { name: 'EDGE Child Of Proxy' };
+    const surface = { userData: { __EDGESlotMap: [0] }, material: { name: 'DefaultMaterial' } };
+    const mesh = { parent: proxy, traverse(callback) { callback(surface); } };
+    const gameObject = {
+        uuid: 'sphere', type: 'GameObject', meshPath: 'engine/editor/basicGeometry/Sphere.model',
+        mesh, materialSlots: [null], materialSlotNames: ['DefaultMaterial']
+    };
+    let applied = false;
+    const engine = {
+        gameObjects: [gameObject],
+        loadMeshForObject() { throw new Error('Material edit must not reload geometry'); },
+        replaceGameObjectMesh() { throw new Error('Material edit must not reparent the mesh'); },
+        async applyMaterialsToMesh(object) {
+            assert.equal(object, gameObject);
+            applied = true;
+        }
+    };
+    const controller = createMaterialSlotController({ windowRef: {}, getEngine: () => engine });
+
+    await controller.uiSetMaterialSlot(gameObject.uuid, 0, 'materials/new.mat');
+
+    assert.equal(applied, true);
+    assert.equal(gameObject.mesh, mesh);
+    assert.equal(mesh.parent, proxy);
+    assert.deepEqual(surface.userData.__EDGESlotMap, [0]);
+    assert.deepEqual(gameObject.materialSlots, ['materials/new.mat']);
+});
+
 test('replaceMesh resolves persisted slots over a cloned cached model template', async () => {
     const source = await fs.readFile(
         path.join(REPO_ROOT, 'engine/core/LogicRunner.js'),
