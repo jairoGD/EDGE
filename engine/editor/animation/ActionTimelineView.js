@@ -130,11 +130,16 @@ export class ActionTimelineView {
         this.onCurrentTimeChange = options.onCurrentTimeChange || (() => {});
         this.onScrubStart = options.onScrubStart || (() => {});
         this.cameraMarkers = options.cameraMarkers || [];
+        this.timelineMarkers = options.timelineMarkers || [];
         this.timelineExtent = Math.max(this.timelineExtent,
-            ...this.cameraMarkers.map((marker) => Number(marker.frame) / this.fps || 0));
+            ...[...this.cameraMarkers, ...this.timelineMarkers].map((marker) => Number(marker.frame) / this.fps || 0));
         this.selectedCameraMarkerId = '';
+        this.selectedTimelineMarkerId = '';
         this.onCameraMarkerSelect = options.onCameraMarkerSelect || (() => {});
         this.onCameraMarkerMove = options.onCameraMarkerMove || (() => {});
+        this.onTimelineMarkerSelect = options.onTimelineMarkerSelect || (() => {});
+        this.onTimelineMarkerMove = options.onTimelineMarkerMove || (() => {});
+        this.onTimelineMarkerRename = options.onTimelineMarkerRename || (() => {});
         this._build();
         this.resetHierarchyState();
         this.render();
@@ -166,7 +171,7 @@ export class ActionTimelineView {
         this.markerLane = createElement('div', 'action-timeline-marker-lane');
         this.markerContent = createElement('div', 'action-timeline-marker-content');
         this.markerLane.appendChild(this.markerContent);
-        this.markerLane.hidden = this.cameraMarkers.length === 0;
+        this._updateMarkerLane();
         this.timelinePane.append(this.ruler, this.canvasScroll, this.markerLane);
         this.root.append(this.treePane, this.timelinePane);
         this.container.replaceChildren(this.root);
@@ -200,6 +205,11 @@ export class ActionTimelineView {
             if (this.selectedCameraMarkerId) {
                 this.selectedCameraMarkerId = '';
                 this.onCameraMarkerSelect('');
+                this._renderCameraMarkers();
+            }
+            if (this.selectedTimelineMarkerId) {
+                this.selectedTimelineMarkerId = '';
+                this.onTimelineMarkerSelect('');
                 this._renderCameraMarkers();
             }
             this._onPointerDown(event);
@@ -306,13 +316,37 @@ export class ActionTimelineView {
 
     setCameraMarkers(markers) {
         this.cameraMarkers = Array.isArray(markers) ? markers.slice() : [];
-        if (this.markerLane) this.markerLane.hidden = this.cameraMarkers.length === 0;
+        this._updateMarkerLane();
         this.timelineExtent = Math.max(this.timelineExtent,
             ...this.cameraMarkers.map((marker) => Number(marker.frame) / this.fps || 0));
         if (!this.cameraMarkers.some((marker) => marker.id === this.selectedCameraMarkerId)) {
             this.selectedCameraMarkerId = '';
         }
         this.renderCanvas();
+    }
+
+    setTimelineMarkers(markers) {
+        this.timelineMarkers = Array.isArray(markers) ? markers.slice() : [];
+        this._updateMarkerLane();
+        this.timelineExtent = Math.max(this.timelineExtent,
+            ...this.timelineMarkers.map((marker) => Number(marker.frame) / this.fps || 0));
+        if (!this.timelineMarkers.some((marker) => marker.id === this.selectedTimelineMarkerId)) {
+            this.selectedTimelineMarkerId = '';
+        }
+        this.renderCanvas();
+    }
+
+    selectTimelineMarker(id) {
+        this.selectedTimelineMarkerId = id;
+        this.selectedCameraMarkerId = '';
+        this.onTimelineMarkerSelect(id);
+        this._cameraMarkerRenderSignature = '';
+        this._renderCameraMarkers();
+    }
+
+    _updateMarkerLane() {
+        if (!this.markerLane) return;
+        this.markerLane.hidden = this.cameraMarkers.length === 0 && this.timelineMarkers.length === 0;
     }
 
     _snapCameraMarkerFrame(frame) {
@@ -325,29 +359,40 @@ export class ActionTimelineView {
     _renderCameraMarkers() {
         if (!this.markerContent) return;
         const signature = [this.canvas.width, this.canvasScroll.scrollLeft,
-            this.pixelsPerSecond, this.fps, this.selectedCameraMarkerId,
-            ...this.cameraMarkers.map((marker) => `${marker.id}:${marker.frame}:${marker.name}`)].join('|');
+            this.pixelsPerSecond, this.fps, this.selectedCameraMarkerId, this.selectedTimelineMarkerId,
+            ...this.cameraMarkers.map((marker) => `camera:${marker.id}:${marker.frame}:${marker.name}`),
+            ...this.timelineMarkers.map((marker) => `marker:${marker.id}:${marker.frame}:${marker.name}`)].join('|');
         if (signature === this._cameraMarkerRenderSignature) return;
         this._cameraMarkerRenderSignature = signature;
         this.markerContent.replaceChildren();
         this.markerContent.style.width = `${this.canvas.width}px`;
         this.markerContent.style.transform = `translateX(${-this.canvasScroll.scrollLeft}px)`;
-        for (const marker of this.cameraMarkers) {
-            const button = createElement('button', 'action-timeline-camera-marker');
+        for (const [kind, markers] of [['camera', this.cameraMarkers], ['timeline', this.timelineMarkers]]) {
+          for (const marker of markers) {
+            const isCamera = kind === 'camera';
+            const button = createElement('button', isCamera ? 'action-timeline-camera-marker' : 'action-timeline-utility-marker');
             button.type = 'button';
             button.style.left = `${Math.round(this._timeToX(marker.frame / this.fps)) - 8}px`;
-            button.classList.toggle('is-selected', marker.id === this.selectedCameraMarkerId);
-            button.title = `${marker.name || 'Camera'} · frame ${marker.frame}`;
-            const icon = createElement('span', 'action-timeline-camera-icon');
-            const label = createElement('span', '', marker.name || 'Camera');
+            button.classList.toggle('is-selected', marker.id === (isCamera ? this.selectedCameraMarkerId : this.selectedTimelineMarkerId));
+            button.title = isCamera ? `${marker.name || 'Camera'} · frame ${marker.frame}` : `${marker.name || marker.frame} · frame ${marker.frame} (right-click to rename)`;
+            const icon = createElement('span', isCamera ? 'action-timeline-camera-icon' : 'action-timeline-utility-icon');
+            const label = createElement('span', '', isCamera ? marker.name || 'Camera' : marker.name || String(marker.frame));
             button.append(icon, label);
+            if (!isCamera) button.addEventListener('contextmenu', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                this.selectTimelineMarker(marker.id);
+                this.onTimelineMarkerRename(marker.id);
+            });
             button.addEventListener('pointerdown', (event) => {
                 if (event.button !== 0) return;
                 event.preventDefault();
                 event.stopPropagation();
                 this.onScrubStart();
-                this.selectedCameraMarkerId = marker.id;
-                this.onCameraMarkerSelect(marker.id);
+                this.selectedCameraMarkerId = isCamera ? marker.id : '';
+                this.selectedTimelineMarkerId = isCamera ? '' : marker.id;
+                this.onCameraMarkerSelect(this.selectedCameraMarkerId);
+                this.onTimelineMarkerSelect(this.selectedTimelineMarkerId);
                 for (const child of this.markerContent.children) child.classList.remove('is-selected');
                 button.classList.add('is-selected');
                 const activeButton = button;
@@ -365,13 +410,17 @@ export class ActionTimelineView {
                 const onUp = () => {
                     window.removeEventListener('pointermove', onMove);
                     window.removeEventListener('pointerup', onUp);
-                    if (nextFrame !== initialFrame) this.onCameraMarkerMove(marker.id, nextFrame);
+                    if (nextFrame !== initialFrame) {
+                        if (isCamera) this.onCameraMarkerMove(marker.id, nextFrame);
+                        else this.onTimelineMarkerMove(marker.id, nextFrame);
+                    }
                     else activeButton.classList.remove('is-dragging');
                 };
                 window.addEventListener('pointermove', onMove);
                 window.addEventListener('pointerup', onUp, { once: true });
             });
             this.markerContent.appendChild(button);
+          }
         }
     }
 
@@ -1384,13 +1433,21 @@ export class ActionTimelineView {
     }
 
     _drawCameraMarkerLines() {
-        if (!this.cameraMarkers?.length) return;
+        if (!this.cameraMarkers?.length && !this.timelineMarkers?.length) return;
         const context = this.canvas.getContext('2d');
         context.save();
         context.setLineDash([3, 4]);
         context.strokeStyle = getThemeColor('--editor-text-muted', '#8b929e');
         context.globalAlpha = 0.55;
         for (const marker of this.cameraMarkers) {
+            const x = Math.round(this._timeToX(marker.frame / this.fps)) + 0.5;
+            context.beginPath();
+            context.moveTo(x, 0);
+            context.lineTo(x, this.canvas.height);
+            context.stroke();
+        }
+        context.strokeStyle = getThemeColor('--editor-accent', '#79a9ee');
+        for (const marker of this.timelineMarkers) {
             const x = Math.round(this._timeToX(marker.frame / this.fps)) + 0.5;
             context.beginPath();
             context.moveTo(x, 0);

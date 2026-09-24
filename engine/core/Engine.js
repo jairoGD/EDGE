@@ -1,6 +1,7 @@
 
 import * as THREE from 'three';
 import { normalizeCameraMarkers } from '../shared/CameraMarkerTrack.js?v=1';
+import { normalizeTimelineMarkers } from '../shared/TimelineMarkerTrack.js?v=1';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -320,6 +321,7 @@ export class Engine {
             || ''
         );
         this.cameraMarkers = [];
+        this.timelineMarkers = [];
         this.managedMaterials = new Set();
         this.globalUniforms = {
             uIsLit: { value: true },
@@ -10624,6 +10626,7 @@ export class Engine {
 
     clearScene() {
         this.cameraMarkers = [];
+        this.timelineMarkers = [];
         if (this.logicRunner && typeof this.logicRunner.clearSpawnPrefabPool === 'function') {
             this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
         }
@@ -11602,6 +11605,7 @@ export class Engine {
             } : null,
             scenePostProcessStack: this.getScenePostProcessStack(),
             cameraMarkers: normalizeCameraMarkers(this.cameraMarkers),
+            timelineMarkers: normalizeTimelineMarkers(this.timelineMarkers),
 
             objects: this.gameObjects.filter(go => go.type !== 'GlobalLight').map(go => go.toJSON())
         };
@@ -11623,6 +11627,7 @@ export class Engine {
         // Clear existing correctly to trigger cleanup hooks (e.g., removing editor helpers)
         this.clearScene();
         this.cameraMarkers = normalizeCameraMarkers(json?.cameraMarkers);
+        this.timelineMarkers = normalizeTimelineMarkers(json?.timelineMarkers);
         this._activeCollisionPairs = new Map();
         this._activeTriggerPairs = new Map();
         this.physicsContacts.clear();
@@ -11795,6 +11800,7 @@ export class Engine {
         this.enforceSceneGraphConsistency();
         this.updateLighting();
         this.cameraMarkerListeners?.forEach((listener) => listener());
+        this.timelineMarkerListeners?.forEach((listener) => listener());
     }
 
     _createMeshLoadToken(gameObject) {

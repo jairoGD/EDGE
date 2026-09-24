@@ -3,7 +3,7 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=16';
-import { ActionTimelineView } from './ActionTimelineView.js?v=40';
+import { ActionTimelineView } from './ActionTimelineView.js?v=41';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -37,6 +37,7 @@ import {
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=3';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
 import { CameraMarkerCommand } from './CameraMarkerCommand.js?v=1';
+import { TimelineMarkerCommand } from './TimelineMarkerCommand.js?v=1';
 import { collectActionBakeTracks, makeActionBakeFrames, readGlobalActionBakeTransform } from './ActionSelectionBake.js?v=2';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
@@ -280,10 +281,14 @@ function ensureStyles() {
         .action-timeline-marker-lane { height:27px; min-height:27px; position:relative; overflow:hidden; background:color-mix(in srgb, var(--editor-bg, #17191d) 82%, #000); border-top:1px solid var(--editor-border, #343840); }
         .action-timeline-marker-lane[hidden] { display:none; }
         .action-timeline-marker-content { position:absolute; inset:0 auto 0 0; }
-        .action-timeline-camera-marker { position:absolute; top:2px; display:flex; align-items:center; gap:3px; height:22px; padding:0 5px; border:1px solid transparent; border-radius:3px; background:transparent; color:var(--editor-text-muted, #aeb4bf); font:10px Arial,sans-serif; white-space:nowrap; cursor:grab; touch-action:none; }
-        .action-timeline-camera-marker:hover, .action-timeline-camera-marker.is-selected { color:var(--editor-accent, #79a9ee); background:color-mix(in srgb, var(--editor-accent, #79a9ee) 14%, transparent); border-color:color-mix(in srgb, var(--editor-accent, #79a9ee) 35%, transparent); }
+        .action-timeline-camera-marker { position:absolute; top:2px; display:flex; align-items:center; gap:3px; height:22px; padding:0 5px; border:1px solid transparent; border-radius:3px; background:transparent; color:var(--editor-text-soft, #888); font:10px Arial,sans-serif; white-space:nowrap; cursor:grab; touch-action:none; }
+        .action-timeline-camera-marker:hover, .action-timeline-camera-marker.is-selected { color:var(--editor-text, #ddd); background:color-mix(in srgb, var(--editor-accent, #79a9ee) 14%, transparent); border-color:color-mix(in srgb, var(--editor-accent, #79a9ee) 35%, transparent); }
         .action-timeline-camera-marker.is-dragging { cursor:grabbing; }
         .action-timeline-camera-icon { width:13px; height:13px; flex:0 0 13px; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/camera.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/camera.svg') center/contain no-repeat; }
+        .action-timeline-utility-marker { position:absolute; top:2px; display:flex; align-items:center; gap:3px; height:22px; padding:0 5px; border:1px solid transparent; border-radius:3px; background:transparent; color:var(--editor-text-soft, #888); font:10px Arial,sans-serif; white-space:nowrap; cursor:grab; touch-action:none; }
+        .action-timeline-utility-marker:hover, .action-timeline-utility-marker.is-selected { color:var(--editor-text, #ddd); background:color-mix(in srgb, var(--editor-accent, #79a9ee) 14%, transparent); border-color:color-mix(in srgb, var(--editor-accent, #79a9ee) 35%, transparent); }
+        .action-timeline-utility-marker.is-dragging { cursor:grabbing; }
+        .action-timeline-utility-icon { width:13px; height:13px; flex:0 0 13px; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/maker.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/maker.svg') center/contain no-repeat; }
     `;
     document.head.appendChild(style);
 }
@@ -395,6 +400,9 @@ export function createActionEditorPanelContent(panel) {
     let cameraMarkers = [];
     let markerScenePath = '';
     let markerSource = null;
+    let timelineMarkers = [];
+    let timelineMarkerScenePath = '';
+    let timelineMarkerSource = null;
     let previewSuppressedCamera = null;
     const getCameraObjects = () => (getEditorEngine()?.getAllGameObjects?.({ includeRemoved: false })
         || getEditorEngine()?.gameObjects || []).filter((object) => object?.type === 'Camera' && object.cameraComponent);
@@ -423,6 +431,46 @@ export function createActionEditorPanelContent(panel) {
         updateUi();
         return true;
     }
+    function syncTimelineMarkers() {
+        const engine = getEditorEngine();
+        const scenePath = getMarkerScenePath();
+        if (scenePath === timelineMarkerScenePath && engine?.timelineMarkers === timelineMarkerSource) return;
+        timelineMarkerScenePath = scenePath;
+        timelineMarkerSource = engine?.timelineMarkers;
+        timelineMarkers = Array.isArray(timelineMarkerSource) ? timelineMarkerSource.map((marker) => ({ ...marker })) : [];
+        timelineView?.setTimelineMarkers(timelineMarkers);
+    }
+    function commitTimelineMarkers(nextMarkers, label) {
+        const engine = getEditorEngine();
+        if (!engine) return false;
+        const command = new TimelineMarkerCommand(engine, nextMarkers, label);
+        if (JSON.stringify(command.before) === JSON.stringify(command.after)) return false;
+        if (window.historyRef?.execute) window.historyRef.execute(command);
+        else {
+            command.execute();
+            window.markSceneDirty?.();
+        }
+        updateUi();
+        return true;
+    }
+    function addTimelineMarker() {
+        syncTimelineMarkers();
+        const frame = Math.max(0, Math.round((timelineView?.currentTime ?? globalTimelineState.time ?? 0) * Number(fpsInput.value || 60)));
+        const existing = timelineMarkers.find((marker) => marker.frame === frame);
+        if (existing) {
+            timelineView?.selectTimelineMarker(existing.id);
+            return false;
+        }
+        return commitTimelineMarkers([...timelineMarkers, { id: crypto.randomUUID(), frame, name: '' }], 'Add Timeline Marker');
+    }
+    async function renameTimelineMarker(id) {
+        syncTimelineMarkers();
+        const marker = timelineMarkers.find((entry) => entry.id === id);
+        if (!marker) return;
+        const name = await window.EditorModal?.prompt?.('Marker Name:', marker.name || String(marker.frame));
+        if (name === null || name === undefined) return;
+        commitTimelineMarkers(timelineMarkers.map((entry) => entry.id === id ? { ...entry, name: String(name).trim() } : entry), 'Rename Timeline Marker');
+    }
     function setSelectedCameraMarker() {
         syncCameraMarkers();
         const selectedId = window.getSingleSelectedUUID?.() || window.selectedObjectUUID;
@@ -438,20 +486,20 @@ export function createActionEditorPanelContent(panel) {
             : [...cameraMarkers, { id: crypto.randomUUID(), frame, cameraId: camera.uuid }];
         return commitCameraMarkers(nextMarkers, existingMarker ? 'Bind Camera Marker' : 'Add Camera Marker');
     }
-    function hasCameraMarkerHistory(direction) {
+    function hasSceneMarkerHistory(direction) {
         const history = window.historyRef;
         const stack = direction === 'redo' ? history?.redoStack : history?.undoStack;
         const command = stack?.[stack.length - 1];
-        return command?.kind === 'camera-markers'
+        return (command?.kind === 'camera-markers' || command?.kind === 'timeline-markers')
             && command.scenePath === String(getEditorEngine()?.currentScenePath || '');
     }
     function undoEditorChange() {
-        if (hasCameraMarkerHistory('undo')) window.historyRef.undo();
+        if (hasSceneMarkerHistory('undo')) window.historyRef.undo();
         else if (model.undo()) renderAfterMutation();
         updateUi();
     }
     function redoEditorChange() {
-        if (hasCameraMarkerHistory('redo')) window.historyRef.redo();
+        if (hasSceneMarkerHistory('redo')) window.historyRef.redo();
         else if (model.redo()) renderAfterMutation();
         updateUi();
     }
@@ -567,8 +615,9 @@ export function createActionEditorPanelContent(panel) {
     const cleanRepeatedButton = createMenuItem('Clear Repeated', 'Remove consecutive duplicate keyframes from selected channels');
     const bakeSelectionButton = createMenuItem('Bake Action', 'Bake selected objects or bones over a frame range');
     const setCameraMarkerButton = createMenuItem('Set Camera Marker', 'Bind the selected camera at the current frame (Ctrl+B)');
+    const addTimelineMarkerButton = createMenuItem('Add Marker', 'Add a marker at the current frame (M)');
     [saveButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
-    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton].forEach((item) => editMenu.addItem(item));
+    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => editMenu.addItem(item));
     const insertKeyButton = createButton('Insert Key', 'Insert or replace keyframes using the active Keying set (I)');
     const selectionFilterButton = createButton('', 'Only show channels for selected bones and IK handles');
     selectionFilterButton.classList.add('action-editor-selection-filter');
@@ -2596,7 +2645,7 @@ export function createActionEditorPanelContent(panel) {
         }
         const keySelectionCount = model.selection.length;
         const stripSelectionCount = timelineView?.getSelectedPropertyStripRefs?.().length || 0;
-        const markerSelectionCount = timelineView?.selectedCameraMarkerId ? 1 : 0;
+        const markerSelectionCount = timelineView?.selectedCameraMarkerId || timelineView?.selectedTimelineMarkerId ? 1 : 0;
         const selectionCount = keySelectionCount + stripSelectionCount + markerSelectionCount;
         const layerLocked = isSourceMode() && model.activeLayer?.locked === true;
         fileInfo.textContent = currentPath ? `${getFilename(currentPath)}${model.isDirty ? ' *' : ''}` : 'No animation selected';
@@ -2606,8 +2655,8 @@ export function createActionEditorPanelContent(panel) {
         bakeActionButton.disabled = !hasDocument || !isSourceMode();
         reloadButton.disabled = !currentPath;
         revertButton.disabled = !hasDocument || !model.isDirty;
-        undoButton.disabled = !model.undoStack.length && !hasCameraMarkerHistory('undo');
-        redoButton.disabled = !model.redoStack.length && !hasCameraMarkerHistory('redo');
+        undoButton.disabled = !model.undoStack.length && !hasSceneMarkerHistory('undo');
+        redoButton.disabled = !model.redoStack.length && !hasSceneMarkerHistory('redo');
         copyButton.disabled = !keySelectionCount;
         pasteButton.disabled = !model.clipboard || layerLocked;
         deleteButton.disabled = !selectionCount || (layerLocked && !stripSelectionCount && !markerSelectionCount);
@@ -2704,12 +2753,19 @@ export function createActionEditorPanelContent(panel) {
             cameraMarkers: cameraMarkers.map((marker) => ({
                 ...marker, name: getCameraObjects().find((camera) => camera.uuid === marker.cameraId)?.name || 'Camera'
             })),
+            timelineMarkers,
             onCameraMarkerMove: (id, frame) => {
                 const marker = cameraMarkers.find((entry) => entry.id === id);
                 if (!marker) return;
                 commitCameraMarkers(cameraMarkers.map((entry) => entry.id === id ? { ...entry, frame } : entry), 'Move Camera Marker');
             },
             onCameraMarkerSelect: updateUi,
+            onTimelineMarkerMove: (id, frame) => {
+                if (!timelineMarkers.some((entry) => entry.id === id)) return;
+                commitTimelineMarkers(timelineMarkers.map((entry) => entry.id === id ? { ...entry, frame } : entry), 'Move Timeline Marker');
+            },
+            onTimelineMarkerSelect: updateUi,
+            onTimelineMarkerRename: renameTimelineMarker,
             availableChannels,
             onSelectionChange: updateUi,
             onPropertyStripSelectionChange: updateUi,
@@ -2740,6 +2796,7 @@ export function createActionEditorPanelContent(panel) {
         syncTimelineKeyingChannels();
         syncCameraMarkers();
         syncTimelineSelectionFilter();
+        syncTimelineMarkers();
         syncSourceTimelineExtent();
         if (options.evaluatePose !== false) previewBoundTargetAtTime(timelineView.currentTime);
     }
@@ -3016,11 +3073,14 @@ export function createActionEditorPanelContent(panel) {
     function deleteTimelineSelection() {
         if (timelineView?.selectedCameraMarkerId) {
             commitCameraMarkers(cameraMarkers.filter((marker) => marker.id !== timelineView.selectedCameraMarkerId), 'Delete Camera Marker');
+        } else if (timelineView?.selectedTimelineMarkerId) {
+            commitTimelineMarkers(timelineMarkers.filter((marker) => marker.id !== timelineView.selectedTimelineMarkerId), 'Delete Timeline Marker');
         } else timelineView?.deleteSelection();
     }
     deleteButton.addEventListener('click', deleteTimelineSelection);
     bakeSelectionButton.addEventListener('click', openBakeSelectionPopup);
     setCameraMarkerButton.addEventListener('click', setSelectedCameraMarker);
+    addTimelineMarkerButton.addEventListener('click', addTimelineMarker);
     frameButton.addEventListener('click', () => timelineView?.frameSelection());
     cleanRepeatedButton.addEventListener('click', () => {
         const removedCount = model.removeConsecutiveDuplicateKeys(selectedTrackIndices());
@@ -3113,6 +3173,8 @@ export function createActionEditorPanelContent(panel) {
             && timelineView?.isPointerOverTimeline();
         const cameraMarkerShortcut = key === 'b' && command && !event.shiftKey && !event.altKey
             && timelineView?.isPointerOverTimeline();
+        const timelineMarkerShortcut = key === 'm' && !command && !event.shiftKey && !event.altKey
+            && timelineView?.isPointerOverTimeline();
         const insertFromScene = key === 'i'
             && !command
             && !event.altKey
@@ -3127,7 +3189,8 @@ export function createActionEditorPanelContent(panel) {
             && !(command && String(event.key).toLowerCase() === 's')
             && !(insertFromScene && inViewport)
             && !previewRangeShortcut
-            && !cameraMarkerShortcut) return;
+            && !cameraMarkerShortcut
+            && !timelineMarkerShortcut) return;
         const consumeShortcut = () => {
             event.preventDefault();
             event.stopPropagation();
@@ -3173,6 +3236,9 @@ export function createActionEditorPanelContent(panel) {
         } else if (cameraMarkerShortcut) {
             consumeShortcut();
             setSelectedCameraMarker();
+        } else if (timelineMarkerShortcut) {
+            consumeShortcut();
+            addTimelineMarker();
         } else if (previewRangeShortcut) {
             consumeShortcut();
             stopPlayback();
@@ -3233,9 +3299,15 @@ export function createActionEditorPanelContent(panel) {
         updateCameraMarkerPreview(timelineView?.currentTime || globalTimelineState.time || 0);
         updateUi();
     };
+    const onTimelineMarkersChanged = () => {
+        syncTimelineMarkers();
+        updateUi();
+    };
     if (markerEngine) {
         markerEngine.cameraMarkerListeners ||= new Set();
         markerEngine.cameraMarkerListeners.add(onCameraMarkersChanged);
+        markerEngine.timelineMarkerListeners ||= new Set();
+        markerEngine.timelineMarkerListeners.add(onTimelineMarkersChanged);
     }
     const unsubscribeWorkingSet = actionWorkingSet.subscribe((change) => {
         const affectsCurrent = (change?.entries || []).some((entry) => (
@@ -3329,6 +3401,7 @@ export function createActionEditorPanelContent(panel) {
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);
         markerEngine?.cameraMarkerListeners?.delete(onCameraMarkersChanged);
+        markerEngine?.timelineMarkerListeners?.delete(onTimelineMarkersChanged);
         unsubscribeWorkingSet();
         globalTimelineState.listeners.delete(onGlobalTimelineTime);
         globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);
