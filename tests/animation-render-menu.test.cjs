@@ -134,6 +134,7 @@ test('Animation Render captures the requested camera frames and saves the video'
         uiActionEditorGetRenderRange: () => ({ fps: 2, startFrame: 1, endFrame: 2 }),
         fetch: async (url, options = {}) => {
             if (options.method === 'HEAD') return { ok: false, status: 404 };
+            if (url.startsWith('/fs/read?')) return { ok: false, status: 404 };
             saved = { url, body: options.body };
             return { ok: true };
         },
@@ -205,4 +206,17 @@ test('Animation Render captures the requested camera frames and saves the video'
     await controller.renderAnimation();
     assert.ok(events.some((event) => event?.viewport?.join(',') === '140,0,360,360'));
     assert.equal(events.find((event) => event?.fisheye)?.viewport, 360);
+
+    events.length = 0;
+    cameraObject.fixedAspect = false;
+    cameraObject.projectionType = 'perspective';
+    const secondCamera = { ...camera, fov: 100 };
+    const secondObject = { uuid: 'camera-2', name: 'Close-up', type: 'Camera',
+        projectionType: 'perspective', cameraComponent: secondCamera };
+    engine.currentScenePath = 'C:/Demo/stage2.scene';
+    engine.getAllGameObjects = () => [cameraObject, secondObject];
+    engine.cameraMarkers = [{ id: 'cut', frame: 2, cameraId: 'camera-2' }];
+    await controller.renderAnimation();
+    assert.deepEqual(events.filter((event) => typeof event === 'object' && 'fov' in event)
+        .map((entry) => entry.fov), [40, 100]);
 });

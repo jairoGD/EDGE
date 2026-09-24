@@ -1,4 +1,5 @@
-import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=2';
+import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=3';
+import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
 import {
     getAnimationRecorderMime,
     getAnimationRenderDimensions,
@@ -209,6 +210,7 @@ export function createAnimationRenderMenuController(options = {}) {
         const baseResolution = getBaseResolution();
         const { width, height } = getAnimationRenderDimensions(baseResolution.width, baseResolution.height, scaleSelect.value);
         const cameraId = cameraSelect.value;
+        const cameraMarkers = engine.cameraMarkers || [];
         const outputPath = resolveAnimationRenderPath(outputInput.value, root, formatSelect.value);
         if (!/^(?:[a-z]:\/|\/)/i.test(outputPath)) throw new Error('Choose an absolute output path.');
         const existing = await windowRef.fetch(`/fs/read?path=${encodeURIComponent(outputPath)}`, { method: 'HEAD' });
@@ -275,11 +277,12 @@ export function createAnimationRenderMenuController(options = {}) {
                 setTimelineTime(time);
                 await new Promise((resolve) => windowRef.requestAnimationFrame(resolve));
                 if (cancelRequested) break;
-                const cameraObject = cameraId
-                    ? cameras.find((camera) => camera.uuid === cameraId)
-                    : engine.resolveCameraGameObject?.(engine.camera, { allowTagLookup: false })
-                        || engine.resolveCameraGameObject?.(engine.currentSceneInitialCamera || '', { allowTagLookup: false })
-                        || cameras[0];
+                const cameraObject = resolveCameraMarkerObject(cameraMarkers, range.startFrame + index, cameras)
+                    || (cameraId
+                        ? cameras.find((camera) => camera.uuid === cameraId)
+                        : engine.resolveCameraGameObject?.(engine.camera, { allowTagLookup: false })
+                            || engine.resolveCameraGameObject?.(engine.currentSceneInitialCamera || '', { allowTagLookup: false })
+                            || cameras[0]);
                 const source = cameraObject?.cameraComponent;
                 if (!source) throw new Error('The render Camera is no longer available.');
                 // Camera settings (including projection, lens, clipping and zoom) may
@@ -385,5 +388,6 @@ export function createAnimationRenderMenuController(options = {}) {
         });
     });
     windowRef.refreshAnimationRenderMenu = refresh;
+    windowRef.uiAnimationRenderGetSelectedCameraId = () => cameraSelect.value;
     return { refresh, renderAnimation };
 }

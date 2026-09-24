@@ -51,4 +51,18 @@ test('Action editor associations store project-relative action paths outside run
         { previewRangeEnabled: true, previewStartFrame: 12, previewEndFrame: 48 }
     );
     assert.equal(normalizeActionEditorAssociations({ previewRangeEnabled: true, previewStartFrame: 9, previewEndFrame: 4 }).previewEndFrame, 10);
+    assert.equal(normalizeActionEditorAssociations({ cameraMarkersByScene: { scene: [{ id: 'old' }] } }).cameraMarkersByScene, undefined);
+});
+
+test('Camera markers switch at their frame and ignore removed cameras', async () => {
+    const { resolveCameraMarkerObject } = await loadEsmModuleFromRepo('engine/shared/CameraMarkerTrack.js');
+    const cameras = [{ uuid: 'a' }, { uuid: 'b' }];
+    const markers = [
+        { id: 'one', frame: 0, cameraId: 'a' },
+        { id: 'two', frame: 15, cameraId: 'missing' },
+        { id: 'three', frame: 20, cameraId: 'b' }
+    ];
+    assert.equal(resolveCameraMarkerObject(markers, -1, cameras), null);
+    assert.equal(resolveCameraMarkerObject(markers, 19, cameras), cameras[0]);
+    assert.equal(resolveCameraMarkerObject(markers, 20, cameras), cameras[1]);
 });

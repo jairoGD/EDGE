@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
@@ -92,4 +94,39 @@ test('Camera View mirrors the scene camera FOV, restores it on exit, and does no
     assert.equal(helperSuppressed, false);
     assert.equal(windowRef.prePilotCameraState, null);
     assert.equal(projectionUpdates, 3);
+});
+
+test('Camera marker changes align Camera View once and pilot the marked camera', async () => {
+    const { createPilotCameraController } = await loadEsmModuleFromRepo('engine/editor/camera/PilotCameraController.js');
+    let viewUpdates = 0;
+    const camera = (uuid, fov) => ({
+        uuid, type: 'Camera', cameraComponent: { isPerspectiveCamera: true, fov },
+        mesh: { getWorldPosition() {}, getWorldQuaternion() {} }
+    });
+    const selectedCamera = camera('selected', 40);
+    const markedCamera = camera('marked', 65);
+    const engine = {
+        camera: { fov: 75, updateProjectionMatrix() {} },
+        editorCamera: {
+            targetEnd: new CopyableValue(), target: new CopyableValue(),
+            sphericalEnd: new CopyableValue(), spherical: new CopyableValue(),
+            update() { viewUpdates++; }
+        },
+        gameObjects: [selectedCamera, markedCamera]
+    };
+    const windowRef = {};
+    const controller = createPilotCameraController({
+        windowRef, documentRef: { getElementById() { return null; } },
+        THREE: { Vector3: CopyableValue, Quaternion }, getEngine: () => engine,
+        getSingleSelectedUUID: () => selectedCamera.uuid, clearSelection() {}
+    });
+    controller.togglePilotCamera(true);
+    windowRef.cameraMarkerPreviewTarget = markedCamera;
+    controller.alignPilotViewToCamera(markedCamera);
+    assert.equal(viewUpdates, 2);
+    assert.equal(windowRef.pilotLockFrames, 2);
+    assert.equal(engine.camera.fov, 65);
+
+    const source = fs.readFileSync(path.join(__dirname, '..', 'engine/core/Engine.js'), 'utf8');
+    assert.match(source, /if \(window\.isPilotingCamera && window\.pilotCameraTarget\) \{\s*const go = window\.cameraMarkerPreviewTarget \|\| window\.pilotCameraTarget;/);
 });

@@ -63,7 +63,7 @@ export function createPilotCameraController(options = {}) {
         const engine = getEngine();
         if (!engine || !engine.camera) return false;
 
-        const sceneFov = getCameraFov(windowRef.pilotCameraTarget);
+        const sceneFov = getCameraFov(windowRef.cameraMarkerPreviewTarget || windowRef.pilotCameraTarget);
         if (!Number.isFinite(sceneFov)) return false;
 
         if (engine.camera.fov !== sceneFov) {
@@ -96,6 +96,29 @@ export function createPilotCameraController(options = {}) {
         return selectedGO;
     }
 
+    function alignPilotViewToCamera(go) {
+        const engine = getEngine();
+        const ec = engine?.editorCamera;
+        if (!go?.mesh || !ec) return false;
+        const sceneCamPos = new THREERef.Vector3();
+        go.mesh.getWorldPosition(sceneCamPos);
+        const flipQuat = new THREERef.Quaternion().setFromAxisAngle(new THREERef.Vector3(0, 1, 0), Math.PI);
+        const sceneCamQuat = new THREERef.Quaternion();
+        go.mesh.getWorldQuaternion(sceneCamQuat);
+        sceneCamQuat.multiply(flipQuat);
+        const forward = new THREERef.Vector3(0, 0, -1).applyQuaternion(sceneCamQuat);
+        const newTarget = sceneCamPos.clone().add(forward.multiplyScalar(10));
+        ec.targetEnd.copy(newTarget);
+        ec.target.copy(newTarget);
+        const offset = new THREERef.Vector3().copy(sceneCamPos).sub(newTarget);
+        ec.sphericalEnd.setFromVector3(offset);
+        ec.spherical.copy(ec.sphericalEnd);
+        ec.update();
+        windowRef.pilotLockFrames = 2;
+        syncPilotCameraProjection();
+        return true;
+    }
+
     function togglePilotCamera(enabled) {
         const engine = getEngine();
         if (!engine || !engine.camera || !engine.editorCamera) return;
@@ -119,29 +142,9 @@ export function createPilotCameraController(options = {}) {
                 fovInputDisabled: fovInput ? fovInput.disabled : false
             };
 
-            const sceneCamPos = new THREERef.Vector3();
-            go.mesh.getWorldPosition(sceneCamPos);
-
-            const flipQuat = new THREERef.Quaternion().setFromAxisAngle(new THREERef.Vector3(0, 1, 0), Math.PI);
-            const sceneCamQuat = new THREERef.Quaternion();
-            go.mesh.getWorldQuaternion(sceneCamQuat);
-            sceneCamQuat.multiply(flipQuat);
-
-            const forward = new THREERef.Vector3(0, 0, -1).applyQuaternion(sceneCamQuat);
-            const newTarget = sceneCamPos.clone().add(forward.multiplyScalar(10));
-
-            ec.targetEnd.copy(newTarget);
-            ec.target.copy(newTarget);
-
-            const offset = new THREERef.Vector3().copy(sceneCamPos).sub(newTarget);
-            ec.sphericalEnd.setFromVector3(offset);
-            ec.spherical.copy(ec.sphericalEnd);
-            ec.update();
-
             windowRef.pilotCameraTarget = go;
-            windowRef.pilotLockFrames = 2;
             windowRef.isPilotingCamera = true;
-            syncPilotCameraProjection();
+            alignPilotViewToCamera(go);
 
             windowRef.prePilotCameraState.pilotedGO = go;
 
@@ -152,6 +155,7 @@ export function createPilotCameraController(options = {}) {
             }
 
             clearSelection();
+            windowRef.uiActionEditorRefreshCameraMarkerPreview?.();
 
             if (engine.transformControls) engine.transformControls.update();
 
@@ -161,6 +165,8 @@ export function createPilotCameraController(options = {}) {
 
         windowRef.isPilotingCamera = false;
         windowRef.pilotCameraTarget = null;
+        windowRef.cameraMarkerPreviewTarget = null;
+        windowRef.uiActionEditorRefreshCameraMarkerPreview?.();
 
         if (windowRef.prePilotCameraState) {
             ec.targetEnd.copy(windowRef.prePilotCameraState.target);
@@ -196,9 +202,11 @@ export function createPilotCameraController(options = {}) {
 
     const controller = {
         togglePilotCamera,
+        alignPilotViewToCamera,
         syncPilotCameraProjection,
         installGlobals() {
             windowRef.togglePilotCamera = togglePilotCamera;
+            windowRef.alignPilotViewToCamera = alignPilotViewToCamera;
             windowRef.syncPilotCameraProjection = syncPilotCameraProjection;
             return controller;
         }

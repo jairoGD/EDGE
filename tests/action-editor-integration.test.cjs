@@ -24,6 +24,25 @@ test('Action Editor is registered as a panel with a dedicated factory', () => {
     assert.match(panels, /createActionEditorPanelContent/);
 });
 
+test('Camera marker lane is hidden without markers and empty Actions retain the New Action view', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.cameraMarkers = [];
+    view.markerLane = { hidden: false };
+    view.timelineExtent = 0;
+    view.fps = 60;
+    view.selectedCameraMarkerId = '';
+    view.renderCanvas = () => {};
+    view.setCameraMarkers([]);
+    assert.equal(view.markerLane.hidden, true);
+    view.setCameraMarkers([{ id: 'cut', frame: 12, cameraId: 'camera' }]);
+    assert.equal(view.markerLane.hidden, false);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /if \(!model\.document\) \{\s*workspace\.appendChild\(emptyState\);\s*timelineView = null;\s*return;/);
+    assert.doesNotMatch(panel, /has-empty-timeline/);
+});
+
 test('associated scene animations are evaluated by a persistent editor service outside the Action Editor panel', () => {
     const dependencies = read('engine/editor/app/EditorStartupInteractionBootstrapDependencies.js');
     const bootstrap = read('engine/editor/app/EditorInteractionBootstrapController.js');
@@ -1228,7 +1247,9 @@ test('Action Editor consumes keyframe shortcuts before they reach other panels',
     assert.match(panel, /key === 'x'/);
     assert.match(panel, /key === 'a'/);
     assert.match(panel, /timelineView\?\.toggleSelectAllKeys\(\)/);
-    assert.match(panel, /consumeShortcut\(\);\s*\n\s*timelineView\?\.deleteSelection\(\)/);
+    assert.match(panel, /deleteTimelineSelection\(\)/);
+    assert.match(panel, /if \(timelineView\?\.selectedCameraMarkerId\)/);
+    assert.match(panel, /else timelineView\?\.deleteSelection\(\)/);
 });
 
 test('Action layer and action switches preserve the global playhead', () => {

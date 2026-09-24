@@ -1,5 +1,6 @@
 
 import * as THREE from 'three';
+import { normalizeCameraMarkers } from '../shared/CameraMarkerTrack.js?v=1';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -318,6 +319,7 @@ export class Engine {
             || (typeof window !== 'undefined' && window.location ? new URLSearchParams(window.location.search).get('scene') : '')
             || ''
         );
+        this.cameraMarkers = [];
         this.managedMaterials = new Set();
         this.globalUniforms = {
             uIsLit: { value: true },
@@ -6225,7 +6227,7 @@ export class Engine {
             width = this.canvas.parentElement.clientWidth || width;
             height = this.canvas.parentElement.clientHeight || height;
         }
-        if (this._renderViewportRect && this._renderViewportRect.fixedAspect) {
+        if (this._renderViewportRect) {
             width = this._renderViewportRect.width || width;
             height = this._renderViewportRect.height || height;
         }
@@ -8112,7 +8114,7 @@ export class Engine {
         if (!shouldUsePostProcess || !hasAnyEffectPass) {
             if (fisheyeCameraObject) {
                 this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
-                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null);
+                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null, this._renderViewportRect);
             } else {
                 this.renderer.render(this.scene, this.camera);
             }
@@ -8124,7 +8126,7 @@ export class Engine {
         if (!this.postProcessComposer || !this.postProcessRenderPass) {
             if (fisheyeCameraObject) {
                 this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
-                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null);
+                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null, this._renderViewportRect);
             } else {
                 this.renderer.render(this.scene, this.camera);
             }
@@ -8280,7 +8282,7 @@ export class Engine {
     render() {
         if (this.isEditorMode && this._editorViewportVisible === false) return;
         if (window.isPilotingCamera && window.pilotCameraTarget) {
-            const go = window.pilotCameraTarget;
+            const go = window.cameraMarkerPreviewTarget || window.pilotCameraTarget;
             if (go && go.mesh) {
                 if (typeof window.syncPilotCameraProjection === 'function') {
                     window.syncPilotCameraProjection();
@@ -8295,14 +8297,20 @@ export class Engine {
                 if (window.pilotLockFrames && window.pilotLockFrames > 0) {
                     window.pilotLockFrames--;
                 } else {
-                    // Keep the Scene Camera stuck to the Editor Camera's current viewpoint
-                    go.mesh.position.copy(this.camera.position);
-
-                    // The Scene Camera expects to look down +Z (it has an internal Math.PI flip)
-                    // We must apply a 180deg flip on the Y axis to the editor camera's quaternion
+                    // The scene camera has a local 180-degree Y rotation inside its mesh.
                     const flipQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
                     const newQuat = this.camera.quaternion.clone().multiply(flipQuat);
-                    go.mesh.quaternion.copy(newQuat);
+                    const parent = go.mesh.parent;
+                    if (parent) {
+                        parent.updateWorldMatrix(true, false);
+                        go.mesh.position.copy(parent.worldToLocal(this.camera.position.clone()));
+                        const parentQuat = new THREE.Quaternion();
+                        parent.getWorldQuaternion(parentQuat);
+                        go.mesh.quaternion.copy(parentQuat.invert().multiply(newQuat));
+                    } else {
+                        go.mesh.position.copy(this.camera.position);
+                        go.mesh.quaternion.copy(newQuat);
+                    }
                 }
 
                 // If gizmo is currently attached to this camera, force it to follow
@@ -8320,7 +8328,17 @@ export class Engine {
 
         // Reset stats at the start of the frame (autoReset is false)
         this.renderer.info.reset();
-        this._ensureRendererViewportSizeCurrent();
+        const previousRenderCamera = this.camera;
+        const markerPreviewCamera = this.isEditorMode && !this.isPlaying && window.isPilotingCamera
+            ? window.cameraMarkerPreviewTarget?.cameraComponent : null;
+        if (markerPreviewCamera) this.camera = markerPreviewCamera;
+        try {
+        if (this._lastCameraMarkerPreviewCamera !== markerPreviewCamera) {
+            this._lastCameraMarkerPreviewCamera = markerPreviewCamera;
+            this.onResize();
+        } else {
+            this._ensureRendererViewportSizeCurrent();
+        }
 
         const rStart = performance.now();
         this._refreshManagedAnimatedGifTexturesForFrame();
@@ -8355,9 +8373,12 @@ export class Engine {
             }
 
             this.renderer.render(this.gizmoScene, this.camera);
-            if (!wasEnabled && !this.isEditorMode) this.camera.layers.disable(GIZMO_LAYER); // Restore if not editor
+            if (!wasEnabled && (!this.isEditorMode || markerPreviewCamera)) this.camera.layers.disable(GIZMO_LAYER);
         }
         this.stats.render = performance.now() - rStart;
+        } finally {
+            this.camera = previousRenderCamera;
+        }
 
         // Post-render cleanup for Input (clear pressed/released sets)
         if (this.input && this.input.postUpdate) {
@@ -10602,6 +10623,7 @@ export class Engine {
     }
 
     clearScene() {
+        this.cameraMarkers = [];
         if (this.logicRunner && typeof this.logicRunner.clearSpawnPrefabPool === 'function') {
             this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
         }
@@ -11579,6 +11601,7 @@ export class Engine {
                 minimumIntensity: this.sceneMist.minimumIntensity
             } : null,
             scenePostProcessStack: this.getScenePostProcessStack(),
+            cameraMarkers: normalizeCameraMarkers(this.cameraMarkers),
 
             objects: this.gameObjects.filter(go => go.type !== 'GlobalLight').map(go => go.toJSON())
         };
@@ -11599,6 +11622,7 @@ export class Engine {
     async _fromJSONWithSuspendedPhysics(json) {
         // Clear existing correctly to trigger cleanup hooks (e.g., removing editor helpers)
         this.clearScene();
+        this.cameraMarkers = normalizeCameraMarkers(json?.cameraMarkers);
         this._activeCollisionPairs = new Map();
         this._activeTriggerPairs = new Map();
         this.physicsContacts.clear();
@@ -11770,6 +11794,7 @@ export class Engine {
         }
         this.enforceSceneGraphConsistency();
         this.updateLighting();
+        this.cameraMarkerListeners?.forEach((listener) => listener());
     }
 
     _createMeshLoadToken(gameObject) {
