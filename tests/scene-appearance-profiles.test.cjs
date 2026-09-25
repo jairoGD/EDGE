@@ -17,7 +17,8 @@ test('scene appearance profiles capture, compare, and apply visual scene setting
         ambientColor: '#aabbcc',
         isLit: true,
         sceneLighting: { method: 'atmospheric', timeOfDay: 18, directionalLightUUID: 'local-light' },
-        sceneBackground: { mode: 'atmospheric' },
+        sceneSky: { enabled: true, overrideBackground: true },
+        sceneBackground: { mode: 'gradient' },
         sceneClouds: { enabled: true, seed: 12 },
         sceneMist: { enabled: true, depth: 30 },
         scenePostProcessStack: [{ effect: 'ambient occlusion', enabled: true }],
@@ -29,6 +30,7 @@ test('scene appearance profiles capture, compare, and apply visual scene setting
         },
         setLightingEnabled(value) { calls.push(['lit', value]); this.isLit = value; },
         setSceneLightingSettings(value) { calls.push(['lighting', value]); this.sceneLighting = { ...value }; },
+        setSceneSkySettings(value) { calls.push(['sky', value]); this.sceneSky = { ...value }; },
         setSceneBackgroundSettings(value) { calls.push(['background', value]); this.sceneBackground = { ...value }; },
         setSceneCloudSettings(value) { calls.push(['clouds', value]); this.sceneClouds = { ...value }; },
         setSceneMistSettings(value) { calls.push(['mist', value]); this.sceneMist = { ...value }; },
@@ -39,12 +41,14 @@ test('scene appearance profiles capture, compare, and apply visual scene setting
     const captured = profilesModule.captureSceneAppearanceSettings(engine);
     assert.equal(captured.sceneLighting.directionalLightUUID, undefined);
     assert.equal(captured.sceneLighting.timeOfDay, 18);
+    assert.deepEqual(captured.sceneSky, { enabled: true, overrideBackground: true });
     assert.equal(captured.sceneClouds.seed, 12);
 
     const target = {
         ...captured,
         ambientIntensity: 1.25,
         sceneLighting: { ...captured.sceneLighting, timeOfDay: 6 },
+        sceneSky: { enabled: true, overrideBackground: false },
         sceneClouds: { ...captured.sceneClouds, seed: 99 }
     };
     profilesModule.applySceneAppearanceSettings(engine, target);
@@ -52,6 +56,7 @@ test('scene appearance profiles capture, compare, and apply visual scene setting
     assert.equal(engine.sceneLighting.timeOfDay, 6);
     assert.equal(engine.sceneLighting.directionalLightUUID, 'local-light');
     assert.equal(engine.sceneClouds.seed, 99);
+    assert.deepEqual(engine.sceneSky, { enabled: true, overrideBackground: false });
     assert.ok(calls.some((entry) => entry[0] === 'post'));
     assert.ok(calls.some((entry) => entry[0] === 'updateLighting'));
     assert.equal(profilesModule.sceneAppearanceSettingsEqual(target, engine && profilesModule.captureSceneAppearanceSettings(engine)), true);

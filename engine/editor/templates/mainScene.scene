@@ -39,6 +39,10 @@
     "starsDistributionVariation": 0.55
   },
   "isLit": true,
+  "sceneSky": {
+    "enabled": false,
+    "overrideBackground": false
+  },
   "sceneBackground": {
     "mode": "solid",
     "solidColor": 3552837,

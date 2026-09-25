@@ -27,6 +27,7 @@ import {
     SceneAtmosphericSkyLayer,
     SceneCelestialLayer
 } from './SceneAtmosphericLighting.js?v=9';
+import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=170';
 import { Camera } from './Camera.js?v=124';
@@ -537,6 +538,7 @@ export class Engine {
         }
 
         this.scene = new THREE.Scene();
+        this.sceneSky = createDefaultSceneSkySettings();
         this.sceneBackground = {
             mode: 'solid',
             solidColor: 0x363645,
@@ -4596,7 +4598,6 @@ export class Engine {
         const normalized = String(mode || '').trim().toLowerCase();
         if (normalized === 'gradient') return 'gradient';
         if (normalized === 'panorama' || normalized === 'panoramic') return 'panorama';
-        if (normalized === 'atmospheric' || normalized === 'atmosphere') return 'atmospheric';
         return 'solid';
     }
 
@@ -5291,8 +5292,24 @@ export class Engine {
         sceneBackground.gradientMode = this._normalizeSceneBackgroundGradientMode(sceneBackground.gradientMode, 'dynamic');
         sceneBackground.gradientSharpness = this._normalizeSceneBackgroundSharpness(sceneBackground.gradientSharpness, 0.35);
         sceneBackground.panoramicTexturePath = String(sceneBackground.panoramicTexturePath || '').trim().replace(/\\/g, '/');
-        if (sceneBackground.mode !== 'atmospheric' && this._sceneAtmosphericSkyLayer) {
+        const skyOverridesBackground = this.sceneSky?.enabled === true && this.sceneSky.overrideBackground === true;
+        if (!skyOverridesBackground && this._sceneAtmosphericSkyLayer) {
             this._sceneAtmosphericSkyLayer.dispose();
+        }
+
+        if (skyOverridesBackground) {
+            this._sceneBackgroundLoadToken += 1;
+            this._disposeSceneBackgroundTexture();
+            this.scene.background = new THREE.Color(0x000000);
+            if (!this._sceneAtmosphericSkyLayer) {
+                this._sceneAtmosphericSkyLayer = new SceneAtmosphericSkyLayer(THREE);
+            }
+            this._sceneAtmosphericSkyLayer.apply(this.scene, {
+                ...(this.sceneLighting || createDefaultSceneLightingSettings()),
+                method: 'atmospheric'
+            });
+            this._syncLayerEnvironmentUniforms();
+            return;
         }
 
         if (sceneBackground.mode === 'solid') {
@@ -5332,21 +5349,6 @@ export class Engine {
             } else {
                 this.scene.background = new THREE.Color(sceneBackground.solidColor);
             }
-            this._syncLayerEnvironmentUniforms();
-            return;
-        }
-
-        if (sceneBackground.mode === 'atmospheric') {
-            this._sceneBackgroundLoadToken += 1;
-            this._disposeSceneBackgroundTexture();
-            this.scene.background = new THREE.Color(0x000000);
-            if (!this._sceneAtmosphericSkyLayer) {
-                this._sceneAtmosphericSkyLayer = new SceneAtmosphericSkyLayer(THREE);
-            }
-            this._sceneAtmosphericSkyLayer.apply(
-                this.scene,
-                this.sceneLighting || createDefaultSceneLightingSettings()
-            );
             this._syncLayerEnvironmentUniforms();
             return;
         }
@@ -5578,8 +5580,20 @@ export class Engine {
         }
     }
 
+    setSceneSkySettings(settings = {}) {
+        this.sceneSky = normalizeSceneSkySettings({
+            ...(this.sceneSky || createDefaultSceneSkySettings()),
+            ...(settings && typeof settings === 'object' ? settings : {})
+        });
+        this.applySceneBackgroundSettings();
+        this.applySceneLightingSettings();
+        this.applySceneCloudSettings();
+        this.updateLighting();
+        return { ...this.sceneSky };
+    }
+
     _getEffectiveAmbientLighting() {
-        if (this.sceneLighting && this.sceneLighting.method === 'atmospheric') {
+        if (this.sceneSky?.enabled && this.sceneLighting) {
             const atmospheric = this._atmosphericAmbient || computeAtmosphericAmbient(this.sceneLighting);
             return {
                 color: atmospheric.color,
@@ -5594,6 +5608,7 @@ export class Engine {
 
     applySceneLightingSettings() {
         this.sceneLighting = normalizeSceneLightingSettings(this.sceneLighting || {});
+        this.sceneLighting.method = this.sceneSky?.enabled === true ? 'atmospheric' : 'default';
         this._atmosphericAmbient = computeAtmosphericAmbient(this.sceneLighting);
         if (!this._sceneCelestialLayer) {
             this._sceneCelestialLayer = new SceneCelestialLayer(THREE, {
@@ -5606,12 +5621,16 @@ export class Engine {
                 }
             });
         }
-        this._sceneCelestialLayer.apply(this.scene, this.sceneLighting);
-        if (this.sceneBackground && this._normalizeSceneBackgroundMode(this.sceneBackground.mode) === 'atmospheric') {
+        if (this.sceneSky?.enabled) {
+            this._sceneCelestialLayer.apply(this.scene, { ...this.sceneLighting, method: 'atmospheric' });
+        } else {
+            this._sceneCelestialLayer.dispose();
+        }
+        if (this.sceneSky?.enabled && this.sceneSky.overrideBackground) {
             if (!this._sceneAtmosphericSkyLayer) {
                 this._sceneAtmosphericSkyLayer = new SceneAtmosphericSkyLayer(THREE);
             }
-            this._sceneAtmosphericSkyLayer.apply(this.scene, this.sceneLighting);
+            this._sceneAtmosphericSkyLayer.apply(this.scene, { ...this.sceneLighting, method: 'atmospheric' });
         }
 
         if (this.ambientLight) {
@@ -5652,7 +5671,10 @@ export class Engine {
                 this.sceneClouds
             )
             : null;
-        this._sceneCloudLayer.apply(this.scene, this.sceneClouds, atmosphericAppearance);
+        this._sceneCloudLayer.apply(this.scene, {
+            ...this.sceneClouds,
+            enabled: this.sceneSky?.enabled === true && this.sceneClouds.enabled
+        }, atmosphericAppearance);
     }
 
     setSceneCloudSettings(settings = {}) {
@@ -5950,7 +5972,7 @@ export class Engine {
 
     _applyAtmosphericDirectionalLightControl() {
         const settings = this.sceneLighting;
-        const selectedUUID = settings?.method === 'atmospheric'
+        const selectedUUID = this.sceneSky?.enabled
             ? String(settings.directionalLightUUID || '').trim()
             : '';
         const selected = selectedUUID
@@ -11586,6 +11608,7 @@ export class Engine {
             ambientColor: this.ambientColor,
             isLit: this.isLit,
             sceneLighting: this.sceneLighting ? { ...this.sceneLighting } : createDefaultSceneLightingSettings(),
+            sceneSky: this.sceneSky ? { ...this.sceneSky } : createDefaultSceneSkySettings(),
             sceneBackground: this.sceneBackground ? {
                 mode: this.sceneBackground.mode,
                 solidColor: this.sceneBackground.solidColor,
@@ -11641,6 +11664,7 @@ export class Engine {
             depth: 25,
             minimumIntensity: 0
         });
+        this.setSceneSkySettings(createDefaultSceneSkySettings());
         this.setSceneBackgroundSettings({
             mode: 'solid',
             solidColor: 0x363645,
@@ -11665,6 +11689,7 @@ export class Engine {
         if (json.sceneBackground) this.setSceneBackgroundSettings(json.sceneBackground);
         if (json.sceneClouds) this.setSceneCloudSettings(json.sceneClouds);
         if (json.sceneLighting) this.setSceneLightingSettings(json.sceneLighting);
+        if (json.sceneSky) this.setSceneSkySettings(json.sceneSky);
         if (json.sceneMist) this.setSceneMistSettings(json.sceneMist);
         if (json.scenePostProcessStack) this.setScenePostProcessStack(json.scenePostProcessStack);
 

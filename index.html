@@ -4000,6 +4000,93 @@
             background: color-mix(in srgb, var(--editor-surface-1) 92%, transparent);
         }
 
+        #panel-inspector-container .scene-sky-controls {
+            min-width: 0;
+            margin: 0;
+            padding: 0;
+            border: 0;
+        }
+
+        #panel-inspector-container .scene-sky-controls:disabled {
+            opacity: 0.55;
+        }
+
+        #panel-inspector-container .scene-sky-disclosure {
+            margin-top: 7px;
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 5px;
+            background: var(--editor-surface-2);
+            overflow: hidden;
+        }
+
+        #panel-inspector-container .scene-sky-disclosure > summary {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 8px 9px;
+            list-style: none;
+            color: var(--editor-text);
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        #panel-inspector-container .scene-sky-disclosure > summary::-webkit-details-marker {
+            display: none;
+        }
+
+        #panel-inspector-container .scene-sky-disclosure > summary::before {
+            content: '▸';
+            color: var(--editor-text-soft);
+            font-size: 12px;
+        }
+
+        #panel-inspector-container .scene-sky-disclosure[open] > summary::before {
+            content: '▾';
+        }
+
+        #panel-inspector-container .scene-sky-disclosure[open] > summary {
+            border-bottom: 1px solid var(--editor-border-strong);
+        }
+
+        #panel-inspector-container .scene-sky-disclosure-content {
+            padding: 10px;
+        }
+
+        #panel-inspector-container .scene-sky-toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 8px;
+            color: var(--editor-text-soft);
+            font-size: 11px;
+        }
+
+        #panel-inspector-container .scene-sky-subtitle {
+            margin: 12px 0 8px;
+            color: var(--editor-text-soft);
+            font-size: 10px;
+            font-weight: 700;
+        }
+
+        #panel-inspector-container .scene-sky-texture-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 5px;
+        }
+
+        #panel-inspector-container .scene-sky-texture-row > input {
+            grid-column: 1 / -1;
+            width: 100%;
+        }
+
+        #panel-inspector-container #scene-atmosphere-stars-options label {
+            font-size: 11px !important;
+            text-align: left !important;
+        }
+
         #panel-inspector-container .inspector-material-meta {
             margin-bottom: 12px;
             padding: 0 2px;

@@ -305,9 +305,11 @@ test('scene inspector exposes atmospheric lighting and the engine serializes it'
         fs.readFile(path.join(REPO_ROOT, 'engine/editor/templates/mainScene.scene'), 'utf8')
     ]);
 
-    assert.match(inspectorSource, /id="scene-lighting-method"/);
-    assert.match(inspectorSource, /value="atmospheric"/);
-    assert.match(inspectorSource, /scene-bg-atmospheric-options/);
+    assert.doesNotMatch(inspectorSource, /id="scene-lighting-method"/);
+    assert.doesNotMatch(inspectorSource, /Ambient Method:/);
+    assert.match(inspectorSource, /id="scene-sky-enabled"/);
+    assert.match(inspectorSource, /id="scene-sky-override-background"/);
+    assert.doesNotMatch(inspectorSource, /scene-bg-atmospheric-options/);
     assert.match(inspectorSource, /scene-atmosphere-time/);
     assert.match(inspectorSource, /scene-atmosphere-sun-texture/);
     assert.match(inspectorSource, /scene-atmosphere-moon-texture/);
@@ -325,7 +327,7 @@ test('scene inspector exposes atmospheric lighting and the engine serializes it'
     assert.match(inspectorSource, /scene-atmosphere-stars-brightness/);
     assert.match(inspectorSource, /scene-atmosphere-stars-size-variation/);
     assert.match(inspectorSource, /scene-atmosphere-stars-distribution-variation/);
-    assert.match(inspectorSource, /scene-atmosphere-stars-options[^\n]+grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+    assert.match(inspectorSource, /scene-atmosphere-stars-options[^\n]+grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
     assert.match(inspectorSource, /id="scene-atmosphere-sky-colors" style="display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
     assert.match(inspectorSource, /engine\.setSceneLightingSettings\(patch\)/);
     assert.match(engineSource, /sceneLighting: this\.sceneLighting \? \{ \.\.\.this\.sceneLighting \}/);
@@ -346,7 +348,9 @@ test('scene inspector exposes atmospheric lighting and the engine serializes it'
     assert.match(atmosphereSource, /float starNight = 1\.0 - smoothstep\(-0\.18, -0\.02, effectiveSunHeight\)/);
     assert.match(atmosphereSource, /skyColor \+= uStarsColor \* stars \* uStarsBrightness/);
     assert.doesNotMatch(atmosphereSource, /> -0\.03/);
-    assert.match(engineSource, /normalized === 'atmospheric'/);
+    assert.match(engineSource, /this\.sceneSky\?\.enabled === true && this\.sceneSky\.overrideBackground === true/);
+    assert.match(engineSource, /sceneSky: this\.sceneSky \? \{ \.\.\.this\.sceneSky \}/);
+    assert.match(engineSource, /if \(json\.sceneSky\) this\.setSceneSkySettings\(json\.sceneSky\)/);
     assert.match(templateSource, /"method": "default"/);
     assert.match(templateSource, /"sunTexturePath": ""/);
     assert.match(templateSource, /"moonTexturePath": ""/);
