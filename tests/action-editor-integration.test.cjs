@@ -712,17 +712,18 @@ test('Action Editor places animation layers in a compact sidebar to the right of
     assert.doesNotMatch(panel, /workspace\.prepend\(editor\)/);
 });
 
-test('Action Source header exposes a bone-only Save Action bake through the Actions explorer', () => {
+test('File menu exposes a bone-only Save As Action bake through the Actions explorer', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const picker = read('engine/editor/ui/FilePickerController.js');
 
-    assert.match(panel, /createButton\('Save Action', 'Bake all layers and editor constraints into a bone-only \.action'\)/);
+    assert.match(panel, /createMenuItem\('Save As Action', 'Bake all layers and editor constraints into a bone-only \.action'\)/);
     assert.match(panel, /bakeActionButton\.hidden = !isSourceMode\(\)/);
+    assert.match(panel, /\[saveButton, bakeActionButton, reloadButton, revertButton\]\.forEach\(\(item\) => fileMenu\.addItem\(item\)\)/);
     assert.match(panel, /bakeActionSourceBones\(\{/);
     assert.match(panel, /restoreActionTargetState\(baseSnapshot\);\s*\n\s*applyActionSourceTargetPreview\(/);
     assert.match(panel, /rootPath: actionsRoot/);
     assert.match(panel, /rootLabel: 'Actions'/);
-    assert.match(panel, /confirmLabel: 'Save Action'/);
+    assert.match(panel, /confirmLabel: 'Save As Action'/);
     assert.match(panel, /label: 'Action Name'/);
     assert.match(panel, /extension: '\.action'/);
     assert.match(panel, /syncWithSelection: true/);
@@ -1292,10 +1293,11 @@ test('Action Editor groups toolbar commands into File, Edit, and Action menus', 
     assert.match(panel, /createToolbarMenu\('File'\)/);
     assert.match(panel, /createToolbarMenu\('Edit'\)/);
     assert.match(panel, /createToolbarMenu\('Action'\)/);
-    assert.match(panel, /\[saveButton, reloadButton, revertButton\]/);
+    assert.match(panel, /\[saveButton, bakeActionButton, reloadButton, revertButton\]/);
     assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton\]\.forEach\(\(item\) => editMenu\.addItem\(item\)\)/);
-    assert.match(panel, /\[cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton\]\.forEach\(\(item\) => actionMenu\.addItem\(item\)\)/);
+    assert.match(panel, /\[convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton\]\.forEach\(\(item\) => actionMenu\.addItem\(item\)\)/);
     assert.match(panel, /fileMenu\.wrap,\s*editMenu\.wrap,\s*actionMenu\.wrap/);
+    assert.match(panel, /convertToSourceButton\.disabled = convertingAction \|\| !hasDocument \|\| !\/\\\.action\$\/i\.test\(currentPath\)/);
 });
 
 test('Action Editor exposes consecutive duplicate key cleanup for selected channels', () => {

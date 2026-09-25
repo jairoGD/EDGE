@@ -41,6 +41,7 @@ import { TimelineMarkerCommand } from './TimelineMarkerCommand.js?v=1';
 import { collectActionBakeTracks, makeActionBakeFrames, readGlobalActionBakeTransform } from './ActionSelectionBake.js?v=2';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
+import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -613,13 +614,16 @@ export function createActionEditorPanelContent(panel) {
     const pasteButton = createMenuItem('Paste', 'Paste keyframes at the playhead (Ctrl+V)');
     const deleteButton = createMenuItem('Delete', 'Delete selected keyframes (Delete)');
     const frameButton = createMenuItem('Frame', 'Center selected keyframes (F)');
+    const convertToSourceButton = createMenuItem('Convert to Action Source', 'Create an editable .actionsrc from the open .action');
+    const bakeActionButton = createMenuItem('Save As Action', 'Bake all layers and editor constraints into a bone-only .action');
+    bakeActionButton.hidden = true;
     const cleanRepeatedButton = createMenuItem('Clear Repeated', 'Remove consecutive duplicate keyframes from selected channels');
     const bakeSelectionButton = createMenuItem('Bake Action', 'Bake selected objects or bones over a frame range');
     const setCameraMarkerButton = createMenuItem('Set Camera Marker', 'Bind the selected camera at the current frame (Ctrl+B)');
     const addTimelineMarkerButton = createMenuItem('Add Marker', 'Add a marker at the current frame (M)');
-    [saveButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
+    [saveButton, bakeActionButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
     [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton].forEach((item) => editMenu.addItem(item));
-    [cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => actionMenu.addItem(item));
+    [convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => actionMenu.addItem(item));
     const insertKeyButton = createButton('Insert Key', 'Insert or replace keyframes using the active Keying set (I)');
     const selectionFilterButton = createButton('', 'Only show channels for selected bones and IK handles');
     selectionFilterButton.classList.add('action-editor-selection-filter');
@@ -629,8 +633,6 @@ export function createActionEditorPanelContent(panel) {
     selectionFilterIcon.className = 'action-editor-selection-filter-icon';
     selectionFilterIcon.setAttribute('aria-hidden', 'true');
     selectionFilterButton.appendChild(selectionFilterIcon);
-    const bakeActionButton = createButton('Save Action', 'Bake all layers and editor constraints into a bone-only .action');
-    bakeActionButton.hidden = true;
     const keyingLabel = document.createElement('label');
     keyingLabel.className = 'action-editor-field action-editor-keying';
     keyingLabel.append('Keying');
@@ -668,7 +670,6 @@ export function createActionEditorPanelContent(panel) {
         fileMenu.wrap,
         editMenu.wrap,
         actionMenu.wrap,
-        bakeActionButton,
         createSeparator(),
         insertKeyButton,
         selectionFilterButton,
@@ -975,6 +976,7 @@ export function createActionEditorPanelContent(panel) {
     }
 
     let creatingAction = false;
+    let convertingAction = false;
     newActionForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (creatingAction) return;
@@ -2669,6 +2671,7 @@ export function createActionEditorPanelContent(panel) {
         pasteButton.disabled = !model.clipboard || layerLocked;
         deleteButton.disabled = !selectionCount || (layerLocked && !stripSelectionCount && !markerSelectionCount);
         frameButton.disabled = !selectionCount;
+        convertToSourceButton.disabled = convertingAction || !hasDocument || !/\.action$/i.test(currentPath);
         cleanRepeatedButton.disabled = !hasDocument || selectedTrackIndices().length === 0 || layerLocked;
         selectionFilterButton.disabled = !hasDocument || !boundTarget;
         selectionFilterButton.classList.toggle('is-active', onlyShowSelectedChannels);
@@ -2883,6 +2886,56 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
+    async function convertOpenActionToSource() {
+        if (convertingAction || !model.document || !/\.action$/i.test(currentPath)) return false;
+        const sourcePath = currentPath;
+        const previousTime = timelineView?.currentTime || 0;
+        const targetKey = boundTargetKey;
+        const selectedContext = getSelectedObjectContext();
+        convertingAction = true;
+        convertToSourceButton.disabled = true;
+        try {
+            const outputPath = await findAvailableActionSourcePath(sourcePath, window.fetch.bind(window));
+            const name = getFilename(outputPath).replace(/\.actionsrc$/i, '');
+            const source = createActionSourceFromClip(model.document, {
+                name,
+                fps: Number(model.document.fps) || Number(fpsInput.value) || 60
+            });
+            const response = await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: outputPath, content: JSON.stringify(source, null, 2) })
+            });
+            if (!response.ok) throw new Error(`Could not create Action Source (${response.status}).`);
+            if (selectedContext?.descriptor?.key === targetKey) {
+                const assigned = await actionAssociations.set(selectedContext.objectId, outputPath);
+                if (!assigned) throw new Error('Action Source was created, but could not be assigned to the selected object.');
+            }
+            if (!await loadAction(outputPath, { targetKey })) {
+                throw new Error('Action Source was created, but could not be opened.');
+            }
+            timelineView?.setCurrentTime(previousTime, { snap: false });
+            await refreshScenePreviewBindings({ force: true });
+            await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true, force: true });
+            const outputDirectory = outputPath.slice(0, outputPath.lastIndexOf('/'));
+            const browserDirectory = normalizePath(document.getElementById('browser-content')?.dataset?.currentPath || '');
+            if (browserDirectory.toLowerCase() === outputDirectory.toLowerCase()) {
+                Promise.resolve(window.loadDirectory?.(outputDirectory)).catch((error) => {
+                    console.warn('[ActionEditor] Could not refresh Action assets:', error);
+                });
+            }
+            window.showToast?.(`${getFilename(outputPath)} created and opened.`, 'success');
+            return true;
+        } catch (error) {
+            console.error('[ActionEditor] Failed to convert Action:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        } finally {
+            convertingAction = false;
+            updateUi();
+        }
+    }
+
     async function saveDirtyActions() {
         const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '');
         const dirtyEntries = actionWorkingSet.getDirtyEntries({ projectRoot });
@@ -2931,14 +2984,14 @@ export function createActionEditorPanelContent(panel) {
         const defaultActionName = sourceName;
         return new Promise((resolve) => {
             window.showPicker(
-                'Save Baked Action (.action)',
+                'Save As Action (.action)',
                 actionsRoot,
                 (selection) => resolve(resolveBakedActionPath(selection, defaultActionName)),
                 ['.action'],
                 {
                     rootPath: actionsRoot,
                     rootLabel: 'Actions',
-                    confirmLabel: 'Save Action',
+                    confirmLabel: 'Save As Action',
                     fileName: {
                         label: 'Action Name',
                         placeholder: 'Walk',
@@ -3054,6 +3107,7 @@ export function createActionEditorPanelContent(panel) {
     }
 
     saveButton.addEventListener('click', saveAction);
+    convertToSourceButton.addEventListener('click', convertOpenActionToSource);
     bakeActionButton.addEventListener('click', bakeAndSaveAction);
     playButton.addEventListener('click', togglePlayback);
     reloadButton.addEventListener('click', async () => {
