@@ -30,8 +30,8 @@ import { createSpeakerAudioInspectorBindingController } from '../inspector/Speak
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=5';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=2';
-import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=28';
-import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=25';
+import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=29';
+import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=26';
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
@@ -60,7 +60,7 @@ import { createGameControllerUIController } from '../project/GameControllerUICon
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=9';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=20';
-import { createProjectSaveController } from '../project/ProjectSaveController.js?v=7';
+import { createProjectSaveController } from '../project/ProjectSaveController.js?v=8';
 import { createProjectPlayController } from '../project/ProjectPlayController.js?v=8';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';

@@ -1286,13 +1286,16 @@ test('Action Editor uses the engine modal for destructive confirmations', () => 
     assert.doesNotMatch(panel, /window\.confirm\s*\(/);
 });
 
-test('Action Editor groups toolbar actions into File and Edit menus', () => {
+test('Action Editor groups toolbar commands into File, Edit, and Action menus', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(panel, /createToolbarMenu\('File'\)/);
     assert.match(panel, /createToolbarMenu\('Edit'\)/);
+    assert.match(panel, /createToolbarMenu\('Action'\)/);
     assert.match(panel, /\[saveButton, reloadButton, revertButton\]/);
-    assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton\]/);
+    assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton\]\.forEach\(\(item\) => editMenu\.addItem\(item\)\)/);
+    assert.match(panel, /\[cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton\]\.forEach\(\(item\) => actionMenu\.addItem\(item\)\)/);
+    assert.match(panel, /fileMenu\.wrap,\s*editMenu\.wrap,\s*actionMenu\.wrap/);
 });
 
 test('Action Editor exposes consecutive duplicate key cleanup for selected channels', () => {

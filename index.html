@@ -10,7 +10,7 @@
         {
             "imports": {
                 "three": "./engine/Runtime.js?v=3",
-                "three/addons/": "https://unpkg.com/three@0.182.0/examples/jsm/",
+                "three/addons/": "./engine/addons/",
                 "three/nodes": "./engine/nodes/Nodes.js"
             }
         }
@@ -5243,7 +5243,7 @@
                     </select></label>
                     <label class="animation-render-row"><span>Format</span><select id="animation-render-format" aria-label="Video format"></select></label>
                     <label class="animation-render-row"><span>Output</span><span class="animation-render-path">
-                        <input id="animation-render-output" type="text" aria-label="Video output path" placeholder="Project/renders/Animation.webm">
+                        <input id="animation-render-output" type="text" aria-label="Video output path" placeholder="Project/others/renders/Animation.webm">
                         <button id="animation-render-browse" type="button" title="Choose output path">…</button>
                     </span></label>
                     <div id="animation-render-summary" class="animation-render-summary"></div>

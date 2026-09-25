@@ -60,6 +60,44 @@ test('Action targets require matching bone channels for armature actions', async
     });
 });
 
+test('a disabled IK constraint does not prevent its rig action from being assigned and keyed', async () => {
+    const { buildActionTargetChannels, validateActionTargetCompatibility } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const foot = transformNode('foot_L', { isBone: true });
+    const armature = withTraverse(transformNode('Armature', { children: [foot] }));
+    const descriptor = {
+        kind: 'object',
+        label: 'Hero',
+        object: {
+            mesh: armature,
+            editorBoneIK: [{ boneName: 'foot_L', enabled: false }]
+        },
+        getEditorIKHandles: () => []
+    };
+    const clip = {
+        tracks: [
+            { name: 'foot_L.position', type: 'vector', times: [0], values: [0, 0, 0] },
+            { name: '.ik[foot_L][target].position', type: 'vector', times: [0], values: [1, 2, 3] }
+        ]
+    };
+
+    assert.deepEqual(validateActionTargetCompatibility(clip, descriptor), {
+        compatible: true,
+        missingTracks: []
+    });
+    const channels = buildActionTargetChannels(descriptor, clip);
+    assert.ok(channels.some((channel) => channel.name === 'foot_L.position'));
+    assert.ok(!channels.some((channel) => channel.name === '.ik[foot_L][target].position'));
+
+    const wrongRig = {
+        ...descriptor,
+        object: { mesh: withTraverse(transformNode('OtherRig')), editorBoneIK: descriptor.object.editorBoneIK }
+    };
+    assert.deepEqual(validateActionTargetCompatibility(clip, wrongRig).missingTracks, [
+        'foot_L.position',
+        '.ik[foot_L][target].position'
+    ]);
+});
+
 test('Armature channels share one collapsed hierarchy root named after the armature', async () => {
     const { buildActionTargetChannels } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
     const { buildActionHierarchy } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');

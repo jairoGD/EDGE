@@ -10,6 +10,7 @@ import {
 } from '../../core/BonePhysicsRuntime.js?v=1';
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
+import { getEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
 
 const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
     Object.freeze({
@@ -26,6 +27,14 @@ const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
         shortTitle: 'Child Of',
         category: 'Relationship',
         sectionKey: 'boneChildOf',
+        allowMultiple: true
+    }),
+    Object.freeze({
+        type: 'dampedTrack',
+        title: 'Damped Track',
+        shortTitle: 'Damped Track',
+        category: 'Tracking',
+        sectionKey: 'boneDampedTrack',
         allowMultiple: true
     }),
     Object.freeze({
@@ -326,6 +335,73 @@ export function createLogicInspectorController(options = {}) {
         );
     }
 
+    function buildBoneDampedTrackInspectorContent(obj, settings, index) {
+        const boneName = String(obj?.name || '').trim();
+        const isSelfTarget = String(settings.targetObjectId || '') === String(obj?.parent?.uuid || '');
+        const targetLabel = isSelfTarget
+            ? `${obj.parent.name || 'Armature'} (Self)`
+            : settings.targetObjectName || (settings.targetObjectId ? 'Missing Object' : 'None');
+        const allObjects = [];
+        const visit = (entry) => {
+            if (!entry || allObjects.includes(entry)) return;
+            allObjects.push(entry);
+            (Array.isArray(entry.children) ? entry.children : []).forEach(visit);
+        };
+        (Array.isArray(getEngine()?.gameObjects) ? getEngine().gameObjects : []).forEach(visit);
+        const targetObject = allObjects.find((entry) => String(entry?.uuid || entry?.id || '') === String(settings.targetObjectId || ''));
+        const targetBoneNames = [];
+        targetObject?.mesh?.traverse?.((node) => {
+            const name = String(node?.name || '').trim();
+            if (node?.isBone === true && name && !targetBoneNames.includes(name)) targetBoneNames.push(name);
+        });
+        const targetBoneOptions = [
+            `<option value="" ${settings.targetBoneName ? '' : 'selected'}>Object Transform</option>`,
+            ...targetBoneNames.map((name) => `<option value="${escapeHtml(name)}" ${settings.targetBoneName === name ? 'selected' : ''}>${escapeHtml(name)}</option>`)
+        ].join('');
+        const axes = ['X', 'Y', 'Z', '-X', '-Y', '-Z'];
+        const axisOptions = axes.map((axis) => `<option value="${axis}" ${settings.trackAxis === axis ? 'selected' : ''}>${axis}</option>`).join('');
+        const content = `
+            <div class="bone-damped-track-panel" data-bone-name="${escapeHtml(boneName)}" data-constraint-id="${escapeHtml(settings.id)}" style="display:flex; flex-direction:column; gap:8px; min-width:0;">
+                <div style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enabled</span>
+                    <span style="display:flex; flex-direction:column; align-items:flex-end; gap:5px; min-width:0;">
+                        <input type="checkbox" class="bone-damped-track-enabled" aria-label="Enable Damped Track" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                        <button type="button" class="bone-damped-track-enabled-strip ins-button" title="Set Animation Strip for Damped Track enabled state" style="font-size:10px; white-space:nowrap;">Set Animation Strip</button>
+                    </span>
+                </div>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Direction</span>
+                    <select class="bone-damped-track-direction ins-input" style="width:100%; min-width:0; box-sizing:border-box;">
+                        <option value="ownerFollowsTarget" ${settings.direction === 'ownerFollowsTarget' ? 'selected' : ''}>Target controls Owner</option>
+                        <option value="targetFollowsOwner" ${settings.direction === 'targetFollowsOwner' ? 'selected' : ''}>Owner controls Target</option>
+                    </select>
+                </label>
+                <div style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Target</span>
+                    <span style="display:flex; gap:4px; min-width:0;">
+                        <input type="text" class="bone-damped-track-target ins-input" value="${escapeHtml(targetLabel)}" readonly title="${escapeHtml(settings.targetObjectId)}" style="width:100%; min-width:0; box-sizing:border-box;">
+                        <button type="button" class="bone-damped-track-target-eyedrop ins-button" title="Pick object from viewport (Esc to cancel)" aria-label="Pick Damped Track target from viewport" style="flex:0 0 auto; width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center;"><span style="width:14px; height:14px; display:block; background:var(--editor-text); -webkit-mask-image:url('engine/editor/ui/icons/eyedropper.svg'); mask-image:url('engine/editor/ui/icons/eyedropper.svg'); -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; -webkit-mask-position:center; mask-position:center; -webkit-mask-size:contain; mask-size:contain;"></span></button>
+                        <button type="button" class="bone-damped-track-target-pick ins-button" title="Choose object from list" style="flex:0 0 auto;">...</button>
+                        <button type="button" class="bone-damped-track-target-clear ins-button" title="Clear target" style="flex:0 0 auto;">&times;</button>
+                    </span>
+                </div>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Target Bone</span>
+                    <select class="bone-damped-track-target-bone ins-input" ${targetObject ? '' : 'disabled'} style="width:100%; min-width:0; box-sizing:border-box;">${targetBoneOptions}</select>
+                </label>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Track Axis</span>
+                    <select class="bone-damped-track-axis ins-input" style="width:100%; min-width:0; box-sizing:border-box;">${axisOptions}</select>
+                </label>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Influence</span>
+                    <input type="number" class="bone-damped-track-influence ins-input" value="${Number(settings.influence)}" min="0" max="1" step="0.01" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">
+                </label>
+            </div>`;
+        const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'dampedTrack');
+        return buildBoneConstraintSection(definition, content, settings.id, `${definition.sectionKey}:${settings.id}:${index}`);
+    }
+
     function buildLogicInspectorContent(obj) {
         if (!obj) return '';
         if (obj.isVirtual === true && obj.type === 'Bone') {
@@ -334,14 +410,17 @@ export function createLogicInspectorController(options = {}) {
             const hasIK = !!findEditorBoneIKSettings(owner, boneName);
             const hasBonePhysics = !!findBonePhysicsSettings(owner, boneName);
             const childOfSettings = getEditorBoneChildOfSettings(owner, boneName);
+            const dampedTrackSettings = getEditorBoneDampedTrackSettings(owner, boneName);
             const activeTypes = new Set([
                 ...(hasIK ? ['inverseKinematics'] : []),
                 ...(childOfSettings.length ? ['childOf'] : []),
+                ...(dampedTrackSettings.length ? ['dampedTrack'] : []),
                 ...(hasBonePhysics ? ['bonePhysics'] : [])
             ]);
             const constraints = [
                 ...(hasIK ? [buildBoneIKInspectorContent(obj)] : []),
                 ...childOfSettings.map((settings, index) => buildBoneChildOfInspectorContent(obj, settings, index)),
+                ...dampedTrackSettings.map((settings, index) => buildBoneDampedTrackInspectorContent(obj, settings, index)),
                 ...(hasBonePhysics ? [buildBonePhysicsInspectorContent(obj)] : [])
             ].join('');
             const emptyState = activeTypes.size === 0

@@ -21,6 +21,13 @@ import {
     removeEditorBoneChildOfSettings,
     updateEditorBoneChildOfSettings
 } from '../shared/EditorBoneChildOf.js?v=5';
+import {
+    addEditorBoneDampedTrackSettings,
+    getEditorBoneDampedTrackSettings,
+    normalizeEditorBoneDampedTrackSettingsList,
+    removeEditorBoneDampedTrackSettings,
+    updateEditorBoneDampedTrackSettings
+} from '../shared/EditorBoneDampedTrack.js?v=1';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';
@@ -48,6 +55,7 @@ export class GameObject extends SceneObject {
         this.boneShapeOverrides = [];
         this.editorBoneIK = [];
         this.editorBoneChildOf = [];
+        this.editorBoneDampedTrack = [];
         this.bonePhysics = [];
         this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
         this.activeMaterialSlotIndex = 0; // For UI selection
@@ -270,6 +278,22 @@ export class GameObject extends SceneObject {
 
     removeEditorBoneChildOfSettings(constraintId) {
         return removeEditorBoneChildOfSettings(this, constraintId);
+    }
+
+    getEditorBoneDampedTrackSettings(boneName) {
+        return getEditorBoneDampedTrackSettings(this, boneName);
+    }
+
+    addEditorBoneDampedTrackSettings(boneName, settings = {}) {
+        return addEditorBoneDampedTrackSettings(this, boneName, settings);
+    }
+
+    updateEditorBoneDampedTrackSettings(constraintId, patch = {}) {
+        return updateEditorBoneDampedTrackSettings(this, constraintId, patch);
+    }
+
+    removeEditorBoneDampedTrackSettings(constraintId) {
+        return removeEditorBoneDampedTrackSettings(this, constraintId);
     }
 
     setBonePhysicsSettings(boneName, settings = {}) {
@@ -1459,6 +1483,7 @@ export class GameObject extends SceneObject {
                 : [],
             editorBoneIK: normalizeEditorBoneIKSettingsList(this.editorBoneIK),
             editorBoneChildOf: normalizeEditorBoneChildOfSettingsList(this.editorBoneChildOf),
+            editorBoneDampedTrack: normalizeEditorBoneDampedTrackSettingsList(this.editorBoneDampedTrack),
             bonePhysics: normalizeBonePhysicsSettingsList(this.bonePhysics),
             gpuInstancer: this.gpuInstancer ? this.gpuInstancer.toJSON() : null,
             activeMaterialSlotIndex: this.activeMaterialSlotIndex,
@@ -1580,6 +1605,7 @@ export class GameObject extends SceneObject {
             : [];
         this.editorBoneIK = normalizeEditorBoneIKSettingsList(data.editorBoneIK);
         this.editorBoneChildOf = normalizeEditorBoneChildOfSettingsList(data.editorBoneChildOf);
+        this.editorBoneDampedTrack = normalizeEditorBoneDampedTrackSettingsList(data.editorBoneDampedTrack);
         this.bonePhysics = normalizeBonePhysicsSettingsList(data.bonePhysics);
         this.resetBonePhysicsRuntime(false);
         if (this.gpuInstancer) this.gpuInstancer.fromJSON(data.gpuInstancer || {});

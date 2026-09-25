@@ -15,7 +15,9 @@ test('Animation render settings preserve Game Controller aspect and selected for
     assert.deepEqual(getAnimationRenderDimensions(1920, 1080, 100), { width: 1920, height: 1080 });
     assert.deepEqual(getAnimationRenderDimensions(1920, 1080, 200), { width: 3840, height: 2160 });
     assert.equal(resolveAnimationRenderPath('renders/Take.webm', 'C:/Projects/Demo', 'mp4'), 'C:/Projects/Demo/renders/Take.mp4');
-    assert.equal(resolveAnimationRenderPath('', 'C:/Projects/Demo', 'webm'), 'C:/Projects/Demo/renders/Animation.webm');
+    assert.equal(resolveAnimationRenderPath('', 'C:/Projects/Demo', 'webm'), 'C:/Projects/Demo/others/renders/Animation.webm');
+    assert.equal(resolveAnimationRenderPath('', 'C:/Projects/Demo', 'mp4'), 'C:/Projects/Demo/others/renders/Animation.mp4');
+    assert.equal(resolveAnimationRenderPath('D:/Videos/Take.webm', 'C:/Projects/Demo', 'mp4'), 'D:/Videos/Take.mp4');
 
     const recorder = { isTypeSupported: (mime) => mime === 'video/webm;codecs=vp8' };
     assert.equal(getAnimationRecorderMime('webm', recorder), 'video/webm;codecs=vp8');
@@ -32,6 +34,33 @@ test('Animation header wires the render menu and shared Action Editor timeline',
     assert.match(controller, /setTimelineTime\(time\)/);
     assert.match(controller, /canvas\.captureStream\(0\)/);
     assert.match(controller, /\/api\/save_binary\?path=/);
+});
+
+test('Animation render replaces the former default output but preserves a custom destination', async () => {
+    const { createAnimationRenderMenuController } = await loadEsmModuleFromRepo('engine/editor/animation/AnimationRenderMenuController.js');
+    const elements = new Map();
+    for (const id of ['menu-animation', 'animation-render-camera', 'animation-render-scale',
+        'animation-render-format', 'animation-render-output', 'animation-render-browse',
+        'animation-render-submit', 'animation-render-summary', 'animation-render-status']) {
+        elements.set(id, { value: '', textContent: '', options: [], addEventListener() {},
+            replaceChildren(...items) { this.options = items; }, appendChild(item) { this.options.push(item); } });
+    }
+    const stored = { output: 'C:/Demo/renders/Animation.webm', format: 'webm' };
+    const windowRef = {
+        projectRoot: 'C:/Demo', engineRef: { gameObjects: [] },
+        MediaRecorder: { isTypeSupported: (mime) => mime === 'video/webm' },
+        localStorage: { getItem: () => JSON.stringify(stored) },
+        fetch: async () => ({ ok: false, status: 404 })
+    };
+    const documentRef = { getElementById: (id) => elements.get(id) || null,
+        createElement: () => ({ value: '', textContent: '', disabled: false }) };
+    const controller = createAnimationRenderMenuController({ windowRef, documentRef, THREE: {} });
+    await controller.refresh();
+    assert.equal(elements.get('animation-render-output').value, 'C:/Demo/others/renders/Animation.webm');
+    windowRef.projectRoot = 'C:/Other';
+    stored.output = 'D:/My Videos/final.mp4';
+    await controller.refresh();
+    assert.equal(elements.get('animation-render-output').value, 'D:/My Videos/final.mp4');
 });
 
 test('Animation Render captures the requested camera frames and saves the video', async () => {
@@ -219,4 +248,14 @@ test('Animation Render captures the requested camera frames and saves the video'
     await controller.renderAnimation();
     assert.deepEqual(events.filter((event) => typeof event === 'object' && 'fov' in event)
         .map((entry) => entry.fov), [40, 100]);
+
+    await controller.refresh();
+    assert.equal(elements.get('animation-render-output').value, 'C:/Demo/others/renders/Animation.webm');
+    windowRef.uiActionEditorGetRenderRange = () => ({ fps: 2, startFrame: 5, endFrame: 7, previewEnabled: true });
+    await controller.refresh();
+    assert.match(elements.get('animation-render-summary').textContent, /3 frames .*Preview Range/);
+    events.length = 0;
+    await controller.renderAnimation();
+    assert.deepEqual(events.filter((event) => typeof event === 'number' && event !== 0), [2.5, 3, 3.5]);
+    assert.equal(events.filter((event) => event === 'frame').length, 3);
 });

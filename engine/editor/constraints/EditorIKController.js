@@ -10,6 +10,8 @@ import {
     normalizeEditorBoneChildOfSettingsList,
     updateEditorBoneChildOfSettings
 } from '../../shared/EditorBoneChildOf.js?v=5';
+import { normalizeEditorBoneDampedTrackSettingsList } from '../../shared/EditorBoneDampedTrack.js?v=1';
+import { solveDampedTrackWorldQuaternion } from '../../shared/DampedTrackSolver.js?v=1';
 import {
     buildChildOfInverseKey,
     blendChildOfLocalMatrices,
@@ -469,6 +471,7 @@ export function createEditorIKController(options = {}) {
     const helperEntries = new Map();
     const selectionObjects = new Map();
     const externalChildOfStates = new Map();
+    const dampedTrackStates = new Map();
     let helpersRoot = null;
     let animationFrame = null;
     let suspended = false;
@@ -1179,6 +1182,53 @@ export function createEditorIKController(options = {}) {
             wrapper: settings.targetBoneName ? null : targetOwner,
             owner: targetOwner
         };
+    }
+
+    function restoreDampedTrackStates() {
+        dampedTrackStates.forEach((state, object) => {
+            if (object?.quaternion && quaternionsMatch(object.quaternion, state.applied)) {
+                object.quaternion.copy(state.base);
+                object.updateMatrix?.();
+                object.updateWorldMatrix?.(false, true);
+            }
+        });
+        dampedTrackStates.clear();
+    }
+
+    function applyDampedTrackConstraints(engine) {
+        collectOwners(engine).forEach((owner) => {
+            normalizeEditorBoneDampedTrackSettingsList(owner.editorBoneDampedTrack).forEach((constraint) => {
+                if (!constraint.enabled || constraint.influence <= 0 || !constraint.targetObjectId) return;
+                const ownerObject = resolveBoneByName(owner, constraint.boneName);
+                const targetEndpoint = resolveChildOfTargetEndpoint(constraint);
+                const targetObject = targetEndpoint?.object;
+                if (!ownerObject || !targetObject) return;
+                const controlled = constraint.direction === 'targetFollowsOwner' ? targetObject : ownerObject;
+                const driver = constraint.direction === 'targetFollowsOwner' ? ownerObject : targetObject;
+                if (controlled === driver) return;
+                // Aiming an ancestor at its own descendant would move the target
+                // during evaluation and create a feedback loop.
+                for (let parent = driver.parent; parent; parent = parent.parent) {
+                    if (parent === controlled) return;
+                }
+                controlled.updateWorldMatrix?.(true, false);
+                driver.updateWorldMatrix?.(true, false);
+                const origin = controlled.getWorldPosition(new THREE.Vector3());
+                const target = driver.getWorldPosition(new THREE.Vector3());
+                const currentWorld = controlled.getWorldQuaternion(new THREE.Quaternion());
+                const solvedWorld = solveDampedTrackWorldQuaternion(
+                    THREE, currentWorld, origin, target, constraint.trackAxis, constraint.influence
+                );
+                if (quaternionsMatch(currentWorld, solvedWorld)) return;
+                let state = dampedTrackStates.get(controlled);
+                if (!state) {
+                    state = { base: controlled.quaternion.clone(), applied: null };
+                    dampedTrackStates.set(controlled, state);
+                }
+                setBoneWorldQuaternion(THREE, controlled, solvedWorld);
+                state.applied = controlled.quaternion.clone();
+            });
+        });
     }
 
     /**
@@ -1980,6 +2030,7 @@ export function createEditorIKController(options = {}) {
 
     function update() {
         const engine = getEngine();
+        restoreDampedTrackStates();
         if (suspended || !engine || engine.isEditorMode === false || engine.isPlaying === true) {
             states.forEach((state) => restoreState(state));
             states.clear();
@@ -2008,6 +2059,7 @@ export function createEditorIKController(options = {}) {
         });
         lastActiveContexts = activeContexts;
         applyExternalChildOfConstraints(activeContexts);
+        applyDampedTrackConstraints(engine);
         updateHelpers(activeContexts);
         return activeContexts.size > 0;
     }
@@ -2207,9 +2259,20 @@ export function createEditorIKController(options = {}) {
                 if (detached.length) update();
             }
         },
+        withDampedTrackRestored(callback) {
+            if (typeof callback !== 'function') return undefined;
+            const shouldResume = dampedTrackStates.size > 0;
+            restoreDampedTrackStates();
+            try {
+                return callback();
+            } finally {
+                if (shouldResume) update();
+            }
+        },
         resetConstraint: notifySettingsChanged,
         suspend() {
             suspended = true;
+            restoreDampedTrackStates();
             states.forEach((state) => restoreState(state));
             states.clear();
             externalChildOfStates.forEach(detachChildOfProxy);
@@ -2227,6 +2290,7 @@ export function createEditorIKController(options = {}) {
                 windowRef.cancelAnimationFrame(animationFrame);
             }
             states.forEach((state) => restoreState(state));
+            restoreDampedTrackStates();
             states.clear();
             externalChildOfStates.forEach(detachChildOfProxy);
             externalChildOfStates.forEach(restoreExternalChildOfState);

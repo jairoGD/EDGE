@@ -4,6 +4,10 @@ import {
     findEditorBoneChildOfSettings,
     updateEditorBoneChildOfSettings
 } from '../../shared/EditorBoneChildOf.js?v=5';
+import {
+    findEditorBoneDampedTrackSettings,
+    updateEditorBoneDampedTrackSettings
+} from '../../shared/EditorBoneDampedTrack.js?v=1';
 
 const adapters = new Map();
 
@@ -88,6 +92,19 @@ registerBoneConstraintPropertyAdapter('childOf', {
     find: (owner, target) => findEditorBoneChildOfSettings(owner, target.constraintId),
     write(owner, target, patch, context) {
         const result = updateEditorBoneChildOfSettings(owner, target.constraintId, patch);
+        if (result) context.windowRef?.editorIKController?.notifySettingsChanged?.(owner, target.boneName);
+        return result;
+    }
+});
+
+registerBoneConstraintPropertyAdapter('dampedTrack', {
+    properties: {
+        enabled: { type: 'boolean' },
+        influence: { type: 'number' }
+    },
+    find: (owner, target) => findEditorBoneDampedTrackSettings(owner, target.constraintId),
+    write(owner, target, patch, context) {
+        const result = updateEditorBoneDampedTrackSettings(owner, target.constraintId, patch);
         if (result) context.windowRef?.editorIKController?.notifySettingsChanged?.(owner, target.boneName);
         return result;
     }

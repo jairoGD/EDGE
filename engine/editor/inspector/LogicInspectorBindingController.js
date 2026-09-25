@@ -13,6 +13,11 @@ import {
     removeEditorBoneChildOfSettings,
     updateEditorBoneChildOfSettings
 } from '../../shared/EditorBoneChildOf.js?v=5';
+import {
+    addEditorBoneDampedTrackSettings,
+    removeEditorBoneDampedTrackSettings,
+    updateEditorBoneDampedTrackSettings
+} from '../../shared/EditorBoneDampedTrack.js?v=1';
 
 export function resolveChildOfViewportTarget(hits, sceneObjects) {
     const objects = new Set();
@@ -418,6 +423,60 @@ export function createLogicInspectorBindingController(options = {}) {
         });
     }
 
+    function bindBoneDampedTrackControls(obj) {
+        const owner = obj && obj.parent;
+        const boneName = String(obj?.name || '').trim();
+        if (!owner || !boneName) return;
+        document.querySelectorAll('.bone-damped-track-panel').forEach((panel) => {
+            if (String(panel.dataset.boneName || '') !== boneName) return;
+            const id = String(panel.dataset.constraintId || '');
+            if (!id) return;
+            const targetDisplayName = String(panel.querySelector('.bone-damped-track-target')?.value || 'Damped Track');
+            const commit = (patch, refresh = false) => {
+                const next = typeof owner.updateEditorBoneDampedTrackSettings === 'function'
+                    ? owner.updateEditorBoneDampedTrackSettings(id, patch)
+                    : updateEditorBoneDampedTrackSettings(owner, id, patch);
+                if (!next) return;
+                windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
+                markSceneDirty();
+                if (refresh) refreshInspector();
+            };
+            const enabled = panel.querySelector('.bone-damped-track-enabled');
+            enabled?.addEventListener('change', (event) => commit({ enabled: event.currentTarget.checked }));
+            bindConstraintPropertyStripMenu(
+                enabled, panel.querySelector('.bone-damped-track-enabled-strip'),
+                owner, boneName, 'dampedTrack', `Enable Damped Track: ${targetDisplayName}`, id
+            );
+            panel.querySelector('.bone-damped-track-direction')?.addEventListener('change', (event) => {
+                commit({ direction: String(event.currentTarget.value || 'ownerFollowsTarget') });
+            });
+            panel.querySelector('.bone-damped-track-axis')?.addEventListener('change', (event) => {
+                commit({ trackAxis: String(event.currentTarget.value || 'Y') });
+            });
+            const influence = panel.querySelector('.bone-damped-track-influence');
+            influence?.addEventListener('change', (event) => commit({ influence: Number(event.currentTarget.value) }));
+            bindConstraintNumberStripMenu(influence, owner, boneName, 'dampedTrack', 'influence', `Damped Track Influence: ${targetDisplayName}`, id);
+            panel.querySelector('.bone-damped-track-target-bone')?.addEventListener('change', (event) => {
+                commit({ targetBoneName: String(event.currentTarget.value || '') });
+            });
+            const setTarget = (target) => commit({
+                targetObjectId: String(target.uuid || target.id || ''),
+                targetObjectName: String(target.name || 'Object'),
+                targetBoneName: ''
+            }, true);
+            panel.querySelector('.bone-damped-track-target-pick')?.addEventListener('click', () => {
+                ensureAssetPickerHelper();
+                windowRef.uiShowAssetPicker?.((target) => { if (target) setTarget(target); });
+            });
+            panel.querySelector('.bone-damped-track-target-eyedrop')?.addEventListener('click', (event) => {
+                startChildOfViewportPick(event.currentTarget, setTarget);
+            });
+            panel.querySelector('.bone-damped-track-target-clear')?.addEventListener('click', () => {
+                commit({ targetObjectId: '', targetObjectName: '', targetBoneName: '' }, true);
+            });
+        });
+    }
+
     function bindBoneConstraintControls(obj) {
         const owner = obj && obj.parent;
         const boneName = String(obj && obj.name || '').trim();
@@ -458,6 +517,9 @@ export function createLogicInspectorBindingController(options = {}) {
                 } else {
                     addEditorBoneChildOfSettings(owner, boneName, {});
                 }
+            } else if (type === 'dampedTrack') {
+                if (typeof owner.addEditorBoneDampedTrackSettings === 'function') owner.addEditorBoneDampedTrackSettings(boneName, {});
+                else addEditorBoneDampedTrackSettings(owner, boneName, {});
             } else {
                 return;
             }
@@ -507,6 +569,12 @@ export function createLogicInspectorBindingController(options = {}) {
                     removed = typeof owner.removeEditorBoneChildOfSettings === 'function'
                         ? owner.removeEditorBoneChildOfSettings(constraintId)
                         : removeEditorBoneChildOfSettings(owner, constraintId);
+                    if (removed) windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
+                } else if (type === 'dampedTrack') {
+                    const id = String(button.dataset.constraintInstanceId || '');
+                    removed = typeof owner.removeEditorBoneDampedTrackSettings === 'function'
+                        ? owner.removeEditorBoneDampedTrackSettings(id)
+                        : removeEditorBoneDampedTrackSettings(owner, id);
                     if (removed) windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
                 }
                 if (!removed) return;
@@ -601,6 +669,7 @@ export function createLogicInspectorBindingController(options = {}) {
             bindBoneConstraintControls(obj);
             bindBoneIKControls(obj);
             bindBoneChildOfControls(obj);
+            bindBoneDampedTrackControls(obj);
             bindBonePhysicsControls(obj);
             return;
         }
@@ -792,6 +861,7 @@ export function createLogicInspectorBindingController(options = {}) {
         bindBonePhysicsControls,
         bindBoneIKControls,
         bindBoneChildOfControls,
+        bindBoneDampedTrackControls,
         bindLogicInspectorControls,
         installGlobals() {
             windowRef.bindLogicInspectorControls = bindLogicInspectorControls;

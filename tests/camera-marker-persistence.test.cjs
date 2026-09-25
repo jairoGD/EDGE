@@ -34,6 +34,7 @@ test('Camera markers serialize in scene data and render reads live scene state',
     assert.match(engine, /this\.cameraMarkers = normalizeCameraMarkers\(json\?\.cameraMarkers\)/);
     assert.match(render, /const cameraMarkers = engine\.cameraMarkers \|\| \[\]/);
     assert.match(panel, /window\.historyRef\.execute\(command\)/);
-    assert.match(save, /sceneJson = [\s\S]*?engine\.toJSON\(\)/);
+    assert.match(save, /serializeScene = [\s\S]*?engine\.toJSON\(\)/);
+    assert.match(save, /sceneJson = [\s\S]*?serializeScene\(\)/);
     assert.doesNotMatch(panel, /setCameraMarkers\(scenePath/);
 });

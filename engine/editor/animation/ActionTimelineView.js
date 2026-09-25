@@ -346,7 +346,7 @@ export class ActionTimelineView {
 
     _updateMarkerLane() {
         if (!this.markerLane) return;
-        this.markerLane.hidden = this.cameraMarkers.length === 0 && this.timelineMarkers.length === 0;
+        this.markerLane.hidden = !this.cameraMarkers?.length && !this.timelineMarkers?.length;
     }
 
     _snapCameraMarkerFrame(frame) {

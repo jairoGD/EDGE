@@ -3,7 +3,7 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=16';
-import { ActionTimelineView } from './ActionTimelineView.js?v=41';
+import { ActionTimelineView } from './ActionTimelineView.js?v=42';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -19,7 +19,7 @@ import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
     readBoneConstraintAnimatedProperty
-} from './BoneConstraintPropertyRegistry.js?v=5';
+} from './BoneConstraintPropertyRegistry.js?v=6';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -188,8 +188,8 @@ function ensureStyles() {
         .action-editor-preview-icon { display:block; width:16px; height:16px; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/clock.svg') center / contain no-repeat; mask:url('engine/editor/ui/icons/clock.svg') center / contain no-repeat; }
         .action-editor-preview-field input[type="number"] { width:57px; }
         .action-editor-field select { height:24px; min-width:96px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; }
-        .action-editor-keying select { width:170px; max-width:22vw; font-size:11px; }
-        .action-editor-action-select { width:230px; max-width:30vw; height:24px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; font-size:11px; }
+        .action-editor-keying select { width:96px; max-width:22vw; font-size:11px; }
+        .action-editor-action-select { width:115px; max-width:30vw; height:24px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; font-size:11px; }
         .action-editor-tabs { display:flex; align-items:flex-end; gap:2px; min-height:33px; padding:4px 7px 0; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-bottom:1px solid var(--editor-border, #3a3d43); }
         .action-editor-tab { min-width:110px; height:28px; border:1px solid transparent; border-bottom:0; border-radius:4px 4px 0 0; color:var(--editor-text-muted, #aaa); background:transparent; cursor:pointer; font-weight:700; }
         .action-editor-tab:hover { background:rgba(255,255,255,.05); color:var(--editor-text, #ddd); }
@@ -603,6 +603,7 @@ export function createActionEditorPanelContent(panel) {
 
     const fileMenu = createToolbarMenu('File');
     const editMenu = createToolbarMenu('Edit');
+    const actionMenu = createToolbarMenu('Action');
     const saveButton = createMenuItem('Save', 'Save action (Ctrl+S)');
     const reloadButton = createMenuItem('Reload', 'Discard edits and reload the file');
     const revertButton = createMenuItem('Revert', 'Restore the last saved state');
@@ -617,7 +618,8 @@ export function createActionEditorPanelContent(panel) {
     const setCameraMarkerButton = createMenuItem('Set Camera Marker', 'Bind the selected camera at the current frame (Ctrl+B)');
     const addTimelineMarkerButton = createMenuItem('Add Marker', 'Add a marker at the current frame (M)');
     [saveButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
-    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => editMenu.addItem(item));
+    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton].forEach((item) => editMenu.addItem(item));
+    [cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => actionMenu.addItem(item));
     const insertKeyButton = createButton('Insert Key', 'Insert or replace keyframes using the active Keying set (I)');
     const selectionFilterButton = createButton('', 'Only show channels for selected bones and IK handles');
     selectionFilterButton.classList.add('action-editor-selection-filter');
@@ -665,6 +667,7 @@ export function createActionEditorPanelContent(panel) {
     toolbar.append(
         fileMenu.wrap,
         editMenu.wrap,
+        actionMenu.wrap,
         bakeActionButton,
         createSeparator(),
         insertKeyButton,
@@ -883,13 +886,14 @@ export function createActionEditorPanelContent(panel) {
         const inputId = target.constraintType === 'inverseKinematics'
             ? 'bone-ik-enabled'
             : (target.constraintType === 'bonePhysics' ? 'bone-physics-enabled' : '');
-        if (target.constraintType === 'childOf') {
-            const panelElement = [...document.querySelectorAll('.bone-child-of-panel')].find((element) => (
+        if (target.constraintType === 'childOf' || target.constraintType === 'dampedTrack') {
+            const prefix = target.constraintType === 'childOf' ? 'bone-child-of' : 'bone-damped-track';
+            const panelElement = [...document.querySelectorAll(`.${prefix}-panel`)].find((element) => (
                 String(element.dataset.constraintId || '') === String(target.constraintId || '')
             ));
             const input = target.property === 'influence'
-                ? panelElement?.querySelector('.bone-child-of-influence')
-                : panelElement?.querySelector('.bone-child-of-enabled');
+                ? panelElement?.querySelector(`.${prefix}-influence`)
+                : panelElement?.querySelector(`.${prefix}-enabled`);
             if (input) {
                 if (input.type === 'checkbox') input.checked = value === true;
                 else input.value = String(value);
@@ -1061,10 +1065,7 @@ export function createActionEditorPanelContent(panel) {
         actionAssets.forEach((path) => {
             const option = document.createElement('option');
             option.value = path;
-            const relativePath = path.toLowerCase().startsWith(`${projectRoot.toLowerCase()}/`)
-                ? path.slice(projectRoot.length + 1)
-                : path;
-            option.textContent = relativePath;
+            option.textContent = getFilename(path).replace(/\.(?:actionsrc|action)$/i, '');
             option.title = path;
             options.push(option);
         });
@@ -1163,6 +1164,13 @@ export function createActionEditorPanelContent(panel) {
         }
         if (context) {
             if (boundTargetKey !== context.descriptor.key) {
+                const compatibility = validateActionTargetCompatibility(getBindingClip(), context.descriptor);
+                const missing = compatibility.missingTracks.slice(0, 3).join(', ');
+                const suffix = compatibility.missingTracks.length > 3 ? ', ...' : '';
+                const message = missing
+                    ? `Action was not assigned. Target is missing channels: ${missing}${suffix}`
+                    : 'Action was not assigned to the selected object.';
+                window.showToast?.(message, 'warning');
                 syncActionSelectValue();
                 return false;
             }
@@ -3318,13 +3326,17 @@ export function createActionEditorPanelContent(panel) {
     window.uiActionEditorLoad = loadHandler;
     window.uiActionEditorSetPropertyStrip = setAnimationPropertyStrip;
     const getAnimationRenderRange = () => {
-        const bounds = getPlaybackBounds();
         const fps = Math.max(1, Number(fpsInput.value) || 60);
+        const previewEnabled = previewRangeToggle.classList.contains('is-active');
+        const startFrame = previewEnabled ? Math.max(0, Math.round(Number(previewStartInput.value) || 0)) : 0;
+        const endFrame = previewEnabled
+            ? Math.max(startFrame + 1, Math.round(Number(previewEndInput.value) || 0))
+            : Math.max(0, Math.ceil(getScenePreviewDuration() * fps));
         return {
             fps,
-            startFrame: Math.round(bounds.start * fps),
-            endFrame: Math.round(bounds.end * fps),
-            previewEnabled: previewRangeToggle.classList.contains('is-active')
+            startFrame,
+            endFrame,
+            previewEnabled
         };
     };
     window.uiActionEditorGetRenderRange = getAnimationRenderRange;

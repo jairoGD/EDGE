@@ -29,10 +29,10 @@ export const ACTION_KEYING_SETS = Object.freeze([
     { value: 'location', label: 'Location' },
     { value: 'rotation', label: 'Rotation' },
     { value: 'scale', label: 'Scale' },
-    { value: 'location_rotation', label: 'Location & Rotation' },
-    { value: 'location_scale', label: 'Location & Scale' },
-    { value: 'rotation_scale', label: 'Rotation & Scale' },
-    { value: 'location_rotation_scale', label: 'Location, Rotation & Scale' }
+    { value: 'location_rotation', label: 'Loc & Rot' },
+    { value: 'location_scale', label: 'Loc & Sca' },
+    { value: 'rotation_scale', label: 'Rot & Sca' },
+    { value: 'location_rotation_scale', label: 'Loc, Rot, Sca' }
 ]);
 
 const KEYING_SET_PROPERTIES = Object.freeze({
@@ -488,7 +488,20 @@ export function validateActionTargetCompatibility(clip, descriptor) {
     if (!tracks.length) return { compatible: true, missingTracks: [] };
     const channels = buildActionTargetChannels(descriptor, clip);
     const names = new Set(channels.map((channel) => channel.name));
-    const missingTracks = tracks.map((track) => track.name).filter((name) => !names.has(name));
+    const root = descriptor?.object?.mesh || descriptor?.object;
+    const bones = new Set(collectObjectNodes(root)
+        .filter((node) => node?.isBone === true || node?.type === 'Bone')
+        .map((bone) => normalizeName(bone.name)));
+    const configuredIKBones = new Set((descriptor?.object?.editorBoneIK || [])
+        .map((settings) => normalizeName(settings?.boneName)));
+    const missingTracks = tracks.map((track) => track.name).filter((name) => {
+        if (names.has(name)) return false;
+        // An action may retain IK keys after a constraint is disabled. Its
+        // handles then disappear, but the action still belongs to this rig.
+        const ikTrack = /^\.ik\[([^\]]+)\]\[(?:target|pole)\]\.(?:position|quaternion)$/.exec(name);
+        if (ikTrack && bones.has(ikTrack[1]) && configuredIKBones.has(ikTrack[1])) return false;
+        return true;
+    });
     return { compatible: missingTracks.length === 0, missingTracks };
 }
 

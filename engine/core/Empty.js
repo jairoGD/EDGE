@@ -1,4 +1,4 @@
-import { GameObject } from './GameObject.js?v=169';
+import { GameObject } from './GameObject.js?v=170';
 import * as THREE from 'three';
 
 /**

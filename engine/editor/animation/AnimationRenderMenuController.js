@@ -4,7 +4,7 @@ import {
     getAnimationRecorderMime,
     getAnimationRenderDimensions,
     resolveAnimationRenderPath
-} from './AnimationRenderOptions.js?v=1';
+} from './AnimationRenderOptions.js?v=2';
 
 function normalizePath(value) {
     return String(value || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
@@ -99,6 +99,19 @@ export function createAnimationRenderMenuController(options = {}) {
         } catch (_error) { return {}; }
     }
 
+    function getInitialOutput(saved, root) {
+        const format = formatSelect.value || 'webm';
+        const oldDefault = /^renders\/Animation\.(?:webm|mp4)$/i;
+        const savedPath = String(saved.output || '').trim().replace(/\\/g, '/');
+        const projectRelative = root && savedPath.toLowerCase().startsWith(`${root.toLowerCase()}/`)
+            ? savedPath.slice(root.length + 1)
+            : savedPath;
+        if (!savedPath || oldDefault.test(projectRelative)) {
+            return resolveAnimationRenderPath('', root, format);
+        }
+        return savedPath;
+    }
+
     function setStatus(message) {
         status.textContent = message || '';
     }
@@ -161,7 +174,7 @@ export function createAnimationRenderMenuController(options = {}) {
             scaleSelect.value = saved.scale || '100';
             updateFormats(saved.format || 'webm');
             updateCameras(saved.camera || '');
-            outputInput.value = saved.output || (root ? `${root}/renders/Animation.webm` : '');
+            outputInput.value = getInitialOutput(saved, root);
         } else {
             updateFormats(formatSelect.value);
             updateCameras(cameraSelect.value);

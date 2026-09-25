@@ -10,7 +10,7 @@ export function getAnimationRenderDimensions(windowWidth, windowHeight, scalePer
 export function resolveAnimationRenderPath(value, projectRoot, format = 'webm') {
     const root = String(projectRoot || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
     let path = String(value || '').trim().replace(/\\/g, '/');
-    if (!path) path = 'renders/Animation';
+    if (!path) path = 'others/renders/Animation';
     if (path.endsWith('/')) path += 'Animation';
     if (!/^(?:[a-z]:\/|\/)/i.test(path)) path = root ? `${root}/${path.replace(/^\.\//, '')}` : path;
     return path.replace(/\.(?:webm|mp4)$/i, '') + (format === 'mp4' ? '.mp4' : '.webm');
