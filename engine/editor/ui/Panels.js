@@ -4043,7 +4043,8 @@ function createShaderEditorPanelContent(container, panel) {
         if (render) renderGraph();
         else renderLinks();
         const normalizedNodeType = normalizeMaterialShaderNodeType(node.type);
-        const requiresFullGraphApply = normalizedNodeType === 'normalMap'
+        const requiresFullGraphApply = (normalizedNodeType === 'flipbook' && (control.key === 'angleBased' || control.key === 'angleAxis' || control.key === 'fade'))
+            || normalizedNodeType === 'normalMap'
             || normalizedNodeType === 'bump'
             || normalizedNodeType === 'vertexColor'
             || normalizedNodeType === 'waterRipple'

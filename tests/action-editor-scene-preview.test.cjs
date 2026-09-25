@@ -117,7 +117,7 @@ test('a shorter scene Action Source holds its final key when playback skips over
     assert.deepEqual(propertyTimes, [0.95, 1.0166666666666666, 1.4833333333333334]);
 });
 
-test('persistent scene animation service keeps associated poses without an open Action Editor and restores only on unlink', async () => {
+test('associated objects remain editable while the Action Editor is closed', async () => {
     const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Runtime.js')).href);
     const serviceUrl = pathToFileURL(path.join(
         __dirname,
@@ -140,9 +140,12 @@ test('persistent scene animation service keeps associated poses without an open 
             values: [2, 0, 0, 4, 0, 0]
         }]
     };
+    let scheduledFrame = null;
     const windowRef = {
         projectRoot: 'C:/Project',
         engineRef: engine,
+        requestAnimationFrame(callback) { scheduledFrame = callback; return 1; },
+        cancelAnimationFrame() {},
         fetch: async (url) => {
             if (String(url).includes('action-bindings.json')) {
                 return {
@@ -162,10 +165,20 @@ test('persistent scene animation service keeps associated poses without an open 
         getProjectRoot: () => windowRef.projectRoot
     });
     await service.refresh({ reloadAssociations: true });
-    assert.equal(mesh.position.x, 2);
+    assert.equal(mesh.position.x, 0, 'loading the scene must not apply the first animation key');
+    mesh.position.x = 7;
+    scheduledFrame();
+    assert.equal(mesh.position.x, 7, 'the background frame must not overwrite a viewport edit');
+    await service.refresh();
+    assert.equal(mesh.position.x, 7, 'refreshing associations must not snap the edited object');
+    await service.resumeFromGameplay();
+    assert.equal(mesh.position.x, 7, 'resuming the editor must not apply animation without a timeline');
     windowRef.__edgeActionEditorGlobalTimeline.time = 1;
     service.evaluate(1);
     assert.equal(mesh.position.x, 4);
+    mesh.position.x = 9;
+    scheduledFrame();
+    assert.equal(mesh.position.x, 9, 'explicit preview must not keep locking the object afterward');
 
     linked = false;
     await service.refresh({ reloadAssociations: true });
@@ -211,7 +224,9 @@ test('an Action Editor restored before the animation service owns timeline previ
     assert.match(panelSource, /window\.__actionEditorSceneAnimationService\?\.setPanelActive\?\.\(false\)/);
     service.setPanelActive(false);
     await service.refresh({ reloadAssociations: true });
-    assert.equal(mesh.position.x, 1);
+    assert.equal(mesh.position.x, 0, 'closing the panel must not start background playback');
+    service.evaluate(0);
+    assert.equal(mesh.position.x, 1, 'explicit preview still works after closing the panel');
     service.dispose();
 });
 
@@ -276,6 +291,8 @@ test('restoring animated constraint properties never replaces Child Of instances
         getProjectRoot: () => windowRef.projectRoot
     });
     await service.refresh({ reloadAssociations: true });
+    assert.equal(object.editorBoneChildOf[0].enabled, true);
+    service.evaluate(0);
     assert.equal(object.editorBoneChildOf[0].enabled, false);
 
     object.editorBoneChildOf.push({ id: 'new-child', boneName: 'Hand', enabled: true, influence: 1 });

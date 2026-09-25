@@ -43,7 +43,7 @@ test('Camera marker lane is hidden without markers and empty Actions retain the 
     assert.doesNotMatch(panel, /has-empty-timeline/);
 });
 
-test('associated scene animations are evaluated by a persistent editor service outside the Action Editor panel', () => {
+test('persistent animation service loads bindings without forcing poses outside the Action Editor', () => {
     const dependencies = read('engine/editor/app/EditorStartupInteractionBootstrapDependencies.js');
     const bootstrap = read('engine/editor/app/EditorInteractionBootstrapController.js');
     const service = read('engine/editor/animation/ActionEditorSceneAnimationService.js');
@@ -51,7 +51,8 @@ test('associated scene animations are evaluated by a persistent editor service o
     assert.match(bootstrap, /createActionEditorSceneAnimationServiceRef/);
     assert.match(service, /requestAnimationFrame\(frame\)/);
     assert.match(service, /bindings\.forEach\(restoreBinding\)/);
-    assert.match(service, /if \(!panelActive && !getEngine\(\)\?\.isPlaying\) evaluate/);
+    assert.doesNotMatch(service, /refresh\([^)]*\)\.then\(\(\) => evaluate/);
+    assert.doesNotMatch(service, /if \(!panelActive && !getEngine\(\)\?\.isPlaying\) evaluate/);
 });
 
 test('Bake Motion to Children resolves direct bones and external IK handlers generically', async () => {

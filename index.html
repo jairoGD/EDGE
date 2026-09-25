@@ -1840,7 +1840,7 @@
 
         .pm-buttons {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
             gap: 10px;
             margin-bottom: 20px;
         }
@@ -5093,6 +5093,7 @@
                 <div class="pm-section">
                     <div class="pm-buttons">
                         <button class="pm-btn" onclick="pmNewProject()">+ New Project</button>
+                        <button id="pm-back-to-project" class="pm-btn" onclick="pmBackToProject()" hidden>← Back to Editor</button>
                         <button class="pm-btn" onclick="pmOpenProject()"><span class="icon-glyph">&#x1F4C2;</span> Open
                             Project</button>
                     </div>
@@ -5311,7 +5312,7 @@
                     <div class="menu-divider"></div>
                     <a class="menu-input-row" onclick="event.stopPropagation()">
                         <span class="menu-input-label">Editor FOV</span>
-                        <input type="number" id="inp-editor-fov" class="toolbar-number-input" value="75" min="10"
+                        <input type="number" id="inp-editor-fov" class="toolbar-number-input" value="50" min="10"
                             max="150"
                             onchange="if(window.engineRef && window.engineRef.camera) { window.engineRef.camera.fov = parseFloat(this.value); window.engineRef.camera.updateProjectionMatrix(); }"
                             oninput="if(window.engineRef && window.engineRef.camera) { window.engineRef.camera.fov = parseFloat(this.value); window.engineRef.camera.updateProjectionMatrix(); }">

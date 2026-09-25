@@ -229,7 +229,6 @@ export function createActionEditorSceneAnimationService(options = {}) {
             bindings.clear();
             nextBindings.forEach((binding, objectId) => bindings.set(objectId, binding));
             lastRefreshAt = Date.now();
-            if (!panelActive && !getEngine()?.isPlaying) evaluate(timelineState.time);
             return true;
         })().finally(() => {
             refreshPromise = null;
@@ -276,7 +275,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
         panelActive = active === true;
         if (!panelActive) {
             refreshRequested = true;
-            refresh({ reloadAssociations: true, force: true }).then(() => evaluate(timelineState.time));
+            refresh({ reloadAssociations: true, force: true });
         }
     }
 
@@ -286,7 +285,6 @@ export function createActionEditorSceneAnimationService(options = {}) {
         if (engine?.isPlaying === true) prepareForGameplay();
         else if (!panelActive) {
             if (Date.now() - lastRefreshAt > 750) refresh();
-            evaluate(timelineState.time);
         }
         if (typeof windowRef.requestAnimationFrame === 'function') {
             animationFrame = windowRef.requestAnimationFrame(frame);
@@ -299,7 +297,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
         prepareForGameplay,
         resumeFromGameplay() {
             gameplayPrepared = false;
-            return refresh().then(() => evaluate(timelineState.time));
+            return refresh();
         },
         setPanelActive,
         get bindings() { return bindings; },

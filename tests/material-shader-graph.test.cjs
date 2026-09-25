@@ -5823,6 +5823,59 @@ test('MaterialShaderGraph Flipbook lets Get Var control bounded frames without t
     assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), false);
 });
 
+test('MaterialShaderGraph Flipbook maps object rotation to frames and fades color and alpha', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'object', type: 'getObjectData', source: 'Object', object: 'camera', outputs: ['Objects', 'Rotation'] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 4, rows: 2, speed: 8, frame: 0, loop: false, angleBased: true, angleAxis: 'Y', angle: 0, fade: true, fadeThreshold: 0.3, inputs: ['UV', 'Columns', 'Rows', 'Speed', 'Frame', 'Angle'], outputs: ['Color', 'Alpha', 'UV'] }
+        ],
+        links: [
+            { from: 'object', fromSocket: 'Objects', to: 'flip', toSocket: 'Angle' },
+            { from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'flip', fromSocket: 'Alpha', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Alpha' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphFlipbookSample/);
+    assert.match(program.expressions.alpha.code, /shaderGraphFlipbookSample/);
+    assert.match(program.expressions.baseColor.code, /u_object_rotation \)\.y/);
+    assert.match(program.expressions.baseColor.code, /6\.28318530718/);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), false);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'speed'), false);
+    assert.equal(program.uniforms.find((uniform) => uniform.key === 'fadeThreshold').value, 0.3);
+    const sampleHelper = program.helperDeclarations.find((source) => source.includes('vec4 shaderGraphFlipbookSample'));
+    assert.match(sampleHelper, /smoothstep\( 1\.0 - fadeThreshold, 1\.0, fract\( position \) \)/);
+    assert.match(sampleHelper, /mix\( currentColor, nextColor, blend \)/);
+
+    graph.nodes[2].fade = false;
+    const snapped = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(snapped.supported, true);
+    assert.doesNotMatch(snapped.expressions.baseColor.code, /shaderGraphFlipbookSample/);
+    assert.match(snapped.expressions.baseColor.code, /u_object_rotation \)\.y/);
+    assert.equal(snapped.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), false);
+});
+
+test('MaterialShaderGraph Flipbook Fade also works with time animation', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 2, rows: 2, speed: 4, frame: 0, loop: true, fade: true, fadeThreshold: 0.5, inputs: ['UV', 'Columns', 'Rows', 'Speed', 'Frame', 'Angle'], outputs: ['Color', 'Alpha', 'UV'] }
+        ],
+        links: [{ from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphFlipbookSample/);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'speed'), true);
+});
+
 test('MaterialShaderGraph compiles Mapping through Image Texture on Principled BSDF', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {

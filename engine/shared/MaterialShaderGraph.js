@@ -3122,7 +3122,8 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             getLinkedInputState(context, node, 'UV', null);
             getLinkedInputState(context, node, 'Columns', makeFloatResult(node.columns, 4));
             getLinkedInputState(context, node, 'Rows', makeFloatResult(node.rows, 4));
-            getLinkedInputState(context, node, 'Speed', makeFloatResult(node.speed, 12));
+            if (node.angleBased === true) getLinkedInputState(context, node, 'Angle', makeFloatResult(node.angle, 0));
+            else getLinkedInputState(context, node, 'Speed', makeFloatResult(node.speed, 12));
             getLinkedInputState(context, node, 'Frame', makeFloatResult(node.frame, 0));
             const path = normalizeTexturePath(node.path);
             if (path) result = { kind: 'texture', value: path, channel: socket, nodeId: node.id, mapProp: node.mapProp || '' };
@@ -3172,7 +3173,7 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
 
         if (!result && type === 'getObjectData') {
             const values = resolveMaterialShaderGraphRuntimeObjectDataValues(node, context.runtimeContext);
-            if (socket === 'Position' || socket === 'Velocity' || socket === 'Scale') {
+            if (socket === 'Position' || socket === 'Rotation' || socket === 'Velocity' || socket === 'Scale') {
                 result = makeVectorResult(values[socket], socket === 'Scale' ? [1, 1, 1] : [0, 0, 0]);
             } else if (socket === 'Speed' || socket === 'Radius' || socket === 'Count' || socket === 'Objects') {
                 result = makeFloatResult(values[socket], 0);
@@ -5728,6 +5729,40 @@ function createShaderGraphFlipbookFrameCode(columnsCode, rowsCode, speedCode, fr
     return `( ${loopCode} >= 0.5 ? ${wrappedFrame} : ${clampedFrame} )`;
 }
 
+function createShaderGraphFlipbookFramePositionCode(columnsCode, rowsCode, speedCode, frameCode, loopCode, timeCode, frameLinked, angleCode = null) {
+    const totalFrames = `max( floor( max( ${columnsCode}, 1.0 ) ) * floor( max( ${rowsCode}, 1.0 ) ), 1.0 )`;
+    if (angleCode) {
+        return {
+            position: `( ${frameCode} + mod( mod( ${angleCode}, 6.28318530718 ) + 6.28318530718, 6.28318530718 ) * ${totalFrames} / 6.28318530718 )`,
+            totalFrames
+        };
+    }
+    return {
+        position: frameLinked ? frameCode : `( ${loopCode} >= 0.5 ? ( ${frameCode} + ${speedCode} * ${timeCode} ) : ${frameCode} )`,
+        totalFrames
+    };
+}
+
+function createShaderGraphFlipbookSampleHelperDeclaration() {
+    return `
+vec4 shaderGraphFlipbookSample( sampler2D atlas, vec2 uv, vec2 grid, float position, float totalFrames, float loop, float fadeThreshold ) {
+    float first = floor( position + 0.000001 );
+    float next = first + 1.0;
+    if ( loop >= 0.5 ) {
+        first = mod( mod( first, totalFrames ) + totalFrames, totalFrames );
+        next = mod( mod( next, totalFrames ) + totalFrames, totalFrames );
+    } else {
+        first = clamp( first, 0.0, totalFrames - 1.0 );
+        next = clamp( next, 0.0, totalFrames - 1.0 );
+    }
+    vec4 currentColor = texture2D( atlas, shaderGraphFlipbookUv( uv, grid, vec2( 0.0 ), first ) );
+    if ( fadeThreshold <= 0.0 || first == next ) return currentColor;
+    vec4 nextColor = texture2D( atlas, shaderGraphFlipbookUv( uv, grid, vec2( 0.0 ), next ) );
+    float blend = smoothstep( 1.0 - fadeThreshold, 1.0, fract( position ) );
+    return mix( currentColor, nextColor, blend );
+}`.trim();
+}
+
 function createShaderGraphHueSaturationExpressionCode(color, hue, saturation, value, factor) {
     return `shaderGraphHueSaturation( ${color.code}, ${hue.code}, ${saturation.code}, ${value.code}, ${factor.code} )`;
 }
@@ -5882,7 +5917,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 };
             }
         } else if (type === 'getObjectData') {
-            if (socket === 'Position' || socket === 'Velocity' || socket === 'Scale') {
+            if (socket === 'Position' || socket === 'Rotation' || socket === 'Velocity' || socket === 'Scale') {
                 expression = createShaderGraphSyntheticUniformExpression(
                     node,
                     socket.toLowerCase(),
@@ -6433,23 +6468,44 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             const uv = getShaderGraphGpuVectorInputExpression(context, node, 'UV');
             const columns = getShaderGraphGpuInputExpression(context, node, 'Columns', 'columns', 'float');
             const rows = getShaderGraphGpuInputExpression(context, node, 'Rows', 'rows', 'float');
-            const speed = getShaderGraphGpuInputExpression(context, node, 'Speed', 'speed', 'float');
+            const angleBased = node.angleBased === true;
+            const fade = node.fade === true;
+            const speed = angleBased ? null : getShaderGraphGpuInputExpression(context, node, 'Speed', 'speed', 'float');
             const frameInputLink = getShaderGraphInputLink(context, node, 'Frame');
             const baseFrame = getShaderGraphGpuInputExpression(context, node, 'Frame', 'frame', 'float');
-            const loop = getShaderGraphGpuInputExpression(context, node, 'loop', 'loop', 'float')
-                || { glslType: 'float', code: (node.loop === false ? '0.0' : '1.0'), uniforms: [] };
-            const time = createShaderGraphTimeExpression(node, 'time', 0);
-            if (uv && columns && rows && speed && baseFrame) {
-                const resolvedFrameCode = createShaderGraphFlipbookFrameCode(
+            const loop = angleBased
+                ? { glslType: 'float', code: '1.0', uniforms: [] }
+                : (getShaderGraphGpuInputExpression(context, node, 'loop', 'loop', 'float')
+                    || { glslType: 'float', code: (node.loop === false ? '0.0' : '1.0'), uniforms: [] });
+            const time = angleBased ? null : createShaderGraphTimeExpression(node, 'time', 0);
+            const angleLink = angleBased ? getShaderGraphInputLink(context, node, 'Angle') : null;
+            const angleSourceNode = angleLink ? context.nodesById.get(angleLink.from) : null;
+            const angleSourceSocket = angleLink && angleLink.fromSocket === 'Objects'
+                && normalizeShaderNodeType(angleSourceNode && angleSourceNode.type) === 'getObjectData'
+                ? 'Rotation'
+                : angleLink && angleLink.fromSocket;
+            const linkedAngle = angleLink ? createShaderGraphGpuNodeExpression(context, angleLink.from, angleSourceSocket) : null;
+            const angleAxis = ['X', 'Y', 'Z'].includes(node.angleAxis) ? node.angleAxis.toLowerCase() : 'y';
+            const angle = angleBased
+                ? (linkedAngle && linkedAngle.glslType === 'vec3'
+                    ? { ...linkedAngle, glslType: 'float', code: `( ${linkedAngle.code} ).${angleAxis}` }
+                    : (coerceShaderGraphGpuExpression(linkedAngle, 'float') || (angleLink ? null : createShaderGraphUniformExpression(context, node, 'angle', 'float'))))
+                : null;
+            if (uv && columns && rows && baseFrame && (angleBased ? angle : speed)) {
+                const framePosition = createShaderGraphFlipbookFramePositionCode(
                     columns.code,
                     rows.code,
-                    speed.code,
+                    speed && speed.code,
                     baseFrame.code,
                     loop.code,
-                    time.code,
-                    !!frameInputLink
+                    time && time.code,
+                    !!frameInputLink,
+                    angle && angle.code
                 );
-                const frameDependencies = frameInputLink ? [baseFrame] : [speed, baseFrame, time];
+                const resolvedFrameCode = angleBased
+                    ? `mod( mod( floor( ${framePosition.position} + 0.000001 ), ${framePosition.totalFrames} ) + ${framePosition.totalFrames}, ${framePosition.totalFrames} )`
+                    : createShaderGraphFlipbookFrameCode(columns.code, rows.code, speed.code, baseFrame.code, loop.code, time.code, !!frameInputLink);
+                const frameDependencies = angleBased ? [baseFrame, angle] : (frameInputLink ? [baseFrame] : [speed, baseFrame, time]);
                 const uvExpression = {
                     glslType: 'vec2',
                     code: `shaderGraphFlipbookUv( ${uv.code}, vec2( max( ${columns.code}, 1.0 ), max( ${rows.code}, 1.0 ) ), vec2( 0.0 ), ${resolvedFrameCode} )`,
@@ -6463,13 +6519,16 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 if (socket === 'UV') {
                     expression = uvExpression;
                 } else if (sampler) {
-                    const sampleCode = `texture2D( ${sampler.code}, ${uvExpression.code} )`;
+                    const fadeThreshold = fade ? createShaderGraphUniformExpression(context, node, 'fadeThreshold', 'float') : null;
+                    const sampleCode = fade && fadeThreshold
+                        ? `shaderGraphFlipbookSample( ${sampler.code}, ${uv.code}, vec2( max( ${columns.code}, 1.0 ), max( ${rows.code}, 1.0 ) ), ${framePosition.position}, ${framePosition.totalFrames}, ${angleBased ? '1.0' : loop.code}, ${fadeThreshold.code} )`
+                        : `texture2D( ${sampler.code}, ${uvExpression.code} )`;
                     expression = {
                         glslType: socket === 'Alpha' ? 'float' : 'vec3',
                         code: socket === 'Alpha' ? `${sampleCode}.a` : `${sampleCode}.rgb`,
-                        uniforms: mergeShaderGraphGpuUniforms(sampler, uvExpression),
-                        helpers: mergeShaderGraphGpuHelpers(sampler, uvExpression),
-                        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(sampler, uvExpression),
+                        uniforms: mergeShaderGraphGpuUniforms(sampler, uvExpression, fadeThreshold),
+                        helpers: mergeShaderGraphGpuHelpers(sampler, uvExpression, fadeThreshold),
+                        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(sampler, uvExpression, fadeThreshold, fade ? { helperDeclarations: [createShaderGraphFlipbookSampleHelperDeclaration()] } : null),
                         usesUv: true
                     };
                 }
@@ -8485,6 +8544,7 @@ function resolveMaterialShaderGraphRuntimeObjectDataValues(node, runtimeContext 
     const velocity = target ? (getMaterialShaderGraphPhysicsVelocityArray(target) || [0, 0, 0]) : [0, 0, 0];
     return {
         Position: position,
+        Rotation: target ? getMaterialShaderGraphWorldRotationArray(target, context.THREE || null) : [0, 0, 0],
         Velocity: velocity,
         Speed: Math.hypot(velocity[0], velocity[1], velocity[2]),
         Scale: target ? getMaterialShaderGraphWorldScaleArray(target) : [1, 1, 1],
@@ -8506,6 +8566,19 @@ function getMaterialShaderGraphWorldPositionArray(object) {
     }
     const position = root && root.position;
     return [Number(position && position.x) || 0, Number(position && position.y) || 0, Number(position && position.z) || 0];
+}
+
+function getMaterialShaderGraphWorldRotationArray(object, THREERef = null) {
+    const root = getMaterialShaderGraphObjectRoot(object);
+    if (!root) return [0, 0, 0];
+    if (THREERef && typeof THREERef.Quaternion === 'function' && typeof THREERef.Euler === 'function'
+        && typeof root.getWorldQuaternion === 'function') {
+        const quaternion = root.getWorldQuaternion(new THREERef.Quaternion());
+        const euler = new THREERef.Euler().setFromQuaternion(quaternion, 'XYZ');
+        return [euler.x, euler.y, euler.z];
+    }
+    const rotation = root.rotation;
+    return [Number(rotation && rotation.x) || 0, Number(rotation && rotation.y) || 0, Number(rotation && rotation.z) || 0];
 }
 
 function getMaterialShaderGraphWorldScaleArray(object) {
@@ -8616,6 +8689,7 @@ export function updateMaterialShaderGraphObjectDataUniforms(material, object = n
             const velocity = target ? getMaterialShaderGraphTrackedVelocity(target, position, elapsedTime, nodeState.trackers) : [0, 0, 0];
             valuesBySocket = {
                 Position: position,
+                Rotation: target ? getMaterialShaderGraphWorldRotationArray(target, options.THREE || null) : [0, 0, 0],
                 Velocity: velocity,
                 Speed: Math.hypot(velocity[0], velocity[1], velocity[2]),
                 Scale: target ? getMaterialShaderGraphWorldScaleArray(target) : [1, 1, 1],
@@ -10111,7 +10185,9 @@ function getNodeUniformSpecs(node) {
             { key: 'rows', type: 'float', value: Math.max(1, Math.floor(Number(node.rows) || 4)) },
             { key: 'speed', type: 'float', value: Number.isFinite(Number(node.speed)) ? Number(node.speed) : 12 },
             { key: 'frame', type: 'float', value: Number.isFinite(Number(node.frame)) ? Number(node.frame) : 0 },
-            { key: 'loop', type: 'float', value: node.loop === false ? 0 : 1 }
+            { key: 'loop', type: 'float', value: node.loop === false ? 0 : 1 },
+            { key: 'angle', type: 'float', value: Number.isFinite(Number(node.angle)) ? Number(node.angle) : 0 },
+            { key: 'fadeThreshold', type: 'float', value: Math.min(1, Math.max(0, Number.isFinite(Number(node.fadeThreshold)) ? Number(node.fadeThreshold) : 0.25)) }
         ];
     }
     if (type === 'fresnel') {

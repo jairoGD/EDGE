@@ -446,11 +446,11 @@ export class EditorCamera {
         const aspect = Math.max(0.01, Number(current.aspect) || 1);
 
         if (current.isOrthographicCamera) {
-            const next = this._perspectiveCamera || new THREE.PerspectiveCamera(75, aspect, current.near, current.far);
+            const next = this._perspectiveCamera || new THREE.PerspectiveCamera(50, aspect, current.near, current.far);
             next.aspect = aspect;
             this._copyCameraView(current, next);
             if (!this._replaceCamera(next)) return false;
-            const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(next.fov) || 75));
+            const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(next.fov) || 50));
             const perspectiveZoom = Math.max(0.0001, Number(next.zoom) || 1);
             const matchingDistance = this._orthographicHalfHeight * perspectiveZoom / Math.tan(verticalFov * 0.5);
             this.sphericalEnd.radius = Math.max(this.minDistance, Math.min(this.maxDistance, matchingDistance));
@@ -461,7 +461,7 @@ export class EditorCamera {
         }
 
         if (!current.isPerspectiveCamera) return false;
-        const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(current.fov) || 75));
+        const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(current.fov) || 50));
         const distance = Math.max(this.minDistance, Number(this.sphericalEnd.radius) || Number(this.spherical.radius) || 1);
         const perspectiveZoom = Math.max(0.0001, Number(current.zoom) || 1);
         this._orthographicHalfHeight = Math.max(0.0001, distance * Math.tan(verticalFov * 0.5) / perspectiveZoom);
@@ -942,7 +942,7 @@ export class EditorCamera {
             return;
         }
 
-        const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(this.camera.fov) || 75));
+        const verticalFov = THREE.MathUtils.degToRad(Math.max(1, Number(this.camera.fov) || 50));
         const horizontalFov = 2 * Math.atan(Math.tan(verticalFov * 0.5) * Math.max(0.1, Number(this.camera.aspect) || 1));
         const limitingFov = Math.max(0.01, Math.min(verticalFov, horizontalFov));
         const fitDistance = radius / Math.sin(limitingFov * 0.5);

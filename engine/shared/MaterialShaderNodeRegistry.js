@@ -294,13 +294,18 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('speedX', 'Speed X', 0.1, { step: 0.01 }),
         number('speedY', 'Speed Y', 0, { step: 0.01 })
     ]),
-    node('flipbook', 'Game Nodes', 'Flipbook', 'Animate a spritesheet texture.', ['UV', 'Columns', 'Rows', 'Speed', 'Frame'], ['Color', 'Alpha', 'UV'], [
+    node('flipbook', 'Game Nodes', 'Flipbook', 'Animate a spritesheet texture by time or rotation.', ['UV', 'Columns', 'Rows', 'Speed', 'Frame', 'Angle'], ['Color', 'Alpha', 'UV'], [
         texture('path', 'Texture'),
         number('columns', 'Columns', 4, { min: 1, step: 1 }),
         number('rows', 'Rows', 4, { min: 1, step: 1 }),
-        number('speed', 'Speed', 12, { min: 0, step: 0.1 }),
+        number('speed', 'Speed', 12, { min: 0, step: 0.1, visibleWhen: { key: 'angleBased', notValue: true } }),
         number('frame', 'Frame', 0, { min: 0, step: 1 }),
-        checkbox('loop', 'Loop', true)
+        checkbox('loop', 'Loop', true, { visibleWhen: { key: 'angleBased', notValue: true } }),
+        checkbox('angleBased', 'Angle Based', false, { renderOnChange: true }),
+        select('angleAxis', 'Axis', 'Y', ['X', 'Y', 'Z'], { visibleWhen: { key: 'angleBased', value: true }, renderOnChange: true }),
+        number('angle', 'Angle', 0, { step: 0.01, visibleWhen: { key: 'angleBased', value: true } }),
+        checkbox('fade', 'Fade', false, { renderOnChange: true }),
+        number('fadeThreshold', 'Threshold', 0.25, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', visibleWhen: { key: 'fade', value: true } })
     ]),
     node('playVideo', 'Game Nodes', 'Play Video', 'Sample a video file as a texture with autoplay, loop, and time control.', ['Vector', 'Tiling', 'Offset', 'Time'], ['Color', 'Alpha', 'R', 'G', 'B'], [
         Object.freeze({
@@ -333,7 +338,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         vector('defaultVector', 'Default Vector', [0, 0, 0]),
         number('defaultAlpha', 'Default Alpha', 1, { min: 0, max: 1, step: 0.01 })
     ], { width: 280 }),
-    node('getObjectData', 'Game Nodes', 'Get Object Data', 'Find one object by name/UUID or a small list by tag. Objects can drive Water Ripple automatically; the other outputs expose the first match.', [], ['Objects', 'Position', 'Velocity', 'Speed', 'Scale', 'Radius', 'Count'], [
+    node('getObjectData', 'Game Nodes', 'Get Object Data', 'Find one object by name/UUID or a small list by tag. Objects can drive Water Ripple automatically; the other outputs expose the first match.', [], ['Objects', 'Position', 'Rotation', 'Velocity', 'Speed', 'Scale', 'Radius', 'Count'], [
         select('source', 'Find By', 'Tag', ['Object', 'Tag'], { renderOnChange: true }),
         text('object', 'Object', '', { uiWidget: 'gameObjectSelect', visibleWhen: { key: 'source', value: 'Object' } }),
         text('tag', 'Tag', '', { uiWidget: 'tagSelect', visibleWhen: { key: 'source', value: 'Tag' } }),
