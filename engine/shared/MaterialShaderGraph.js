@@ -9,7 +9,8 @@ export const PRINCIPLED_BSDF_NODE_ID = 'principled-bsdf';
 
 export const MATERIAL_OUTPUT_INPUTS = Object.freeze([
     'Surface',
-    'Vertex Offset'
+    'Vertex Offset',
+    'Outline'
 ]);
 
 const MATERIAL_OUTPUT_LEGACY_INPUTS = Object.freeze([
@@ -2406,6 +2407,10 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
     try {
         if (type === 'rgb' && socket === 'Color') {
             result = makeColorResult(node.color, '#ffffff');
+        }
+
+        if (!result && type === 'outline' && socket === 'Outline') {
+            result = makeFloatResult(1, 1);
         }
 
         if (!result && type === 'value' && socket === 'Value') {
@@ -5793,6 +5798,24 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
     try {
         if (type === 'rgb' && socket === 'Color') {
             expression = createShaderGraphUniformExpression(context, node, 'color', 'vec3');
+        } else if (type === 'outline' && socket === 'Color') {
+            expression = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3');
+        } else if (type === 'outline' && socket === 'Offset') {
+            const thickness = getShaderGraphGpuInputExpression(context, node, 'Thickness', 'thickness', 'float');
+            const mask = getShaderGraphGpuInputExpression(context, node, 'Mask', 'mask', 'float');
+            const baseOffsetLink = getShaderGraphInputLink(context, node, 'Base Offset');
+            const baseOffset = baseOffsetLink ? createShaderGraphGpuLinkedExpression(context, baseOffsetLink, 'vec3') : null;
+            if (thickness && mask) {
+                expression = {
+                    glslType: 'vec3',
+                    code: `( ${baseOffset ? `${baseOffset.code} + ` : ''}normalize( normal ) * max( 0.0, ${thickness.code} ) * clamp( ${mask.code}, 0.0, 1.0 ) )`,
+                    uniforms: mergeShaderGraphGpuUniforms(thickness, mask, baseOffset),
+                    attributes: mergeShaderGraphGpuAttributes(thickness, mask, baseOffset),
+                    helpers: mergeShaderGraphGpuHelpers(thickness, mask, baseOffset),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(thickness, mask, baseOffset),
+                    usesUv: mergeShaderGraphGpuUsesUv(thickness, mask, baseOffset)
+                };
+            }
         } else if (type === 'value' && socket === 'Value') {
             expression = createShaderGraphUniformExpression(context, node, 'value', 'float');
         } else if (type === 'getVar') {
@@ -8124,7 +8147,7 @@ gl_FragColor = vec4( outgoingLight, diffuseColor.a );`
         }
     }
 
-    if (program.surfaceMode === 'unlit' && !postLightingColor) {
+    if (program.surfaceMode === 'unlit' && !postLightingColor && !(options.material && options.material.isMeshBasicMaterial)) {
         if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
             shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <opaque_fragment>',
@@ -9688,12 +9711,14 @@ export function applyMaterialShaderGraphGpuBackend(material, compiledGraph, opti
         return `${baseKey}_shader_graph_gpu_${backend ? backend.signature : graphProgram.signature}`;
     };
 
-    configureMaterialShaderGraphVertexShadowMaterials(
-        material,
-        material.userData._shaderGraphGpuBackend,
-        THREERef,
-        options
-    );
+    if (options.skipVertexShadowMaterials !== true) {
+        configureMaterialShaderGraphVertexShadowMaterials(
+            material,
+            material.userData._shaderGraphGpuBackend,
+            THREERef,
+            options
+        );
+    }
 
     updateCompiledShaderGraphGpuUniforms(material, graphProgram, THREERef, options);
     if (previousSignature !== graphProgram.signature) material.needsUpdate = true;
@@ -10109,6 +10134,11 @@ function getNodeUniformSpecs(node) {
         ];
     }
     if (type === 'rgb') return [{ key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') }];
+    if (type === 'outline') return [
+        { key: 'thickness', type: 'float', value: Math.max(0, Number.isFinite(Number(node.thickness)) ? Number(node.thickness) : 0.02) },
+        { key: 'color', type: 'color3', value: parseColorValue(node.color, '#000000') },
+        { key: 'mask', type: 'float', value: Math.min(1, Math.max(0, Number.isFinite(Number(node.mask)) ? Number(node.mask) : 1)) }
+    ];
     if (type === 'value') return [{ key: 'value', type: 'float', value: Number.isFinite(Number(node.value)) ? Number(node.value) : 0 }];
     if (type === 'wind') {
         return [

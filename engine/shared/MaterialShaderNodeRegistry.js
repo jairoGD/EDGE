@@ -349,6 +349,11 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B'], [
         text('attributeName', 'Color Set', 'color', { labelWidth: 82, uiWidget: 'vertexColorAttributeSelect' })
     ], { width: 330 }),
+    node('outline', 'Game Nodes', 'Outline', 'Draw the outer contour and visible internal silhouette or sharp edges. A vertex color in Mask makes the outer contour thinner.', ['Thickness', 'Color', 'Mask'], ['Outline'], [
+        number('thickness', 'Thickness', 0.02, { min: 0, step: 0.001 }),
+        color('color', 'Color', '#000000'),
+        number('mask', 'Mask', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' })
+    ], { width: 290 }),
     node('wind', 'Game Nodes', 'Wind', 'Animate vertices with layered wind waves. Connect Offset to Material Output > Vertex Offset and drive Mask with a vertex color, texture, custom attribute, or any scalar node chain.', ['Mask', 'Direction', 'Strength', 'Speed', 'Scale', 'Gust', 'Flutter', 'Time'], ['Offset'], [
         number('mask', 'Mask', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
         vector('direction', 'Direction', [1, 0, 0]),

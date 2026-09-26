@@ -34,6 +34,7 @@ import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
+import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=11';
 import { DirectionalLight } from './DirectionalLight.js?v=121';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=120';
@@ -94,7 +95,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=67';
+} from '../shared/MaterialShaderGraph.js?v=71';
 
 const GIZMO_LAYER = 1;
 // Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it
@@ -13051,6 +13052,7 @@ export class Engine {
 
     _ensureShaderGraphObjectInfoRenderBinding(node) {
         if (!node) return;
+        if (node.userData?._shaderGraphOutlineOverlay) return;
         node.userData = node.userData || {};
         if (node.userData._shaderGraphObjectInfoRenderBindingInstalled) return;
 
@@ -13059,6 +13061,7 @@ export class Engine {
         node.userData._shaderGraphObjectInfoRenderBindingInstalled = true;
         node.userData._shaderGraphObjectInfoPreviousOnBeforeRender = previousOnBeforeRender;
         node.userData._shaderGraphObjectInfoPreviousOnBeforeMaterialDraw = previousOnBeforeMaterialDraw;
+        prepareShaderGraphOutline(node, this);
 
         const updateShaderGraphRuntimeUniforms = (renderer, camera, material, group, program = null) => {
             updateMaterialShaderGraphTimeUniforms(material, this.time && this.time.elapsedTime, this.time && this.time.deltaTime, renderer, program, { THREE });
@@ -13089,6 +13092,7 @@ export class Engine {
             if (previousOnBeforeRender) {
                 previousOnBeforeRender.call(node, renderer, scene, camera, geometry, material, group);
             }
+            prepareShaderGraphOutline(node, this);
 
             // This is the standard Three.js hook and therefore also works in
             // exported players or alternate renderers that do not implement
@@ -16781,7 +16785,6 @@ export class Engine {
                 node.updateMatrix();
                 node.updateMatrixWorld(true);
             }
-
             if (previousOnAfterRender) {
                 previousOnAfterRender.call(node, renderer, scene, camera, geometry, material, group);
             }

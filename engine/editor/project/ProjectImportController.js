@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=67';
+import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=71';
 import { captureNodeLocalTransformState, restoreNodeLocalTransformState } from './ImportTransformState.js?v=1';
 import { ensureImportedGeometryNormals } from './ImportedGeometryNormals.js?v=1';
 

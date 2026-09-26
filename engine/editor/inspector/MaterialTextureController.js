@@ -2,7 +2,7 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import {
     applyShaderGraphMaterialState,
     syncMaterialTextureNode
-} from '../../shared/MaterialShaderGraph.js?v=67';
+} from '../../shared/MaterialShaderGraph.js?v=71';
 
 export function createMaterialTextureController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
