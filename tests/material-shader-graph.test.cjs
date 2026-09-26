@@ -1709,6 +1709,40 @@ test('MaterialGraphRuntime updates GPU uniforms without changing shader program 
     assert.equal(Math.round(shader.uniforms.u_tint_color.value.b * 255), 0);
 });
 
+test('MaterialGraphRuntime treats a sampled Image Texture path change as texture dirty', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/first.png', outputs: ['Color'] },
+            { id: 'mix', type: 'mixColor', mode: 'Mix', colorA: '#ffffff', colorB: '#000000', inputs: ['Factor', 'Color A', 'Color B'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: 'mix', toSocket: 'Factor' },
+            { from: 'mix', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        map: null,
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+
+    runtime.apply();
+    assert.deepEqual(runtime.getCompiledGraph().texturePaths, {});
+    const flags = runtime.patchNodeValue('image', 'path', 'textures/second.png');
+
+    assert.equal(flags.topologyDirty, false);
+    assert.equal(flags.textureDirty, true);
+    assert.equal(flags.uniformDirty, true);
+});
+
 test('Shader editor synchronizes the complete live graph before an incremental preview apply', () => {
     const source = fs.readFileSync(path.join(REPO_ROOT, 'engine/editor/ui/Panels.js'), 'utf8');
     const incrementalBranch = source.match(
@@ -4709,6 +4743,66 @@ test('MaterialShaderGraph compiles UV Map UV2 as unlit GPU preview', async () =>
     assert.match(shader.vertexShader, /attribute vec2 uv2;/);
     assert.match(shader.vertexShader, /varying vec2 vShaderGraphAttr_uvmap_uv2;/);
     assert.match(shader.fragmentShader, /varying vec2 vShaderGraphAttr_uvmap_uv2;/);
+});
+
+test('MaterialGraphRuntime recompiles a connected UV Map when its channel changes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uvmap', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV0' },
+            { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', inputs: ['Vector'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-uv-channel-live-update',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {}
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+    runtime.apply();
+    const previousSignature = material.userData._shaderGraphGpuProgram.signature;
+
+    const nextGraph = JSON.parse(JSON.stringify(graph));
+    nextGraph.nodes[1].uvChannel = 'UV1';
+    const flags = runtime.setGraph(nextGraph);
+    assert.equal(flags.topologyDirty, true);
+    runtime.apply();
+
+    assert.notEqual(material.userData._shaderGraphGpuProgram.signature, previousSignature);
+    assert.equal(material.userData._shaderGraphGpuProgram.attributeBindings.some((binding) => binding.attributeName === 'uv1'), true);
+
+    const sceneMaterial = {
+        uuid: 'mat-uv-channel-scene-instance',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {}
+    };
+    mod.applyShaderGraphMaterialState(sceneMaterial, { graph });
+    const sceneSignature = sceneMaterial.userData._shaderGraphGpuProgram.signature;
+    mod.applyShaderGraphMaterialState(sceneMaterial, { graph: nextGraph });
+    assert.notEqual(sceneMaterial.userData._shaderGraphGpuProgram.signature, sceneSignature);
+    assert.equal(sceneMaterial.userData._shaderGraphGpuProgram.attributeBindings.some((binding) => binding.attributeName === 'uv1'), true);
 });
 
 test('MaterialShaderGraph compiles UV Map UV1 through Image Texture on Principled BSDF', async () => {

@@ -26,7 +26,7 @@ import {
     paintTerrainTextureWeights,
     resizeTerrainPaintWeights
 } from './terrain/TerrainTexturePaint.js?v=5';
-import { syncTerrainPaintMaterialGraph } from './terrain/TerrainMaterialGraph.js?v=8';
+import { syncTerrainPaintMaterialGraph } from './terrain/TerrainMaterialGraph.js?v=9';
 
 const MIN_AXIS_CELLS = 2;
 const MAX_TERRAIN_SIZE = 1000;

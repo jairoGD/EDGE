@@ -40,13 +40,13 @@ import { createInspectorRefreshController } from '../inspector/InspectorRefreshC
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=3';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
-import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=38';
+import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=39';
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
 import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=4';
-import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=33';
+import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=34';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=2';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
-import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=13';
+import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=14';
 import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=4';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
 import { createContextMenuController } from '../ui/ContextMenuController.js?v=2';
@@ -55,7 +55,7 @@ import { createProjectWorkflowBootstrapController } from '../project/ProjectWork
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=11';
-import { createProjectImportController } from '../project/ProjectImportController.js?v=36';
+import { createProjectImportController } from '../project/ProjectImportController.js?v=37';
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=10';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=9';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
@@ -66,7 +66,7 @@ import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
 import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=1';
 import { createTexturePickerController } from '../inspector/TexturePickerController.js?v=3';
-import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=38';
+import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=39';
 import {
     CreateObjectCommand,
     DeleteObjectCommand,

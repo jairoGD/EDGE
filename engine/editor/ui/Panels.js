@@ -21,7 +21,7 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=71';
+} from '../../shared/MaterialShaderGraph.js?v=73';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
@@ -4044,6 +4044,7 @@ function createShaderEditorPanelContent(container, panel) {
         else renderLinks();
         const normalizedNodeType = normalizeMaterialShaderNodeType(node.type);
         const requiresFullGraphApply = (normalizedNodeType === 'flipbook' && (control.key === 'angleBased' || control.key === 'angleAxis' || control.key === 'fade'))
+            || (normalizedNodeType === 'uvMap' && control.key === 'uvChannel')
             || normalizedNodeType === 'normalMap'
             || normalizedNodeType === 'bump'
             || normalizedNodeType === 'vertexColor'

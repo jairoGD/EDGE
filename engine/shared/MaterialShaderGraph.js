@@ -3484,6 +3484,7 @@ function normalizeSignatureNode(node) {
         outputs: Array.isArray(node.outputs) ? [...node.outputs] : []
     };
     if (type === 'math') signature.operation = String(node.operation || 'Add');
+    if (type === 'uvMap') signature.uvChannel = String(node.uvChannel || 'UV0').trim().toUpperCase();
     if (type === 'mixColor') signature.mode = String(node.mode || 'Mix');
     if (type === 'mixShader') signature.mode = String(node.mode || 'Mix');
     if (type === 'waterRipple') {
@@ -9887,9 +9888,16 @@ export function createMaterialShaderGraphValueSignature(source) {
     return analyzeMaterialShaderGraph(source).valueSignature;
 }
 
-function createMaterialShaderGraphTextureSignatureFromPaths(texturePaths) {
+function createMaterialShaderGraphTextureSignatureFromPaths(texturePaths, uniformLayout = null) {
     const paths = texturePaths || {};
-    return JSON.stringify(Object.keys(paths).sort().map((key) => [key, paths[key]]));
+    const samplers = (uniformLayout && Array.isArray(uniformLayout.uniforms) ? uniformLayout.uniforms : [])
+        .filter((uniform) => uniform && (uniform.type === 'sampler2D' || uniform.type === 'samplerCube'))
+        .map((uniform) => [uniform.name, normalizeTexturePath(uniform.value)])
+        .sort((a, b) => a[0].localeCompare(b[0]));
+    return JSON.stringify({
+        paths: Object.keys(paths).sort().map((key) => [key, paths[key]]),
+        samplers
+    });
 }
 
 function getMaterialShaderGraphOutputValueForMapProp(outputValues, mapProp) {
@@ -10401,12 +10409,12 @@ function analyzeMaterialShaderGraphInternal(source, resolveShaderToRgb = true) {
         outputDependencies.vertexOffset = collectMaterialShaderGraphLinkDependencies(clonedGraph, vertexOffsetLink);
     }
     const topologySignature = JSON.stringify(createGraphSignatureObject(clonedGraph));
-    const textureSignature = createMaterialShaderGraphTextureSignatureFromPaths(texturePaths);
     const valueSignature = JSON.stringify({
         outputs: resolvedOutputValues,
         postLightingOutputs: shaderToRgb ? outputValues : null
     });
     const uniformLayout = buildMaterialShaderGraphUniformLayout(clonedGraph, outputDependencies);
+    const textureSignature = createMaterialShaderGraphTextureSignatureFromPaths(texturePaths, uniformLayout);
     return {
         graph: clonedGraph,
         graphJson: JSON.stringify(clonedGraph),
@@ -10442,6 +10450,7 @@ function isMaterialShaderGraphStructuralNodeKey(key) {
         'mapProp',
         'title',
         'attributeName',
+        'uvChannel',
         'mappingType',
         'triplanarAxis',
         'dimensions',
@@ -10499,7 +10508,7 @@ export function patchCompiledMaterialShaderGraphNodeValue(compiledGraph, nodeId,
     const texturePaths = resolveMaterialShaderGraphTexturePaths(context.graph, outputValues);
     const uniformLayout = buildMaterialShaderGraphUniformLayout(context.graph, outputDependencies);
     const topologySignature = JSON.stringify(createGraphSignatureObject(context.graph));
-    const textureSignature = createMaterialShaderGraphTextureSignatureFromPaths(texturePaths);
+    const textureSignature = createMaterialShaderGraphTextureSignatureFromPaths(texturePaths, uniformLayout);
     const valueSignature = JSON.stringify(outputValues);
 
     return {

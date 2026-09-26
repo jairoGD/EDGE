@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { applyMaterialShaderGraphToMaterial } from '../../shared/MaterialShaderGraph.js?v=71';
-import { createShaderGraphOutlinePassGraph } from '../../shared/MaterialShaderOutlineGraph.js?v=6';
+import { applyMaterialShaderGraphToMaterial } from '../../shared/MaterialShaderGraph.js?v=73';
+import { createShaderGraphOutlinePassGraph } from '../../shared/MaterialShaderOutlineGraph.js?v=7';
 import { buildSmoothOutlineNormals } from './OutlineSmoothNormals.js?v=1';
 
 const outlineMaterials = new WeakMap();
