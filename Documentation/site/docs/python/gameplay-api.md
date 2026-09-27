@@ -273,6 +273,18 @@ def move_first_vertex():
 
 Vertex edits clone the selected mesh geometry first, preventing changes from affecting other objects that share the same `.model`.
 
+## Blend Shapes / Shape Keys
+
+```python
+weight = self.blendShape["Smile"]  # None when missing
+self.blendShape["Smile"] = 0.75
+hero = logic.getObject("Hero")
+hero.blendShape["Blink"] = 1.0
+```
+
+A name used by several meshes controls every matching target.
+The editor sliders cover 0–1; scripts accept any finite numeric weight.
+
 ## Bones
 
 ```python

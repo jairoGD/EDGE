@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=17';
+import { SceneObject } from './SceneObject.js?v=19';
 import { normalizeFisheyeResolution } from './camera/fisheyeResolution.js?v=1';
 
 export class Camera extends SceneObject {

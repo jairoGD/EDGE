@@ -561,6 +561,22 @@ object. This state persists while the game is running and is restored independen
 from whole-object visibility. The redundant `setMeshVisible()` method is no longer
 part of the API.
 
+### Blend shapes / shape keys
+
+Models with morph targets expose a live `blendShape` map by name.
+
+```js
+const names = Object.keys(self.blendShape);
+const weight = self.blendShape['Smile']; // null when missing
+self.blendShape['Smile'] = 0.75;
+const hero = logic.getObject('Hero');
+hero.blendShape['Blink'] = 1;
+```
+
+A name shared by multiple meshes changes all of them. Editor sliders use 0–1;
+scripts accept any finite number. Assignments affect this model instance and
+survive a model reload.
+
 ### Editing vertices
 
 ```js

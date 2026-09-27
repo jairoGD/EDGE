@@ -30,7 +30,8 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=170';
+import { GameObject } from './GameObject.js?v=172';
+import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
@@ -43,7 +44,7 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { ParticleEmitter } from './ParticleEmitter.js?v=14';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=112';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=78';
+import { LogicAPI } from './api/LogicAPI.js?v=80';
 import { PrefabActor } from './PrefabActor.js?v=107';
 import { Empty } from './Empty.js?v=113';
 import { Speaker } from './Speaker.js?v=5';
@@ -17483,6 +17484,7 @@ export class Engine {
         }
 
         this.applyGameObjectMeshVisibilityOverrides(gameObject);
+        applyBlendShapeOverrides(gameObject);
         this.logic?._objects?.refreshMeshAccessors(gameObject);
 
         // 4. Re-attach to Parent

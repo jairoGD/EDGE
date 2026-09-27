@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=17';
+import { SceneObject } from './SceneObject.js?v=19';
 import {
     BonePhysicsRuntime,
     findBonePhysicsSettings,
@@ -52,6 +52,7 @@ export class GameObject extends SceneObject {
         this.materialSlotNames = []; // Array of material names from the source model (parallel to materialSlots)
         this.materialUUIDs = []; // Array of material UUIDs (parallel to materialSlots, for rescue)
         this.meshVisibilityOverrides = [];
+        this.blendShapeOverrides = {};
         this.boneShapeOverrides = [];
         this.editorBoneIK = [];
         this.editorBoneChildOf = [];
@@ -1478,6 +1479,7 @@ export class GameObject extends SceneObject {
             meshVisibilityOverrides: Array.isArray(this.meshVisibilityOverrides)
                 ? this.meshVisibilityOverrides.map((entry) => ({ ...entry }))
                 : [],
+            blendShapeOverrides: { ...this.blendShapeOverrides },
             boneShapeOverrides: Array.isArray(this.boneShapeOverrides)
                 ? this.boneShapeOverrides.map((entry) => ({ ...entry }))
                 : [],
@@ -1603,6 +1605,11 @@ export class GameObject extends SceneObject {
                 }))
                 .filter((entry) => supportedBoneShapes.has(entry.shape))
             : [];
+        this.blendShapeOverrides = Object.fromEntries(
+            Object.entries(data.blendShapeOverrides || {})
+                .filter(([name, value]) => name && Number.isFinite(Number(value)))
+                .map(([name, value]) => [name, Number(value)])
+        );
         this.editorBoneIK = normalizeEditorBoneIKSettingsList(data.editorBoneIK);
         this.editorBoneChildOf = normalizeEditorBoneChildOfSettingsList(data.editorBoneChildOf);
         this.editorBoneDampedTrack = normalizeEditorBoneDampedTrackSettingsList(data.editorBoneDampedTrack);

@@ -530,6 +530,12 @@ class EdgeMeshCollection(Protocol):
     def toArray(self) -> List[EdgeMeshView]: ...
 
 
+class EdgeBlendShapeMap(Protocol):
+    """Live shape weights. Read or write with self.blendShape["Name"]."""
+    def __getitem__(self, name: str) -> Optional[float]: ...
+    def __setitem__(self, name: str, value: float) -> None: ...
+
+
 class EdgeVariable(Protocol):
     name: str
     type: Optional[str]
@@ -572,6 +578,7 @@ class EdgeGameObject(Protocol):
     meshes: Optional[EdgeMeshCollection]
     meshCount: int
     meshNames: List[str]
+    blendShape: EdgeBlendShapeMap
     visible: bool
     invalid: bool
     childrenRecursive: List[EdgeGameObject]
