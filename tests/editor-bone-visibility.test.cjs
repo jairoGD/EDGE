@@ -138,6 +138,62 @@ test('viewport marquee selection accepts partial bone overlap from either drag d
     assert.equal(viewportMarqueeRectsOverlap(rect, { left: 115, top: 85, right: 160, bottom: 130 }), true);
 });
 
+test('bone circle selection reaches segments and shape bounds without selecting distant bones', async () => {
+    const { viewportCircleIntersectsSegment, viewportCircleIntersectsRect } =
+        await loadEsmModuleFromRepo('engine/editor/gizmos/ViewportInteractionController.js');
+    const center = { x: 100, y: 100 };
+    assert.equal(viewportCircleIntersectsSegment(center, 20, { x: 70, y: 100 }, { x: 130, y: 100 }), true);
+    assert.equal(viewportCircleIntersectsSegment(center, 20, { x: 125, y: 85 }, { x: 125, y: 115 }), false);
+    assert.equal(viewportCircleIntersectsSegment(center, 20, { x: 125, y: 85 }, { x: 125, y: 115 }, 6), true);
+    assert.equal(viewportCircleIntersectsRect(center, 20, { left: 115, right: 135, top: 95, bottom: 105 }), true);
+    assert.equal(viewportCircleIntersectsRect(center, 20, { left: 121, right: 135, top: 121, bottom: 135 }), false);
+});
+
+test('bone circle brush paints only while its selection button is physically held', async () => {
+    const { isBoneCirclePaintButtonHeld } =
+        await loadEsmModuleFromRepo('engine/editor/gizmos/ViewportInteractionController.js');
+    assert.equal(isBoneCirclePaintButtonHeld(0, 0), false);
+    assert.equal(isBoneCirclePaintButtonHeld(0, 1), true);
+    assert.equal(isBoneCirclePaintButtonHeld(0, 4), false);
+    assert.equal(isBoneCirclePaintButtonHeld(1, 4), true);
+    assert.equal(isBoneCirclePaintButtonHeld(1, 0), false);
+    assert.equal(isBoneCirclePaintButtonHeld(-1, 1), false);
+});
+
+test('C enters bone circle mode only over the viewport and Escape exits it', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const listeners = [];
+    let active = false;
+    let starts = 0;
+    let stops = 0;
+    const windowRef = {
+        THREE: {},
+        addEventListener(type, listener, capture) { listeners.push({ type, listener, capture }); },
+        removeEventListener() {},
+        startViewportBoneCircleSelect() { starts += 1; active = true; return true; },
+        stopViewportBoneCircleSelect() { stops += 1; active = false; },
+        isViewportBoneCircleSelectActive() { return active; }
+    };
+    const hoveredPanel = { type: 'viewport' };
+    createEditorHotkeysController({
+        windowRef, documentRef: { activeElement: null, getElementById() { return null; } },
+        THREE: {}, getLayoutManager: () => ({ hoveredPanel })
+    });
+    const keydown = listeners.find((entry) => entry.type === 'keydown' && !entry.capture).listener;
+    const keyEvent = (code, key) => ({
+        code, key, repeat: false, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false,
+        preventDefault() {}, stopPropagation() {}
+    });
+    hoveredPanel.type = 'inspector';
+    keydown(keyEvent('KeyC', 'c'));
+    assert.equal(starts, 0);
+    hoveredPanel.type = 'viewport';
+    keydown(keyEvent('KeyC', 'c'));
+    assert.equal(starts, 1);
+    keydown(keyEvent('Escape', 'Escape'));
+    assert.equal(stops, 1);
+});
+
 test('Ctrl+A and Alt+A select active armature bones plus IK handles, or normal objects without an armature context', async () => {
     const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
     const listeners = [];

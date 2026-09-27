@@ -138,6 +138,32 @@ export function viewportMarqueeIntersectsSegment(rect, start, end, padding = 0) 
         || lineSegmentsIntersect2D(start, end, bottomLeft, topLeft);
 }
 
+export function viewportCircleIntersectsSegment(center, radius, start, end, padding = 0) {
+    if (!center || !start || !end) return false;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lengthSquared = dx * dx + dy * dy;
+    const projection = lengthSquared > 0
+        ? Math.max(0, Math.min(1, ((center.x - start.x) * dx + (center.y - start.y) * dy) / lengthSquared))
+        : 0;
+    const closestX = start.x + projection * dx;
+    const closestY = start.y + projection * dy;
+    const reach = Math.max(0, Number(radius) || 0) + Math.max(0, Number(padding) || 0);
+    return (center.x - closestX) ** 2 + (center.y - closestY) ** 2 <= reach ** 2;
+}
+
+export function viewportCircleIntersectsRect(center, radius, rect) {
+    if (!center || !rect) return false;
+    const closestX = Math.max(rect.left, Math.min(rect.right, center.x));
+    const closestY = Math.max(rect.top, Math.min(rect.bottom, center.y));
+    return (center.x - closestX) ** 2 + (center.y - closestY) ** 2 <= radius ** 2;
+}
+
+export function isBoneCirclePaintButtonHeld(button, buttons) {
+    const mask = button === 0 ? 1 : button === 1 ? 4 : 0;
+    return mask !== 0 && (Number(buttons) & mask) !== 0;
+}
+
 export function partitionEditorBonePickables(pickables) {
     const shapes = [];
     const lines = [];
@@ -236,6 +262,16 @@ export function createViewportInteractionController(options = {}) {
         additive: false,
         selectOnQuickClick: false,
         overlay: null
+    };
+    const boneCircleSelectState = {
+        active: false,
+        owner: null,
+        radius: 72,
+        x: 0,
+        y: 0,
+        button: -1,
+        overlay: null,
+        exitingRightClick: false
     };
     const MODAL_DEFAULT_AXIS_BY_MODE = Object.freeze({
         translate: 'XYZ',
@@ -701,6 +737,95 @@ export function createViewportInteractionController(options = {}) {
                 }
             });
             return result;
+        }
+
+        function collectCircleBoneUUIDs(owner, center, radius, camera, viewportRect) {
+            if (!owner?.mesh || typeof owner.mesh.traverse !== 'function') return [];
+            const result = [];
+            const shapesByBone = getBoneShapesForMarquee(owner);
+            owner.mesh.updateMatrixWorld?.(true);
+            owner.mesh.traverse((bone) => {
+                if (bone?.isBone !== true || !bone.name || isEditorBoneHidden(owner, bone)) return;
+                const shape = shapesByBone.get(bone) || null;
+                if (shape) {
+                    shape.userData?.updateEditorBoneShape?.();
+                    const bounds = getProjectedObjectBounds(shape, camera, viewportRect);
+                    if (bounds && viewportCircleIntersectsRect(center, radius, bounds)) {
+                        result.push(`${owner.uuid}_node_${bone.name}`);
+                    }
+                    return;
+                }
+                const segment = getBoneMarqueeWorldSegment(bone);
+                if (!segment) return;
+                const start = projectWorldPointToViewport(segment.start, camera, viewportRect);
+                const end = projectWorldPointToViewport(segment.end, camera, viewportRect);
+                if (start && end && viewportCircleIntersectsSegment(center, radius, start, end, VIEWPORT_MARQUEE_BONE_PADDING_PX)) {
+                    result.push(`${owner.uuid}_node_${bone.name}`);
+                }
+            });
+            return result;
+        }
+
+        function updateBoneCircleOverlay() {
+            const state = boneCircleSelectState;
+            if (!state.overlay) return;
+            const diameter = state.radius * 2;
+            state.overlay.style.left = `${state.x - state.radius}px`;
+            state.overlay.style.top = `${state.y - state.radius}px`;
+            state.overlay.style.width = `${diameter}px`;
+            state.overlay.style.height = `${diameter}px`;
+        }
+
+        function stopBoneCircleSelect() {
+            const state = boneCircleSelectState;
+            state.active = false;
+            state.owner = null;
+            state.button = -1;
+            state.overlay?.remove();
+            state.overlay = null;
+        }
+
+        function startBoneCircleSelect() {
+            const owner = getActiveBoneOwner();
+            const pointer = modalTransformState.lastViewportPointerEvent;
+            if (!owner || !pointer || !isEventInsideViewport(pointer) || modalTransformState.active) return false;
+            resetMarqueeSelectionState();
+            const state = boneCircleSelectState;
+            state.active = true;
+            state.owner = owner;
+            state.button = -1;
+            state.x = pointer.clientX;
+            state.y = pointer.clientY;
+            const overlay = document.createElement('div');
+            overlay.dataset.editorBoneCircleSelect = 'true';
+            overlay.style.cssText = [
+                'position:fixed', 'pointer-events:none', 'z-index:2147483000',
+                'border:1px dashed #fff', 'border-radius:50%', 'box-sizing:border-box',
+                'box-shadow:0 0 0 1px rgba(0,0,0,.8),inset 0 0 0 1px rgba(0,0,0,.65)'
+            ].join(';');
+            document.body.appendChild(overlay);
+            state.overlay = overlay;
+            updateBoneCircleOverlay();
+            return true;
+        }
+
+        function paintBoneCircleSelection(event) {
+            const state = boneCircleSelectState;
+            if (!isBoneCirclePaintButtonHeld(state.button, event?.buttons)) return;
+            const host = getViewportHostElement();
+            const camera = window.engineRef?.camera;
+            const viewportRect = host?.getBoundingClientRect?.();
+            if (!state.active || !state.owner || !camera || !viewportRect || state.button < 0) return;
+            const matches = collectCircleBoneUUIDs(state.owner, { x: state.x, y: state.y }, state.radius, camera, viewportRect);
+            if (matches.length === 0) return;
+            const selected = getSelectedObjectUUIDs();
+            const matchSet = new Set(matches);
+            const next = state.button === 0
+                ? [...new Set([...selected, ...matches])]
+                : selected.filter((uuid) => !matchSet.has(uuid));
+            if (next.length === selected.length && next.every((uuid, index) => uuid === selected[index])) return;
+            if (typeof window.selectGameObjects === 'function') window.selectGameObjects(next, true);
+            else if (typeof window.applySelectionState === 'function') window.applySelectionState(next);
         }
 
         function collectMarqueeGameObjectUUIDs(selectionRect, camera, viewportRect) {
@@ -2137,7 +2262,84 @@ export function createViewportInteractionController(options = {}) {
             return window.showGameObjectContextMenu(fakeEvent, targetGO, { selectOnOpen: false }) === true;
         }
 
+        const consumeBoneCirclePointer = (event) => {
+            event.preventDefault?.();
+            event.stopImmediatePropagation?.();
+            event.stopPropagation?.();
+        };
+        window.addEventListener('pointerdown', (event) => {
+            const state = boneCircleSelectState;
+            if (!state.active || !isEventInsideViewport(event) || ![0, 1, 2].includes(event.button)) return;
+            if (event.button === 2) {
+                state.exitingRightClick = true;
+                stopBoneCircleSelect();
+            } else {
+                state.button = event.button;
+                state.x = event.clientX;
+                state.y = event.clientY;
+                updateBoneCircleOverlay();
+                paintBoneCircleSelection(event);
+            }
+            consumeBoneCirclePointer(event);
+        }, true);
+        window.addEventListener('mousedown', (event) => {
+            const state = boneCircleSelectState;
+            if (state.exitingRightClick && event.button === 2) {
+                consumeBoneCirclePointer(event);
+                return;
+            }
+            if (!state.active || !isEventInsideViewport(event) || ![0, 1, 2].includes(event.button)) return;
+            if (event.button === 2) {
+                state.exitingRightClick = true;
+                stopBoneCircleSelect();
+            } else {
+                state.button = event.button;
+                state.x = event.clientX;
+                state.y = event.clientY;
+                updateBoneCircleOverlay();
+                paintBoneCircleSelection(event);
+            }
+            consumeBoneCirclePointer(event);
+        }, true);
+        const handleBoneCirclePointerMove = (event) => {
+            const state = boneCircleSelectState;
+            if (!state.active) return;
+            if (state.button >= 0 && !isBoneCirclePaintButtonHeld(state.button, event.buttons)) state.button = -1;
+            if (state.button >= 0 || isEventInsideViewport(event)) {
+                const point = clampPointToViewport(event.clientX, event.clientY);
+                state.x = point.x;
+                state.y = point.y;
+                updateBoneCircleOverlay();
+                paintBoneCircleSelection(event);
+            }
+            if (state.button >= 0) consumeBoneCirclePointer(event);
+        };
+        window.addEventListener('pointermove', handleBoneCirclePointerMove, true);
+        window.addEventListener('mousemove', handleBoneCirclePointerMove, true);
+        window.addEventListener('mouseup', (event) => {
+            const state = boneCircleSelectState;
+            if (state.exitingRightClick && event.button === 2) {
+                state.exitingRightClick = false;
+                consumeBoneCirclePointer(event);
+                return;
+            }
+            if (!state.active || state.button !== event.button) return;
+            state.button = -1;
+            consumeBoneCirclePointer(event);
+        }, true);
+        window.addEventListener('wheel', (event) => {
+            const state = boneCircleSelectState;
+            if (!state.active || !isEventInsideViewport(event)) return;
+            state.radius = Math.max(12, Math.min(300, state.radius + (event.deltaY < 0 ? -8 : 8)));
+            updateBoneCircleOverlay();
+            paintBoneCircleSelection(event);
+            consumeBoneCirclePointer(event);
+        }, { capture: true, passive: false });
         window.addEventListener('contextmenu', (event) => {
+            if (boneCircleSelectState.exitingRightClick) {
+                consumeBoneCirclePointer(event);
+                return;
+            }
             if (!isEventInsideViewport(event)) return;
 
             event.preventDefault();
@@ -2837,6 +3039,8 @@ export function createViewportInteractionController(options = {}) {
         });
 
         window.addEventListener('blur', () => {
+            stopBoneCircleSelect();
+            boneCircleSelectState.exitingRightClick = false;
             resetMarqueeSelectionState();
             clearRightClickContextTracking();
             if (modalTransformState.active) {
@@ -2850,6 +3054,9 @@ export function createViewportInteractionController(options = {}) {
         startModalTransform: (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent),
         confirmModalTransform: () => confirmModalTransform(),
         cancelModalTransform: () => cancelModalTransform(),
+        startBoneCircleSelect: () => startBoneCircleSelect(),
+        stopBoneCircleSelect: () => stopBoneCircleSelect(),
+        isBoneCircleSelectActive: () => boneCircleSelectState.active,
         setModalAxis: (axisToken) => setModalAxis(axisToken),
         setModalAxisConstraint: (axisToken) => setModalAxisConstraint(axisToken),
         setModalAxisExclusion: (axisToken) => setModalAxisExclusion(axisToken),
@@ -2867,6 +3074,9 @@ export function createViewportInteractionController(options = {}) {
             windowRef.openViewportObjectContextMenuFromKey = (triggerEvent = null) => openViewportContextMenuFromKeyboard(triggerEvent);
             windowRef.isViewportModalTransformActive = () => modalTransformState.active === true;
             windowRef.getViewportModalTransformMode = () => modalTransformState.mode;
+            windowRef.startViewportBoneCircleSelect = () => startBoneCircleSelect();
+            windowRef.stopViewportBoneCircleSelect = () => stopBoneCircleSelect();
+            windowRef.isViewportBoneCircleSelectActive = () => boneCircleSelectState.active;
             return controller;
         }
     };

@@ -1404,6 +1404,21 @@ export function createEditorHotkeysController(options = {}) {
         if (handleSaveProjectHotkey(event)) return;
         if (handleStopEmbeddedGameHotkey(event)) return;
         if (isTypingInInput()) return;
+        if (windowRef.isViewportBoneCircleSelectActive?.() === true) {
+            if (event.key === 'Escape' || event.code === 'KeyC') {
+                windowRef.stopViewportBoneCircleSelect?.();
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (event.code === 'KeyC' && !event.repeat && !event.ctrlKey && !event.altKey
+            && !event.metaKey && !event.shiftKey && isViewportPanelHovered()
+            && windowRef.startViewportBoneCircleSelect?.() === true) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
         if (shouldBlockForViewportNavigation(event)) return;
         if (handleNumpadViewHotkeys(event)) return;
         if (handleDynamicTransformHotkeys(event)) return;

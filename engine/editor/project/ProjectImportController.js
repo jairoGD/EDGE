@@ -2,6 +2,8 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=73';
 import { captureNodeLocalTransformState, restoreNodeLocalTransformState } from './ImportTransformState.js?v=1';
 import { ensureImportedGeometryNormals } from './ImportedGeometryNormals.js?v=1';
+import { consolidateFbxSkinnedMeshes } from '../../shared/FbxRig.js?v=1';
+import { getFbxUvAttributeNames, invertFbxUvYAxis } from './FbxUvImport.js?v=1';
 
 export function normalizeImportAssetPrefix(value) {
     return String(value || '')
@@ -810,20 +812,6 @@ export function createProjectImportController(options = {}) {
         return true;
     }
 
-    function invertGeometryUvYAxis(geometry, attributeName = 'uv') {
-        if (!geometry) return false;
-        const uvAttribute = geometry.getAttribute?.(attributeName);
-        if (!uvAttribute || typeof uvAttribute.getX !== 'function' || typeof uvAttribute.getY !== 'function' || typeof uvAttribute.setXY !== 'function') {
-            return false;
-        }
-
-        for (let index = 0; index < uvAttribute.count; index += 1) {
-            uvAttribute.setXY(index, uvAttribute.getX(index), 1 - uvAttribute.getY(index));
-        }
-        uvAttribute.needsUpdate = true;
-        return true;
-    }
-
     function bakeFbxTextureTransformsIntoGeometry(root) {
         if (!root || typeof root.traverse !== 'function') return;
 
@@ -831,14 +819,12 @@ export function createProjectImportController(options = {}) {
             if (!node?.isMesh || !node.geometry) return;
 
             const texture = node.material ? resolveConsistentUvBakeTexture(node.material) : null;
-            const hasUv = !!node.geometry.getAttribute?.('uv');
-            const hasUv2 = !!node.geometry.getAttribute?.('uv2');
-            if (!texture && !hasUv && !hasUv2) return;
+            const uvNames = getFbxUvAttributeNames(node.geometry);
+            if (!texture && uvNames.length === 0) return;
 
             node.geometry = node.geometry.clone();
             if (texture) bakeTextureTransformIntoGeometryUvs(node.geometry, texture);
-            invertGeometryUvYAxis(node.geometry, 'uv');
-            invertGeometryUvYAxis(node.geometry, 'uv2');
+            invertFbxUvYAxis(node.geometry);
         });
     }
 
@@ -2404,6 +2390,7 @@ export function createProjectImportController(options = {}) {
 
         const fbx = await loadFbxFromPath(normalizedPath);
 
+        consolidateFbxSkinnedMeshes(fbx);
         bakeFbxTextureTransformsIntoGeometry(fbx);
         let materialEntries = getMaterialExportEntries(fbx, baseName);
         const textureCount = countUniqueMaterialTextures(materialEntries);
