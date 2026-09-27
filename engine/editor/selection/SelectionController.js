@@ -97,7 +97,11 @@ export function normalizeBoneShapeOverrides(overrides) {
         if (!boneName || !EDITOR_BONE_SHAPES.has(shape)) return;
         const thickness = Math.max(0.05, Math.min(10, Number(entry?.thickness) || 1));
         const length = Math.max(0.05, Math.min(10, Number(entry?.length) || 1));
-        const normalized = { boneName, shape, thickness, length };
+        const offset = Object.fromEntries(['x', 'y', 'z'].map((axis) => {
+            const value = Number(entry?.offset?.[axis]);
+            return [axis, Number.isFinite(value) ? value : 0];
+        }));
+        const normalized = { boneName, shape, thickness, length, offset };
         if (indexesByName.has(boneName)) result[indexesByName.get(boneName)] = normalized;
         else {
             indexesByName.set(boneName, result.length);
@@ -120,7 +124,8 @@ export function resolveEffectiveBoneShapeOverrides(owner, bones = []) {
                 boneName,
                 shape: 'STICK',
                 thickness: 1,
-                length: 1
+                length: 1,
+                offset: { x: 0, y: 0, z: 0 }
             };
         });
 }
@@ -128,7 +133,7 @@ export function resolveEffectiveBoneShapeOverrides(owner, bones = []) {
 function getBoneShapeSignature(owner) {
     const shapes = normalizeBoneShapeOverrides(owner?.boneShapeOverrides)
         .sort((a, b) => a.boneName.localeCompare(b.boneName))
-        .map((entry) => `${entry.boneName}:${entry.shape}:${entry.thickness}:${entry.length}`)
+        .map((entry) => `${entry.boneName}:${entry.shape}:${entry.thickness}:${entry.length}:${entry.offset.x},${entry.offset.y},${entry.offset.z}`)
         .join('|');
     const hidden = (Array.isArray(owner?.editorHiddenBones) ? owner.editorHiddenBones : [])
         .map((name) => String(name || ''))
@@ -373,6 +378,11 @@ export function createSelectionController(options = {}) {
         const displayEnd = start.clone().add(direction.clone().multiplyScalar(length));
         mesh.quaternion.identity();
         mesh.position.copy(start).add(displayEnd).multiplyScalar(0.5);
+        const offset = mesh.userData.editorBoneOffset;
+        if (offset && typeof bone.localToWorld === 'function') {
+            const worldOffset = bone.localToWorld(new THREERef.Vector3(offset.x, offset.y, offset.z)).sub(start);
+            mesh.position.add(worldOffset);
+        }
         mesh.quaternion.setFromUnitVectors(new THREERef.Vector3(0, 1, 0), direction);
         if (shape === 'STICK') {
             const stickThickness = Math.max(
@@ -439,6 +449,7 @@ export function createSelectionController(options = {}) {
             mesh.userData.editorBoneShape = override.shape;
             mesh.userData.editorBoneThickness = override.thickness;
             mesh.userData.editorBoneLength = override.length;
+            mesh.userData.editorBoneOffset = override.offset;
             mesh.userData.editorBoneFallbackLocalEnd = createBoneShapeFallbackLocalEnd(bone);
             mesh.userData.updateEditorBoneShape = () => {
                 updateBoneShapeMesh(mesh);

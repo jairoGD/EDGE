@@ -7,7 +7,7 @@ import {
 import {
     createBonePhysicsPresetSettings,
     findBonePhysicsSettings
-} from '../../core/BonePhysicsRuntime.js?v=1';
+} from '../../core/BonePhysicsRuntime.js?v=3';
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { getEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
@@ -161,6 +161,10 @@ export function createLogicInspectorController(options = {}) {
                         <option value="hair" ${settings.preset === 'hair' ? 'selected' : ''}>Hair</option>
                         <option value="cloth" ${settings.preset === 'cloth' ? 'selected' : ''}>Cloth</option>
                         <option value="spring" ${settings.preset === 'spring' ? 'selected' : ''}>Spring</option>
+                        <option value="silk" ${settings.preset === 'silk' ? 'selected' : ''}>Silk</option>
+                        <option value="weightless" ${settings.preset === 'weightless' ? 'selected' : ''}>Weightless</option>
+                        <option value="jelly" ${settings.preset === 'jelly' ? 'selected' : ''}>Jelly</option>
+                        <option value="rubber" ${settings.preset === 'rubber' ? 'selected' : ''}>Rubber</option>
                     </select>
                 </label>
                 ${numberField('Child Levels', 'childDepth', settings.childDepth, 0, 32, 1, 'Number of child-bone levels that inherit this effect. 0 affects only the selected bone.')}

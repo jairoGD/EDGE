@@ -1,22 +1,21 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { applySelectedBoneConstraintPatch } from './SelectedBoneConstraintEnabled.js?v=2';
 import {
     createBonePhysicsPresetSettings,
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
-} from '../../core/BonePhysicsRuntime.js?v=1';
+} from '../../core/BonePhysicsRuntime.js?v=3';
 import {
     removeEditorBoneIKSettings,
     upsertEditorBoneIKSettings
 } from '../../shared/EditorBoneIK.js?v=10';
 import {
     addEditorBoneChildOfSettings,
-    removeEditorBoneChildOfSettings,
-    updateEditorBoneChildOfSettings
+    removeEditorBoneChildOfSettings
 } from '../../shared/EditorBoneChildOf.js?v=5';
 import {
     addEditorBoneDampedTrackSettings,
-    removeEditorBoneDampedTrackSettings,
-    updateEditorBoneDampedTrackSettings
+    removeEditorBoneDampedTrackSettings
 } from '../../shared/EditorBoneDampedTrack.js?v=1';
 
 export function resolveChildOfViewportTarget(hits, sceneObjects) {
@@ -46,6 +45,9 @@ export function createLogicInspectorBindingController(options = {}) {
     if (windowRef.__logicInspectorBindingController) return windowRef.__logicInspectorBindingController;
 
     const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
+    const getSelectedObjects = () => (typeof options.getSelectedObjects === 'function'
+        ? options.getSelectedObjects()
+        : windowRef.getSelectedObjects?.() || []);
     const relativizePath = (value) => {
         if (typeof options.relativizePath === 'function') return options.relativizePath(value);
         if (typeof windowRef.relativizePath === 'function') return windowRef.relativizePath(value);
@@ -75,6 +77,18 @@ export function createLogicInspectorBindingController(options = {}) {
         }
         if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
     };
+    function commitSelectedConstraint(bone, type, instanceId, patch, refresh = false) {
+        const changed = applySelectedBoneConstraintPatch(
+            bone, getSelectedObjects(), type, instanceId, patch, { windowRef }
+        );
+        if (changed > 0) {
+            markSceneDirty();
+            if (type === 'bonePhysics' && Object.prototype.hasOwnProperty.call(patch, 'enabled')) {
+                windowRef.refreshOutliner?.();
+            }
+        }
+        if (refresh || Object.prototype.hasOwnProperty.call(patch, 'enabled')) refreshInspector();
+    }
     let cancelChildOfViewportPick = null;
 
     function startChildOfViewportPick(button, onPicked) {
@@ -205,21 +219,13 @@ export function createLogicInspectorBindingController(options = {}) {
         const panel = document.getElementById('bone-physics-panel');
         if (!owner || !boneName || !panel) return;
 
-        const commit = (patch, refresh = false, refreshTree = false) => {
-            if (typeof owner.setBonePhysicsSettings === 'function') {
-                owner.setBonePhysicsSettings(boneName, patch);
-            } else {
-                upsertBonePhysicsSettings(owner, boneName, patch);
-                if (typeof owner.resetBonePhysicsRuntime === 'function') owner.resetBonePhysicsRuntime(true);
-            }
-            markSceneDirty();
-            if (refreshTree && typeof windowRef.refreshOutliner === 'function') windowRef.refreshOutliner();
-            if (refresh) refreshInspector();
-        };
+        const commit = (patch, refresh = false) => commitSelectedConstraint(obj, 'bonePhysics', '', patch, refresh);
 
         const enabledInput = panel.querySelector('#bone-physics-enabled');
         if (enabledInput) {
-            enabledInput.addEventListener('change', () => commit({ enabled: enabledInput.checked }, true, true));
+            enabledInput.addEventListener('change', () => commitSelectedConstraint(
+                obj, 'bonePhysics', '', { enabled: enabledInput.checked }
+            ));
             bindConstraintPropertyStripMenu(
                 enabledInput, panel.querySelector('.bone-physics-enabled-strip'),
                 owner, boneName, 'bonePhysics', 'Enable Simulation'
@@ -229,15 +235,9 @@ export function createLogicInspectorBindingController(options = {}) {
         const presetInput = panel.querySelector('#bone-physics-preset');
         if (presetInput) {
             presetInput.addEventListener('change', () => {
-                const currentEnabled = enabledInput ? enabledInput.checked : false;
-                const childDepthInput = panel.querySelector('.bone-physics-field[data-key="childDepth"]');
-                const childDepth = childDepthInput ? Number(childDepthInput.value) || 0 : 0;
-                const presetSettings = createBonePhysicsPresetSettings(presetInput.value, {
-                    boneName,
-                    enabled: currentEnabled,
-                    childDepth
-                });
-                commit(presetSettings, true);
+                const presetSettings = createBonePhysicsPresetSettings(presetInput.value, { boneName });
+                const { preset, intensity, stiffness, damping, weight, maxAngle } = presetSettings;
+                commit({ preset, intensity, stiffness, damping, weight, maxAngle }, true);
             });
         }
 
@@ -256,16 +256,7 @@ export function createLogicInspectorBindingController(options = {}) {
         const panel = document.getElementById('bone-ik-panel');
         if (!owner || !boneName || !panel) return;
 
-        const commit = (patch, refresh = false) => {
-            if (typeof owner.setEditorBoneIKSettings === 'function') {
-                owner.setEditorBoneIKSettings(boneName, patch);
-            } else {
-                upsertEditorBoneIKSettings(owner, boneName, patch);
-            }
-            windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
-            markSceneDirty();
-            if (refresh) refreshInspector();
-        };
+        const commit = (patch, refresh = false) => commitSelectedConstraint(obj, 'inverseKinematics', '', patch, refresh);
 
         const enabledInput = panel.querySelector('#bone-ik-enabled');
         bindConstraintPropertyStripMenu(
@@ -273,13 +264,7 @@ export function createLogicInspectorBindingController(options = {}) {
             owner, boneName, 'inverseKinematics', 'Enable IK'
         );
         enabledInput?.addEventListener('change', () => {
-            if (typeof windowRef.editorIKController?.setConstraintEnabled === 'function') {
-                windowRef.editorIKController.setConstraintEnabled(owner, boneName, enabledInput.checked);
-                markSceneDirty();
-                refreshInspector();
-                return;
-            }
-            commit({ enabled: enabledInput.checked }, true);
+            commit({ enabled: enabledInput.checked });
         });
 
         const parentDepthInput = panel.querySelector('#bone-ik-parent-depth');
@@ -338,15 +323,7 @@ export function createLogicInspectorBindingController(options = {}) {
             const constraintId = String(panel.dataset.constraintId || '');
             if (!constraintId) return;
             const targetDisplayName = String(panel.querySelector('.bone-child-of-target')?.value || 'Child Of');
-            const commit = (patch, refresh = false) => {
-                const next = typeof owner.updateEditorBoneChildOfSettings === 'function'
-                    ? owner.updateEditorBoneChildOfSettings(constraintId, patch)
-                    : updateEditorBoneChildOfSettings(owner, constraintId, patch);
-                if (!next) return;
-                windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
-                markSceneDirty();
-                if (refresh) refreshInspector();
-            };
+            const commit = (patch, refresh = false) => commitSelectedConstraint(obj, 'childOf', constraintId, patch, refresh);
 
             panel.querySelector('.bone-child-of-enabled')?.addEventListener('change', (event) => {
                 commit({ enabled: event.currentTarget.checked });
@@ -432,15 +409,7 @@ export function createLogicInspectorBindingController(options = {}) {
             const id = String(panel.dataset.constraintId || '');
             if (!id) return;
             const targetDisplayName = String(panel.querySelector('.bone-damped-track-target')?.value || 'Damped Track');
-            const commit = (patch, refresh = false) => {
-                const next = typeof owner.updateEditorBoneDampedTrackSettings === 'function'
-                    ? owner.updateEditorBoneDampedTrackSettings(id, patch)
-                    : updateEditorBoneDampedTrackSettings(owner, id, patch);
-                if (!next) return;
-                windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
-                markSceneDirty();
-                if (refresh) refreshInspector();
-            };
+            const commit = (patch, refresh = false) => commitSelectedConstraint(obj, 'dampedTrack', id, patch, refresh);
             const enabled = panel.querySelector('.bone-damped-track-enabled');
             enabled?.addEventListener('change', (event) => commit({ enabled: event.currentTarget.checked }));
             bindConstraintPropertyStripMenu(

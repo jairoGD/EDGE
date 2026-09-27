@@ -30,7 +30,7 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=172';
+import { GameObject } from './GameObject.js?v=175';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';

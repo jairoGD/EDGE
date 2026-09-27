@@ -679,6 +679,7 @@ test('Child Of eyedropper writes the object clicked in the viewport without chan
     const hitMesh = { userData: {}, parent: hitRoot };
     const owner = {
         uuid: 'hero', name: 'Hero',
+        editorBoneChildOf: [{ id: 'constraint', boneName: 'Hand', enabled: true }],
         updateEditorBoneChildOfSettings(id, patch) {
             assert.equal(id, 'constraint');
             this.savedPatch = patch;
@@ -718,7 +719,7 @@ test('Child Of eyedropper writes the object clicked in the viewport without chan
             markSceneDirty() {},
             refreshInspector() { refreshed += 1; }
         });
-        controller.bindBoneChildOfControls({ parent: owner, name: 'Hand' });
+        controller.bindBoneChildOfControls({ parent: owner, name: 'Hand', isVirtual: true, type: 'Bone' });
         buttonHandlers.get('click')({ currentTarget: button });
         windowHandlers.get('pointerdown')({
             button: 0, target: canvas, clientX: 60, clientY: 70,

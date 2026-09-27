@@ -21,6 +21,34 @@ const PRESETS = {
         damping: 0.35,
         weight: 0,
         maxAngle: 30
+    },
+    silk: {
+        intensity: 0.95,
+        stiffness: 0.12,
+        damping: 0.28,
+        weight: 0,
+        maxAngle: 75
+    },
+    weightless: {
+        intensity: 1,
+        stiffness: 0.22,
+        damping: 0.16,
+        weight: 0,
+        maxAngle: 90
+    },
+    jelly: {
+        intensity: 0.9,
+        stiffness: 0.25,
+        damping: 0.5,
+        weight: 0.3,
+        maxAngle: 65
+    },
+    rubber: {
+        intensity: 0.75,
+        stiffness: 0.68,
+        damping: 0.4,
+        weight: 0.1,
+        maxAngle: 35
     }
 };
 
@@ -43,6 +71,7 @@ export function createBonePhysicsPresetSettings(preset = 'hair', overrides = {})
     const normalizedPreset = normalizePreset(preset);
     return normalizeBonePhysicsSettings({
         ...PRESETS[normalizedPreset],
+        enabled: true,
         ...overrides,
         preset: normalizedPreset
     }, overrides.boneName || '');
@@ -186,8 +215,15 @@ export class BonePhysicsRuntime {
         if (typeof state.bone.updateWorldMatrix === 'function') state.bone.updateWorldMatrix(true, true);
     }
 
-    prepare() {
-        this.states.forEach((state) => this._restoreState(state));
+    prepare(preserveExternalChanges = false) {
+        this.states.forEach((state) => {
+            if (preserveExternalChanges
+                && state.outputQuaternion
+                && state.bone?.quaternion?.angleTo?.(state.outputQuaternion) > 1e-5) {
+                state.sourceQuaternion.copy(state.bone.quaternion);
+            }
+            this._restoreState(state);
+        });
     }
 
     reset(restore = true) {
@@ -258,7 +294,8 @@ export class BonePhysicsRuntime {
                     bone,
                     tipPosition: animatedTip.clone(),
                     velocity: new THREE.Vector3(),
-                    sourceQuaternion: sourceQuaternion.clone()
+                    sourceQuaternion: sourceQuaternion.clone(),
+                    outputQuaternion: sourceQuaternion.clone()
                 };
                 this.states.set(key, state);
             }
@@ -288,6 +325,7 @@ export class BonePhysicsRuntime {
             const desiredLocalQuaternion = parentWorldQuaternion.clone().invert().multiply(desiredWorldQuaternion).normalize();
             bone.quaternion.copy(sourceQuaternion).slerp(desiredLocalQuaternion, entry.intensity);
             state.sourceQuaternion.copy(sourceQuaternion);
+            state.outputQuaternion.copy(bone.quaternion);
 
             if (typeof bone.updateMatrix === 'function') bone.updateMatrix();
             if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(false, true);

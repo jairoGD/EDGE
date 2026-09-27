@@ -306,7 +306,11 @@ Where **Bake Every** is available, increase it to sample at a coarser frame inte
 
 The current editor constraint workflow includes IK and Bone Physics. IK controls and handlers can be animated, baked, and included in hierarchy-aware editing operations.
 
-The constraint stack is structured to support additional constraint types, including **Child Of** and **Damped Track**, but those types are planned and should not yet be treated as available production features. Adaptive transition blending intended to further reduce animation pops is also a future direction rather than a current Action Editor control.
+Enabled Bone Physics also runs in the editor viewport while editing. Its preview is restored to the authored pose when the constraint is disabled or Play starts.
+
+New Bone Physics constraints start enabled. The preset menu includes Hair, Cloth, Spring, Silk, Weightless, Jelly, and Rubber. Silk and Weightless use zero weight, so they react to movement without a downward pull. With several bones selected, the Logic inspector shows the constraints of the last selected bone. Click a bone without Shift to select only that bone. Changing a setting with several bones selected applies that property to matching constraints on the other selected bones; bones without that constraint are left alone. For multiple Child Of or Damped Track constraints, EDGE matches the same instance where possible, then its position in the stack.
+
+The constraint stack also includes **Child Of** and **Damped Track**. Adaptive transition blending intended to further reduce animation pops is a future direction rather than a current Action Editor control.
 
 ## File Operations
 

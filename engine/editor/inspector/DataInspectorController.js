@@ -81,11 +81,14 @@ export function createDataInspectorController(options = {}) {
             return {
                 shape: String(override?.shape || 'STICK').toUpperCase(),
                 thickness: Math.max(0.05, Math.min(10, Number(override?.thickness) || 1)),
-                length: Math.max(0.05, Math.min(10, Number(override?.length) || 1))
+                length: Math.max(0.05, Math.min(10, Number(override?.length) || 1)),
+                offsetX: Number.isFinite(Number(override?.offset?.x)) ? Number(override.offset.x) : 0,
+                offsetY: Number.isFinite(Number(override?.offset?.y)) ? Number(override.offset.y) : 0,
+                offsetZ: Number.isFinite(Number(override?.offset?.z)) ? Number(override.offset.z) : 0
             };
         });
         const sharedBoneValue = (property) => {
-            if (boneAppearances.length === 0) return property === 'shape' ? 'STICK' : 1;
+            if (boneAppearances.length === 0) return property === 'shape' ? 'STICK' : property.startsWith('offset') ? 0 : 1;
             const first = boneAppearances[0][property];
             return boneAppearances.every((appearance) => appearance[property] === first) ? first : null;
         };
@@ -93,6 +96,19 @@ export function createDataInspectorController(options = {}) {
         const boneShapeThickness = sharedBoneValue('thickness');
         const boneShapeLength = sharedBoneValue('length');
         const isMultiBoneSelection = inspectedBones.length > 1;
+        const offsetInput = (axis, color) => {
+            const value = sharedBoneValue(`offset${axis.toUpperCase()}`);
+            return `<label title="Shape offset ${axis.toUpperCase()} in bone-local coordinates" style="display:flex; align-items:center; min-width:0; overflow:hidden; border:1px solid var(--editor-border-strong); background:var(--editor-surface-1);">
+                <span style="padding:0 3px; font-size:9px; color:${color};">${axis.toUpperCase()}</span>
+                <input type="number" id="inspector-bone-shape-offset-${axis}" value="${value === null ? '' : value.toFixed(2)}" ${value === null ? 'placeholder="Mixed"' : ''} step="0.05" ${boneShape === 'LINE' ? 'disabled' : ''} style="width:100%; min-width:0; border:0; padding:4px 1px; background:transparent; color:var(--editor-text); font-size:10px;">
+            </label>`;
+        };
+        const boneShapeOffsetRow = `<div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
+            <label style="font-size:11px; color:var(--editor-text-soft); min-width:45px;">Offset</label>
+            <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; flex:1; min-width:0;">
+                ${offsetInput('x', '#ff7272')}${offsetInput('y', '#72d989')}${offsetInput('z', '#77aaff')}
+            </div>
+        </div>`;
 
         if (isMultiBoneSelection) {
             const multiBoneGeneralContent = `
@@ -125,6 +141,7 @@ export function createDataInspectorController(options = {}) {
                             </label>
                         </div>
                     </div>
+                    ${boneShapeOffsetRow}
                 </div>
             `;
             return createInspectorSection('General', multiBoneGeneralContent, 'general');
@@ -173,6 +190,7 @@ export function createDataInspectorController(options = {}) {
                         </label>
                     </div>
                 </div>
+                ${boneShapeOffsetRow}
                 ` : ''}
                 <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px;">
                     <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 35px;">Invisible</label>

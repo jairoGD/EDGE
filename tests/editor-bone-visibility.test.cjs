@@ -316,7 +316,7 @@ test('Inspector ignores selected IK handles when bones from the same armature ar
     };
 
     const selection = resolveInspectorBoneSelection([upperArm, forearm, ring, pole], 4);
-    assert.equal(selection.primaryBone, upperArm);
+    assert.equal(selection.primaryBone, forearm);
     assert.deepEqual(selection.selectedBones, [upperArm, forearm]);
     assert.equal(resolveInspectorBoneSelection([upperArm, { uuid: 'tree' }], 2), null);
 });
@@ -334,8 +334,8 @@ test('multi-bone General inspector applies Shape and Size to every selected bone
     const owner = {
         uuid: 'hero',
         boneShapeOverrides: [
-            { boneName: 'arm_L', shape: 'PRISM', thickness: 2, length: 3 },
-            { boneName: 'forearm_L', shape: 'SPHERE', thickness: 0.5, length: 0.75 }
+            { boneName: 'arm_L', shape: 'PRISM', thickness: 2, length: 3, offset: { x: 0, y: 1, z: 0 } },
+            { boneName: 'forearm_L', shape: 'SPHERE', thickness: 0.5, length: 0.75, offset: { x: 2, y: 3, z: 0 } }
         ]
     };
     const target = { isObject3D: true, children: [], updateMatrixWorld() {} };
@@ -356,7 +356,12 @@ test('multi-bone General inspector applies Shape and Size to every selected bone
     assert.match(html, /2 bones selected/);
     assert.match(html, /<option value="" selected disabled>Mixed<\/option>/);
     assert.match(html, /placeholder="Mixed"/);
+    assert.match(html, /id="inspector-bone-shape-offset-x"/);
+    assert.match(html, /id="inspector-bone-shape-offset-y"/);
+    assert.match(html, /id="inspector-bone-shape-offset-z"/);
     assert.doesNotMatch(html, /data-title="Transform"/);
+    const singleHtml = dataController.buildDataInspectorContent({ obj: arm, target, isVirtual: true });
+    assert.match(singleHtml, /id="inspector-bone-shape-offset-x"/);
 
     const controls = new Map();
     const makeControl = (value) => ({
@@ -367,6 +372,9 @@ test('multi-bone General inspector applies Shape and Size to every selected bone
     controls.set('inspector-bone-shape', makeControl('CUBE'));
     controls.set('inspector-bone-shape-thickness', makeControl('1.25'));
     controls.set('inspector-bone-shape-length', makeControl(''));
+    controls.set('inspector-bone-shape-offset-x', makeControl('0.50'));
+    controls.set('inspector-bone-shape-offset-y', makeControl(''));
+    controls.set('inspector-bone-shape-offset-z', makeControl(''));
     const documentRef = { getElementById(id) { return controls.get(id) || null; } };
     const commands = [];
     class PropertyChangeCommand {
@@ -398,16 +406,22 @@ test('multi-bone General inspector applies Shape and Size to every selected bone
 
     controls.get('inspector-bone-shape').listeners.change();
     assert.deepEqual(owner.boneShapeOverrides, [
-        { boneName: 'arm_L', shape: 'CUBE', thickness: 2, length: 3 },
-        { boneName: 'forearm_L', shape: 'CUBE', thickness: 0.5, length: 0.75 }
+        { boneName: 'arm_L', shape: 'CUBE', thickness: 2, length: 3, offset: { x: 0, y: 1, z: 0 } },
+        { boneName: 'forearm_L', shape: 'CUBE', thickness: 0.5, length: 0.75, offset: { x: 2, y: 3, z: 0 } }
     ]);
 
     controls.get('inspector-bone-shape-thickness').listeners.change();
     assert.deepEqual(owner.boneShapeOverrides, [
-        { boneName: 'arm_L', shape: 'CUBE', thickness: 1.25, length: 3 },
-        { boneName: 'forearm_L', shape: 'CUBE', thickness: 1.25, length: 0.75 }
+        { boneName: 'arm_L', shape: 'CUBE', thickness: 1.25, length: 3, offset: { x: 0, y: 1, z: 0 } },
+        { boneName: 'forearm_L', shape: 'CUBE', thickness: 1.25, length: 0.75, offset: { x: 2, y: 3, z: 0 } }
     ]);
-    assert.equal(commands.length, 2);
+    controls.get('inspector-bone-shape-offset-x').listeners.change();
+    assert.deepEqual(owner.boneShapeOverrides.map((entry) => entry.offset), [
+        { x: 0.5, y: 1, z: 0 },
+        { x: 0.5, y: 3, z: 0 }
+    ]);
+    controls.get('inspector-bone-shape-offset-y').listeners.change();
+    assert.equal(commands.length, 3);
 });
 
 test('selection controller keeps persistent skeleton helpers in sync with Show bones', async () => {
@@ -575,14 +589,14 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
 
     assert.deepEqual(normalizeBoneShapeOverrides([
         { boneName: 'Child', shape: 'cube' },
-        { boneName: 'Child', shape: 'torus', thickness: 1.5, length: 0.75 },
+        { boneName: 'Child', shape: 'torus', thickness: 1.5, length: 0.75, offset: { x: 1, y: -0.5, z: 0.25 } },
         { boneName: 'Control', shape: 'stick', thickness: 2, length: 1.25 },
         { boneName: 'Root', shape: 'line' },
         { boneName: 'Ignored', shape: 'invalid' }
     ]), [
-        { boneName: 'Child', shape: 'TORUS', thickness: 1.5, length: 0.75 },
-        { boneName: 'Control', shape: 'STICK', thickness: 2, length: 1.25 },
-        { boneName: 'Root', shape: 'LINE', thickness: 1, length: 1 }
+        { boneName: 'Child', shape: 'TORUS', thickness: 1.5, length: 0.75, offset: { x: 1, y: -0.5, z: 0.25 } },
+        { boneName: 'Control', shape: 'STICK', thickness: 2, length: 1.25, offset: { x: 0, y: 0, z: 0 } },
+        { boneName: 'Root', shape: 'LINE', thickness: 1, length: 1, offset: { x: 0, y: 0, z: 0 } }
     ]);
     owner.boneShapeOverrides = [
         { boneName: 'Root', shape: 'PRISM', thickness: 2, length: 0.5 },
@@ -609,6 +623,9 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     assert.equal(rootShapeMesh.shapeScale.y, 1.5);
     assert.equal(rootShapeMesh.shapeDirection.x, 1);
     assert.equal(rootShapeMesh.shapeDirection.y, 0);
+    rootShapeMesh.userData.editorBoneOffset = { x: 0, y: 0.25, z: 0 };
+    rootShapeMesh.userData.updateEditorBoneShape();
+    assert.equal(rootShapeMesh.position.x, 1.125);
     assert.ok(shapeMesh);
     assert.equal(shapeMesh.userData.editorBone, childBone);
     assert.equal(shapeMesh.position.y, 2);
@@ -631,6 +648,12 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     assert.ok(Math.abs(shapeMesh.position.y - 2.01) < 1e-9);
     assert.ok(Math.abs(shapeMesh.shapeScale.y - 0.02) < 1e-9);
     assert.ok(Math.abs(shapeMesh.shapeScale.x - 0.0056) < 1e-9);
+
+    shapeMesh.userData.editorBoneOffset = { x: 0.5, y: -0.25, z: 1 };
+    shapeMesh.userData.updateEditorBoneShape();
+    assert.ok(Math.abs(shapeMesh.position.x - 0.5) < 1e-9);
+    assert.ok(Math.abs(shapeMesh.position.y - 1.76) < 1e-9);
+    assert.ok(Math.abs(shapeMesh.position.z - 1) < 1e-9);
 
     owner.editorShowBones = false;
     controller.syncEditorBoneHelpers([]);

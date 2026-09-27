@@ -21,7 +21,7 @@ export function resolveInspectorBoneSelection(selectedObjects = [], selectedCoun
     const selectedBones = objects.filter((object) => (
         object?.isVirtual === true && object.type === 'Bone' && object.parent?.mesh
     ));
-    const primaryBone = selectedBones[0] || null;
+    const primaryBone = selectedBones.at(-1) || null;
     if (!primaryBone || objects.length !== expectedCount) return null;
 
     const owner = primaryBone.parent;
@@ -242,23 +242,30 @@ export function createInspectorRebuildController(options = {}) {
                     const isSingleArmatureBoneSelection = !!primaryBone;
 
                     if (isSingleArmatureBoneSelection) {
-                        window.inspectorTab = 'data';
+                        if (window.inspectorTab !== 'logic') window.inspectorTab = 'data';
                         const html = buildInspectorTabs(true, primaryBone)
-                            + buildDataInspectorContent({
+                            + (window.inspectorTab === 'logic'
+                                ? buildLogicInspectorContent(primaryBone)
+                                : buildDataInspectorContent({
+                                    obj: primaryBone,
+                                    target: primaryBone.mesh,
+                                    isVirtual: true,
+                                    isLockedVirtual: false,
+                                    selectedBones
+                                }))
+                            + '</div>';
+                        contentDiv.innerHTML = html;
+                        if (window.inspectorTab === 'logic') {
+                            bindLogicInspectorControls(primaryBone);
+                        } else {
+                            bindDataInspectorControls({
                                 obj: primaryBone,
                                 target: primaryBone.mesh,
                                 isVirtual: true,
                                 isLockedVirtual: false,
                                 selectedBones
                             });
-                        contentDiv.innerHTML = html;
-                        bindDataInspectorControls({
-                            obj: primaryBone,
-                            target: primaryBone.mesh,
-                            isVirtual: true,
-                            isLockedVirtual: false,
-                            selectedBones
-                        });
+                        }
                         return;
                     }
 

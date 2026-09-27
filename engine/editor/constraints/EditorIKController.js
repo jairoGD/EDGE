@@ -1,5 +1,10 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import {
+    prepareEditorBonePhysicsPreview,
+    updateEditorBonePhysicsPreview,
+    resetEditorBonePhysicsPreview
+} from './EditorBonePhysicsPreview.js?v=2';
+import {
     collectEditorBoneIKChain,
     normalizeEditorBoneIKSettingsList,
     upsertEditorBoneIKSettings
@@ -2030,6 +2035,10 @@ export function createEditorIKController(options = {}) {
 
     function update() {
         const engine = getEngine();
+        const previewOwners = !suspended && engine?.isEditorMode !== false && engine?.isPlaying !== true
+            ? collectOwners(engine)
+            : [];
+        const physicsOwners = prepareEditorBonePhysicsPreview(previewOwners);
         restoreDampedTrackStates();
         if (suspended || !engine || engine.isEditorMode === false || engine.isPlaying === true) {
             states.forEach((state) => restoreState(state));
@@ -2044,7 +2053,7 @@ export function createEditorIKController(options = {}) {
 
         const activeKeys = new Set();
         const activeContexts = new Map();
-        collectOwners(engine).forEach((owner) => {
+        previewOwners.forEach((owner) => {
             const settingsList = normalizeEditorBoneIKSettingsList(owner.editorBoneIK);
             settingsList.forEach((settings) => {
                 if (!settings.enabled) return;
@@ -2060,6 +2069,7 @@ export function createEditorIKController(options = {}) {
         lastActiveContexts = activeContexts;
         applyExternalChildOfConstraints(activeContexts);
         applyDampedTrackConstraints(engine);
+        updateEditorBonePhysicsPreview(physicsOwners, engine.time?.deltaTime);
         updateHelpers(activeContexts);
         return activeContexts.size > 0;
     }
@@ -2272,6 +2282,7 @@ export function createEditorIKController(options = {}) {
         resetConstraint: notifySettingsChanged,
         suspend() {
             suspended = true;
+            resetEditorBonePhysicsPreview(collectOwners(getEngine()));
             restoreDampedTrackStates();
             states.forEach((state) => restoreState(state));
             states.clear();
@@ -2289,6 +2300,7 @@ export function createEditorIKController(options = {}) {
             if (animationFrame != null && typeof windowRef.cancelAnimationFrame === 'function') {
                 windowRef.cancelAnimationFrame(animationFrame);
             }
+            resetEditorBonePhysicsPreview(collectOwners(getEngine()));
             states.forEach((state) => restoreState(state));
             restoreDampedTrackStates();
             states.clear();

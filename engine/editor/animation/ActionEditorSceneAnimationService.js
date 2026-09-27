@@ -16,7 +16,7 @@ import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
     readBoneConstraintAnimatedProperty
-} from './BoneConstraintPropertyRegistry.js?v=6';
+} from './BoneConstraintPropertyRegistry.js?v=7';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 

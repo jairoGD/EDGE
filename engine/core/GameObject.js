@@ -7,7 +7,7 @@ import {
     normalizeBonePhysicsSettingsList,
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
-} from './BonePhysicsRuntime.js?v=1';
+} from './BonePhysicsRuntime.js?v=3';
 import {
     findEditorBoneIKSettings,
     normalizeEditorBoneIKSettingsList,
@@ -309,8 +309,8 @@ export class GameObject extends SceneObject {
         return removed;
     }
 
-    prepareBonePhysicsFrame() {
-        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare();
+    prepareBonePhysicsFrame(preserveExternalChanges = false) {
+        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare(preserveExternalChanges);
     }
 
     updateBonePhysics(deltaTime) {
@@ -1601,7 +1601,11 @@ export class GameObject extends SceneObject {
                     boneName: String(entry.boneName).trim(),
                     shape: String(entry.shape || '').trim().toUpperCase(),
                     thickness: Math.max(0.05, Math.min(10, Number(entry.thickness) || 1)),
-                    length: Math.max(0.05, Math.min(10, Number(entry.length) || 1))
+                    length: Math.max(0.05, Math.min(10, Number(entry.length) || 1)),
+                    offset: Object.fromEntries(['x', 'y', 'z'].map((axis) => {
+                        const value = Number(entry.offset?.[axis]);
+                        return [axis, Number.isFinite(value) ? value : 0];
+                    }))
                 }))
                 .filter((entry) => supportedBoneShapes.has(entry.shape))
             : [];

@@ -19,7 +19,7 @@ import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
     readBoneConstraintAnimatedProperty
-} from './BoneConstraintPropertyRegistry.js?v=6';
+} from './BoneConstraintPropertyRegistry.js?v=7';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
