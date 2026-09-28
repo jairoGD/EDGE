@@ -1056,7 +1056,7 @@ test('Action playback samples on the active Step grid without anticipating futur
     assert.equal(view.getPlaybackSampleTime(0.17, 1), 0.17);
 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    assert.match(panel, /timelineView\.setCurrentTime\(Math\.max\(start, timelineView\.getPlaybackSampleTime\(playbackTime, end\)\), \{ snap: false \}\)/);
+    assert.match(panel, /timelineView\.setCurrentTime\(\s*Math\.max\(start, timelineView\.getPlaybackSampleTime\(playbackTime, end\)\), \{ snap: false \}\s*\)/);
 });
 
 test('Action Preview Range uses frame limits and P arms a timeline drag', async () => {
@@ -1466,7 +1466,7 @@ test('Action Editor provides Play and Loop timeline playback', () => {
     assert.match(panel, /if \(loopInput\.checked\)/);
     assert.match(panel, /timelineView\.setCurrentTime\(end, \{ snap: false \}\)/);
     assert.match(panel, /onScrubStart: stopPlayback/);
-    assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        loopLabel') >= 0);
+    assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        recordButton,\n        loopLabel') >= 0);
 });
 
 test('Action Editor FPS is global and controls preview playback speed', () => {

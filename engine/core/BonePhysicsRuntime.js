@@ -216,8 +216,12 @@ export class BonePhysicsRuntime {
         if (typeof state.bone.updateWorldMatrix === 'function') state.bone.updateWorldMatrix(true, true);
     }
 
-    prepare(preserveExternalChanges = false, animationPlaying = true) {
-        this.states.forEach((state) => {
+    prepare(preserveExternalChanges = false, animationPlaying = true, excludedBones = null) {
+        this.states.forEach((state, key) => {
+            if (excludedBones?.has(state.bone?.name)) {
+                this.states.delete(key);
+                return;
+            }
             if (state.whileRunAnim && !animationPlaying) return;
             if (preserveExternalChanges
                 && state.outputQuaternion
@@ -256,17 +260,18 @@ export class BonePhysicsRuntime {
         return animatedNormal.applyQuaternion(limitedRotation).normalize();
     }
 
-    update(owner, deltaTime, rawSettings, animationPlaying = true) {
+    update(owner, deltaTime, rawSettings, animationPlaying = true, excludedBones = null) {
         const THREE = this.THREE;
         if (!THREE || !owner || !owner.mesh) return false;
         const dt = Math.min(1 / 20, Math.max(1 / 240, Number(deltaTime) || (1 / 60)));
         const settings = normalizeBonePhysicsSettingsList(rawSettings);
-        const assignments = buildBoneAssignments(owner, settings);
+        const assignments = buildBoneAssignments(owner, settings)
+            .filter(({ bone }) => !excludedBones?.has(bone.name));
         const activeKeys = new Set(assignments.map(({ bone }) => this._stateKey(bone)));
 
         this.states.forEach((state, key) => {
             if (activeKeys.has(key)) return;
-            this._restoreState(state);
+            if (!excludedBones?.has(state.bone?.name)) this._restoreState(state);
             this.states.delete(key);
         });
         if (assignments.length === 0) return false;

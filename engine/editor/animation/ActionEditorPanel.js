@@ -39,11 +39,21 @@ import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1
 import { CameraMarkerCommand } from './CameraMarkerCommand.js?v=1';
 import { TimelineMarkerCommand } from './TimelineMarkerCommand.js?v=1';
 import { collectActionBakeTracks, makeActionBakeFrames, readGlobalActionBakeTransform } from './ActionSelectionBake.js?v=2';
+import {
+    ActionPlaybackRecorder,
+    buildActionPlaybackRecordingTracks,
+    collectActionPlaybackRecordingChannels,
+    getRecordedBonePhysicsNames
+} from './ActionPlaybackRecording.js?v=1';
 import { collectBonePhysicsBakeTracks, withFreshBonePhysicsBakeRuntimes } from './ActionBonePhysicsBake.js?v=1';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
+import {
+    markBakedBonePhysicsBones,
+    readBakedBonePhysicsBones
+} from '../../shared/BakedBonePhysics.js?v=1';
 
 const STYLE_ID = 'edge-action-editor-styles';
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
@@ -171,6 +181,7 @@ function ensureStyles() {
         .action-editor-root { display:flex; flex-direction:column; width:100%; height:100%; min-width:0; min-height:0; background:#17191d; color:var(--editor-text, #ddd); font:12px Arial,sans-serif; }
         .action-editor-toolbar { display:flex; align-items:center; gap:6px; min-height:34px; padding:4px 7px; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-bottom:1px solid var(--editor-border, #3a3d43); flex-wrap:wrap; }
         .action-editor-toolbar .gc-btn-small { min-height:24px; }
+        .action-editor-record.is-armed { color:#fff; background:#a42636; border-color:#d65261; }
         .action-editor-selection-filter { width:26px; min-width:26px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
         .action-editor-selection-filter.is-active { color:#fff; background:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); }
         .action-editor-selection-filter-icon { width:14px; height:14px; display:block; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/cursor-select.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/cursor-select.svg') center/contain no-repeat; }
@@ -368,6 +379,9 @@ export function createActionEditorPanelContent(panel) {
     let playbackTime = 0;
     let playbackReferenceFps = 60;
     let isPlaying = false;
+    let recordArmed = false;
+    let recording = null;
+    let playbackConstraintOptions = null;
     let availableChannels = [];
     let onlyShowSelectedChannels = false;
     let actionAssets = [];
@@ -650,6 +664,10 @@ export function createActionEditorPanelContent(panel) {
     keyingSelect.value = 'location_rotation_scale';
     keyingLabel.appendChild(keyingSelect);
     const playButton = createButton('Play', 'Play the action from the current frame (Alt+A)');
+    const recordButton = createButton('Rec', 'Arm recording of selected bones during Action playback');
+    recordButton.classList.add('action-editor-record');
+    recordButton.setAttribute('aria-label', 'Record selected bones during playback');
+    recordButton.setAttribute('aria-pressed', 'false');
     const loopLabel = document.createElement('label');
     loopLabel.className = 'action-editor-field';
     const loopInput = document.createElement('input');
@@ -773,6 +791,7 @@ export function createActionEditorPanelContent(panel) {
         fpsLabel,
         frameLabel,
         playButton,
+        recordButton,
         loopLabel,
         previewRangeControls,
         createSeparator(),
@@ -1524,9 +1543,9 @@ export function createActionEditorPanelContent(panel) {
         return applyActionTargetPreview(model.document, availableChannels, time);
     }
 
-    function previewBoundTargetAtTime(time) {
+    function previewBoundTargetAtTime(time, constraintOptions = null) {
         if (getEditorEngine()?.isPlaying === true) return false;
-        const sceneApplied = previewSceneObjectsAtTime(time);
+        const sceneApplied = previewSceneObjectsAtTime(time, constraintOptions);
         updateCameraMarkerPreview(time);
         if (!boundTarget || !model.document || !availableChannels.length) return sceneApplied;
         if (boundTarget.kind === 'widget') {
@@ -1746,6 +1765,16 @@ export function createActionEditorPanelContent(panel) {
                 snapshot: boundTargetPreviewSnapshot
             });
         }
+        const excludedByOwner = new Map();
+        if (constraintOptions?.forceBonePhysics !== true) {
+            previewBindings.forEach((binding) => {
+                const names = readBakedBonePhysicsBones(binding.data, time);
+                if (!names.size || !binding.object) return;
+                const excluded = excludedByOwner.get(binding.object) || new Set();
+                names.forEach((name) => excluded.add(name));
+                excludedByOwner.set(binding.object, excluded);
+            });
+        }
         const controller = window.editorIKController;
         const canMarkAuthoredWrite = typeof controller?.beginAuthoredWrite === 'function';
         if (canMarkAuthoredWrite) controller.beginAuthoredWrite();
@@ -1764,7 +1793,10 @@ export function createActionEditorPanelContent(panel) {
             // transforms. Solving outside the window makes them look like viewport
             // edits, which then cancels the constraint (the animation appeared to
             // override the parenting).
-            if (applied || constraintOptions?.forceUpdate === true) controller?.update?.(constraintOptions || undefined);
+            if (applied || constraintOptions?.forceUpdate === true) controller?.update?.({
+                ...constraintOptions,
+                bonePhysicsExcludedByOwner: excludedByOwner
+            });
         } finally {
             if (canMarkAuthoredWrite) controller.endAuthoredWrite();
         }
@@ -2580,9 +2612,81 @@ export function createActionEditorPanelContent(panel) {
         playButton.textContent = isPlaying ? 'Stop' : 'Play';
         playButton.title = isPlaying ? 'Stop action playback (Alt+A)' : 'Play the action from the current frame (Alt+A)';
         playButton.classList.toggle('is-active', isPlaying);
+        const active = recordArmed || !!recording;
+        recordButton.classList.toggle('is-armed', active);
+        recordButton.setAttribute('aria-pressed', String(active));
+        recordButton.title = recording
+            ? 'Stop and keep the last complete recorded loop'
+            : (recordArmed ? 'Disarm recording' : 'Arm recording of selected bones during Action playback');
     }
 
-    function stopPlayback() {
+    function getPlaybackRecordingChannels() {
+        if (boundTarget?.kind !== 'object' || !model.document) return [];
+        const selectedIds = getSelectedSceneIds();
+        const labels = getActionKeyingTargetLabelsForSelection(boundTarget, selectedIds);
+        if (!selectedIds.length || !labels.length) return [];
+        const selected = filterActionTargetKeyingChannelsForSelection(
+            availableChannels, 'location_rotation_scale', labels, selectedIds
+        ).filter((channel) => channel.isTransformChannel);
+        const ownerSelected = [boundTarget.object?.uuid, boundTarget.object?.id, boundTarget.object?.mesh?.uuid]
+            .filter(Boolean).some((id) => selectedIds.includes(String(id)));
+        return collectActionPlaybackRecordingChannels(
+            availableChannels, selected, boundTarget.object, ownerSelected
+        );
+    }
+
+    function capturePlaybackRecording(time) {
+        recording?.capture(time);
+    }
+
+    function finishPlaybackRecording() {
+        const completed = recording;
+        recording = null;
+        recordArmed = false;
+        updatePlaybackControls();
+        if (!completed) return;
+        const samples = completed.completedSamples;
+        if (!samples || samples.length < 2) {
+            window.showToast?.('Rec needs one complete playback loop before stopping.', 'warning');
+            return;
+        }
+        const baseValues = getBoundTargetBaseValues();
+        const mappedSamples = isSourceMode() ? samples.map((sample) => ({
+            time: sample.time,
+            entries: remapActionSourceCombineKeyframes(
+                model.sourceDocument, model.activeLayerId, sample.entries, sample.time, baseValues
+            )
+        })) : samples;
+        const tracks = buildActionPlaybackRecordingTracks(mappedSamples);
+        if (!tracks.length || !model.beginTransaction()) {
+            window.showToast?.('The recorded Action could not be edited.', 'warning');
+            return;
+        }
+        const firstTime = samples[0].time;
+        const lastTime = samples[samples.length - 1].time;
+        model.previewTransaction((clip) => {
+            replaceBakedActionTrackRange(clip, tracks, firstTime, lastTime);
+            if (completed.bakedBoneNames.length) {
+                markBakedBonePhysicsBones(clip, completed.bakedBoneNames, firstTime, lastTime);
+            }
+            if (isSourceMode() && loopInput.checked
+                && previewRangeToggle.classList.contains('is-active')
+                && clip.tracks.every((track) => track.times.every((time) => time <= lastTime + 1e-7))) {
+                (model.activeLayer?.blocks || []).forEach((block) => {
+                    if (block.enabled === false || block.type !== 'keyframes') return;
+                    if (Math.abs((Number(block.start) || 0) - firstTime) > 1e-7
+                        || Math.abs((Number(block.sourceStart) || 0) - firstTime) > 1e-7
+                        || Math.abs((Number(block.timeScale) || 1) - 1) > 1e-7) return;
+                    if (block.end == null || Number(block.end) > lastTime) block.end = lastTime;
+                });
+            }
+        });
+        if (!model.commitTransaction()) return;
+        renderAfterMutation({ resetTimelineEnd: true, preserveViewport: true });
+        window.showToast?.(`Rec captured ${tracks.length} channels over the last complete loop. Save the Action to keep it.`, 'success');
+    }
+
+    function stopPlayback(options = {}) {
         if (playbackFrame !== null && typeof window.cancelAnimationFrame === 'function') {
             window.cancelAnimationFrame(playbackFrame);
         }
@@ -2591,6 +2695,11 @@ export function createActionEditorPanelContent(panel) {
         isPlaying = false;
         globalTimelineState.playingSources.delete(globalTimelineSource);
         updatePlaybackControls();
+        if (options.discardRecording === true) {
+            recording = null;
+            recordArmed = false;
+            updatePlaybackControls();
+        } else if (recording) finishPlaybackRecording();
     }
 
     function playbackTick(timestamp) {
@@ -2604,11 +2713,31 @@ export function createActionEditorPanelContent(panel) {
             stopPlayback();
             return;
         }
-        if (playbackLastTimestamp === null) playbackLastTimestamp = timestamp;
+        if (playbackLastTimestamp === null) {
+            playbackLastTimestamp = timestamp;
+            playbackFrame = window.requestAnimationFrame(playbackTick);
+            return;
+        }
         const delta = Math.max(0, Math.min(0.25, (timestamp - playbackLastTimestamp) / 1000));
         playbackLastTimestamp = timestamp;
         playbackTime += delta * getPlaybackRate();
         if (playbackTime >= end) {
+            if (recording) {
+                playbackConstraintOptions = { bonePhysicsDeltaTime: delta, forceBonePhysics: true };
+                try {
+                    timelineView.setCurrentTime(loopInput.checked ? start : end, { snap: false });
+                } finally {
+                    playbackConstraintOptions = null;
+                }
+                recording.completeCycle(end, loopInput.checked ? start : null);
+                if (!loopInput.checked) {
+                    stopPlayback();
+                    return;
+                }
+                playbackTime = start;
+                playbackFrame = window.requestAnimationFrame(playbackTick);
+                return;
+            }
             if (loopInput.checked) {
                 playbackTime = start + ((playbackTime - start) % (end - start));
             } else {
@@ -2618,7 +2747,15 @@ export function createActionEditorPanelContent(panel) {
                 return;
             }
         }
-        timelineView.setCurrentTime(Math.max(start, timelineView.getPlaybackSampleTime(playbackTime, end)), { snap: false });
+        playbackConstraintOptions = { bonePhysicsDeltaTime: delta, forceBonePhysics: !!recording };
+        try {
+            timelineView.setCurrentTime(
+                Math.max(start, timelineView.getPlaybackSampleTime(playbackTime, end)), { snap: false }
+            );
+        } finally {
+            playbackConstraintOptions = null;
+        }
+        capturePlaybackRecording(playbackTime);
         playbackFrame = window.requestAnimationFrame(playbackTick);
     }
 
@@ -2629,10 +2766,29 @@ export function createActionEditorPanelContent(panel) {
             || end <= start
             || typeof window.requestAnimationFrame !== 'function') return false;
         stopPlayback();
-        playbackTime = timelineView.currentTime;
+        if (recordArmed) {
+            if (isSourceMode() && model.activeLayer?.locked === true) {
+                window.showToast?.('Unlock the active animation layer before recording.', 'warning');
+                return false;
+            }
+            const channels = getPlaybackRecordingChannels();
+            if (!channels.length) {
+                window.showToast?.('Select bones from the open Action before recording.', 'warning');
+                return false;
+            }
+            recording = new ActionPlaybackRecorder(
+                channels,
+                getRecordedBonePhysicsNames(boundTarget.object, channels)
+            );
+        }
+        playbackTime = recording ? start : timelineView.currentTime;
         if (playbackTime >= end || playbackTime < start) {
             playbackTime = start;
             timelineView.setCurrentTime(start, { snap: false });
+        }
+        if (recording) {
+            timelineView.setCurrentTime(start, { snap: false });
+            capturePlaybackRecording(start);
         }
         playbackLastTimestamp = null;
         isPlaying = true;
@@ -2707,6 +2863,7 @@ export function createActionEditorPanelContent(panel) {
         const bounds = getPlaybackBounds();
         const canPlay = hasDocument && bounds.end > bounds.start;
         playButton.disabled = !canPlay;
+        recordButton.disabled = !recording && (!canPlay || !boundTarget || layerLocked);
         loopInput.disabled = !canPlay;
         if (!canPlay && isPlaying) stopPlayback();
         else updatePlaybackControls();
@@ -2820,7 +2977,7 @@ export function createActionEditorPanelContent(panel) {
                 currentFrameInput.value = String(Math.round(time * Number(fpsInput.value || 60)));
                 if (syncingGlobalTimeline) return;
                 publishGlobalTimelineTime(globalTimelineState, time, globalTimelineSource);
-                previewBoundTargetAtTime(time);
+                previewBoundTargetAtTime(time, playbackConstraintOptions);
             }
         });
         syncingGlobalTimeline = true;
@@ -3135,6 +3292,14 @@ export function createActionEditorPanelContent(panel) {
     convertToSourceButton.addEventListener('click', convertOpenActionToSource);
     bakeActionButton.addEventListener('click', bakeAndSaveAction);
     playButton.addEventListener('click', togglePlayback);
+    recordButton.addEventListener('click', () => {
+        if (recording) {
+            stopPlayback();
+            return;
+        }
+        recordArmed = !recordArmed;
+        updatePlaybackControls();
+    });
     reloadButton.addEventListener('click', async () => {
         if (!currentPath) return;
         if (model.isDirty && !await confirmAction('Reload Action', 'Discard unsaved edits and reload this action?')) return;
@@ -3480,7 +3645,7 @@ export function createActionEditorPanelContent(panel) {
     }, 0);
 
     root._panelCleanup = () => {
-        stopPlayback();
+        stopPlayback({ discardRecording: true });
         if (objectPreviewRenderFrame !== null && typeof window.cancelAnimationFrame === 'function') {
             window.cancelAnimationFrame(objectPreviewRenderFrame);
             objectPreviewRenderFrame = null;

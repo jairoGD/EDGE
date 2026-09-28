@@ -480,6 +480,7 @@ export function createEditorIKController(options = {}) {
     let helpersRoot = null;
     let animationFrame = null;
     let suspended = false;
+    let bonePhysicsExcludedByOwner = new Map();
     let externalUpdateSerial = 0;
     let lastActiveContexts = new Map();
     // Anchor captured in memory per constraint instance, so a writer that drops
@@ -2033,14 +2034,24 @@ export function createEditorIKController(options = {}) {
         return changed;
     }
 
+    function setBonePhysicsExcludedByOwner(excluded) {
+        bonePhysicsExcludedByOwner = excluded instanceof Map ? excluded : new Map();
+    }
+
     function update(options = {}) {
         const engine = getEngine();
-        const animationPlaying = options.bonePhysicsPlaying === true
-            || (windowRef.__edgeActionEditorGlobalTimeline?.playingSources?.size || 0) > 0;
+        if (options.bonePhysicsExcludedByOwner instanceof Map) {
+            setBonePhysicsExcludedByOwner(options.bonePhysicsExcludedByOwner);
+        }
+        const animationPlaying = typeof options.bonePhysicsPlaying === 'boolean'
+            ? options.bonePhysicsPlaying
+            : (windowRef.__edgeActionEditorGlobalTimeline?.playingSources?.size || 0) > 0;
         const previewOwners = !suspended && engine?.isEditorMode !== false && engine?.isPlaying !== true
             ? collectOwners(engine)
             : [];
-        const physicsOwners = prepareEditorBonePhysicsPreview(previewOwners, animationPlaying);
+        const physicsOwners = options.skipBonePhysics === true ? [] : prepareEditorBonePhysicsPreview(
+            previewOwners, animationPlaying, bonePhysicsExcludedByOwner
+        );
         restoreDampedTrackStates();
         if (suspended || !engine || engine.isEditorMode === false || engine.isPlaying === true) {
             states.forEach((state) => restoreState(state));
@@ -2071,8 +2082,9 @@ export function createEditorIKController(options = {}) {
         lastActiveContexts = activeContexts;
         applyExternalChildOfConstraints(activeContexts);
         applyDampedTrackConstraints(engine);
-        updateEditorBonePhysicsPreview(
-            physicsOwners, options.bonePhysicsDeltaTime ?? engine.time?.deltaTime, animationPlaying
+        if (options.skipBonePhysics !== true) updateEditorBonePhysicsPreview(
+            physicsOwners, options.bonePhysicsDeltaTime ?? engine.time?.deltaTime,
+            animationPlaying, bonePhysicsExcludedByOwner
         );
         updateHelpers(activeContexts);
         return activeContexts.size > 0;
@@ -2212,7 +2224,8 @@ export function createEditorIKController(options = {}) {
     }
 
     function frame() {
-        update();
+        const timelinePlaying = (windowRef.__edgeActionEditorGlobalTimeline?.playingSources?.size || 0) > 0;
+        update({ skipBonePhysics: timelinePlaying });
         if (typeof windowRef.requestAnimationFrame === 'function') {
             animationFrame = windowRef.requestAnimationFrame(frame);
         }
@@ -2227,6 +2240,7 @@ export function createEditorIKController(options = {}) {
 
     const controller = {
         update,
+        setBonePhysicsExcludedByOwner,
         notifySettingsChanged,
         setConstraintEnabled,
         setChildOfInverse,
