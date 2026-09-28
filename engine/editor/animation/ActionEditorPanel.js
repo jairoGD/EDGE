@@ -42,18 +42,13 @@ import { collectActionBakeTracks, makeActionBakeFrames, readGlobalActionBakeTran
 import {
     ActionPlaybackRecorder,
     buildActionPlaybackRecordingTracks,
-    collectActionPlaybackRecordingChannels,
-    getRecordedBonePhysicsNames
+    collectActionPlaybackRecordingChannels
 } from './ActionPlaybackRecording.js?v=1';
 import { collectBonePhysicsBakeTracks, withFreshBonePhysicsBakeRuntimes } from './ActionBonePhysicsBake.js?v=1';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
-import {
-    markBakedBonePhysicsBones,
-    readBakedBonePhysicsBones
-} from '../../shared/BakedBonePhysics.js?v=1';
 
 const STYLE_ID = 'edge-action-editor-styles';
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
@@ -1765,16 +1760,6 @@ export function createActionEditorPanelContent(panel) {
                 snapshot: boundTargetPreviewSnapshot
             });
         }
-        const excludedByOwner = new Map();
-        if (constraintOptions?.forceBonePhysics !== true) {
-            previewBindings.forEach((binding) => {
-                const names = readBakedBonePhysicsBones(binding.data, time);
-                if (!names.size || !binding.object) return;
-                const excluded = excludedByOwner.get(binding.object) || new Set();
-                names.forEach((name) => excluded.add(name));
-                excludedByOwner.set(binding.object, excluded);
-            });
-        }
         const controller = window.editorIKController;
         const canMarkAuthoredWrite = typeof controller?.beginAuthoredWrite === 'function';
         if (canMarkAuthoredWrite) controller.beginAuthoredWrite();
@@ -1793,10 +1778,7 @@ export function createActionEditorPanelContent(panel) {
             // transforms. Solving outside the window makes them look like viewport
             // edits, which then cancels the constraint (the animation appeared to
             // override the parenting).
-            if (applied || constraintOptions?.forceUpdate === true) controller?.update?.({
-                ...constraintOptions,
-                bonePhysicsExcludedByOwner: excludedByOwner
-            });
+            if (applied || constraintOptions?.forceUpdate === true) controller?.update?.(constraintOptions || undefined);
         } finally {
             if (canMarkAuthoredWrite) controller.endAuthoredWrite();
         }
@@ -2622,16 +2604,9 @@ export function createActionEditorPanelContent(panel) {
 
     function getPlaybackRecordingChannels() {
         if (boundTarget?.kind !== 'object' || !model.document) return [];
-        const selectedIds = getSelectedSceneIds();
-        const labels = getActionKeyingTargetLabelsForSelection(boundTarget, selectedIds);
-        if (!selectedIds.length || !labels.length) return [];
-        const selected = filterActionTargetKeyingChannelsForSelection(
-            availableChannels, 'location_rotation_scale', labels, selectedIds
-        ).filter((channel) => channel.isTransformChannel);
-        const ownerSelected = [boundTarget.object?.uuid, boundTarget.object?.id, boundTarget.object?.mesh?.uuid]
-            .filter(Boolean).some((id) => selectedIds.includes(String(id)));
         return collectActionPlaybackRecordingChannels(
-            availableChannels, selected, boundTarget.object, ownerSelected
+            availableChannels,
+            onlyShowSelectedChannels ? new Set(timelineView?.visibleChannelNames || []) : null
         );
     }
 
@@ -2666,9 +2641,6 @@ export function createActionEditorPanelContent(panel) {
         const lastTime = samples[samples.length - 1].time;
         model.previewTransaction((clip) => {
             replaceBakedActionTrackRange(clip, tracks, firstTime, lastTime);
-            if (completed.bakedBoneNames.length) {
-                markBakedBonePhysicsBones(clip, completed.bakedBoneNames, firstTime, lastTime);
-            }
             if (isSourceMode() && loopInput.checked
                 && previewRangeToggle.classList.contains('is-active')
                 && clip.tracks.every((track) => track.times.every((time) => time <= lastTime + 1e-7))) {
@@ -2723,7 +2695,7 @@ export function createActionEditorPanelContent(panel) {
         playbackTime += delta * getPlaybackRate();
         if (playbackTime >= end) {
             if (recording) {
-                playbackConstraintOptions = { bonePhysicsDeltaTime: delta, forceBonePhysics: true };
+                playbackConstraintOptions = { bonePhysicsDeltaTime: delta };
                 try {
                     timelineView.setCurrentTime(loopInput.checked ? start : end, { snap: false });
                 } finally {
@@ -2747,7 +2719,7 @@ export function createActionEditorPanelContent(panel) {
                 return;
             }
         }
-        playbackConstraintOptions = { bonePhysicsDeltaTime: delta, forceBonePhysics: !!recording };
+        playbackConstraintOptions = { bonePhysicsDeltaTime: delta };
         try {
             timelineView.setCurrentTime(
                 Math.max(start, timelineView.getPlaybackSampleTime(playbackTime, end)), { snap: false }
@@ -2773,13 +2745,10 @@ export function createActionEditorPanelContent(panel) {
             }
             const channels = getPlaybackRecordingChannels();
             if (!channels.length) {
-                window.showToast?.('Select bones from the open Action before recording.', 'warning');
+                window.showToast?.('No visible transform channels are available to record.', 'warning');
                 return false;
             }
-            recording = new ActionPlaybackRecorder(
-                channels,
-                getRecordedBonePhysicsNames(boundTarget.object, channels)
-            );
+            recording = new ActionPlaybackRecorder(channels);
         }
         playbackTime = recording ? start : timelineView.currentTime;
         if (playbackTime >= end || playbackTime < start) {

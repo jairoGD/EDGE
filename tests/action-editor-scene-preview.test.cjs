@@ -186,51 +186,6 @@ test('associated objects remain editable while the Action Editor is closed', asy
     service.dispose();
 });
 
-test('scene Action preview skips physics only inside a baked bone range', async () => {
-    const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Runtime.js')).href);
-    const serviceUrl = pathToFileURL(path.join(
-        __dirname, '..', 'engine/editor/animation/ActionEditorSceneAnimationService.js'
-    )).href;
-    const { createActionEditorSceneAnimationService } = await import(`${serviceUrl}?baked-physics-preview`);
-    const { markBakedBonePhysicsBones } = await loadEsmModuleFromRepo('engine/shared/BakedBonePhysics.js');
-    const mesh = new THREE.Group();
-    mesh.name = 'Rig';
-    const object = { uuid: 'rig-id', name: 'Rig', mesh, children: [] };
-    const engine = { isPlaying: false, gameObjects: [object], render() {} };
-    const action = {
-        name: 'Baked Idle', duration: 1,
-        tracks: [{ name: 'Rig.position', type: 'vector', times: [0, 1], values: [0, 0, 0, 1, 0, 0] }]
-    };
-    markBakedBonePhysicsBones(action, ['Band'], 0.25, 0.75);
-    const excluded = [];
-    const windowRef = {
-        projectRoot: 'C:/Project', engineRef: engine,
-        editorIKController: {
-            beginAuthoredWrite() {}, endAuthoredWrite() {},
-            update(options) {
-                if (options?.bonePhysicsExcludedByOwner) {
-                    excluded.push(options.bonePhysicsExcludedByOwner.get(object) || new Set());
-                }
-            }
-        },
-        fetch: async (url) => ({
-            ok: true,
-            text: async () => JSON.stringify(String(url).includes('action-bindings.json')
-                ? { objectActions: { 'rig-id': 'actions/baked.action' } }
-                : action)
-        })
-    };
-    const service = createActionEditorSceneAnimationService({
-        windowRef, getEngine: () => engine, getProjectRoot: () => windowRef.projectRoot
-    });
-    await service.refresh({ reloadAssociations: true });
-    service.evaluate(0.5);
-    service.evaluate(0.9);
-    assert.deepEqual([...excluded[0]], ['Band']);
-    assert.equal(excluded[1].size, 0);
-    service.dispose();
-});
-
 test('an Action Editor restored before the animation service owns timeline preview during playback', async () => {
     const fs = require('node:fs/promises');
     const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Runtime.js')).href);

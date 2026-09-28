@@ -1,45 +1,10 @@
-import { collectBonePhysicsBones } from '../../core/BonePhysicsRuntime.js?v=3';
-
 const TIME_EPSILON = 1e-7;
 
-export function collectActionPlaybackRecordingChannels(availableChannels, selectedChannels, owner, ownerSelected = false) {
-    const selectedBones = new Set((selectedChannels || []).map((channel) => channel.transformTarget)
-        .filter((target) => target?.isBone === true));
-    const physicsBones = new Set();
-    (owner?.bonePhysics || []).forEach((settings) => {
-        if (settings?.enabled !== true) return;
-        const root = owner.mesh?.getObjectByName?.(settings.boneName);
-        if (!root) return;
-        let ancestor = root;
-        let selectedAncestor = false;
-        while (ancestor) {
-            if (selectedBones.has(ancestor)) { selectedAncestor = true; break; }
-            ancestor = ancestor.parent;
-        }
-        const affected = collectBonePhysicsBones(root, settings.childDepth);
-        if (ownerSelected || selectedAncestor || affected.some((bone) => selectedBones.has(bone))) {
-            affected.forEach((bone) => physicsBones.add(bone));
-        }
-    });
-    const byName = new Map((selectedChannels || []).map((channel) => [channel.name, channel]));
-    (availableChannels || []).forEach((channel) => {
-        if (channel.isTransformChannel && physicsBones.has(channel.transformTarget)) {
-            byName.set(channel.name, channel);
-        }
-    });
-    return [...byName.values()];
-}
-
-export function getRecordedBonePhysicsNames(owner, channels) {
-    const affectedBones = new Set();
-    (owner?.bonePhysics || []).forEach((settings) => {
-        if (settings?.enabled !== true) return;
-        const root = owner.mesh?.getObjectByName?.(settings.boneName);
-        collectBonePhysicsBones(root, settings.childDepth).forEach((bone) => affectedBones.add(bone));
-    });
-    return [...new Set((channels || [])
-        .filter((channel) => channel.property === 'quaternion' && affectedBones.has(channel.transformTarget))
-        .map((channel) => channel.transformTarget?.name).filter(Boolean))];
+export function collectActionPlaybackRecordingChannels(availableChannels, visibleChannelNames = null) {
+    return (availableChannels || []).filter((channel) => (
+        channel?.isTransformChannel === true
+        && (visibleChannelNames === null || visibleChannelNames.has(channel.name))
+    ));
 }
 
 export function appendActionPlaybackSample(samples, time, entries) {
@@ -77,9 +42,8 @@ export function buildActionPlaybackRecordingTracks(samples) {
 }
 
 export class ActionPlaybackRecorder {
-    constructor(channels, bakedBoneNames = []) {
+    constructor(channels) {
         this.channels = channels;
-        this.bakedBoneNames = bakedBoneNames;
         this.samples = [];
         this.completedSamples = null;
     }

@@ -19,7 +19,6 @@ import {
 } from './BoneConstraintPropertyRegistry.js?v=7';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
-import { readBakedBonePhysicsBones } from '../../shared/BakedBonePhysics.js?v=1';
 
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
 
@@ -229,14 +228,6 @@ export function createActionEditorSceneAnimationService(options = {}) {
             });
             bindings.clear();
             nextBindings.forEach((binding, objectId) => bindings.set(objectId, binding));
-            if (!panelActive) {
-                const exclusions = new Map();
-                bindings.forEach((binding) => {
-                    const names = readBakedBonePhysicsBones(binding.data, Number(timelineState.time) || 0);
-                    if (names.size) exclusions.set(binding.object, names);
-                });
-                windowRef.editorIKController?.setBonePhysicsExcludedByOwner?.(exclusions);
-            }
             lastRefreshAt = Date.now();
             return true;
         })().finally(() => {
@@ -258,11 +249,6 @@ export function createActionEditorSceneAnimationService(options = {}) {
             channels: binding.channels,
             snapshot: binding.snapshot
         }));
-        const excludedByOwner = new Map();
-        previewBindings.forEach((binding) => {
-            const names = readBakedBonePhysicsBones(binding.data, Number(time) || 0);
-            if (names.size && binding.object) excludedByOwner.set(binding.object, names);
-        });
         const controller = windowRef.editorIKController;
         const canMarkAuthoredWrite = typeof controller?.beginAuthoredWrite === 'function';
         if (canMarkAuthoredWrite) controller.beginAuthoredWrite();
@@ -275,9 +261,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
             // Solve inside the authored-write window: outside it the values just
             // written by the timeline are mistaken for viewport edits and the
             // constraint cancels itself out.
-            if (result.appliedChannels || result.appliedProperties) controller?.update?.({
-                bonePhysicsExcludedByOwner: excludedByOwner
-            });
+            if (result.appliedChannels || result.appliedProperties) controller?.update?.();
         } finally {
             if (canMarkAuthoredWrite) controller.endAuthoredWrite();
         }
@@ -319,7 +303,6 @@ export function createActionEditorSceneAnimationService(options = {}) {
         get bindings() { return bindings; },
         dispose() {
             disposed = true;
-            windowRef.editorIKController?.setBonePhysicsExcludedByOwner?.(null);
             if (animationFrame != null) windowRef.cancelAnimationFrame?.(animationFrame);
             bindings.forEach(restoreBinding);
             bindings.clear();

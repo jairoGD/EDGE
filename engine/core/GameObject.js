@@ -8,7 +8,6 @@ import {
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
 } from './BonePhysicsRuntime.js?v=3';
-import { readBakedBonePhysicsBones } from '../shared/BakedBonePhysics.js?v=1';
 import {
     findEditorBoneIKSettings,
     normalizeEditorBoneIKSettingsList,
@@ -310,25 +309,13 @@ export class GameObject extends SceneObject {
         return removed;
     }
 
-    prepareBonePhysicsFrame(preserveExternalChanges = false, animationPlaying = true, excludedBones = null) {
-        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare(
-            preserveExternalChanges, animationPlaying, excludedBones
-        );
+    prepareBonePhysicsFrame(preserveExternalChanges = false, animationPlaying = true) {
+        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare(preserveExternalChanges, animationPlaying);
     }
 
-    updateBonePhysics(deltaTime, animationPlaying = true, excludedBones = null) {
+    updateBonePhysics(deltaTime, animationPlaying = true) {
         if (!this._bonePhysicsRuntime) this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
-        return this._bonePhysicsRuntime.update(this, deltaTime, this.bonePhysics, animationPlaying, excludedBones);
-    }
-
-    getBakedBonePhysicsBones() {
-        const names = new Set();
-        Object.entries(this.actions || {}).forEach(([name, action]) => {
-            if (!this._isActionAffectingPose(action, this._actionRuntime.get(name))) return;
-            readBakedBonePhysicsBones(action.getClip?.(), Number(action.time) || 0)
-                .forEach((name) => names.add(name));
-        });
-        return names;
+        return this._bonePhysicsRuntime.update(this, deltaTime, this.bonePhysics, animationPlaying);
     }
 
     isAnimationRunning() {

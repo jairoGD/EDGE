@@ -80,11 +80,11 @@ test('While run anim freezes the simulated bone at its exact pose until playback
         bonePhysics: [{ boneName: 'Hair', enabled: true, whileRunAnim: true, preset: 'hair', childDepth: 0,
             intensity: 1, stiffness: 0, damping: 0, weight: 2, maxAngle: 90 }],
         _bonePhysicsRuntime: runtime,
-        prepareBonePhysicsFrame(preserveExternalChanges, animationPlaying, excludedBones) {
-            runtime.prepare(preserveExternalChanges, animationPlaying, excludedBones);
+        prepareBonePhysicsFrame(preserveExternalChanges, animationPlaying) {
+            runtime.prepare(preserveExternalChanges, animationPlaying);
         },
-        updateBonePhysics(dt, animationPlaying, excludedBones) {
-            return runtime.update(this, dt, this.bonePhysics, animationPlaying, excludedBones);
+        updateBonePhysics(dt, animationPlaying) {
+            return runtime.update(this, dt, this.bonePhysics, animationPlaying);
         },
         resetBonePhysicsRuntime(restore) { runtime.reset(restore); }
     };
@@ -129,16 +129,5 @@ test('While run anim freezes the simulated bone at its exact pose until playback
     mesh.position.x = 1;
     controller.update();
     assert.ok(state.tipPosition.distanceTo(frozenTip) > 1e-8, 'simulation should resume from the held state');
-    windowRef.__edgeActionEditorGlobalTimeline.playingSources.delete(playbackSource);
-    const bakedPose = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.5);
-    bone.quaternion.copy(bakedPose);
-    controller.update({ bonePhysicsExcludedByOwner: new Map([[owner, new Set(['Hair'])]]) });
-    controller.update();
-    assert.ok(bone.quaternion.angleTo(bakedPose) < 1e-6,
-        'later editor updates must not put physics back over baked keys');
-    controller.setBonePhysicsExcludedByOwner(null);
-    windowRef.__edgeActionEditorGlobalTimeline.playingSources.add(playbackSource);
-    controller.update();
-    assert.equal(runtime.states.size, 1, 'physics should resume when the baked Action is removed');
     controller.dispose();
 });

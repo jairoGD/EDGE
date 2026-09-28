@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
@@ -96,64 +95,6 @@ test('bone physics child depth includes only configured hierarchy levels', async
     assert.deepEqual(mod.collectBonePhysicsBones(root, 2).map((bone) => bone.name), ['Root', 'First', 'Branch', 'Second']);
 });
 
-test('baked Action metadata suppresses physics on recorded bones without changing other Actions', async () => {
-    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
-    const { BonePhysicsRuntime } = await loadEsmModuleFromRepo('engine/core/BonePhysicsRuntime.js');
-    const {
-        markBakedBonePhysicsBones, readBakedBonePhysicsBones
-    } = await loadEsmModuleFromRepo(
-        'engine/shared/BakedBonePhysics.js'
-    );
-    const clip = { name: 'Baked', duration: 1, tracks: [] };
-    markBakedBonePhysicsBones(clip, ['Band'], 0.25, 0.75);
-    assert.deepEqual([...readBakedBonePhysicsBones(clip)], ['Band']);
-    assert.deepEqual([...readBakedBonePhysicsBones({ layers: [{ clip }] })], ['Band']);
-    assert.deepEqual([...readBakedBonePhysicsBones(clip, 0.5)], ['Band']);
-    assert.equal(readBakedBonePhysicsBones(clip, 0.1).size, 0);
-    const shiftedSource = { layers: [{ clip, blocks: [{
-        type: 'keyframes', enabled: true, start: 2, end: 3, sourceStart: 0, timeScale: 1
-    }] }] };
-    assert.deepEqual([...readBakedBonePhysicsBones(shiftedSource, 2.5)], ['Band']);
-    assert.equal(readBakedBonePhysicsBones(shiftedSource, 0.5).size, 0);
-    assert.equal(readBakedBonePhysicsBones({ layers: [
-        { clip, solo: false }, { clip: { tracks: [] }, solo: true }
-    ] }, 0.5).size, 0);
-    assert.equal(THREE.AnimationClip.parse(clip).userData.bakedBonePhysicsRanges[0].boneName, 'Band');
-    assert.equal(readBakedBonePhysicsBones({ name: 'Original', tracks: [] }).size, 0);
-    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
-    const sourceModel = new ActionSourceModel({ name: 'Idle', fps: 60 });
-    assert.equal(sourceModel.beginTransaction(), true);
-    sourceModel.previewTransaction((layerClip) => {
-        layerClip.tracks.push({ name: 'Band.quaternion', type: 'quaternion',
-            times: [0], values: [0, 0, 0, 1] });
-        markBakedBonePhysicsBones(layerClip, ['Band'], 0, 1);
-    });
-    assert.equal(sourceModel.commitTransaction(), true);
-    assert.deepEqual([...readBakedBonePhysicsBones(sourceModel.sourceDocument)], ['Band']);
-    assert.equal(sourceModel.undo(), true);
-    assert.equal(readBakedBonePhysicsBones(sourceModel.sourceDocument).size, 0);
-
-    const mesh = new THREE.Group();
-    const bone = new THREE.Bone();
-    bone.name = 'Band';
-    const tip = new THREE.Bone();
-    tip.position.x = 1;
-    bone.add(tip);
-    mesh.add(bone);
-    const runtime = new BonePhysicsRuntime(THREE);
-    const owner = { mesh, bonePhysics: [{ boneName: 'Band', enabled: true, whileRunAnim: true,
-        intensity: 1, stiffness: 0, damping: 0, weight: 2, maxAngle: 90 }] };
-    runtime.update(owner, 1 / 60, owner.bonePhysics, true);
-    assert.equal(runtime.states.size, 1);
-    const bakedPose = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.4);
-    bone.quaternion.copy(bakedPose);
-    const excluded = readBakedBonePhysicsBones(clip, 0.5);
-    runtime.prepare(true, false, excluded);
-    runtime.update(owner, 1 / 60, owner.bonePhysics, false, excluded);
-    assert.equal(runtime.states.size, 0);
-    assert.ok(bone.quaternion.angleTo(bakedPose) < 1e-6, 'baked key must remain visible while playback is paused');
-});
-
 test('bone selection keeps the transform gizmo attached across mode changes', async () => {
     const { createTransformGizmoController } = await loadTransformGizmoController();
     const bone = { isBone: true, updateMatrixWorld() {} };
@@ -219,8 +160,8 @@ test('bone physics is serialized and evaluated after animation', async () => {
 
     assert.match(gameObjectSource, /bonePhysics:\s*normalizeBonePhysicsSettingsList\(this\.bonePhysics\)/);
     assert.match(gameObjectSource, /this\.bonePhysics\s*=\s*normalizeBonePhysicsSettingsList\(data\.bonePhysics\)/);
-    assert.ok(engineSource.indexOf('gameObject.prepareBonePhysicsFrame(') < engineSource.indexOf('go.mixer.update(deltaTime)'));
-    assert.ok(engineSource.indexOf('go.mixer.update(deltaTime)') < engineSource.indexOf('go.updateBonePhysics('));
+    assert.ok(engineSource.indexOf('gameObject.prepareBonePhysicsFrame(false, gameObject.isAnimationRunning?.() === true)') < engineSource.indexOf('go.mixer.update(deltaTime)'));
+    assert.ok(engineSource.indexOf('go.mixer.update(deltaTime)') < engineSource.indexOf('go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true)'));
     assert.match(inspectorSource, />Hair</);
     assert.match(inspectorSource, />Cloth</);
     assert.match(inspectorSource, />Spring</);

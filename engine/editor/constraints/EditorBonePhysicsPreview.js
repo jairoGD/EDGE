@@ -3,7 +3,7 @@ function hasEnabledBonePhysics(owner) {
         && owner.bonePhysics.some((settings) => settings?.enabled === true);
 }
 
-export function prepareEditorBonePhysicsPreview(owners, animationPlaying = true, excludedByOwner = null) {
+export function prepareEditorBonePhysicsPreview(owners, animationPlaying = true) {
     const active = [];
     for (const owner of owners) {
         if (!owner || typeof owner.updateBonePhysics !== 'function') continue;
@@ -11,17 +11,17 @@ export function prepareEditorBonePhysicsPreview(owners, animationPlaying = true,
             if (owner._bonePhysicsRuntime?.states?.size) owner.resetBonePhysicsRuntime?.(true);
             continue;
         }
-        owner.prepareBonePhysicsFrame?.(true, animationPlaying, excludedByOwner?.get(owner));
+        owner.prepareBonePhysicsFrame?.(true, animationPlaying);
         active.push(owner);
     }
     return active;
 }
 
-export function updateEditorBonePhysicsPreview(owners, deltaTime, animationPlaying = true, excludedByOwner = null) {
+export function updateEditorBonePhysicsPreview(owners, deltaTime, animationPlaying = true) {
     const dt = Number.isFinite(Number(deltaTime)) && Number(deltaTime) > 0
         ? Number(deltaTime)
         : 1 / 60;
-    for (const owner of owners) owner.updateBonePhysics(dt, animationPlaying, excludedByOwner?.get(owner));
+    for (const owner of owners) owner.updateBonePhysics(dt, animationPlaying);
 }
 
 export function resetEditorBonePhysicsPreview(owners) {

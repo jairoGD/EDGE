@@ -20,7 +20,7 @@ test('playback recording keeps observed poses and replaces duplicate-time sample
     let visibleAngle = 0;
     const recorder = new ActionPlaybackRecorder([{
         name: 'Band.quaternion', type: 'quaternion', read: () => [0, 0, visibleAngle, 1]
-    }], ['Band']);
+    }]);
     recorder.capture(0);
     visibleAngle = 0.2;
     recorder.completeCycle(1, 0);
@@ -30,31 +30,27 @@ test('playback recording keeps observed poses and replaces duplicate-time sample
     assert.equal(recorder.samples[0].entries[0].values[2], 0.4);
 });
 
-test('recording a constrained hachimaki root includes the simulated child bone', async () => {
-    const { collectActionPlaybackRecordingChannels } = await loadEsmModuleFromRepo(
+test('Rec records all transform channels without the filter and only timeline-visible channels with it', async () => {
+    const { collectActionPlaybackRecordingChannels, ActionPlaybackRecorder } = await loadEsmModuleFromRepo(
         'engine/editor/animation/ActionPlaybackRecording.js'
     );
-    const makeBone = (name, parent = null) => ({ name, isBone: true, parent, children: [] });
-    const root = makeBone('hachimaki_L');
-    const first = makeBone('hachimaki_L_001', root);
-    const second = makeBone('hachimaki_L_002', first);
-    const tip = makeBone('hachimaki_L_003', second);
-    root.children.push(first);
-    first.children.push(second);
-    second.children.push(tip);
-    const bones = new Map([root, first, second, tip].map((bone) => [bone.name, bone]));
-    const channels = [root, first, second, tip].map((bone) => ({
-        name: `${bone.name}.quaternion`, type: 'quaternion', property: 'quaternion',
-        isTransformChannel: true, transformTarget: bone
+    const bones = ['hachimaki_L', 'hachimaki_L_001', 'hachimaki_L_002'];
+    const channels = bones.map((name) => ({
+        name: `${name}.quaternion`, type: 'quaternion', property: 'quaternion',
+        isTransformChannel: true, transformTarget: { name }, read: () => [0, 0, 0, 1]
     }));
-    const owner = {
-        mesh: { getObjectByName: (name) => bones.get(name) },
-        bonePhysics: [{ boneName: first.name, enabled: true, childDepth: 1 }]
-    };
-    assert.deepEqual(collectActionPlaybackRecordingChannels(channels, [channels[0]], owner)
-        .map((channel) => channel.name), [
-        'hachimaki_L.quaternion', 'hachimaki_L_001.quaternion', 'hachimaki_L_002.quaternion'
-    ]);
+    channels.push({ name: 'Bone Physics.enabled', isTransformChannel: false });
+    assert.deepEqual(collectActionPlaybackRecordingChannels(channels).map((channel) => channel.name),
+        bones.map((name) => `${name}.quaternion`));
+
+    const visibleNames = new Set(['hachimaki_L.quaternion']);
+    const visibleChannels = collectActionPlaybackRecordingChannels(channels, visibleNames);
+    assert.deepEqual(visibleChannels.map((channel) => channel.name), ['hachimaki_L.quaternion']);
+    visibleNames.clear(); // A later selection change cannot alter an active recording.
+    const recorder = new ActionPlaybackRecorder(visibleChannels);
+    recorder.capture(0);
+    assert.deepEqual(recorder.samples[0].entries.map((entry) => entry.name), ['hachimaki_L.quaternion']);
+    assert.deepEqual(collectActionPlaybackRecordingChannels(channels, new Set()), []);
 });
 
 test('recorded loop keys and the shortened Action Source block undo together', async () => {
