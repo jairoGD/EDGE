@@ -50,6 +50,53 @@ test('ActionClipModel moves keys transactionally and supports undo', async () =>
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
 });
 
+test('ActionClipModel replaces overlapping keys and rebuilds their Bezier handles', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { getActionCurveControlPoint } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const { sampleActionTrack } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const makeModel = () => new ActionClipModel({
+        name: 'Overlap',
+        duration: 3,
+        tracks: [{
+            name: '.x', type: 'number', interpolation: 2302,
+            times: [0, 1, 2, 3], values: [0, 10, 20, 30],
+            edgeBezierHandles: [
+                null,
+                { in: [{ time: -0.5, value: 50 }], out: [{ time: 0.5, value: 50 }] },
+                { in: [{ time: -0.5, value: -50 }], out: [{ time: 0.5, value: -50 }] },
+                null
+            ]
+        }]
+    });
+    const movedRef = [{ trackIndex: 0, keyIndex: 1, componentIndex: null }];
+
+    for (const edit of [
+        (model, clip) => model.moveKeys(movedRef, 1, {}, clip),
+        (model, clip) => model.scaleKeys(movedRef, 2, 0, {}, clip)
+    ]) {
+        const model = makeModel();
+        model.beginTransaction();
+        model.previewTransaction((clip) => model.setSelection(edit(model, clip)));
+        assert.equal(model.commitTransaction(), true);
+        const track = model.document.tracks[0];
+        assert.deepEqual(track.times, [0, 2, 3]);
+        assert.deepEqual(track.values, [0, 10, 30]);
+        assert.deepEqual(model.selection, [{ trackIndex: 0, keyIndex: 1, componentIndex: null }]);
+        assert.equal(track.edgeBezierHandles?.[1] ?? null, null);
+        assert.equal(getActionCurveControlPoint(track, 1, 0, 'in').time, 2 - 2 / 3);
+        assert.equal(getActionCurveControlPoint(track, 1, 0, 'out').time, 2 + 1 / 3);
+        assert.ok(Number.isFinite(sampleActionTrack(track, 2.5)[0]));
+        assert.equal(model.undo(), true);
+        assert.deepEqual(model.document.tracks[0].times, [0, 1, 2, 3]);
+    }
+
+    const duplicated = makeModel();
+    const duplicateRefs = duplicated.duplicateKeys(movedRef);
+    duplicated.moveKeys(duplicateRefs, 1);
+    assert.deepEqual(duplicated.document.tracks[0].times, [0, 1, 2, 3]);
+    assert.deepEqual(duplicated.document.tracks[0].values, [0, 10, 10, 30]);
+});
+
 test('ActionClipModel permits inserting, moving, and pasting keys before frame zero', async () => {
     const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const model = new ActionClipModel(makeClip());

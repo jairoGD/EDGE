@@ -262,6 +262,19 @@ function sortTrackKeys(track) {
     }
 }
 
+function resolveOverlappingEditedKeys(entries) {
+    const resolved = [];
+    for (let index = 0; index < entries.length;) {
+        let end = index + 1;
+        while (end < entries.length && entries[end].time - entries[index].time <= TIME_EPSILON) end += 1;
+        const group = entries.slice(index, end);
+        const winner = group.findLast((entry) => entry.selected) || group[group.length - 1];
+        resolved.push(group.length > 1 ? { ...winner, handles: null } : winner);
+        index = end;
+    }
+    return resolved;
+}
+
 function areTrackKeyValuesEqual(track, leftKeyIndex, rightKeyIndex, tolerance = 1e-6) {
     const stride = getTrackStride(track);
     const leftOffset = leftKeyIndex * stride;
@@ -466,15 +479,16 @@ export class ActionClipModel {
                 };
             });
             entries.sort((left, right) => left.time - right.time || left.originalIndex - right.originalIndex);
-            track.times = entries.map((entry) => entry.time);
-            track.values = entries.flatMap((entry) => entry.values);
+            const resolvedEntries = resolveOverlappingEditedKeys(entries);
+            track.times = resolvedEntries.map((entry) => entry.time);
+            track.values = resolvedEntries.flatMap((entry) => entry.values);
             if (Array.isArray(track.edgeBezierHandles)) {
-                track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+                track.edgeBezierHandles = resolvedEntries.map((entry) => entry.handles || null);
             }
             if (Array.isArray(track.edgeKeyInterpolations)) {
-                track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation ?? null);
+                track.edgeKeyInterpolations = resolvedEntries.map((entry) => entry.keyInterpolation ?? null);
             }
-            entries.forEach((entry, keyIndex) => {
+            resolvedEntries.forEach((entry, keyIndex) => {
                 if (!entry.selected) return;
                 const matchingRefs = trackRefs.filter((ref) => ref.keyIndex === entry.originalIndex);
                 matchingRefs.forEach((ref) => nextSelection.push({
@@ -597,15 +611,16 @@ export class ActionClipModel {
                 };
             });
             entries.sort((left, right) => left.time - right.time || left.originalIndex - right.originalIndex);
-            track.times = entries.map((entry) => entry.time);
-            track.values = entries.flatMap((entry) => entry.values);
+            const resolvedEntries = resolveOverlappingEditedKeys(entries);
+            track.times = resolvedEntries.map((entry) => entry.time);
+            track.values = resolvedEntries.flatMap((entry) => entry.values);
             if (Array.isArray(track.edgeBezierHandles)) {
-                track.edgeBezierHandles = entries.map((entry) => entry.handles || null);
+                track.edgeBezierHandles = resolvedEntries.map((entry) => entry.handles || null);
             }
             if (Array.isArray(track.edgeKeyInterpolations)) {
-                track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation ?? null);
+                track.edgeKeyInterpolations = resolvedEntries.map((entry) => entry.keyInterpolation ?? null);
             }
-            entries.forEach((entry, keyIndex) => {
+            resolvedEntries.forEach((entry, keyIndex) => {
                 if (!entry.selected) return;
                 trackRefs.filter((ref) => ref.keyIndex === entry.originalIndex).forEach((ref) => nextSelection.push({
                     trackIndex,

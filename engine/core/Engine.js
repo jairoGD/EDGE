@@ -3479,7 +3479,7 @@ export class Engine {
             const animationIntentFrame = this._animationIntentFrame;
             this.gameObjects.forEach((gameObject) => {
                 if (gameObject && typeof gameObject.prepareBonePhysicsFrame === 'function') {
-                    gameObject.prepareBonePhysicsFrame();
+                    gameObject.prepareBonePhysicsFrame(false, gameObject.isAnimationRunning?.() === true);
                 }
             });
             if (this.globalLogicRuntime && this.globalLogicRuntime.enabled && this.globalLogicRuntime.instance && this.globalLogicRuntime._started) {
@@ -3541,7 +3541,7 @@ export class Engine {
                     go.finalizeActionPlaybackFrame(animationIntentFrame);
                 }
                 if (typeof go.updateBonePhysics === 'function') {
-                    go.updateBonePhysics(deltaTime);
+                    go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true);
                 }
             });
 

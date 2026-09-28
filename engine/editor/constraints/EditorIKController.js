@@ -2033,12 +2033,14 @@ export function createEditorIKController(options = {}) {
         return changed;
     }
 
-    function update() {
+    function update(options = {}) {
         const engine = getEngine();
+        const animationPlaying = options.bonePhysicsPlaying === true
+            || (windowRef.__edgeActionEditorGlobalTimeline?.playingSources?.size || 0) > 0;
         const previewOwners = !suspended && engine?.isEditorMode !== false && engine?.isPlaying !== true
             ? collectOwners(engine)
             : [];
-        const physicsOwners = prepareEditorBonePhysicsPreview(previewOwners);
+        const physicsOwners = prepareEditorBonePhysicsPreview(previewOwners, animationPlaying);
         restoreDampedTrackStates();
         if (suspended || !engine || engine.isEditorMode === false || engine.isPlaying === true) {
             states.forEach((state) => restoreState(state));
@@ -2069,7 +2071,9 @@ export function createEditorIKController(options = {}) {
         lastActiveContexts = activeContexts;
         applyExternalChildOfConstraints(activeContexts);
         applyDampedTrackConstraints(engine);
-        updateEditorBonePhysicsPreview(physicsOwners, engine.time?.deltaTime);
+        updateEditorBonePhysicsPreview(
+            physicsOwners, options.bonePhysicsDeltaTime ?? engine.time?.deltaTime, animationPlaying
+        );
         updateHelpers(activeContexts);
         return activeContexts.size > 0;
     }

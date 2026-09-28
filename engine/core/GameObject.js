@@ -309,13 +309,21 @@ export class GameObject extends SceneObject {
         return removed;
     }
 
-    prepareBonePhysicsFrame(preserveExternalChanges = false) {
-        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare(preserveExternalChanges);
+    prepareBonePhysicsFrame(preserveExternalChanges = false, animationPlaying = true) {
+        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare(preserveExternalChanges, animationPlaying);
     }
 
-    updateBonePhysics(deltaTime) {
+    updateBonePhysics(deltaTime, animationPlaying = true) {
         if (!this._bonePhysicsRuntime) this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
-        return this._bonePhysicsRuntime.update(this, deltaTime, this.bonePhysics);
+        return this._bonePhysicsRuntime.update(this, deltaTime, this.bonePhysics, animationPlaying);
+    }
+
+    isAnimationRunning() {
+        return Object.values(this.actions || {}).some((action) => (
+            action && (typeof action.isRunning === 'function'
+                ? action.isRunning()
+                : action.enabled === true && action.paused !== true)
+        ));
     }
 
     resetBonePhysicsRuntime(restore = true) {

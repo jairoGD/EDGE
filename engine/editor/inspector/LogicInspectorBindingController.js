@@ -232,6 +232,11 @@ export function createLogicInspectorBindingController(options = {}) {
             );
         }
 
+        const whileRunAnimInput = panel.querySelector('#bone-physics-while-run-anim');
+        whileRunAnimInput?.addEventListener('change', () => {
+            commit({ whileRunAnim: whileRunAnimInput.checked });
+        });
+
         const presetInput = panel.querySelector('#bone-physics-preset');
         if (presetInput) {
             presetInput.addEventListener('change', () => {

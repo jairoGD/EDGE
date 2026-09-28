@@ -349,6 +349,31 @@ test('ActionSourceModel merge bake honors smart reduction and frame sampling int
     assert.equal(smartBake.activeLayer.clip.tracks[0].times.length, 2);
 });
 
+test('ActionSourceModel Available Keys preserves lower-only keyframes and full bake remains optional', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = makeSource();
+    source.layers[0].clip.tracks.push({
+        name: 'Foot.position', type: 'vector', interpolation: 2302,
+        times: [0, 0.4, 1],
+        values: [0, 0, 0, 1, 0, 0, 2, 0, 0],
+        edgeKeyInterpolations: [2302, 2301, null]
+    });
+
+    const available = new ActionSourceModel(source);
+    available.setActiveLayer('detail');
+    const originalFoot = structuredClone(available.layers[0].clip.tracks.find((track) => track.name === 'Foot.position'));
+    assert.equal(available.mergeActiveLayerDown({ fps: 30, simplify: false }), true);
+    const retainedFoot = available.activeLayer.clip.tracks.find((track) => track.name === 'Foot.position');
+    const bakedObject = available.activeLayer.clip.tracks.find((track) => track.name === 'Object.position');
+    assert.deepEqual(retainedFoot, originalFoot);
+    assert.equal(bakedObject.times.length, 31);
+
+    const full = new ActionSourceModel(source);
+    full.setActiveLayer('detail');
+    assert.equal(full.mergeActiveLayerDown({ fps: 30, simplify: false, availableKeys: false }), true);
+    assert.equal(full.activeLayer.clip.tracks.find((track) => track.name === 'Foot.position').times.length, 31);
+});
+
 test('ActionSourceModel prevents merge-down on the base layer and across locked layers', async () => {
     const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const model = new ActionSourceModel(makeSource());

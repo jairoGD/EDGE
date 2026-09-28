@@ -155,6 +155,10 @@ export function createLogicInspectorController(options = {}) {
                         <button type="button" class="bone-physics-enabled-strip ins-button" title="Set Animation Strip for Enable Simulation" style="font-size:10px; white-space:nowrap;">Set Animation Strip</button>
                     </span>
                 </div>
+                ${settings.enabled ? `<label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">While run anim</span>
+                    <span style="display:flex; justify-content:flex-end;"><input type="checkbox" id="bone-physics-while-run-anim" ${settings.whileRunAnim ? 'checked' : ''} style="cursor:pointer;"></span>
+                </label>` : ''}
                 <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Effect</span>
                     <select id="bone-physics-preset" class="ins-input" style="width:100%; min-width:0; box-sizing:border-box;">

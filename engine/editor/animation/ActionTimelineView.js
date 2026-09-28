@@ -534,7 +534,8 @@ export class ActionTimelineView {
         const epsilon = 1e-9;
         let adjacentTime = step > 0 ? Infinity : -Infinity;
 
-        (this.model.document?.tracks || []).forEach((track) => {
+        (this.model.document?.tracks || []).forEach((track, trackIndex) => {
+            if (this.visibleChannelNames instanceof Set && !this.visibleTrackIndices.has(trackIndex)) return;
             (track.times || []).forEach((time) => {
                 const keyTime = Number(time);
                 if (!Number.isFinite(keyTime) || keyTime < 0) return;
@@ -735,6 +736,7 @@ export class ActionTimelineView {
         }
         const allKeys = [];
         (this.model.document?.tracks || []).forEach((track, trackIndex) => {
+            if (this.visibleChannelNames instanceof Set && !this.visibleTrackIndices.has(trackIndex)) return;
             (track.times || []).forEach((_time, keyIndex) => {
                 allKeys.push({ trackIndex, keyIndex, componentIndex: null });
             });
@@ -742,7 +744,7 @@ export class ActionTimelineView {
         const selectedKeys = new Set((this.model.selection || []).map((ref) => `${ref.trackIndex}:${ref.keyIndex}`));
         const allSelected = allKeys.length > 0
             && allKeys.every((ref) => selectedKeys.has(`${ref.trackIndex}:${ref.keyIndex}`));
-        this.model.setSelection(allSelected ? [] : allKeys);
+        this._setKeySelection(allSelected ? [] : allKeys);
         this.onSelectionChange(this.model.selection);
         this.renderCanvas();
         return this.model.selection;
@@ -843,7 +845,7 @@ export class ActionTimelineView {
                 this.modalTransform = null;
                 return false;
             }
-            this.model.setSelection(duplicateSelection);
+            this._setKeySelection(duplicateSelection);
             this.onSelectionChange(this.model.selection);
             this.render();
         }
@@ -960,7 +962,7 @@ export class ActionTimelineView {
             });
         }
         operation.moved = operation.moved || Math.abs(deltaX) >= 1;
-        this.model.setSelection(nextSelection);
+        this._setKeySelection(nextSelection);
         this.onSelectionChange(this.model.selection);
         this.render();
         return true;
@@ -1063,6 +1065,21 @@ export class ActionTimelineView {
             : new Set((definitions || []).map((definition) => definition?.name).filter(Boolean));
         this.graphRangeManual = false;
         this.render();
+        if (this.visibleChannelNames instanceof Set && (this.model.selection || []).length) {
+            const previousCount = (this.model.selection || []).length;
+            this._setKeySelection(this.model.selection || []);
+            if (this.model.selection.length !== previousCount) {
+                this.onSelectionChange(this.model.selection);
+                this.renderCanvas();
+            }
+        }
+    }
+
+    _setKeySelection(refs) {
+        const visibleRefs = this.visibleChannelNames instanceof Set
+            ? (refs || []).filter((ref) => this.visibleTrackIndices.has(ref.trackIndex))
+            : refs;
+        return this.model.setSelection(visibleRefs);
     }
 
     _captureActiveChannelTokens() {
@@ -1991,7 +2008,7 @@ export class ActionTimelineView {
             ref.trackIndex === hitRef.trackIndex && ref.keyIndex === hitRef.keyIndex
         )));
         if (!hitIsSelected) {
-            this.model.setSelection(hitRefs);
+            this._setKeySelection(hitRefs);
             this.onSelectionChange(this.model.selection);
             this.renderCanvas();
         }
@@ -2130,7 +2147,7 @@ export class ActionTimelineView {
             const existing = new Set(drag.baseSelection.map(selectionKey));
             nextSelection = [...drag.baseSelection, ...boxedRefs.filter((ref) => !existing.has(selectionKey(ref)))];
         }
-        this.model.setSelection(nextSelection);
+        this._setKeySelection(nextSelection);
         this.drag = null;
         this.boxSelectArmed = false;
         this.boxSelectionMode = null;
@@ -2287,9 +2304,9 @@ export class ActionTimelineView {
             const next = isSelected
                 ? currentSelection.filter((ref) => !hitKeys.has(selectionKey(ref)))
                 : [...currentSelection, ...hitRefs.filter((ref) => !currentSelection.some((currentRef) => selectionKey(currentRef) === selectionKey(ref)))];
-            this.model.setSelection(next);
+            this._setKeySelection(next);
         } else if (!isSelected) {
-            this.model.setSelection(hitRefs);
+            this._setKeySelection(hitRefs);
         }
         this.onSelectionChange(this.model.selection);
         if (!this.model.selection.length) {
@@ -2446,7 +2463,7 @@ export class ActionTimelineView {
                 valueDelta
             }, clip);
         });
-        this.model.setSelection(nextSelection);
+        this._setKeySelection(nextSelection);
         this.render();
         event.preventDefault();
     }

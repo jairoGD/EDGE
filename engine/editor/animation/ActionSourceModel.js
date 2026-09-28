@@ -674,8 +674,47 @@ function makeMergedLayerClip(source, lowerLayer, activeLayer, activeIndex, optio
     if (!times.length) return null;
     const baseValues = normalizeBaseValues(options.baseValues);
     const prefix = { ...source, layers: source.layers.slice(0, activeIndex + 1) };
-    const evaluatedSamples = times.map((time) => evaluateActionSource(prefix, time, baseValues));
+    const activeTrackNames = new Set((activeLayer.clip?.tracks || [])
+        .filter((track) => Array.isArray(track?.times) && track.times.length > 0)
+        .map((track) => track.name));
+    const lowerIntervals = mergeTimeIntervals(getLayerBlockIntervals(lowerLayer));
+    const preservesLowerTiming = lowerIntervals.length === intervals.length
+        && lowerIntervals.every((interval, index) => (
+            Math.abs(interval.start - intervals[index].start) <= 1e-7
+            && Math.abs(interval.end - intervals[index].end) <= 1e-7
+        ))
+        && (lowerLayer.blocks || []).every((block) => block?.enabled === false || block?.type !== 'keyframes' || (
+            Math.abs(finiteNumber(block.start) - finiteNumber(block.sourceStart)) <= 1e-7
+            && Math.abs(finiteNumber(block.timeScale, 1) - 1) <= 1e-7
+        ));
+    const canKeepLowerKeys = options.availableKeys !== false
+        && lowerLayer.muted !== true
+        && lowerLayer.blendMode === 'override'
+        && finiteNumber(lowerLayer.weight, 1) >= 1
+        && !prefix.layers.some((layer) => layer.solo === true)
+        && preservesLowerTiming;
+    const lowerTracksByName = new Map((lowerLayer.clip?.tracks || []).map((track) => [track.name, track]));
+    const preservedTrackNames = new Set(canKeepLowerKeys
+        ? Array.from(lowerTracksByName.keys()).filter((name) => !activeTrackNames.has(name))
+        : []);
+    const sampleSource = preservedTrackNames.size
+        ? {
+            ...prefix,
+            layers: prefix.layers.map((layer) => ({
+                ...layer,
+                clip: {
+                    ...layer.clip,
+                    tracks: (layer.clip?.tracks || []).filter((track) => !preservedTrackNames.has(track.name))
+                }
+            }))
+        }
+        : prefix;
+    const evaluatedSamples = times.map((time) => evaluateActionSource(sampleSource, time, baseValues));
     const tracks = Array.from(trackDefinitions.entries()).map(([name, definition]) => {
+        const lowerTrack = lowerTracksByName.get(name);
+        if (preservedTrackNames.has(name)) {
+            return clone(lowerTrack);
+        }
         const type = String(definition.type || 'number').toLowerCase();
         const fallback = baseValues.get(name) || defaultTrackValue(definition);
         const values = [];

@@ -114,7 +114,7 @@ export function createEditorHotkeysController(options = {}) {
         unlock_selection_lock_all: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) }]),
         select_all: Object.freeze([
             { trigger: 'press', tokens: Object.freeze(['Ctrl', 'KeyA']) },
-            { trigger: 'press', tokens: Object.freeze(['Alt', 'KeyA']) }
+            { trigger: 'press', tokens: Object.freeze(['KeyA']) }
         ]),
         duplicate_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) }]),
         delete_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Delete']) }]),
@@ -840,19 +840,29 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleSelectAll(event) {
+        if (String(event?.code || '') === 'KeyA' && event.altKey === true) return false;
+        const plainA = String(event?.code || '') === 'KeyA'
+            && !event.ctrlKey
+            && !event.altKey
+            && !event.shiftKey
+            && !event.metaKey;
         const explicitCtrlA = String(event?.code || '') === 'KeyA'
             && event.ctrlKey === true
             && !event.altKey
             && !event.shiftKey
             && !event.metaKey;
-        if (!explicitCtrlA && !isViewportHotkeyActionTriggered(event, 'select_all', 'press')) return false;
+        if (!plainA && !explicitCtrlA && !isViewportHotkeyActionTriggered(event, 'select_all', 'press')) return false;
+        if (!explicitCtrlA && !isViewportPanelHovered()) return false;
+        if (event.repeat === true) {
+            event.preventDefault();
+            return true;
+        }
 
         const layoutMgr = getLayoutManager();
         const hoveredType = layoutMgr?.hoveredPanel
             ? String(layoutMgr.hoveredPanel.type || '').toLowerCase()
             : '';
-        // Dedicated editors may own Alt+A (the Action Editor uses it for playback).
-        // Everywhere else, selection follows the active scene/bone context.
+        // The Action Editor owns A for keyframes; the viewport owns A for scene selection.
         if (hoveredType === 'actioneditor') return false;
 
         const engine = getEngine();
@@ -897,8 +907,11 @@ export function createEditorHotkeysController(options = {}) {
         event.preventDefault();
         event.stopPropagation();
         if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-        if (typeof windowRef.selectGameObjects === 'function') windowRef.selectGameObjects(uuids, true);
-        else if (typeof windowRef.applySelectionState === 'function') windowRef.applySelectionState(uuids);
+        const selectedUUIDs = new Set(selectedObjects.map((object) => object?.uuid).filter(Boolean));
+        const allSelected = uuids.length > 0 && uuids.every((uuid) => selectedUUIDs.has(uuid));
+        const nextSelection = allSelected ? [] : uuids;
+        if (typeof windowRef.selectGameObjects === 'function') windowRef.selectGameObjects(nextSelection, true);
+        else if (typeof windowRef.applySelectionState === 'function') windowRef.applySelectionState(nextSelection);
         return true;
     }
 

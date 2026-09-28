@@ -39,6 +39,7 @@ import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1
 import { CameraMarkerCommand } from './CameraMarkerCommand.js?v=1';
 import { TimelineMarkerCommand } from './TimelineMarkerCommand.js?v=1';
 import { collectActionBakeTracks, makeActionBakeFrames, readGlobalActionBakeTransform } from './ActionSelectionBake.js?v=2';
+import { collectBonePhysicsBakeTracks, withFreshBonePhysicsBakeRuntimes } from './ActionBonePhysicsBake.js?v=1';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';
@@ -51,11 +52,12 @@ function getGlobalTimelineState() {
     const existing = window[GLOBAL_TIMELINE_STATE_KEY];
     if (existing?.listeners instanceof Set) {
         if (!(existing.fpsListeners instanceof Set)) existing.fpsListeners = new Set();
+        if (!(existing.playingSources instanceof Set)) existing.playingSources = new Set();
         if (!Number.isFinite(Number(existing.fps))) existing.fps = null;
         if (typeof existing.projectRoot !== 'string') existing.projectRoot = '';
         return existing;
     }
-    const state = { time: 0, fps: null, projectRoot: '', listeners: new Set(), fpsListeners: new Set() };
+    const state = { time: 0, fps: null, projectRoot: '', listeners: new Set(), fpsListeners: new Set(), playingSources: new Set() };
     window[GLOBAL_TIMELINE_STATE_KEY] = state;
     return state;
 }
@@ -216,7 +218,6 @@ function ensureStyles() {
         .action-layer-merge-field input[type="number"] { width:100%; height:23px; box-sizing:border-box; padding:2px 5px; border:1px solid #454a54; border-radius:3px; background:#191b20; color:#d9dce1; }
         .action-layer-merge-field output { text-align:right; color:#d9dce1; font-variant-numeric:tabular-nums; }
         .action-layer-merge-check { display:flex; align-items:center; gap:7px; min-height:28px; color:#d9dce1; font-size:10px; }
-        .action-layer-merge-help { margin:5px 0 9px; color:#858c97; font-size:9px; line-height:1.35; }
         .action-layer-merge-actions { display:flex; justify-content:flex-end; gap:5px; padding-top:8px; border-top:1px solid #343840; }
         .action-motion-bake-popup { position:fixed; z-index:10005; width:290px; padding:11px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:6px; background:var(--editor-surface-1, #202226); box-shadow:0 10px 30px rgba(0,0,0,.48); color:var(--editor-text, #ddd); }
         .action-motion-bake-popup-title { margin-bottom:8px; font-size:12px; font-weight:700; }
@@ -384,6 +385,7 @@ export function createActionEditorPanelContent(panel) {
     const propertyPreviewSnapshots = new Map();
     const mergeBakeSettings = {
         smartBake: true,
+        availableKeys: true,
         thresholdPercent: 0.1,
         sampleIntervalFrames: 1
     };
@@ -1256,6 +1258,13 @@ export function createActionEditorPanelContent(panel) {
         smartBakeInput.checked = mergeBakeSettings.smartBake;
         smartBakeInput.setAttribute('aria-label', 'Smart Bake');
         smartBakeLabel.append(smartBakeInput, document.createTextNode('Smart Bake'));
+        const availableKeysLabel = document.createElement('label');
+        availableKeysLabel.className = 'action-layer-merge-check';
+        const availableKeysInput = document.createElement('input');
+        availableKeysInput.type = 'checkbox';
+        availableKeysInput.checked = mergeBakeSettings.availableKeys;
+        availableKeysInput.setAttribute('aria-label', 'Available Keys');
+        availableKeysLabel.append(availableKeysInput, document.createTextNode('Available Keys'));
         const thresholdLabel = document.createElement('label');
         thresholdLabel.className = 'action-layer-merge-field';
         const thresholdText = document.createElement('span');
@@ -1283,15 +1292,12 @@ export function createActionEditorPanelContent(panel) {
         const intervalUnit = document.createElement('output');
         intervalUnit.textContent = 'frame';
         intervalLabel.append(intervalText, intervalInput, intervalUnit);
-        const mergeHelp = document.createElement('p');
-        mergeHelp.className = 'action-layer-merge-help';
-        mergeHelp.textContent = 'Threshold limits the allowed deviation from the baked motion. Bake Every 1 records every frame; higher values skip frames.';
         const mergeActions = document.createElement('div');
         mergeActions.className = 'action-layer-merge-actions';
         const cancelMergeButton = createButton('Cancel');
         const confirmMergeButton = createButton('Merge Down');
         mergeActions.append(cancelMergeButton, confirmMergeButton);
-        mergePopover.append(mergeTitle, smartBakeLabel, thresholdLabel, intervalLabel, mergeHelp, mergeActions);
+        mergePopover.append(mergeTitle, smartBakeLabel, availableKeysLabel, thresholdLabel, intervalLabel, mergeActions);
         toolbarActions.appendChild(mergePopover);
         layerToolbar.append(title, toolbarActions);
         editor.appendChild(layerToolbar);
@@ -1322,6 +1328,7 @@ export function createActionEditorPanelContent(panel) {
             mergeButton.setAttribute('aria-expanded', String(!mergePopover.hidden));
             if (!mergePopover.hidden) {
                 smartBakeInput.checked = mergeBakeSettings.smartBake;
+                availableKeysInput.checked = mergeBakeSettings.availableKeys;
                 thresholdInput.value = String(mergeBakeSettings.thresholdPercent);
                 thresholdOutput.textContent = `${mergeBakeSettings.thresholdPercent.toFixed(2)}%`;
                 intervalInput.value = String(mergeBakeSettings.sampleIntervalFrames);
@@ -1345,6 +1352,7 @@ export function createActionEditorPanelContent(panel) {
         cancelMergeButton.addEventListener('click', closeMergePopover);
         confirmMergeButton.addEventListener('click', () => {
             mergeBakeSettings.smartBake = smartBakeInput.checked;
+            mergeBakeSettings.availableKeys = availableKeysInput.checked;
             mergeBakeSettings.thresholdPercent = Math.max(0, Math.min(5, Number(thresholdInput.value) || 0));
             mergeBakeSettings.sampleIntervalFrames = Math.max(1, Math.min(120, Math.round(Number(intervalInput.value) || 1)));
             closeMergePopover();
@@ -1352,6 +1360,7 @@ export function createActionEditorPanelContent(panel) {
                 fps: Number(fpsInput.value) || model.sourceDocument?.fps || 60,
                 baseValues: getBoundTargetBaseValues(),
                 simplify: mergeBakeSettings.smartBake,
+                availableKeys: mergeBakeSettings.availableKeys,
                 relativeTolerance: mergeBakeSettings.thresholdPercent / 100,
                 rotationToleranceDegrees: mergeBakeSettings.thresholdPercent,
                 sampleIntervalFrames: mergeBakeSettings.sampleIntervalFrames
@@ -1691,7 +1700,7 @@ export function createActionEditorPanelContent(panel) {
         return duration;
     }
 
-    function previewSceneObjectsAtTime(time) {
+    function previewSceneObjectsAtTime(time, constraintOptions = null) {
         const engine = getEditorEngine();
         if (engine?.isPlaying === true) {
             restorePropertyPreviews();
@@ -1755,7 +1764,7 @@ export function createActionEditorPanelContent(panel) {
             // transforms. Solving outside the window makes them look like viewport
             // edits, which then cancels the constraint (the animation appeared to
             // override the parenting).
-            if (applied) controller?.update?.();
+            if (applied || constraintOptions?.forceUpdate === true) controller?.update?.(constraintOptions || undefined);
         } finally {
             if (canMarkAuthoredWrite) controller.endAuthoredWrite();
         }
@@ -2070,9 +2079,7 @@ export function createActionEditorPanelContent(panel) {
         const baseValues = getBoundTargetBaseValues();
         let tracks;
         try {
-            tracks = collectActionBakeTracks(frames, fps, (_frame, time) => {
-                previewSceneObjectsAtTime(time);
-                window.editorIKController?.update?.();
+            const readFrame = (_frame, time) => {
                 boundTarget.object?.mesh?.updateMatrixWorld?.(true);
                 const globalTransforms = new Map();
                 const readBakeValues = (channel) => {
@@ -2097,6 +2104,22 @@ export function createActionEditorPanelContent(panel) {
                         model.sourceDocument, model.activeLayerId, entries, time, baseValues
                     )
                     : entries;
+            };
+            tracks = withFreshBonePhysicsBakeRuntimes(getEditorEngine(), window.THREE, (hasBonePhysics) => {
+                if (hasBonePhysics) {
+                    return collectBonePhysicsBakeTracks(frames, fps, (_frame, time) => {
+                        previewSceneObjectsAtTime(time, {
+                            forceUpdate: true,
+                            bonePhysicsPlaying: true,
+                            bonePhysicsDeltaTime: 1 / fps
+                        });
+                    }, readFrame);
+                }
+                return collectActionBakeTracks(frames, fps, (frame, time) => {
+                    previewSceneObjectsAtTime(time);
+                    window.editorIKController?.update?.();
+                    return readFrame(frame, time);
+                });
             });
         } catch (error) {
             console.error('[ActionEditor] Selected Action bake failed:', error);
@@ -2566,6 +2589,7 @@ export function createActionEditorPanelContent(panel) {
         playbackFrame = null;
         playbackLastTimestamp = null;
         isPlaying = false;
+        globalTimelineState.playingSources.delete(globalTimelineSource);
         updatePlaybackControls();
     }
 
@@ -2612,6 +2636,7 @@ export function createActionEditorPanelContent(panel) {
         }
         playbackLastTimestamp = null;
         isPlaying = true;
+        globalTimelineState.playingSources.add(globalTimelineSource);
         updatePlaybackControls();
         playbackFrame = window.requestAnimationFrame(playbackTick);
         return true;
@@ -3231,6 +3256,7 @@ export function createActionEditorPanelContent(panel) {
         const inViewport = document.getElementById('gl-canvas')?.matches(':hover') === true;
         const command = event.ctrlKey || event.metaKey;
         const key = String(event.key || '').toLowerCase();
+        const playbackShortcut = key === 'a' && event.altKey && !command && !event.shiftKey;
         const previewRangeShortcut = key === 'p' && !command && !event.altKey && !event.shiftKey
             && timelineView?.isPointerOverTimeline();
         const cameraMarkerShortcut = key === 'b' && command && !event.shiftKey && !event.altKey
@@ -3246,13 +3272,14 @@ export function createActionEditorPanelContent(panel) {
             && !!boundTarget
             && !!timelineView
             && (inEditor || inViewport);
-        if (!inEditor && !insertFromScene) return;
+        if (!inEditor && !insertFromScene && !playbackShortcut) return;
         if (isTypingTarget(activeElement)
             && !(command && String(event.key).toLowerCase() === 's')
             && !(insertFromScene && inViewport)
             && !previewRangeShortcut
             && !cameraMarkerShortcut
-            && !timelineMarkerShortcut) return;
+            && !timelineMarkerShortcut
+            && !playbackShortcut) return;
         const consumeShortcut = () => {
             event.preventDefault();
             event.stopPropagation();
@@ -3265,9 +3292,9 @@ export function createActionEditorPanelContent(panel) {
             closeBakeSelectionPopup();
         } else if (key === 'enter' && timelineView?.confirmModalOperation()) {
             consumeShortcut();
-        } else if (event.altKey && !command && key === 'a') {
+        } else if (playbackShortcut) {
             consumeShortcut();
-            togglePlayback();
+            if (event.repeat !== true) togglePlayback();
         } else if (command && key === 's') {
             consumeShortcut();
             saveDirtyActions();

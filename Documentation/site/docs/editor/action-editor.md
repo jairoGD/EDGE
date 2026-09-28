@@ -37,6 +37,7 @@ Layer weight controls the strength of the contribution. Mute temporarily removes
 Select a layer and click **Merge** to bake its evaluated result into the layer immediately below it. The Merge popup provides:
 
 - **Smart Bake**, which removes redundant samples while keeping the evaluated motion within the selected threshold.
+- **Available Keys** (on by default), which keeps the lower layer's original keys on channels the upper layer does not animate. Turn it off to bake every channel as before. Channels with incompatible block timing or blending are baked to preserve the evaluated motion.
 - **Threshold**, which controls how much deviation is allowed before a key must be kept.
 - **Bake Every**, which samples every frame or at a larger interval.
 
@@ -242,7 +243,7 @@ Common shortcuts are also supported:
 | Duplicate selected keys | `Shift + D`, move the pointer, then click or press `Enter` |
 | Select/deselect every key in the current layer | `A` |
 | Delete selected keys | `X`, `Delete`, or `Backspace` |
-| Play or pause | `Alt + A` |
+| Play or pause (with Action Editor open, from any panel) | `Alt + A` |
 | Copy | `Ctrl/Cmd + C` |
 | Paste at playhead | `Ctrl/Cmd + V` |
 | Delete selected keys | `Delete` or `Backspace` |
@@ -255,7 +256,7 @@ The `G`, `S`, and `Shift+D` operations are modal, following Blender's timing wor
 
 Action Editor shortcuts are consumed by the panel, so deleting keyframes does not delete widgets or scene objects in another editor.
 
-Shortcuts follow the panel under the cursor. Moving the pointer from the Action Editor to the 3D View makes the viewport shortcuts active immediately, without requiring an extra click.
+Shortcuts follow the panel under the cursor. Moving the pointer from the Action Editor to the 3D View makes the viewport shortcuts active immediately, without requiring an extra click. In the 3D View, `A` selects all bones and IK handles of the active armature (or all selectable objects); pressing `A` again deselects them. `Alt + A` controls Action playback from any panel while the Action Editor is open.
 
 ## Keying Sets
 

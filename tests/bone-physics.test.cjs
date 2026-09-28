@@ -67,6 +67,7 @@ test('bone physics presets normalize settings and preserve per-bone entries', as
     });
     assert.equal(hair.preset, 'hair');
     assert.equal(hair.enabled, true);
+    assert.equal(hair.whileRunAnim, false);
     assert.equal(hair.childDepth, 3);
 
     mod.upsertBonePhysicsSettings(owner, 'Hair_01', hair);
@@ -76,6 +77,8 @@ test('bone physics presets normalize settings and preserve per-bone entries', as
     assert.equal(saved.intensity, 1);
     assert.equal(saved.weight, 0);
     assert.equal(saved.maxAngle, 180);
+    mod.upsertBonePhysicsSettings(owner, 'Hair_01', { whileRunAnim: true });
+    assert.equal(mod.findBonePhysicsSettings(owner, 'Hair_01').whileRunAnim, true);
 });
 
 test('bone physics child depth includes only configured hierarchy levels', async () => {
@@ -157,12 +160,13 @@ test('bone physics is serialized and evaluated after animation', async () => {
 
     assert.match(gameObjectSource, /bonePhysics:\s*normalizeBonePhysicsSettingsList\(this\.bonePhysics\)/);
     assert.match(gameObjectSource, /this\.bonePhysics\s*=\s*normalizeBonePhysicsSettingsList\(data\.bonePhysics\)/);
-    assert.ok(engineSource.indexOf('gameObject.prepareBonePhysicsFrame()') < engineSource.indexOf('go.mixer.update(deltaTime)'));
-    assert.ok(engineSource.indexOf('go.mixer.update(deltaTime)') < engineSource.indexOf('go.updateBonePhysics(deltaTime)'));
+    assert.ok(engineSource.indexOf('gameObject.prepareBonePhysicsFrame(false, gameObject.isAnimationRunning?.() === true)') < engineSource.indexOf('go.mixer.update(deltaTime)'));
+    assert.ok(engineSource.indexOf('go.mixer.update(deltaTime)') < engineSource.indexOf('go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true)'));
     assert.match(inspectorSource, />Hair</);
     assert.match(inspectorSource, />Cloth</);
     assert.match(inspectorSource, />Spring</);
     assert.match(inspectorSource, /numberField\('Child Levels', 'childDepth'/);
     assert.match(inspectorSource, /grid-template-columns:minmax\(110px, 42%\) minmax\(0, 1fr\)/);
     assert.match(inspectorSource, />Motion<\/div>/);
+    assert.match(inspectorSource, /settings\.enabled \? `<label[\s\S]*?While run anim/);
 });

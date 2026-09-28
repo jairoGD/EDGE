@@ -399,6 +399,56 @@ test('Action timeline can show only channels from selected bones and IK handles'
     assert.deepEqual(Array.from(view.visibleTrackIndices), [0]);
 });
 
+test('Action timeline selection stays within filtered channels', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = {
+        document: {
+            tracks: [
+                { name: 'Hand.position', type: 'number', times: [0, 1], values: [0, 1] },
+                { name: 'Foot.position', type: 'number', times: [0, 1], values: [0, 1] }
+            ]
+        },
+        selection: [{ trackIndex: 1, keyIndex: 0, componentIndex: null }],
+        setSelection(refs) { this.selection = refs; return refs; }
+    };
+    view.availableChannels = [
+        { name: 'Hand.position', type: 'number', groupLabel: 'Rig', targetLabel: 'Hand' },
+        { name: 'Foot.position', type: 'number', groupLabel: 'Rig', targetLabel: 'Foot' }
+    ];
+    view.activeChannels = new Set();
+    view.expandedTargets = new Set();
+    view.expandedChannelGroups = new Set();
+    view.expandedTracks = new Set();
+    view.channelSearch = '';
+    view.graphRangeManual = false;
+    view.render = () => view._buildRows();
+    view.renderCanvas = () => {};
+    view.onSelectionChange = () => {};
+
+    view.setVisibleChannelDefinitions([view.availableChannels[0]]);
+    assert.deepEqual(view.model.selection, []);
+
+    view.toggleSelectAllKeys();
+    assert.deepEqual(view.model.selection, [
+        { trackIndex: 0, keyIndex: 0, componentIndex: null },
+        { trackIndex: 0, keyIndex: 1, componentIndex: null }
+    ]);
+    view.toggleSelectAllKeys();
+    assert.deepEqual(view.model.selection, []);
+
+    view._setKeySelection([
+        { trackIndex: 0, keyIndex: 0, componentIndex: null },
+        { trackIndex: 1, keyIndex: 0, componentIndex: null }
+    ]);
+    assert.deepEqual(view.model.selection, [{ trackIndex: 0, keyIndex: 0, componentIndex: null }]);
+
+    view.setVisibleChannelDefinitions(null);
+    view.toggleSelectAllKeys();
+    assert.equal(view.model.selection.length, 4);
+});
+
 test('Action Dope Sheet box selection collects every key center inside the rectangle', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);
@@ -663,7 +713,7 @@ test('Action Editor shortcuts follow pointer hover instead of retained keyboard 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(panel, /const inEditor = root\.matches\(':hover'\);/);
-    assert.match(panel, /if \(!inEditor && !insertFromScene\) return;/);
+    assert.match(panel, /if \(!inEditor && !insertFromScene && !playbackShortcut\) return;/);
     assert.doesNotMatch(panel, /root\.contains\(activeElement\) \|\| root\.matches\(':hover'\)/);
 });
 
@@ -692,6 +742,10 @@ test('Action Editor opens .actionsrc assets with simultaneous NLA layers and tim
     assert.match(panel, /model\.mergeActiveLayerDown\(\{/);
     assert.match(panel, /mergePopover\.setAttribute\('role', 'dialog'\)/);
     assert.match(panel, /document\.createTextNode\('Smart Bake'\)/);
+    assert.match(panel, /document\.createTextNode\('Available Keys'\)/);
+    assert.match(panel, /availableKeys: true/);
+    assert.match(panel, /mergeBakeSettings\.availableKeys = availableKeysInput\.checked/);
+    assert.match(panel, /availableKeys: mergeBakeSettings\.availableKeys/);
     assert.match(panel, /thresholdInput\.type = 'range'/);
     assert.match(panel, /intervalInput\.setAttribute\('aria-label', 'Bake interval in frames'\)/);
     assert.match(panel, /simplify: mergeBakeSettings\.smartBake/);
@@ -1102,8 +1156,9 @@ test('Action Editor supports vertical timeline zoom and a Dope Sheet summary cha
 
 test('Action Editor toggles playback with Alt+A', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    assert.match(panel, /event\.altKey && !command && key === 'a'/);
-    assert.match(panel, /togglePlayback\(\)/);
+    assert.match(panel, /const playbackShortcut = key === 'a' && event\.altKey && !command && !event\.shiftKey/);
+    assert.match(panel, /if \(!inEditor && !insertFromScene && !playbackShortcut\) return/);
+    assert.match(panel, /if \(event\.repeat !== true\) togglePlayback\(\)/);
 });
 
 test('Action Editor playhead can move beyond the final keyframe but not before frame zero', async () => {
@@ -1170,6 +1225,38 @@ test('Action Editor up and down arrows jump the playhead to adjacent keyframes',
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     assert.match(panel, /key === 'arrowup' \|\| key === 'arrowdown'/);
     assert.match(panel, /moveCurrentTimeToAdjacentKeyframe\(key === 'arrowup' \? 1 : -1\)/);
+});
+
+test('Action Editor arrow jumps ignore keyframes hidden by the selected-channel filter', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = {
+        document: {
+            tracks: [
+                { times: [0, 1, 3] },
+                { times: [0.5, 2] }
+            ]
+        }
+    };
+    view.currentTime = 1;
+    view.timelineExtent = 3;
+    view.snap = true;
+    view.renderCanvas = () => {};
+    view.onCurrentTimeChange = () => {};
+    view.visibleChannelNames = new Set(['Hand.position']);
+    view.visibleTrackIndices = new Set([0]);
+
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), true);
+    assert.equal(view.currentTime, 3);
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(-1), true);
+    assert.equal(view.currentTime, 1);
+    view.visibleTrackIndices.clear();
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), false);
+    assert.equal(view.currentTime, 1);
+
+    view.visibleChannelNames = null;
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), true);
+    assert.equal(view.currentTime, 2);
 });
 
 test('Action Editor search preserves manual hierarchy expansion', () => {
@@ -1480,7 +1567,7 @@ test('Action Graph Editor and Dope Sheet open per-keyframe interpolation menus f
     assert.match(timeline, /_onContextMenu\(event\)/);
     assert.match(timeline, /this\.mode === 'graph' \? this\._findGraphHit\(point\) : this\._findDopeHit\(point\)/);
     assert.match(timeline, /const hitRefs = Array\.isArray\(hit\.summaryRefs\) \? hit\.summaryRefs : \[hit\]/);
-    assert.match(timeline, /this\.model\.setSelection\(hitRefs\)/);
+    assert.match(timeline, /this\._setKeySelection\(hitRefs\)/);
     assert.match(timeline, /Set Keyframe Interpolation/);
     assert.match(timeline, /\['constant', 'Constant'\]/);
     assert.match(timeline, /\['linear', 'Linear'\]/);

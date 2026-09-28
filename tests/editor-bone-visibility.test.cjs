@@ -194,7 +194,7 @@ test('C enters bone circle mode only over the viewport and Escape exits it', asy
     assert.equal(stops, 1);
 });
 
-test('Ctrl+A and Alt+A select active armature bones plus IK handles, or normal objects without an armature context', async () => {
+test('A toggles active armature bones and IK handles in the viewport while Alt+A leaves selection alone', async () => {
     const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
     const listeners = [];
     let selectedObjects = [];
@@ -246,6 +246,11 @@ test('Ctrl+A and Alt+A select active armature bones plus IK handles, or normal o
         altKey: true, ctrlKey: false, shiftKey: false, metaKey: false,
         preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}
     });
+    const createA = () => ({
+        code: 'KeyA', key: 'a', timeStamp: Date.now(), repeat: false,
+        altKey: false, ctrlKey: false, shiftKey: false, metaKey: false,
+        preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}
+    });
     const createCtrlA = () => ({
         code: 'KeyA', key: 'a', timeStamp: Date.now(), repeat: false,
         altKey: false, ctrlKey: true, shiftKey: false, metaKey: false,
@@ -259,8 +264,16 @@ test('Ctrl+A and Alt+A select active armature bones plus IK handles, or normal o
     ];
 
     selectedObjects = [{ isVirtual: true, type: 'Bone', parent: owner }];
-    keydown(createAltA());
+    keydown(createA());
     assert.deepEqual(selectedUUIDs, armatureSelection);
+
+    selectedUUIDs = null;
+    keydown(createAltA());
+    assert.equal(selectedUUIDs, null);
+
+    selectedObjects = armatureSelection.map((uuid) => ({ uuid, isVirtual: true, type: 'Bone', parent: owner }));
+    keydown(createA());
+    assert.deepEqual(selectedUUIDs, []);
 
     selectedObjects = [{
         uuid: 'editor-ik-handle:hero:hand:target',
@@ -274,18 +287,21 @@ test('Ctrl+A and Alt+A select active armature bones plus IK handles, or normal o
 
     selectedObjects = [];
     selectedUUIDs = null;
-    keydown(createAltA());
+    keydown(createA());
     assert.deepEqual(selectedUUIDs, ['hero', 'tree']);
 
     layoutMgr.hoveredPanel.type = 'inspector';
     selectedObjects = [{ isVirtual: true, type: 'Bone', parent: owner }];
     selectedUUIDs = null;
     keydown(createAltA());
-    assert.deepEqual(selectedUUIDs, armatureSelection);
+    assert.equal(selectedUUIDs, null);
+
+    keydown(createA());
+    assert.equal(selectedUUIDs, null);
 
     layoutMgr.hoveredPanel.type = 'actioneditor';
     selectedUUIDs = null;
-    keydown(createAltA());
+    keydown(createA());
     assert.equal(selectedUUIDs, null);
 });
 
