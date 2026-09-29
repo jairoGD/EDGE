@@ -45,9 +45,8 @@ echo Browser opened at %ENGINE_URL%
 exit /b 0
 
 :ensurePythonRuntime
-if exist "%EDGE_PYTHON%" exit /b 0
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-python-runtime.ps1"
-if not %errorlevel%==0 exit /b 1
+if errorlevel 1 exit /b 1
 if not exist "%EDGE_PYTHON%" exit /b 1
 exit /b 0
 
