@@ -11,7 +11,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
+import { SAOPass } from './postprocess/passes/SAOPass.js?v=2';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
@@ -78,7 +78,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=12';
+} from './postprocess/PostProcessRegistry.js?v=14';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -511,7 +511,7 @@ export class Engine {
         this.postProcessPassType = 'none';
         this.postProcessVignettePass = null;
         this.postProcessBloomPass = null;
-        this.postProcessGTAOPass = null;
+        this.postProcessSAOPass = null;
         this.postProcessGTAOPostPass = null;
         this.postProcessAODepthTarget = null;
         this.postProcessAODepthTargetsBySlot = new Map();
@@ -7461,18 +7461,12 @@ export class Engine {
             ? this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
             : null;
         this._postProcessChainFisheyeCameraObject = fisheyeCameraObject || null;
-        const hasN8AOInternalBeautyPass = !fisheyePass && effectPasses.some((pass) => pass instanceof N8AOPass);
-        const chain = [];
-
-        // N8AOPass already renders beauty internally; keep RenderPass for all other cases.
-        if (!hasN8AOInternalBeautyPass) {
-            chain.push(fisheyePass || this.postProcessRenderPass);
-        }
+        const chain = [fisheyePass || this.postProcessRenderPass];
 
         for (let i = 0; i < effectPasses.length; i++) {
             // Geometry-aware passes render the perspective scene internally.
             // Color-only filters can still run after the fisheye projection.
-            if (fisheyePass && (effectPasses[i] instanceof N8AOPass || effectPasses[i] instanceof OutlinePass)) continue;
+            if (fisheyePass && (effectPasses[i] instanceof SAOPass || effectPasses[i] instanceof OutlinePass)) continue;
             chain.push(effectPasses[i]);
         }
         if (this.postProcessOutputPass) chain.push(this.postProcessOutputPass);
@@ -7914,7 +7908,7 @@ export class Engine {
             THREE,
             ShaderPass,
             UnrealBloomPass,
-            N8AOPass,
+            SAOPass,
             OutlinePass,
             shaders: {
                 vignette: VIGNETTE_POST_SHADER,
@@ -7941,7 +7935,7 @@ export class Engine {
             THREE,
             ShaderPass,
             UnrealBloomPass,
-            N8AOPass,
+            SAOPass,
             OutlinePass,
             shaders: {
                 vignette: VIGNETTE_POST_SHADER,
@@ -8619,8 +8613,8 @@ export class Engine {
         if (this.editorSelectionOutlinePass && typeof this.editorSelectionOutlinePass.setSize === 'function') {
             this.editorSelectionOutlinePass.setSize(ppSize.width, ppSize.height);
         }
-        if (this.postProcessGTAOPass && typeof this.postProcessGTAOPass.setSize === 'function') {
-            this.postProcessGTAOPass.setSize(ppSize.width, ppSize.height);
+        if (this.postProcessSAOPass && typeof this.postProcessSAOPass.setSize === 'function') {
+            this.postProcessSAOPass.setSize(ppSize.width, ppSize.height);
         }
         if (this.postProcessGTAOPostPass && typeof this.postProcessGTAOPostPass.setSize === 'function') {
             this.postProcessGTAOPostPass.setSize(ppSize.width, ppSize.height);
@@ -21527,8 +21521,6 @@ export class Engine {
         return (root.startsWith('//') || p.startsWith('//')) ? '/' + result : result;
     }
 }
-
-
 
 
 
