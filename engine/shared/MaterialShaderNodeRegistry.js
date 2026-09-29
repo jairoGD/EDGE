@@ -140,6 +140,10 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
             visibleWhen: { key: 'transparencyMode', value: 'cutout' }
         })
     ], { width: 250, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    node('emission', 'Shader', 'Emission', 'Emissive surface with color and strength. High strength produces white-hot highlights; does not create a realtime light.', ['Color', 'Strength'], ['Shader'], [
+        color('color', 'Color', '#ffffff'),
+        number('strength', 'Strength', 1, { min: 0, max: 1000, step: 0.1 })
+    ], { width: 250, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
     node('additive', 'Shader', 'Additive', 'Unlit additive surface for glows, fire, impacts, and light FX.', ['Color'], ['Shader'], [
         color('color', 'Color', '#ffffff')
     ], { width: 250, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),

@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=73';
+import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=75';
 import { captureNodeLocalTransformState, restoreNodeLocalTransformState } from './ImportTransformState.js?v=1';
 import { ensureImportedGeometryNormals } from './ImportedGeometryNormals.js?v=1';
 import { consolidateFbxSkinnedMeshes } from '../../shared/FbxRig.js?v=1';

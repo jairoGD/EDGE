@@ -50,7 +50,7 @@ const MATERIAL_SHADER_GRAPH_WATER_RIPPLE_SCALAR_INPUTS = Object.freeze([
     Object.freeze({ socket: 'Emission Frequency', key: 'emitFrequency', fallback: 5, min: 0 })
 ]);
 const MATERIAL_SHADER_GRAPH_VEC4_ARRAY8_LENGTH = 8;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 25;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 27;
 const MATERIAL_SHADER_GRAPH_OBJECT_DATA_CACHE_BY_ENGINE = new WeakMap();
 const MATERIAL_SHADER_GRAPH_OBJECT_RADIUS_CACHE = new WeakMap();
 
@@ -830,6 +830,7 @@ function isShaderGraphSurfaceNodeType(type) {
         || normalized === 'opticsBsdf'
         || normalized === 'mixShader'
         || normalized === 'unlit'
+        || normalized === 'emission'
         || normalized === 'additive';
 }
 
@@ -1546,6 +1547,16 @@ function getFloatResultValue(result, fallback = 0) {
 function getColorResultValue(result, fallback = '#ffffff') {
     if (result && result.kind === 'color') return parseColorValue(result.value, fallback);
     return parseColorValue(fallback);
+}
+
+function getEmissionRadiance(color, strength) {
+    const power = Math.max(0, Number(strength) || 0);
+    const red = Math.max(0, color.r) * power;
+    const green = Math.max(0, color.g) * power;
+    const blue = Math.max(0, color.b) * power;
+    const peak = Math.max(red, green, blue);
+    const white = Math.max(peak - 1, 0) * 0.15;
+    return { r: red + white, g: green + white, b: blue + white };
 }
 
 function getVectorResultValue(result, fallback = [0, 0, 0]) {
@@ -2672,6 +2683,35 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             }
         }
 
+        if (!result && type === 'emission') {
+            if (socket === 'Shader' || socket === 'BSDF') {
+                const colorInput = evaluateShaderNodeOutputTracked(context, node.id, 'Color');
+                const strengthInput = evaluateShaderNodeOutputTracked(context, node.id, 'Strength');
+                const color = colorInput?.kind === 'color' ? getColorResultValue(colorInput) : null;
+                const radiance = color
+                    ? getEmissionRadiance(color, getFloatResultValue(strengthInput, 1))
+                    : null;
+                const peak = radiance ? Math.max(radiance.r, radiance.g, radiance.b) : 0;
+                result = makeSurfaceResult({
+                    mode: 'lit',
+                    blendMode: 'normal',
+                    baseColor: makeColorResult('#000000', '#000000'),
+                    emissive: radiance ? makeColorResult(peak > 0
+                        ? { r: radiance.r / peak, g: radiance.g / peak, b: radiance.b / peak }
+                        : { r: 0, g: 0, b: 0 }) : colorInput,
+                    emissiveIntensity: radiance ? makeFloatResult(peak, 0) : strengthInput
+                });
+            } else if (socket === 'Color') {
+                const colorInput = getLinkedInputValue(context, node, 'Color', makeColorResult(node.color, '#ffffff'));
+                result = normalizeShaderGraphTextureLikeResult(colorInput) || coerceShaderGraphResult(colorInput, 'color');
+            } else if (socket === 'Strength') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'Strength', makeFloatResult(node.strength, 1)),
+                    'roughness'
+                );
+            }
+        }
+
         if (!result && type === 'additive') {
             if (socket === 'Shader' || socket === 'BSDF') {
                 const colorInput = getLinkedInputValue(context, node, 'Color', makeColorResult(node.color, '#ffffff'));
@@ -3269,6 +3309,9 @@ function evaluateMaterialSurfaceInfo(graph, context = null) {
             phongSpecular: getFloatResultValue(surfaceResult.value && surfaceResult.value.phongSpecular, 0.5),
             phongShininess: getFloatResultValue(surfaceResult.value && surfaceResult.value.phongShininess, 30),
             toonLightThreshold: clamp01(surfaceResult.value && surfaceResult.value.toonLightThreshold, 0.7),
+            emissiveIntensity: surfaceResult.value?.emissiveIntensity !== undefined
+                ? Math.max(0, getFloatResultValue(surfaceResult.value.emissiveIntensity, 1))
+                : undefined,
             link: surfaceLink,
             sourceNodeId: surfaceLink.from,
             result: surfaceResult
@@ -4035,6 +4078,31 @@ function createShaderGraphGpuSurfaceComponentExpression(context, nodeId, outputK
             } else {
                 expression = createShaderGraphDefaultOutputExpression(outputKey);
             }
+        } else if (type === 'emission') {
+            if (outputKey === 'baseColor') {
+                expression = { glslType: 'vec3', code: 'vec3( 0.0 )', uniforms: [] };
+            } else if (outputKey === 'emissive') {
+                const color = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3');
+                const strength = getShaderGraphGpuInputExpression(context, node, 'Strength', 'strength', 'float');
+                if (color && strength) {
+                    expression = {
+                        glslType: 'vec3',
+                        code: `shaderGraphEmissionRadiance( ${color.code}, ${strength.code} )`,
+                        uniforms: mergeShaderGraphGpuUniforms(color, strength),
+                        helpers: mergeShaderGraphGpuHelpers(color, strength),
+                        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(color, strength, {
+                            helperDeclarations: [`vec3 shaderGraphEmissionRadiance( vec3 color, float strength ) {
+    vec3 radiance = max( color, vec3( 0.0 ) ) * max( strength, 0.0 );
+    float peak = max( radiance.r, max( radiance.g, radiance.b ) );
+    return radiance + vec3( max( peak - 1.0, 0.0 ) * 0.15 );
+}`]
+                        }),
+                        usesUv: mergeShaderGraphGpuUsesUv(color, strength)
+                    };
+                }
+            } else {
+                expression = createShaderGraphDefaultOutputExpression(outputKey);
+            }
         } else if (type === 'additive') {
             if (outputKey === 'baseColor') {
                 expression = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3');
@@ -4732,7 +4800,7 @@ function createShaderGraphGpuSurfacePreviewExpression(context, nodeId) {
 function createShaderGraphGpuSurfaceAlphaMaskExpression(context, nodeId) {
     const node = context && context.nodesById ? context.nodesById.get(nodeId) : null;
     const type = normalizeShaderNodeType(node && node.type);
-    if (node && (type === 'principledBsdf' || type === 'subsurfaceBsdf' || type === 'opticsBsdf' || type === 'unlit')) {
+    if (node && (type === 'principledBsdf' || type === 'subsurfaceBsdf' || type === 'opticsBsdf' || type === 'unlit' || type === 'emission')) {
         const alphaLink = getShaderGraphInputLink(context, node, 'Alpha');
         const nodeAlpha = Number(node.alpha);
         if (alphaLink || (Number.isFinite(nodeAlpha) && Math.abs(nodeAlpha - 1) > 0.000001)) {
@@ -9992,6 +10060,9 @@ function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
         patch.generatedTextures.map = values.baseColor;
     }
     if (values.emissive && values.emissive.kind === 'color') patch.colors.emissive = values.emissive.value;
+    if (surfaceInfo && Number.isFinite(Number(surfaceInfo.emissiveIntensity))) {
+        patch.scalars.emissiveIntensity = Math.max(0, Number(surfaceInfo.emissiveIntensity));
+    }
     if (values.roughness && values.roughness.kind === 'float') patch.scalars.roughness = values.roughness.value;
     if (values.metalness && values.metalness.kind === 'float') patch.scalars.metalness = values.metalness.value;
     if (values.alpha && values.alpha.kind === 'float') patch.scalars.opacity = values.alpha.value;
@@ -10134,6 +10205,12 @@ function getNodeUniformSpecs(node) {
         return [
             { key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') },
             { key: 'alpha', type: 'float', value: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : 1 }
+        ];
+    }
+    if (type === 'emission') {
+        return [
+            { key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') },
+            { key: 'strength', type: 'float', value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1) }
         ];
     }
     if (type === 'additive') {
@@ -10794,6 +10871,9 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
     if (materialPatch.colors.emissive && material.emissive !== undefined) {
         setMaterialColorProperty(material, 'emissive', materialPatch.colors.emissive, THREERef);
     }
+    if ('emissiveIntensity' in materialPatch.scalars && 'emissiveIntensity' in material) {
+        material.emissiveIntensity = materialPatch.scalars.emissiveIntensity;
+    }
     if ('roughness' in materialPatch.scalars && 'roughness' in material) {
         material.roughness = clamp01(materialPatch.scalars.roughness, material.roughness);
     }
@@ -11240,6 +11320,9 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     }
     if (materialPatch.colors.emissive && material.emissive !== undefined) {
         setMaterialColorProperty(material, 'emissive', materialPatch.colors.emissive, THREERef);
+    }
+    if ('emissiveIntensity' in materialPatch.scalars && 'emissiveIntensity' in material) {
+        material.emissiveIntensity = materialPatch.scalars.emissiveIntensity;
     }
     if ('roughness' in materialPatch.scalars && 'roughness' in material) {
         material.roughness = clamp01(materialPatch.scalars.roughness, material.roughness);

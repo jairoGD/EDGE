@@ -16,16 +16,16 @@ import { createAssetFileOperationsController } from '../assets/AssetFileOperatio
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=9';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
-import { createOutlinerController } from '../outliner/OutlinerController.js?v=29';
-import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=11';
+import { createOutlinerController } from '../outliner/OutlinerController.js?v=30';
+import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=12';
 import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=26';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=11';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=9';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=2';
-import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=3';
+import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=6';
 import { createParticleEmitterRenderInspectorController } from '../inspector/ParticleEmitterRenderInspectorController.js?v=5';
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
-import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=17';
+import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=19';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=7';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
@@ -35,19 +35,19 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=39';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=40';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=3';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=3';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
-import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=39';
+import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=40';
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
 import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=4';
-import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=34';
+import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=35';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=2';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
-import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=14';
-import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=4';
+import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=15';
+import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=5';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
 import { createContextMenuController } from '../ui/ContextMenuController.js?v=2';
 import { createFilePickerController } from '../ui/FilePickerController.js?v=12';
@@ -55,7 +55,7 @@ import { createProjectWorkflowBootstrapController } from '../project/ProjectWork
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=11';
-import { createProjectImportController } from '../project/ProjectImportController.js?v=39';
+import { createProjectImportController } from '../project/ProjectImportController.js?v=40';
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=10';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=9';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
@@ -66,7 +66,7 @@ import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
 import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=1';
 import { createTexturePickerController } from '../inspector/TexturePickerController.js?v=3';
-import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=39';
+import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=40';
 import {
     CreateObjectCommand,
     DeleteObjectCommand,
@@ -76,7 +76,7 @@ import {
     SelectionCommand,
     SetTransformCommand,
     CompositeCommand
-} from '../history/Commands.js?v=24';
+} from '../history/Commands.js?v=25';
 
 export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
     return {

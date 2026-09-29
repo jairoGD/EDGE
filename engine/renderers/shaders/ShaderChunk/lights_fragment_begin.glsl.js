@@ -188,6 +188,8 @@ IncidentLight directLight;
 
 	#endif
 
+	irradiance += getEdgeProbeGridIrradiance( geometryPosition, geometryNormal );
+
 	#if ( NUM_HEMI_LIGHTS > 0 )
 
 		#pragma unroll_loop_start

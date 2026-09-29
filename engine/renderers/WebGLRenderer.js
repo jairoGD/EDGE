@@ -48,6 +48,7 @@ import { WebGLProperties } from './webgl/WebGLProperties.js';
 import { WebGLRenderLists } from './webgl/WebGLRenderLists.js';
 import { WebGLRenderStates } from './webgl/WebGLRenderStates.js';
 import { WebGLRenderTarget } from './WebGLRenderTarget.js';
+import { Data3DTexture } from '../textures/Data3DTexture.js';
 import { WebGLShadowMap } from './webgl/WebGLShadowMap.js';
 import { WebGLState } from './webgl/WebGLState.js';
 import { WebGLTextures } from './webgl/WebGLTextures.js';
@@ -343,6 +344,9 @@ class WebGLRenderer {
 		const _projScreenMatrix = new Matrix4();
 
 		const _vector3 = new Vector3();
+		const _edgeProbePosition = new Vector3();
+		const _emptyEdgeProbeGridMap = new Data3DTexture( new Uint8Array( [ 0, 0, 0, 255 ] ), 1, 1, 1 );
+		_emptyEdgeProbeGridMap.needsUpdate = true;
 
 		const _vector4 = new Vector4();
 
@@ -1065,6 +1069,7 @@ class WebGLRenderer {
 			bindingStates.dispose();
 			uniformsGroups.dispose();
 			programCache.dispose();
+			_emptyEdgeProbeGridMap.dispose();
 
 			xr.dispose();
 
@@ -2748,6 +2753,29 @@ class WebGLRenderer {
 
 				m_uniforms.dfgLUT.value = getDFGLUT();
 
+			}
+
+			if ( materialProperties.needsLights ) {
+				const grids = scene._edgeLightProbeGrids;
+				let grid = null;
+				if ( Array.isArray( grids ) && grids.length > 0 ) {
+					_edgeProbePosition.setFromMatrixPosition( object.matrixWorld );
+					for ( let i = 0; i < grids.length; i ++ ) {
+						const candidate = grids[ i ];
+						if ( candidate && candidate.enabled && ! candidate.baking && candidate.texture && candidate.containsWorldPosition( _edgeProbePosition ) ) {
+							grid = candidate;
+							break;
+						}
+					}
+				}
+				p_uniforms.setValue( _gl, 'edgeProbeGridMap', grid ? grid.texture : _emptyEdgeProbeGridMap, textures );
+				p_uniforms.setValue( _gl, 'edgeProbeGridEnabled', grid ? 1 : 0 );
+				if ( grid ) {
+					p_uniforms.setValue( _gl, 'edgeProbeGridWorldToLocal', grid.worldToLocalMatrix );
+					p_uniforms.setValue( _gl, 'edgeProbeGridSize', grid.renderSize );
+					p_uniforms.setValue( _gl, 'edgeProbeGridResolution', grid.renderResolution );
+					p_uniforms.setValue( _gl, 'edgeProbeGridIntensity', grid.intensity );
+				}
 			}
 
 			if ( refreshMaterial ) {
