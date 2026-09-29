@@ -2,6 +2,14 @@
 
 EDGE 3D animation is action-based and runs per object using `THREE.AnimationMixer`.
 
+## Authoring and Evaluation
+
+The [Action Editor](/editor/action-editor) edits `.action` clips and layered `.actionsrc` documents. An Action Source can combine Override, Combine, and Additive layers; **Save Action** produces a baked `.action` for runtime playback. `.actionsrc` is an editor authoring format, while the runtime loads `.action` assets.
+
+The editor previews animated transforms together with rig constraints such as IK and Bone Physics. **Action > Bake Action** samples selected objects or bones across a frame range. **Rec** captures their evaluated transforms during actual Action Editor playback, including Bone Physics, and writes the last complete playback pass as keys. Use Rec when the live simulation's phase matters to a loop; an offline bake advances a fresh physics simulation frame by frame and can produce a different result.
+
+For Bone Physics, **While run anim** is available when **Enable Simulation** is on and is off by default. When enabled, it advances physics only during animation playback and holds the current simulated pose while paused. Recording keys does not automatically disable the live constraint; disable simulation manually when you need to view the keyed result by itself.
+
 ## Core Terms
 
 - Action: one named clip on an object.
