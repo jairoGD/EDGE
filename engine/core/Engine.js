@@ -1,6 +1,9 @@
 
 import * as THREE from 'three';
+import { normalizeCameraMarkers } from '../shared/CameraMarkerTrack.js?v=1';
+import { normalizeTimelineMarkers } from '../shared/TimelineMarkerTrack.js?v=1';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { consolidateFbxSkinnedMeshes } from '../shared/FbxRig.js?v=1';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -25,31 +28,34 @@ import {
     SceneAtmosphericSkyLayer,
     SceneCelestialLayer
 } from './SceneAtmosphericLighting.js?v=9';
+import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=155';
+import { GameObject } from './GameObject.js?v=175';
+import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
+import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=13';
 import { DirectionalLight } from './DirectionalLight.js?v=121';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
-import { ParticleEmitter } from './ParticleEmitter.js?v=12';
+import { ParticleEmitter } from './ParticleEmitter.js?v=14';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=112';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=77';
-import { PrefabActor } from './PrefabActor.js?v=105';
-import { Empty } from './Empty.js?v=111';
-import { Speaker } from './Speaker.js?v=3';
-import { Text3D } from './Text3D.js?v=15';
+import { LogicAPI } from './api/LogicAPI.js?v=80';
+import { PrefabActor } from './PrefabActor.js?v=107';
+import { Empty } from './Empty.js?v=113';
+import { Speaker } from './Speaker.js?v=5';
+import { Text3D } from './Text3D.js?v=17';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
-import { Terrain } from './Terrain.js?v=31';
+import { Terrain } from './Terrain.js?v=34';
 import { LogicRunner } from './LogicRunner.js?v=272';
-import { AssetPreloader } from './AssetPreloader.js?v=5';
-import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
+import { AssetPreloader } from './AssetPreloader.js?v=7';
+import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
-import { GUIManager } from './GUIManager.js?v=192';
+import { GUIManager } from './GUIManager.js?v=194';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -91,7 +97,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=67';
+} from '../shared/MaterialShaderGraph.js?v=73';
 
 const GIZMO_LAYER = 1;
 // Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it
@@ -318,6 +324,8 @@ export class Engine {
             || (typeof window !== 'undefined' && window.location ? new URLSearchParams(window.location.search).get('scene') : '')
             || ''
         );
+        this.cameraMarkers = [];
+        this.timelineMarkers = [];
         this.managedMaterials = new Set();
         this.globalUniforms = {
             uIsLit: { value: true },
@@ -533,6 +541,7 @@ export class Engine {
         }
 
         this.scene = new THREE.Scene();
+        this.sceneSky = createDefaultSceneSkySettings();
         this.sceneBackground = {
             mode: 'solid',
             solidColor: 0x363645,
@@ -582,7 +591,7 @@ export class Engine {
         this.sceneDirectionalLight = null;
         this.applySceneMistSettings();
 
-        this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 1000);
+        this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 1000);
         this.camera.position.set(0, 0.5, 1);
         this.camera.lookAt(0, 0, 0);
 
@@ -3470,7 +3479,7 @@ export class Engine {
             const animationIntentFrame = this._animationIntentFrame;
             this.gameObjects.forEach((gameObject) => {
                 if (gameObject && typeof gameObject.prepareBonePhysicsFrame === 'function') {
-                    gameObject.prepareBonePhysicsFrame();
+                    gameObject.prepareBonePhysicsFrame(false, gameObject.isAnimationRunning?.() === true);
                 }
             });
             if (this.globalLogicRuntime && this.globalLogicRuntime.enabled && this.globalLogicRuntime.instance && this.globalLogicRuntime._started) {
@@ -3532,7 +3541,7 @@ export class Engine {
                     go.finalizeActionPlaybackFrame(animationIntentFrame);
                 }
                 if (typeof go.updateBonePhysics === 'function') {
-                    go.updateBonePhysics(deltaTime);
+                    go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true);
                 }
             });
 
@@ -4592,7 +4601,6 @@ export class Engine {
         const normalized = String(mode || '').trim().toLowerCase();
         if (normalized === 'gradient') return 'gradient';
         if (normalized === 'panorama' || normalized === 'panoramic') return 'panorama';
-        if (normalized === 'atmospheric' || normalized === 'atmosphere') return 'atmospheric';
         return 'solid';
     }
 
@@ -5287,8 +5295,24 @@ export class Engine {
         sceneBackground.gradientMode = this._normalizeSceneBackgroundGradientMode(sceneBackground.gradientMode, 'dynamic');
         sceneBackground.gradientSharpness = this._normalizeSceneBackgroundSharpness(sceneBackground.gradientSharpness, 0.35);
         sceneBackground.panoramicTexturePath = String(sceneBackground.panoramicTexturePath || '').trim().replace(/\\/g, '/');
-        if (sceneBackground.mode !== 'atmospheric' && this._sceneAtmosphericSkyLayer) {
+        const skyOverridesBackground = this.sceneSky?.enabled === true && this.sceneSky.overrideBackground === true;
+        if (!skyOverridesBackground && this._sceneAtmosphericSkyLayer) {
             this._sceneAtmosphericSkyLayer.dispose();
+        }
+
+        if (skyOverridesBackground) {
+            this._sceneBackgroundLoadToken += 1;
+            this._disposeSceneBackgroundTexture();
+            this.scene.background = new THREE.Color(0x000000);
+            if (!this._sceneAtmosphericSkyLayer) {
+                this._sceneAtmosphericSkyLayer = new SceneAtmosphericSkyLayer(THREE);
+            }
+            this._sceneAtmosphericSkyLayer.apply(this.scene, {
+                ...(this.sceneLighting || createDefaultSceneLightingSettings()),
+                method: 'atmospheric'
+            });
+            this._syncLayerEnvironmentUniforms();
+            return;
         }
 
         if (sceneBackground.mode === 'solid') {
@@ -5328,21 +5352,6 @@ export class Engine {
             } else {
                 this.scene.background = new THREE.Color(sceneBackground.solidColor);
             }
-            this._syncLayerEnvironmentUniforms();
-            return;
-        }
-
-        if (sceneBackground.mode === 'atmospheric') {
-            this._sceneBackgroundLoadToken += 1;
-            this._disposeSceneBackgroundTexture();
-            this.scene.background = new THREE.Color(0x000000);
-            if (!this._sceneAtmosphericSkyLayer) {
-                this._sceneAtmosphericSkyLayer = new SceneAtmosphericSkyLayer(THREE);
-            }
-            this._sceneAtmosphericSkyLayer.apply(
-                this.scene,
-                this.sceneLighting || createDefaultSceneLightingSettings()
-            );
             this._syncLayerEnvironmentUniforms();
             return;
         }
@@ -5574,8 +5583,20 @@ export class Engine {
         }
     }
 
+    setSceneSkySettings(settings = {}) {
+        this.sceneSky = normalizeSceneSkySettings({
+            ...(this.sceneSky || createDefaultSceneSkySettings()),
+            ...(settings && typeof settings === 'object' ? settings : {})
+        });
+        this.applySceneBackgroundSettings();
+        this.applySceneLightingSettings();
+        this.applySceneCloudSettings();
+        this.updateLighting();
+        return { ...this.sceneSky };
+    }
+
     _getEffectiveAmbientLighting() {
-        if (this.sceneLighting && this.sceneLighting.method === 'atmospheric') {
+        if (this.sceneSky?.enabled && this.sceneLighting) {
             const atmospheric = this._atmosphericAmbient || computeAtmosphericAmbient(this.sceneLighting);
             return {
                 color: atmospheric.color,
@@ -5590,6 +5611,7 @@ export class Engine {
 
     applySceneLightingSettings() {
         this.sceneLighting = normalizeSceneLightingSettings(this.sceneLighting || {});
+        this.sceneLighting.method = this.sceneSky?.enabled === true ? 'atmospheric' : 'default';
         this._atmosphericAmbient = computeAtmosphericAmbient(this.sceneLighting);
         if (!this._sceneCelestialLayer) {
             this._sceneCelestialLayer = new SceneCelestialLayer(THREE, {
@@ -5602,12 +5624,16 @@ export class Engine {
                 }
             });
         }
-        this._sceneCelestialLayer.apply(this.scene, this.sceneLighting);
-        if (this.sceneBackground && this._normalizeSceneBackgroundMode(this.sceneBackground.mode) === 'atmospheric') {
+        if (this.sceneSky?.enabled) {
+            this._sceneCelestialLayer.apply(this.scene, { ...this.sceneLighting, method: 'atmospheric' });
+        } else {
+            this._sceneCelestialLayer.dispose();
+        }
+        if (this.sceneSky?.enabled && this.sceneSky.overrideBackground) {
             if (!this._sceneAtmosphericSkyLayer) {
                 this._sceneAtmosphericSkyLayer = new SceneAtmosphericSkyLayer(THREE);
             }
-            this._sceneAtmosphericSkyLayer.apply(this.scene, this.sceneLighting);
+            this._sceneAtmosphericSkyLayer.apply(this.scene, { ...this.sceneLighting, method: 'atmospheric' });
         }
 
         if (this.ambientLight) {
@@ -5648,7 +5674,10 @@ export class Engine {
                 this.sceneClouds
             )
             : null;
-        this._sceneCloudLayer.apply(this.scene, this.sceneClouds, atmosphericAppearance);
+        this._sceneCloudLayer.apply(this.scene, {
+            ...this.sceneClouds,
+            enabled: this.sceneSky?.enabled === true && this.sceneClouds.enabled
+        }, atmosphericAppearance);
     }
 
     setSceneCloudSettings(settings = {}) {
@@ -5946,7 +5975,7 @@ export class Engine {
 
     _applyAtmosphericDirectionalLightControl() {
         const settings = this.sceneLighting;
-        const selectedUUID = settings?.method === 'atmospheric'
+        const selectedUUID = this.sceneSky?.enabled
             ? String(settings.directionalLightUUID || '').trim()
             : '';
         const selected = selectedUUID
@@ -6225,7 +6254,7 @@ export class Engine {
             width = this.canvas.parentElement.clientWidth || width;
             height = this.canvas.parentElement.clientHeight || height;
         }
-        if (this._renderViewportRect && this._renderViewportRect.fixedAspect) {
+        if (this._renderViewportRect) {
             width = this._renderViewportRect.width || width;
             height = this._renderViewportRect.height || height;
         }
@@ -8112,7 +8141,7 @@ export class Engine {
         if (!shouldUsePostProcess || !hasAnyEffectPass) {
             if (fisheyeCameraObject) {
                 this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
-                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null);
+                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null, this._renderViewportRect);
             } else {
                 this.renderer.render(this.scene, this.camera);
             }
@@ -8124,7 +8153,7 @@ export class Engine {
         if (!this.postProcessComposer || !this.postProcessRenderPass) {
             if (fisheyeCameraObject) {
                 this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
-                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null);
+                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null, this._renderViewportRect);
             } else {
                 this.renderer.render(this.scene, this.camera);
             }
@@ -8280,7 +8309,7 @@ export class Engine {
     render() {
         if (this.isEditorMode && this._editorViewportVisible === false) return;
         if (window.isPilotingCamera && window.pilotCameraTarget) {
-            const go = window.pilotCameraTarget;
+            const go = window.cameraMarkerPreviewTarget || window.pilotCameraTarget;
             if (go && go.mesh) {
                 if (typeof window.syncPilotCameraProjection === 'function') {
                     window.syncPilotCameraProjection();
@@ -8295,14 +8324,20 @@ export class Engine {
                 if (window.pilotLockFrames && window.pilotLockFrames > 0) {
                     window.pilotLockFrames--;
                 } else {
-                    // Keep the Scene Camera stuck to the Editor Camera's current viewpoint
-                    go.mesh.position.copy(this.camera.position);
-
-                    // The Scene Camera expects to look down +Z (it has an internal Math.PI flip)
-                    // We must apply a 180deg flip on the Y axis to the editor camera's quaternion
+                    // The scene camera has a local 180-degree Y rotation inside its mesh.
                     const flipQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
                     const newQuat = this.camera.quaternion.clone().multiply(flipQuat);
-                    go.mesh.quaternion.copy(newQuat);
+                    const parent = go.mesh.parent;
+                    if (parent) {
+                        parent.updateWorldMatrix(true, false);
+                        go.mesh.position.copy(parent.worldToLocal(this.camera.position.clone()));
+                        const parentQuat = new THREE.Quaternion();
+                        parent.getWorldQuaternion(parentQuat);
+                        go.mesh.quaternion.copy(parentQuat.invert().multiply(newQuat));
+                    } else {
+                        go.mesh.position.copy(this.camera.position);
+                        go.mesh.quaternion.copy(newQuat);
+                    }
                 }
 
                 // If gizmo is currently attached to this camera, force it to follow
@@ -8320,7 +8355,17 @@ export class Engine {
 
         // Reset stats at the start of the frame (autoReset is false)
         this.renderer.info.reset();
-        this._ensureRendererViewportSizeCurrent();
+        const previousRenderCamera = this.camera;
+        const markerPreviewCamera = this.isEditorMode && !this.isPlaying && window.isPilotingCamera
+            ? window.cameraMarkerPreviewTarget?.cameraComponent : null;
+        if (markerPreviewCamera) this.camera = markerPreviewCamera;
+        try {
+        if (this._lastCameraMarkerPreviewCamera !== markerPreviewCamera) {
+            this._lastCameraMarkerPreviewCamera = markerPreviewCamera;
+            this.onResize();
+        } else {
+            this._ensureRendererViewportSizeCurrent();
+        }
 
         const rStart = performance.now();
         this._refreshManagedAnimatedGifTexturesForFrame();
@@ -8355,9 +8400,12 @@ export class Engine {
             }
 
             this.renderer.render(this.gizmoScene, this.camera);
-            if (!wasEnabled && !this.isEditorMode) this.camera.layers.disable(GIZMO_LAYER); // Restore if not editor
+            if (!wasEnabled && (!this.isEditorMode || markerPreviewCamera)) this.camera.layers.disable(GIZMO_LAYER);
         }
         this.stats.render = performance.now() - rStart;
+        } finally {
+            this.camera = previousRenderCamera;
+        }
 
         // Post-render cleanup for Input (clear pressed/released sets)
         if (this.input && this.input.postUpdate) {
@@ -10602,6 +10650,8 @@ export class Engine {
     }
 
     clearScene() {
+        this.cameraMarkers = [];
+        this.timelineMarkers = [];
         if (this.logicRunner && typeof this.logicRunner.clearSpawnPrefabPool === 'function') {
             this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
         }
@@ -11078,6 +11128,7 @@ export class Engine {
                                 const loader = new FBXLoader();
                                 loader.load(url, (fbx) => {
                                     if (actor.visualVersion !== currentVersion || !this.gameObjects.includes(actor)) return resolve();
+                                    consolidateFbxSkinnedMeshes(fbx);
                                     fbx.scale.multiplyScalar(0.01);
                                     fbx.position.multiplyScalar(0.01);
                                     fbx.traverse(c => {
@@ -11561,6 +11612,7 @@ export class Engine {
             ambientColor: this.ambientColor,
             isLit: this.isLit,
             sceneLighting: this.sceneLighting ? { ...this.sceneLighting } : createDefaultSceneLightingSettings(),
+            sceneSky: this.sceneSky ? { ...this.sceneSky } : createDefaultSceneSkySettings(),
             sceneBackground: this.sceneBackground ? {
                 mode: this.sceneBackground.mode,
                 solidColor: this.sceneBackground.solidColor,
@@ -11579,6 +11631,8 @@ export class Engine {
                 minimumIntensity: this.sceneMist.minimumIntensity
             } : null,
             scenePostProcessStack: this.getScenePostProcessStack(),
+            cameraMarkers: normalizeCameraMarkers(this.cameraMarkers),
+            timelineMarkers: normalizeTimelineMarkers(this.timelineMarkers),
 
             objects: this.gameObjects.filter(go => go.type !== 'GlobalLight').map(go => go.toJSON())
         };
@@ -11599,6 +11653,8 @@ export class Engine {
     async _fromJSONWithSuspendedPhysics(json) {
         // Clear existing correctly to trigger cleanup hooks (e.g., removing editor helpers)
         this.clearScene();
+        this.cameraMarkers = normalizeCameraMarkers(json?.cameraMarkers);
+        this.timelineMarkers = normalizeTimelineMarkers(json?.timelineMarkers);
         this._activeCollisionPairs = new Map();
         this._activeTriggerPairs = new Map();
         this.physicsContacts.clear();
@@ -11612,6 +11668,7 @@ export class Engine {
             depth: 25,
             minimumIntensity: 0
         });
+        this.setSceneSkySettings(createDefaultSceneSkySettings());
         this.setSceneBackgroundSettings({
             mode: 'solid',
             solidColor: 0x363645,
@@ -11636,6 +11693,7 @@ export class Engine {
         if (json.sceneBackground) this.setSceneBackgroundSettings(json.sceneBackground);
         if (json.sceneClouds) this.setSceneCloudSettings(json.sceneClouds);
         if (json.sceneLighting) this.setSceneLightingSettings(json.sceneLighting);
+        if (json.sceneSky) this.setSceneSkySettings(json.sceneSky);
         if (json.sceneMist) this.setSceneMistSettings(json.sceneMist);
         if (json.scenePostProcessStack) this.setScenePostProcessStack(json.scenePostProcessStack);
 
@@ -11770,6 +11828,8 @@ export class Engine {
         }
         this.enforceSceneGraphConsistency();
         this.updateLighting();
+        this.cameraMarkerListeners?.forEach((listener) => listener());
+        this.timelineMarkerListeners?.forEach((listener) => listener());
     }
 
     _createMeshLoadToken(gameObject) {
@@ -12033,6 +12093,7 @@ export class Engine {
                     url,
                     (fbx) => {
                         // PRE-PROCESS MASTER ASSET
+                        consolidateFbxSkinnedMeshes(fbx);
                         fbx.scale.multiplyScalar(0.01);
                         fbx.position.multiplyScalar(0.01);
                         fbx.rotation.set(0, 0, 0); // Neutralize rotation
@@ -12995,6 +13056,7 @@ export class Engine {
 
     _ensureShaderGraphObjectInfoRenderBinding(node) {
         if (!node) return;
+        if (node.userData?._shaderGraphOutlineOverlay) return;
         node.userData = node.userData || {};
         if (node.userData._shaderGraphObjectInfoRenderBindingInstalled) return;
 
@@ -13003,6 +13065,7 @@ export class Engine {
         node.userData._shaderGraphObjectInfoRenderBindingInstalled = true;
         node.userData._shaderGraphObjectInfoPreviousOnBeforeRender = previousOnBeforeRender;
         node.userData._shaderGraphObjectInfoPreviousOnBeforeMaterialDraw = previousOnBeforeMaterialDraw;
+        prepareShaderGraphOutline(node, this);
 
         const updateShaderGraphRuntimeUniforms = (renderer, camera, material, group, program = null) => {
             updateMaterialShaderGraphTimeUniforms(material, this.time && this.time.elapsedTime, this.time && this.time.deltaTime, renderer, program, { THREE });
@@ -13033,6 +13096,7 @@ export class Engine {
             if (previousOnBeforeRender) {
                 previousOnBeforeRender.call(node, renderer, scene, camera, geometry, material, group);
             }
+            prepareShaderGraphOutline(node, this);
 
             // This is the standard Three.js hook and therefore also works in
             // exported players or alternate renderers that do not implement
@@ -16725,7 +16789,6 @@ export class Engine {
                 node.updateMatrix();
                 node.updateMatrixWorld(true);
             }
-
             if (previousOnAfterRender) {
                 previousOnAfterRender.call(node, renderer, scene, camera, geometry, material, group);
             }
@@ -17355,6 +17418,8 @@ export class Engine {
         if (typeof gameObject.resetBonePhysicsRuntime === 'function') {
             gameObject.resetBonePhysicsRuntime(true);
         }
+        const childOfController = this.isEditorMode ? window.editorIKController : null;
+        const rebindChildOf = childOfController?.releaseControlledMeshForReplacement?.(gameObject.mesh) === true;
 
         // 1. Remove old mesh from parent
         if (gameObject.mesh && gameObject.mesh.parent) {
@@ -17419,6 +17484,7 @@ export class Engine {
         }
 
         this.applyGameObjectMeshVisibilityOverrides(gameObject);
+        applyBlendShapeOverrides(gameObject);
         this.logic?._objects?.refreshMeshAccessors(gameObject);
 
         // 4. Re-attach to Parent
@@ -17548,6 +17614,7 @@ export class Engine {
         // Force UI updates
         if (window.updateGizmoVisibility) window.updateGizmoVisibility();
         if (window.refreshInspector) window.refreshInspector();
+        if (rebindChildOf) childOfController.update();
     }
     _clearMeshHierarchy(mesh) {
         if (!mesh) return;

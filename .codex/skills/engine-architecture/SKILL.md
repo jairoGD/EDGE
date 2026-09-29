@@ -1,3 +1,8 @@
+---
+name: engine-architecture
+description: Develop EDGE engine and editor features with the project's architecture and offline runtime requirements.
+---
+
 # EDGE Engine Architecture Skill
 
 ## Core Rules
@@ -25,4 +30,10 @@
 6. Stabilization first.
 - Do not keep legacy compatibility paths unless explicitly requested.
 - Prefer one clear runtime path over multiple fallbacks.
+
+7. Keep the engine fully offline at runtime.
+- No engine, editor, or exported game feature may depend on fetching code, fonts, media, shaders, or other required resources from an online service or CDN.
+- Vendor third-party runtime assets under `engine/` at a pinned version and load them through local paths. Include their licenses and transitive imports.
+- When adding or changing a runtime dependency, check editor and game import maps plus generated export templates, then verify that the required files ship with the app and exports.
+- Normal project assets chosen by users can have their own paths; do not add implicit network fallbacks for missing built-in resources.
 

@@ -59,6 +59,7 @@ speed = sqrt(x² + y² + z²)
 
 ## Guides
 
+- [Flipbook](/shader-nodes/flipbook): animate a spritesheet by time or object rotation and blend frames.
 - [Map Range](/shader-nodes/map-range): convert one numeric range into another.
 - [Water Ripple](/shader-nodes/water-ripple): configure automatic shader-only water interaction.
 

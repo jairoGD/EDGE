@@ -1,3 +1,5 @@
+import { getBlendShapeView } from './BlendShapes.js?v=2';
+
 function resolveOrderedCallArguments(callArguments, names, defaults) {
     const supplied = Array.from(callArguments);
     const lastArgument = supplied.length > 0 ? supplied[supplied.length - 1] : null;
@@ -270,6 +272,10 @@ export class SceneObject {
 
     getMeshNames() {
         return this._getObjectAPI()?.getMeshNames(this) ?? [];
+    }
+
+    get blendShape() {
+        return getBlendShapeView(this);
     }
 
     hasMesh(meshReference = 0) {

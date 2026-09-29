@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyBlendShapeOverrides } from '../../core/BlendShapes.js?v=2';
 
 // --- COMMAND INTERFACE ---
 // execute()
@@ -100,6 +101,12 @@ function findObject(engine, uuid) {
     const go = engine.gameObjects.find(g => g.uuid === uuid);
     if (go) return go;
 
+    const editorVirtualObject = typeof window !== 'undefined'
+        && typeof window.resolveEditorIKSelectionObject === 'function'
+        ? window.resolveEditorIKSelectionObject(uuid)
+        : null;
+    if (editorVirtualObject) return editorVirtualObject;
+
     // Check if it's a virtual model node (Bone/Mesh in model hierarchy)
     if (typeof uuid === 'string' && uuid.includes('_node_')) {
         const parts = uuid.split('_node_');
@@ -172,9 +179,13 @@ export class TransformCommand {
                 target.updateMatrixWorld(true);
             }
 
+            window.editorIKController?.update?.();
+
             // Keep the physics body aligned on Undo/Redo. Scaling requires a
             // collider rebuild; position and rotation only need a regular sync.
-            if (scaleChanged && obj.physicsType && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
+            if (typeof obj.syncEditorTransform === 'function') {
+                obj.syncEditorTransform();
+            } else if (scaleChanged && obj.physicsType && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
                 obj.initPhysicsBody(this.engine);
             } else if (typeof obj.syncPhysicsToMesh === 'function') {
                 obj.syncPhysicsToMesh();
@@ -487,6 +498,19 @@ export class PropertyChangeCommand {
             && this.engine
             && typeof this.engine.applyGameObjectMeshVisibilityOverrides === 'function') {
             this.engine.applyGameObjectMeshVisibilityOverrides(go);
+        }
+
+        if (this.propertyPath === 'blendShapeOverrides') {
+            applyBlendShapeOverrides(go);
+            document.querySelectorAll?.('.inspector-blend-shape-slider').forEach((slider) => {
+                if (slider.dataset.objectUuid !== go.uuid) return;
+                const name = slider.dataset.shapeName;
+                const weight = go.blendShape?.[name];
+                if (weight === null || weight === undefined) return;
+                slider.value = String(Math.max(0, Math.min(1, weight)));
+                const label = slider.parentElement?.querySelector('.inspector-blend-shape-value');
+                if (label) label.textContent = Number(weight).toFixed(2);
+            });
         }
 
         if (this.propertyPath === 'editorShowBones'

@@ -5,6 +5,13 @@ const DEFAULT_PROJECT_TAGS = ['Untagged', 'Player', 'Enemy','Projectile','Obstac
 const DEFAULT_INSPECTOR_SECTION_STATE = {
     general: true,
     sceneSettings: true,
+    sceneSky: false,
+    sceneSkyBackground: false,
+    sceneSkyAtmosphere: false,
+    sceneSkySun: false,
+    sceneSkyMoon: false,
+    sceneSkyStars: false,
+    sceneSkyClouds: false,
     scenePostProcess: true,
     transform: true,
     modelMaterial: true,

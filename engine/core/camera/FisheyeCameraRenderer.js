@@ -137,12 +137,14 @@ export class FisheyeCameraRenderer {
         }
     }
 
-    _applySettings(renderer, camera, cameraObject, target) {
+    _applySettings(renderer, camera, cameraObject, target, viewport = null) {
         const near = Math.max(0.001, Number(camera && camera.near) || 0.1);
         const far = Math.max(near + 0.001, Number(camera && camera.far) || 1000);
         this._ensureCaptureTarget(cameraObject && cameraObject.fisheyeResolution, near, far);
-        const width = target && Number(target.width) > 0 ? target.width : renderer.domElement && renderer.domElement.width;
-        const height = target && Number(target.height) > 0 ? target.height : renderer.domElement && renderer.domElement.height;
+        const width = viewport && Number(viewport.width) > 0 ? viewport.width
+            : target && Number(target.width) > 0 ? target.width : renderer.domElement && renderer.domElement.width;
+        const height = viewport && Number(viewport.height) > 0 ? viewport.height
+            : target && Number(target.height) > 0 ? target.height : renderer.domElement && renderer.domElement.height;
         this.setSize(width, height);
         this._projectionMaterial.uniforms.uFieldOfView.value = THREE.MathUtils.degToRad(
             clampNumber(cameraObject && cameraObject.fisheyeFov, 180, 30, 360)
@@ -156,9 +158,9 @@ export class FisheyeCameraRenderer {
         );
     }
 
-    renderScene(renderer, scene, camera, cameraObject, target = null) {
+    renderScene(renderer, scene, camera, cameraObject, target = null, viewport = null) {
         if (!renderer || !scene || !camera) return false;
-        this._applySettings(renderer, camera, cameraObject, target);
+        this._applySettings(renderer, camera, cameraObject, target, viewport);
         camera.updateMatrixWorld(true);
         camera.getWorldPosition(this._worldPosition);
         camera.getWorldQuaternion(this._worldQuaternion);
@@ -170,17 +172,25 @@ export class FisheyeCameraRenderer {
 
         const previousTarget = renderer.getRenderTarget();
         const previousAutoClear = renderer.autoClear;
+        const previousScissorTest = renderer.getScissorTest();
         try {
             renderer.autoClear = true;
+            renderer.setScissorTest(false);
             this._cubeCamera.update(renderer, scene);
             this._projectionMaterial.uniforms.tCube.value = this._cubeTarget.texture;
             this._projectionMaterial.uniforms.uApplyOutputColorSpace.value = target ? 0 : 1;
             renderer.setRenderTarget(target);
+            if (viewport) {
+                renderer.setViewport(viewport.x, viewport.y, viewport.width, viewport.height);
+                renderer.setScissor(viewport.x, viewport.y, viewport.width, viewport.height);
+            }
+            renderer.setScissorTest(previousScissorTest);
             renderer.clear(true, true, true);
             renderer.render(this._projectionScene, this._projectionCamera);
         } finally {
             renderer.setRenderTarget(previousTarget || null);
             renderer.autoClear = previousAutoClear;
+            renderer.setScissorTest(previousScissorTest);
         }
         return true;
     }

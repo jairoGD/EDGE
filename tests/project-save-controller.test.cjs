@@ -135,3 +135,42 @@ test('Project save does not rebuild live scene material runtime state', async ()
     assert.equal(liveMaterial.needsUpdate, false);
     assert.equal(liveMaterial.uniformsNeedUpdate, false);
 });
+
+test('Project save writes every dirty Action kept in the editor working set', async () => {
+    const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
+    const savedPaths = [];
+    const engine = {
+        gameObjects: [],
+        materialCache: new Map(),
+        toJSON() { return { metadata: { type: 'EDGEScene', version: 1 }, objects: [] }; }
+    };
+    const windowRef = {
+        engineRef: engine,
+        projectRoot: 'C:/project',
+        currentScenePath: 'C:/project/scenes/main.scene',
+        fetch: async (url, options = {}) => {
+            if (String(url).startsWith('/fs/read')) return { ok: false, text: async () => '' };
+            if (url === '/api/save') savedPaths.push(JSON.parse(options.body).path);
+            return { ok: true, text: async () => '' };
+        },
+        showToast() {},
+        markSceneClean() {}
+    };
+    const controller = createProjectSaveController({
+        windowRef,
+        saveGameControllerData: async () => {},
+        saveProjectGUI: async () => {}
+    });
+
+    await controller.saveProject();
+    windowRef.__edgeActionEditorWorkingSet.set('C:/project/actions/Edited.actionsrc', {
+        document: { tracks: [] },
+        isDirty: true,
+        serialize: () => '{"version":1}',
+        markSaved() { this.isDirty = false; }
+    }, { sourceFile: true });
+    await controller.saveProject();
+
+    assert.equal(savedPaths.includes('C:/project/actions/Edited.actionsrc'), true);
+    assert.equal(windowRef.__edgeActionEditorWorkingSet.getDirtyEntries().length, 0);
+});

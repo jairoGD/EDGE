@@ -66,7 +66,10 @@ const DEFAULT_VIEWPORT_NAVIGATION_BINDINGS = Object.freeze({
     reveal_hidden_all: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Alt', 'KeyH']) }]),
     toggle_selection_lock_selected: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['KeyL']) }]),
     unlock_selection_lock_all: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Alt', 'KeyL']) }]),
-    select_all: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Alt', 'KeyA']) }]),
+    select_all: Object.freeze([
+        { trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Ctrl', 'KeyA']) },
+        { trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['KeyA']) }
+    ]),
     duplicate_selected: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Shift', 'KeyD']) }]),
     delete_selected: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Delete']) }]),
     play_game_external: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Alt', 'KeyP']) }]),

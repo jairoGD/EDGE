@@ -24,12 +24,212 @@ test('Action Editor is registered as a panel with a dedicated factory', () => {
     assert.match(panels, /createActionEditorPanelContent/);
 });
 
+test('Camera marker lane is hidden without markers and empty Actions retain the New Action view', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.cameraMarkers = [];
+    view.markerLane = { hidden: false };
+    view.timelineExtent = 0;
+    view.fps = 60;
+    view.selectedCameraMarkerId = '';
+    view.renderCanvas = () => {};
+    view.setCameraMarkers([]);
+    assert.equal(view.markerLane.hidden, true);
+    view.setCameraMarkers([{ id: 'cut', frame: 12, cameraId: 'camera' }]);
+    assert.equal(view.markerLane.hidden, false);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /if \(!model\.document\) \{\s*workspace\.appendChild\(emptyState\);\s*timelineView = null;\s*return;/);
+    assert.doesNotMatch(panel, /has-empty-timeline/);
+});
+
+test('persistent animation service loads bindings without forcing poses outside the Action Editor', () => {
+    const dependencies = read('engine/editor/app/EditorStartupInteractionBootstrapDependencies.js');
+    const bootstrap = read('engine/editor/app/EditorInteractionBootstrapController.js');
+    const service = read('engine/editor/animation/ActionEditorSceneAnimationService.js');
+    assert.match(dependencies, /createActionEditorSceneAnimationService/);
+    assert.match(bootstrap, /createActionEditorSceneAnimationServiceRef/);
+    assert.match(service, /requestAnimationFrame\(frame\)/);
+    assert.match(service, /bindings\.forEach\(restoreBinding\)/);
+    assert.doesNotMatch(service, /refresh\([^)]*\)\.then\(\(\) => evaluate/);
+    assert.doesNotMatch(service, /if \(!panelActive && !getEngine\(\)\?\.isPlaying\) evaluate/);
+});
+
+test('Bake Motion to Children resolves direct bones and external IK handlers generically', async () => {
+    const { collectDirectActionTransformChildren } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionEditorPanel.js'
+    );
+    const root = { name: 'Root' };
+    const pelvis = { name: 'Pelvis', parent: root };
+    const spine = { name: 'Spine', parent: pelvis };
+    const handler = { name: 'IK Foot' };
+    const makeChannel = (targetLabel, object, property, parent, kind = 'bone') => ({
+        name: `${targetLabel}.${property}`,
+        type: property === 'quaternion' ? 'quaternion' : 'vector',
+        property,
+        targetLabel,
+        isTransformChannel: true,
+        transformTarget: object,
+        transformTargetKind: kind,
+        getTransformParent: () => parent
+    });
+    const channels = [
+        makeChannel('Root', root, 'position', null),
+        makeChannel('Root', root, 'quaternion', null),
+        makeChannel('Pelvis', pelvis, 'position', root),
+        makeChannel('Spine', spine, 'position', pelvis),
+        makeChannel('Foot IK Target', handler, 'position', root, 'ik-handler')
+    ];
+
+    const relationship = collectDirectActionTransformChildren(channels, 'Root');
+    assert.equal(relationship.source.object, root);
+    assert.deepEqual(relationship.children.map((entry) => entry.label), ['Pelvis', 'Foot IK Target']);
+});
+
+test('Bake Motion to Children replaces only its frame range and marks baked segments linear', async () => {
+    const { replaceBakedActionTrackRange } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionEditorPanel.js'
+    );
+    const clip = {
+        tracks: [{
+            name: 'Pelvis.position',
+            type: 'vector',
+            interpolation: 2302,
+            times: [-1, 0, 1, 2, 3],
+            values: [
+                -1, 0, 0,
+                0, 0, 0,
+                1, 0, 0,
+                2, 0, 0,
+                3, 0, 0
+            ]
+        }]
+    };
+    replaceBakedActionTrackRange(clip, [{
+        name: 'Pelvis.position',
+        type: 'vector',
+        times: [0, 2],
+        values: [10, 0, 0, 20, 0, 0]
+    }], 0, 2);
+
+    assert.deepEqual(clip.tracks[0].times, [-1, 0, 2, 3]);
+    assert.deepEqual(clip.tracks[0].values, [-1, 0, 0, 10, 0, 0, 20, 0, 0, 3, 0, 0]);
+    assert.deepEqual(clip.tracks[0].edgeKeyInterpolations, [null, 2301, 2301, null]);
+});
+
+test('Bake Motion to Children track replacement commits as one undo and redo step', async () => {
+    const { replaceBakedActionTrackRange } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionEditorPanel.js'
+    );
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Root Motion',
+        duration: 2,
+        tracks: [{ name: 'Root.position', type: 'vector', times: [0, 2], values: [0, 0, 0, 5, 0, 0] }]
+    });
+    assert.equal(model.beginTransaction(), true);
+    model.previewTransaction((clip) => replaceBakedActionTrackRange(clip, [
+        { name: 'Root.position', type: 'vector', times: [0, 2], values: [0, 0, 0, 0, 0, 0] },
+        { name: 'Pelvis.position', type: 'vector', times: [0, 2], values: [0, 0, 0, 5, 0, 0] }
+    ], 0, 2));
+    assert.equal(model.commitTransaction(), true);
+    assert.equal(model.undoStack.length, 1);
+    assert.equal(model.document.tracks.length, 2);
+    assert.equal(model.undo(), true);
+    assert.equal(model.document.tracks.length, 1);
+    assert.equal(model.redo(), true);
+    assert.equal(model.document.tracks.length, 2);
+});
+
+test('Action Dope Sheet exposes Bake Motion to Children with sampled world-matrix compensation and Smart Bake', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    const binding = read('engine/editor/animation/ActionTargetBinding.js');
+    const ik = read('engine/editor/constraints/EditorIKController.js');
+
+    assert.match(timeline, /onChannelContextMenu/);
+    assert.match(panel, /Bake Motion to Children\.\.\./);
+    assert.match(panel, /child\.object\.matrixWorld\.clone\(\)/);
+    assert.match(panel, /inverseSourceWorld/);
+    assert.match(panel, /simplifyBakedTrack/);
+    assert.match(panel, /model\.beginTransaction\(\)/);
+    assert.match(binding, /channel\.transformTarget = source/);
+    assert.match(ik, /getEditorAnimationParent\(\)/);
+    assert.match(ik, /getEditorAnimationWorldMatrix\(\)/);
+});
+
 test('Double-clicking an action asset opens and loads the Action Editor', () => {
     const source = read('engine/editor/assets/AssetDirectoryController.js');
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(source, /ext === 'action'/);
     assert.match(source, /openPanel\('actioneditor'/);
+    assert.match(source, /openActionPath: filePath/);
     assert.match(source, /uiActionEditorLoad\(filePath\)/);
+    assert.match(panel, /panel\?\.options\?\.openActionPath/);
+    assert.ok(panel.indexOf('if (startupRequestedPath)') < panel.indexOf('await syncActionFromSelectedObject();'));
+    assert.match(panel, /if \(!startupComplete\) \{\s*startupRequestedPath = normalizedPath;/);
+});
+
+test('Action Editor keeps the evaluated pose through deselection and empty source ranges', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const source = read('engine/editor/animation/ActionSourceModel.js');
+    const noSelectionBranchStart = panel.indexOf('if (!context) {', panel.indexOf('async function syncActionFromSelectedObject'));
+    const noSelectionBranchEnd = panel.indexOf('\n        }', noSelectionBranchStart);
+    const noSelectionBranch = panel.slice(noSelectionBranchStart, noSelectionBranchEnd);
+
+    assert.doesNotMatch(noSelectionBranch, /clearLoadedAction|setBoundTarget/);
+    assert.doesNotMatch(panel, /restoreBoundTargetPreview/);
+    assert.match(panel, /function releaseBoundTargetPreview\(options = \{\}\)/);
+    assert.doesNotMatch(source, /entry\.channel\.write\(entry\.values\)/);
+});
+
+test('Action Editor does not resample the timeline when only the selected bone changes', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const syncStart = panel.indexOf('async function syncActionFromSelectedObject');
+    const syncEnd = panel.indexOf('async function chooseActionForSelectedObject', syncStart);
+    const selectionSync = panel.slice(syncStart, syncEnd);
+    const sameActionStart = selectionSync.indexOf("normalizePath(associatedPath).toLowerCase() === normalizePath(currentPath).toLowerCase()");
+    const sameActionBranch = selectionSync.slice(sameActionStart);
+
+    assert.match(sameActionBranch, /if \(boundTargetKey !== context\.descriptor\.key\)/);
+    assert.match(sameActionBranch, /refreshBoundTargetChannels\(false\)/);
+    assert.doesNotMatch(sameActionBranch, /previewBoundTargetAtTime/);
+    assert.match(panel, /if \(options\.evaluatePose !== false && \(targetChanged \|\| options\.evaluatePose === true\)\) \{\s*previewBoundTargetAtTime/);
+});
+
+test('Action Editor preserves an unkeyed pose across object selection until timeline time changes', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const syncStart = panel.indexOf('async function syncActionFromSelectedObject');
+    const syncEnd = panel.indexOf('async function chooseActionForSelectedObject', syncStart);
+    const selectionSync = panel.slice(syncStart, syncEnd);
+    const globalTimeStart = panel.indexOf('const onGlobalTimelineTime');
+    const globalTimeEnd = panel.indexOf('globalTimelineState.listeners.add', globalTimeStart);
+    const globalTimeHandler = panel.slice(globalTimeStart, globalTimeEnd);
+
+    assert.match(selectionSync, /clearLoadedAction\(\{ evaluatePose: false \}\)/);
+    assert.match(selectionSync, /setBoundTarget\(context\.descriptor\.key, \{ silent: true, evaluatePose: false \}\)/);
+    assert.match(selectionSync, /loadAction\(associatedPath, \{[\s\S]*evaluatePose: false/);
+    assert.match(panel, /const preservedAnimationSnapshot = options\.evaluatePose === false/);
+    assert.match(panel, /binding\.object === candidate\.object/);
+    assert.match(panel, /boundTargetPreviewSnapshot = preservedAnimationSnapshot/);
+    assert.match(panel, /if \(options\.evaluatePose !== false\) previewBoundTargetAtTime\(timelineView\.currentTime\)/);
+    assert.match(globalTimeHandler, /previewBoundTargetAtTime\(time\)/);
+});
+
+test('Action Editor preserves evaluated Child Of properties while changing object selection', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const releaseStart = panel.indexOf('function releaseBoundTargetPreview');
+    const releaseEnd = panel.indexOf('function ensureBoundTargetPreviewSnapshot', releaseStart);
+    const release = panel.slice(releaseStart, releaseEnd);
+    const selectionStart = panel.indexOf('async function syncActionFromSelectedObject');
+    const selectionEnd = panel.indexOf('async function chooseActionForSelectedObject', selectionStart);
+    const selectionSync = panel.slice(selectionStart, selectionEnd);
+
+    assert.match(release, /options\.preservePropertyState !== true/);
+    assert.match(selectionSync, /evaluatePose: false/);
+    assert.match(panel, /releaseBoundTargetPreview\(\{ preservePropertyState: options\.evaluatePose === false \}\)/);
+    assert.match(panel, /prepareActionEditorForGameplay[\s\S]*restorePropertyPreviews\(\)/);
 });
 
 test('Action Editor exposes Dope Sheet, Graph Editor, and key editing controls', () => {
@@ -38,9 +238,555 @@ test('Action Editor exposes Dope Sheet, Graph Editor, and key editing controls',
     assert.match(source, /Dope Sheet/);
     assert.match(source, /Graph Editor/);
     assert.match(source, /model\.copyKeys\(/);
-    assert.match(source, /model\.deleteKeys\(/);
+    assert.match(source, /timelineView\?\.deleteSelection\(/);
     assert.match(source, /model\.setInterpolation\(/);
-    assert.match(source, /\/api\/save/);
+    assert.match(source, /actionWorkingSet\.save\(/);
+});
+
+test('Action Editor keeps unsaved Actions in a shared working set while selection changes', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const workingSet = read('engine/editor/animation/ActionEditorWorkingSet.js');
+    const projectSave = read('engine/editor/project/ProjectSaveController.js');
+
+    assert.match(panel, /actionWorkingSet\.get\(normalizedPath\)/);
+    assert.match(panel, /model = workingEntry\.model/);
+    assert.doesNotMatch(panel, /Discard unsaved changes to the current animation/);
+    assert.doesNotMatch(panel, /Discard unsaved changes to \$\{getFilename\(currentPath\)\}/);
+    assert.match(panel, /saveDirtyActions\(\)/);
+    assert.match(workingSet, /getPreviewData\(path\)/);
+    assert.match(workingSet, /async saveAll\(fetchRef, options = \{\}\)/);
+    assert.match(projectSave, /getActionEditorWorkingSet\(windowRef\)\.saveAll/);
+    assert.match(projectSave, /\{ projectRoot \}/);
+});
+
+test('Action Source exposes constraint property strips with modal timeline editing', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    const inspector = read('engine/editor/inspector/LogicInspectorBindingController.js');
+    const registry = read('engine/editor/animation/BoneConstraintPropertyRegistry.js');
+
+    assert.match(inspector, /Set Animation Strip/);
+    assert.match(inspector, /uiActionEditorSetPropertyStrip/);
+    assert.match(inspector, /constraintId/);
+    assert.match(panel, /evaluateActionSourcePropertyStrips/);
+    assert.match(panel, /applyBoneConstraintAnimatedProperty/);
+    assert.match(registry, /registerBoneConstraintPropertyAdapter\('childOf'/);
+    assert.match(registry, /influence:\s*\{ type: 'number' \}/);
+    assert.match(panel, /restorePropertyPreviews/);
+    assert.match(timeline, /kind:\s*'property-strip'/);
+    assert.match(timeline, /previewPropertyStripTransform/);
+    assert.match(timeline, /startScaleSelection/);
+    assert.match(timeline, /startDuplicateSelection/);
+    assert.match(timeline, /deletePropertyStrips/);
+});
+
+test('Constraint strip endpoints hit resize handles while the middle keeps move', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.rowHeight = 24;
+    view.timelineStart = 0;
+    view.pixelsPerSecond = 100;
+    view.rows = [{
+        kind: 'property-strip',
+        propertyChannel: { id: 'constraint', strips: [{ id: 'strip', start: 1, end: 3, enabled: true }] }
+    }];
+    assert.equal(view._findDopeHit({ x: 101, y: 12 }).propertyStripEdge, 'start');
+    assert.equal(view._findDopeHit({ x: 299, y: 12 }).propertyStripEdge, 'end');
+    assert.equal(view._findDopeHit({ x: 200, y: 12 }).propertyStripEdge, null);
+});
+
+test('Action Editor presents smooth curve interpolation as Bezier', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    const model = read('engine/editor/animation/ActionClipModel.js');
+
+    assert.match(panel, /\['smooth', 'Bezier'\]/);
+    assert.match(panel, /selectedTracks\.some\(\(track\) => getSupportedTrackInterpolations\(track\)\.includes\(mode\)\)/);
+    assert.match(timeline, /'BEZIER'/);
+    assert.match(model, /interpolation: INTERPOLATION_SMOOTH/);
+});
+
+test('Action Editor exposes Blender-style B, G, and S keyframe operations', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+
+    assert.match(panel, /key === 'b'/);
+    assert.match(panel, /startBoxSelection\(\{/);
+    assert.match(panel, /key === 'g'/);
+    assert.match(panel, /startMoveSelection\(\)/);
+    assert.match(panel, /key === 's'/);
+    assert.match(panel, /startScaleSelection\(\)/);
+    assert.match(timeline, /kind: 'box-select'/);
+    assert.match(timeline, /confirmModalOperation\(\)/);
+    assert.match(timeline, /cancelModalOperation\(\)/);
+});
+
+test('Action key scaling uses the timeline playhead as its pivot', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Playhead scale',
+        duration: 2,
+        tracks: [{ name: 'Hip.position', type: 'vector', times: [1, 2], values: [0, 0, 0, 1, 0, 0] }]
+    });
+    model.setSelection([
+        { trackIndex: 0, keyIndex: 0, componentIndex: null },
+        { trackIndex: 0, keyIndex: 1, componentIndex: null }
+    ]);
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = model;
+    view.currentTime = 0.25;
+    view.drag = null;
+    view.boxSelectArmed = false;
+    view.modalTransform = null;
+    view.lastPointerPoint = { x: 100, y: 20 };
+    view.pixelsPerSecond = 100;
+    view.canvas = { height: 100, classList: { add() {}, remove() {} } };
+    view._timeToX = (time) => time * view.pixelsPerSecond;
+
+    assert.equal(view.startScaleSelection(), true);
+    assert.equal(view.modalTransform.pivotTime, 0.25);
+});
+
+test('Action timeline can show only channels from selected bones and IK handles', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const handChannel = {
+        name: 'Hand.position',
+        type: 'vector',
+        groupLabel: 'HeroArmature',
+        targetLabel: 'Hand',
+        hierarchyLabel: 'Hand · Position'
+    };
+    const footChannel = {
+        name: 'Foot.position',
+        type: 'vector',
+        groupLabel: 'HeroArmature',
+        targetLabel: 'Foot',
+        hierarchyLabel: 'Foot · Position'
+    };
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = {
+        document: {
+            tracks: [
+                { name: 'Hand.position', type: 'vector', times: [0, 1], values: [0, 0, 0, 1, 0, 0] },
+                { name: 'Foot.position', type: 'vector', times: [0.5], values: [0, 0, 0] }
+            ]
+        }
+    };
+    view.availableChannels = [handChannel, footChannel];
+    view.visibleChannelNames = null;
+    view.visibleTrackIndices = new Set();
+    view.activeChannels = new Set();
+    view.expandedTargets = new Set();
+    view.expandedChannelGroups = new Set();
+    view.expandedTracks = new Set();
+    view.channelSearch = '';
+    view.graphRangeManual = false;
+    view.render = () => view._buildRows();
+
+    view.setVisibleChannelDefinitions([handChannel]);
+
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'track'), []);
+    view.expandedTargets.add('target:HeroArmature');
+    view._buildRows();
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'channel-group').map((row) => row.label), ['Hand']);
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'track'), []);
+    view.expandedChannelGroups.add(view.rows.find((row) => row.kind === 'channel-group').id);
+    view._buildRows();
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'track').map((row) => row.trackIndex), [0]);
+    assert.deepEqual(view._getSummaryKeyGroups().flatMap((group) => group.refs.map((ref) => ref.trackIndex)), [0, 0]);
+    assert.deepEqual(Array.from(view.visibleTrackIndices), [0]);
+});
+
+test('Action timeline selection stays within filtered channels', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = {
+        document: {
+            tracks: [
+                { name: 'Hand.position', type: 'number', times: [0, 1], values: [0, 1] },
+                { name: 'Foot.position', type: 'number', times: [0, 1], values: [0, 1] }
+            ]
+        },
+        selection: [{ trackIndex: 1, keyIndex: 0, componentIndex: null }],
+        setSelection(refs) { this.selection = refs; return refs; }
+    };
+    view.availableChannels = [
+        { name: 'Hand.position', type: 'number', groupLabel: 'Rig', targetLabel: 'Hand' },
+        { name: 'Foot.position', type: 'number', groupLabel: 'Rig', targetLabel: 'Foot' }
+    ];
+    view.activeChannels = new Set();
+    view.expandedTargets = new Set();
+    view.expandedChannelGroups = new Set();
+    view.expandedTracks = new Set();
+    view.channelSearch = '';
+    view.graphRangeManual = false;
+    view.render = () => view._buildRows();
+    view.renderCanvas = () => {};
+    view.onSelectionChange = () => {};
+
+    view.setVisibleChannelDefinitions([view.availableChannels[0]]);
+    assert.deepEqual(view.model.selection, []);
+
+    view.toggleSelectAllKeys();
+    assert.deepEqual(view.model.selection, [
+        { trackIndex: 0, keyIndex: 0, componentIndex: null },
+        { trackIndex: 0, keyIndex: 1, componentIndex: null }
+    ]);
+    view.toggleSelectAllKeys();
+    assert.deepEqual(view.model.selection, []);
+
+    view._setKeySelection([
+        { trackIndex: 0, keyIndex: 0, componentIndex: null },
+        { trackIndex: 1, keyIndex: 0, componentIndex: null }
+    ]);
+    assert.deepEqual(view.model.selection, [{ trackIndex: 0, keyIndex: 0, componentIndex: null }]);
+
+    view.setVisibleChannelDefinitions(null);
+    view.toggleSelectAllKeys();
+    assert.equal(view.model.selection.length, 4);
+});
+
+test('Action Dope Sheet box selection collects every key center inside the rectangle', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.rowHeight = 24;
+    view.pixelsPerSecond = 100;
+    view.rows = [
+        { kind: 'track', trackIndex: 0 },
+        { kind: 'component', trackIndex: 0, componentIndex: 0 },
+        { kind: 'track', trackIndex: 1 }
+    ];
+    view.model = {
+        document: {
+            tracks: [
+                { times: [0, 0.5, 1], values: [0, 1, 2] },
+                { times: [0.25, 0.75], values: [3, 4] }
+            ]
+        }
+    };
+
+    const refs = view._collectBoxSelectionRefs({ x: 20, y: 0 }, { x: 80, y: 71 });
+
+    assert.deepEqual(refs, [
+        { trackIndex: 0, keyIndex: 1, componentIndex: null },
+        { trackIndex: 1, keyIndex: 0, componentIndex: null },
+        { trackIndex: 1, keyIndex: 1, componentIndex: null }
+    ]);
+});
+
+test('Action box selection arms on B with dotted cursor guides before dragging', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    const classes = new Set();
+    view.modalTransform = null;
+    view.drag = null;
+    view.boxSelectArmed = false;
+    view.boxSelectionMode = null;
+    view.lastPointerPoint = { x: 40, y: 24 };
+    view.model = { selection: [] };
+    view.canvas = {
+        classList: {
+            add(value) { classes.add(value); },
+            remove(value) { classes.delete(value); }
+        }
+    };
+    view.renderCanvas = () => {};
+
+    assert.equal(view.startBoxSelection(), true);
+    assert.equal(view.drag, null);
+    assert.equal(view.boxSelectArmed, true);
+    assert.equal(classes.has('is-box-selecting'), true);
+    assert.match(read('engine/editor/animation/ActionTimelineView.js'), /context\.setLineDash\(\[4, 4\]\)/);
+});
+
+test('Action Shift+D duplicates and moves keys in one undoable modal transaction', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Duplicate modal',
+        duration: 1,
+        tracks: [{ name: '.x', type: 'number', times: [0, 1], values: [2, 4] }]
+    });
+    model.setSelection([{ trackIndex: 0, keyIndex: 1, componentIndex: null }]);
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = model;
+    view.drag = null;
+    view.boxSelectArmed = false;
+    view.modalTransform = null;
+    view.lastPointerPoint = { x: 100, y: 20 };
+    view.pixelsPerSecond = 100;
+    view.fps = 10;
+    view.snap = true;
+    view.canvas = {
+        height: 100,
+        classList: { add() {}, remove() {} }
+    };
+    view.render = () => {};
+    view.onSelectionChange = () => {};
+    let changes = 0;
+    view.onChange = () => { changes += 1; };
+
+    assert.equal(view.startDuplicateSelection(), true);
+    view._previewModalTransform({ x: 150, y: 20 });
+    assert.equal(view.confirmModalOperation(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 1, 1.5]);
+    assert.equal(changes, 1);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 1]);
+});
+
+test('Action Editor keying dropdown defaults to location, rotation, and scale', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /keyingLabel\.append\('Keying'\)/);
+    assert.match(panel, /keyingSelect\.value = 'location_rotation_scale'/);
+    assert.match(panel, /getActionKeyingTargetLabelsForSelection\(boundTarget, getSelectedSceneIds\(\)\)/);
+    assert.match(panel, /filterActionTargetKeyingChannelsForSelection\(\s*availableChannels,\s*keyingSelect\.value,\s*targetLabels,\s*getSelectedSceneIds\(\)/);
+    assert.match(panel, /timelineView\.setActiveChannelDefinitions\(getKeyingChannels\(\)\)/);
+    assert.match(read('engine/editor/animation/ActionTimelineView.js'), /this\.expandedTracks = new Set\(\)/);
+    assert.match(panel, /refreshBoundTargetChannels\(false\);\s*\n\s*timelineView\.setCurrentTime\(currentTime\)/);
+});
+
+test('Action keying sets drive checked channels without changing manual group expansion', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.activeChannels = new Set(['position:x']);
+    view.expandedTracks = new Set(['track:0']);
+    view.graphRangeManual = true;
+    view.channelRowsByKey = new Map([
+        ['position:x', { channelDefinition: { name: '.position' } }],
+        ['rotation:x', { channelDefinition: { name: '.quaternion' } }],
+        ['scale:x', { channelDefinition: { name: '.scale' } }],
+        ['visible:0', { channelDefinition: { name: '.visible' } }]
+    ]);
+    view.render = () => {};
+
+    const selected = view.setActiveChannelDefinitions([
+        { name: '.position' },
+        { name: '.quaternion' },
+        { name: '.scale' }
+    ]);
+
+    assert.deepEqual(Array.from(view.activeChannels), ['position:x', 'rotation:x', 'scale:x']);
+    assert.deepEqual(selected.map((channel) => channel.name), ['.position', '.quaternion', '.scale']);
+    assert.deepEqual(Array.from(view.expandedTracks), ['track:0']);
+});
+
+test('Action hierarchy starts fully collapsed until the user expands it', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = {
+        document: {
+            tracks: [{ name: '.position', type: 'vector', times: [0], values: [0, 0, 0] }]
+        }
+    };
+    view.availableChannels = [];
+
+    view.resetHierarchyState();
+
+    assert.equal(view.expandedTargets.size, 0);
+    assert.equal(view.expandedChannelGroups.size, 0);
+    assert.equal(view.expandedTracks.size, 0);
+});
+
+test('Armature hierarchy groups bone transform tracks under a collapsed bone row', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const properties = [
+        ['position', 'Position', 'vector', 3],
+        ['quaternion', 'Rotation', 'quaternion', 4],
+        ['scale', 'Scale', 'vector', 3]
+    ];
+    const channels = properties.map(([property, label, type]) => ({
+        name: `hand_L.${property}`,
+        label,
+        type,
+        targetLabel: 'hand_L',
+        groupLabel: 'HeroArmature',
+        hierarchyLabel: `hand_L · ${label}`
+    }));
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = {
+        document: {
+            tracks: properties.map(([property, _label, type, stride]) => ({
+                name: `hand_L.${property}`,
+                type,
+                times: [0],
+                values: Array.from({ length: stride }, (_entry, index) => (
+                    type === 'quaternion' && index === 3 ? 1 : (property === 'scale' ? 1 : 0)
+                ))
+            }))
+        }
+    };
+    view.availableChannels = channels;
+    view.visibleChannelNames = null;
+    view.visibleTrackIndices = new Set();
+    view.activeChannels = new Set();
+    view.expandedTargets = new Set(['target:HeroArmature']);
+    view.expandedChannelGroups = new Set();
+    view.expandedTracks = new Set();
+    view.channelSearch = '';
+
+    view._buildRows();
+    assert.deepEqual(view.rows.map((row) => row.kind), ['summary', 'target', 'channel-group']);
+    const boneRow = view.rows[2];
+    assert.equal(boneRow.label, 'hand_L');
+    assert.equal(view._getTrackKeyGroups(boneRow.trackIndices)[0].refs.length, 3);
+
+    view.expandedChannelGroups.add(boneRow.id);
+    view._buildRows();
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'track').map((row) => row.label), [
+        'Position',
+        'Rotation',
+        'Scale'
+    ]);
+
+    const positionRow = view.rows.find((row) => row.kind === 'track' && row.label === 'Position');
+    view.expandedTracks.add(positionRow.id);
+    view._buildRows();
+    assert.deepEqual(view.rows.filter((row) => row.kind === 'component').map((row) => row.label), ['X', 'Y', 'Z']);
+});
+
+test('Graph Editor resolves selected bone curves while the armature hierarchy stays collapsed', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    const channels = [
+        {
+            name: '.bones[Arm.L].position',
+            type: 'vector',
+            targetLabel: 'Arm.L',
+            groupLabel: 'Rig',
+            hierarchyLabel: 'Arm.L · Position'
+        },
+        {
+            name: '.bones[Arm.R].position',
+            type: 'vector',
+            targetLabel: 'Arm.R',
+            groupLabel: 'Rig',
+            hierarchyLabel: 'Arm.R · Position'
+        }
+    ];
+    view.mode = 'graph';
+    view.model = {
+        selection: [],
+        document: {
+            tracks: [
+                { name: channels[0].name, type: 'vector', times: [0, 1], values: [0, 0, 0, 1, 2, 3] },
+                { name: channels[1].name, type: 'vector', times: [0, 1], values: [0, 0, 0, 4, 5, 6] }
+            ]
+        }
+    };
+    view.availableChannels = channels;
+    view.channelSearch = '';
+    view.expandedTargets = new Set();
+    view.expandedTracks = new Set();
+    view.activeChannels = new Set();
+    view.graphRangeManual = false;
+    view.render = () => view._buildRows();
+
+    view._buildRows();
+    assert.deepEqual(view.rows.map((row) => row.kind), ['target']);
+    assert.equal(view.channelRowsByKey.size, 6);
+
+    view.setActiveChannelDefinitions([channels[0]]);
+
+    assert.deepEqual(view.getSelectedTrackIndices(), [0]);
+    assert.deepEqual(view._getGraphChannels().map((channel) => channel.trackIndex), [0, 0, 0]);
+    assert.deepEqual(view.rows.map((row) => row.kind), ['target']);
+});
+
+test('Action Editor owns Shift+D and starts modal keyframe duplication', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+
+    assert.match(panel, /event\.shiftKey && key === 'd'/);
+    assert.match(panel, /consumeShortcut\(\);\s*\n\s*stopPlayback\(\);\s*\n\s*timelineView\?\.startDuplicateSelection\(\)/);
+    assert.match(timeline, /startDuplicateSelection\(\)/);
+    assert.match(timeline, /this\.model\.duplicateKeys\(operation\.refs, clip\)/);
+});
+
+test('Action Editor shortcuts follow pointer hover instead of retained keyboard focus', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /const inEditor = root\.matches\(':hover'\);/);
+    assert.match(panel, /if \(!inEditor && !insertFromScene && !playbackShortcut\) return;/);
+    assert.doesNotMatch(panel, /root\.contains\(activeElement\) \|\| root\.matches\(':hover'\)/);
+});
+
+test('Action Editor inserts keys with I while the pointer is over the 3D scene', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /const insertFromScene = key === 'i'/);
+    assert.match(panel, /&& !!model\.document\s*&& !!boundTarget\s*&& !!timelineView/);
+    assert.match(panel, /document\.getElementById\('gl-canvas'\)\?\.matches\(':hover'\)/);
+    assert.match(panel, /&& \(inEditor \|\| inViewport\)/);
+    assert.match(panel, /else if \(insertFromScene\) \{\s*consumeShortcut\(\);\s*insertTargetKeyframes\(\);/);
+});
+
+test('Action Editor opens .actionsrc assets with simultaneous NLA layers and timeline editing', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const assets = read('engine/editor/assets/AssetDirectoryController.js');
+
+    assert.match(panel, /new ActionSourceModel\(data\)/);
+    assert.match(panel, /Animation Layers \/ NLA/);
+    assert.match(panel, /applyActionSourceTargetPreview/);
+    assert.match(panel, /\[\['override', 'Override'\], \['combine', 'Combine'\], \['additive', 'Additive'\]\]/);
+    assert.match(panel, /model\.addLayer\('', getBoundTargetReferencePose\(\)\)/);
+    assert.match(panel, /model\.duplicateActiveLayer\(\)/);
+    assert.match(panel, /createButton\('Merge', 'Bake the active layer into the layer directly below it'\)/);
+    assert.match(panel, /toolbarActions\.append\(addButton, duplicateButton, removeButton, mergeButton, upButton, downButton\)/);
+    assert.match(panel, /model\.mergeActiveLayerDown\(\{/);
+    assert.match(panel, /mergePopover\.setAttribute\('role', 'dialog'\)/);
+    assert.match(panel, /document\.createTextNode\('Smart Bake'\)/);
+    assert.match(panel, /document\.createTextNode\('Available Keys'\)/);
+    assert.match(panel, /availableKeys: true/);
+    assert.match(panel, /mergeBakeSettings\.availableKeys = availableKeysInput\.checked/);
+    assert.match(panel, /availableKeys: mergeBakeSettings\.availableKeys/);
+    assert.match(panel, /thresholdInput\.type = 'range'/);
+    assert.match(panel, /intervalInput\.setAttribute\('aria-label', 'Bake interval in frames'\)/);
+    assert.match(panel, /simplify: mergeBakeSettings\.smartBake/);
+    assert.match(panel, /relativeTolerance: mergeBakeSettings\.thresholdPercent \/ 100/);
+    assert.match(panel, /sampleIntervalFrames: mergeBakeSettings\.sampleIntervalFrames/);
+    assert.doesNotMatch(panel, /action-layer-lane/);
+    assert.doesNotMatch(panel, /\.actionsrc · Non-destructive/);
+    assert.match(assets, /ext === 'action' \|\| ext === 'actionsrc'/);
+});
+
+test('Action Editor places animation layers in a compact sidebar to the right of the timeline', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /\.action-editor-workspace \{[^}]*flex-direction:row;[^}]*overflow:hidden;/);
+    assert.match(panel, /\.action-layer-editor \{[^}]*width:clamp\(250px, 22vw, 340px\);[^}]*border-left:/);
+    assert.match(panel, /\.action-layer-row \{[^}]*min-height:55px;[^}]*grid-template-columns:minmax\(0, 1fr\);[^}]*grid-template-rows:auto auto;/);
+    assert.match(panel, /workspace\.appendChild\(host\);\s*\n\s*renderLayerEditor\(\)/);
+    assert.match(panel, /workspace\.appendChild\(editor\)/);
+    assert.doesNotMatch(panel, /workspace\.prepend\(editor\)/);
+});
+
+test('File menu exposes a bone-only Save As Action bake through the Actions explorer', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const picker = read('engine/editor/ui/FilePickerController.js');
+
+    assert.match(panel, /createMenuItem\('Save As Action', 'Bake all layers and editor constraints into a bone-only \.action'\)/);
+    assert.match(panel, /bakeActionButton\.hidden = !isSourceMode\(\)/);
+    assert.match(panel, /\[saveButton, bakeActionButton, reloadButton, revertButton\]\.forEach\(\(item\) => fileMenu\.addItem\(item\)\)/);
+    assert.match(panel, /bakeActionSourceBones\(\{/);
+    assert.match(panel, /restoreActionTargetState\(baseSnapshot\);\s*\n\s*applyActionSourceTargetPreview\(/);
+    assert.match(panel, /rootPath: actionsRoot/);
+    assert.match(panel, /rootLabel: 'Actions'/);
+    assert.match(panel, /confirmLabel: 'Save As Action'/);
+    assert.match(panel, /label: 'Action Name'/);
+    assert.match(panel, /extension: '\.action'/);
+    assert.match(panel, /syncWithSelection: true/);
+    assert.match(panel, /includeConstantTrack: \(\) => true/);
+    assert.match(picker, /stripConfiguredFileNameExtension\(value, pickerFileNameConfig\.extension\)/);
+    assert.match(picker, /pickerFileNameConfig\?\.syncWithSelection/);
+    assert.match(picker, /setPickerFileNameValue\(item\.name\)/);
+    assert.match(picker, /extension\.textContent = pickerFileNameConfig\.extension/);
 });
 
 test('Action Editor supports playhead scrubbing, snapping, arrows, and channel search', () => {
@@ -57,20 +803,23 @@ test('Action Editor supports playhead scrubbing, snapping, arrows, and channel s
     assert.match(panel, /applyActionTargetPreview/);
 });
 
-test('Action Graph Editor supports wheel zoom from the left edge and free middle-button pan', () => {
+test('Action timeline supports wheel zoom and free middle-button pan in both modes', () => {
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
 
     assert.match(timeline, /if \(!allowHorizontalZoom\) return;/);
-    assert.match(timeline, /const leftEdgeTime = this\.canvasScroll\.scrollLeft \/ oldPixelsPerSecond;/);
-    assert.match(timeline, /leftEdgeTime \* this\.pixelsPerSecond/);
+    assert.match(timeline, /const pointerTime = this\._xToTime\(this\.canvasScroll\.scrollLeft \+ pointerOffset\);/);
+    assert.match(timeline, /this\._scrollTimeToViewportOffset\(pointerTime, pointerOffset\)/);
     assert.match(timeline, /event\.button === 1/);
-    assert.match(timeline, /kind: 'graph-pan'/);
+    assert.match(timeline, /kind: 'timeline-pan'/);
+    assert.match(timeline, /if \(event\.button === 1\)/);
+    assert.match(timeline, /const nextTimelineStart = rawScrollLeft < 0/);
+    assert.match(timeline, /rawScrollLeft - maximumScrollLeft/);
     assert.match(timeline, /this\.drag\.startScrollLeft - deltaX/);
     assert.match(timeline, /const valueOffset = \(deltaY \/ viewportHeight\) \* this\.drag\.rangeSpan;/);
     assert.match(timeline, /this\.graphRangeManual = true;/);
 });
 
-test('Action Dope Sheet supports horizontal wheel zoom', async () => {
+test('Action Dope Sheet zoom keeps the time beneath the cursor stationary', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);
     view.mode = 'dope';
@@ -81,24 +830,136 @@ test('Action Dope Sheet supports horizontal wheel zoom', async () => {
     view.rowHeight = 24;
     view.rows = [];
     view.pixelsPerSecond = 180;
-    view.canvasScroll = { scrollLeft: 90, clientWidth: 800, clientHeight: 400 };
+    view.canvasScroll = {
+        scrollLeft: 90,
+        clientWidth: 800,
+        clientHeight: 400,
+        getBoundingClientRect: () => ({ left: 100, width: 800 })
+    };
     view.renderCanvas = () => {};
     view._drawRuler = () => {};
     let prevented = false;
 
+    const pointerOffset = 240;
+    const timeBeforeZoom = view._xToTime(view.canvasScroll.scrollLeft + pointerOffset);
     view._onTimelineWheel({
         ctrlKey: false,
         metaKey: false,
+        clientX: 100 + pointerOffset,
         deltaY: -120,
         preventDefault() { prevented = true; }
     }, true);
 
     assert.equal(prevented, true);
     assert.ok(view.pixelsPerSecond > 180);
-    assert.ok(view.canvasScroll.scrollLeft > 90);
+    const timeAfterZoom = view._xToTime(view.canvasScroll.scrollLeft + pointerOffset);
+    assert.ok(Math.abs(timeAfterZoom - timeBeforeZoom) < 1e-9);
 });
 
-test('Action Dope Sheet caps zoom before the canvas exceeds browser limits', async () => {
+test('Action timeline toggles every key in the active layer with A behavior', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = {
+        document: {
+            tracks: [
+                { times: [0, 1] },
+                { times: [0.5] }
+            ]
+        },
+        selection: [],
+        setSelection(refs) {
+            this.selection = refs;
+            return refs;
+        }
+    };
+    view.onSelectionChange = () => {};
+    view.renderCanvas = () => {};
+
+    assert.equal(view.toggleSelectAllKeys().length, 3);
+    assert.deepEqual(view.model.selection, [
+        { trackIndex: 0, keyIndex: 0, componentIndex: null },
+        { trackIndex: 0, keyIndex: 1, componentIndex: null },
+        { trackIndex: 1, keyIndex: 0, componentIndex: null }
+    ]);
+    assert.deepEqual(view.toggleSelectAllKeys(), []);
+});
+
+test('Action Summary includes keyframes from every track even while the hierarchy is collapsed', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = {
+        document: {
+            tracks: [
+                { name: '.bones[Hip].position', times: [0, 1] },
+                { name: '.bones[Hand].quaternion', times: [0.5, 1] }
+            ]
+        }
+    };
+    view.expandedTargets = new Set();
+    view.expandedTracks = new Set();
+
+    const groups = view._getSummaryKeyGroups();
+
+    assert.deepEqual(groups.map((group) => group.time), [0, 0.5, 1]);
+    assert.equal(groups[2].refs.length, 2);
+});
+
+test('Action key edits can recalculate duration without shifting the visible timeline', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = { document: { duration: 1, tracks: [] } };
+    view.currentTime = 0;
+    view.timelineStart = 0;
+    view.timelineExtent = 10;
+    view.pixelsPerSecond = 100;
+    view.canvasScroll = { scrollLeft: 500, clientWidth: 400 };
+    view.renderCanvas = () => { view.canvasScroll.scrollLeft = 0; };
+    view._drawRuler = () => {};
+    view.onCurrentTimeChange = () => {};
+
+    view.resetTimelineEnd({ preserveViewport: true });
+
+    assert.equal(view.timelineExtent, 9);
+    assert.equal(view.canvasScroll.scrollLeft, 500);
+});
+
+test('Action middle-button pan extends time freely to the left and scrolls right', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.timelineStart = -2;
+    view.timelineExtent = 2;
+    view.pixelsPerSecond = 100;
+    view.canvasScroll = { scrollLeft: 0, scrollWidth: 1500, clientWidth: 500 };
+    view.canvas = {
+        width: 500,
+        height: 300,
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 300 })
+    };
+    view.renderCanvas = () => {};
+    view.drag = {
+        kind: 'timeline-pan',
+        pointerId: 7,
+        startClientX: 0,
+        startClientY: 0,
+        startScrollLeft: 0,
+        startTimelineStart: -2,
+        startRange: { minimum: -1, maximum: 1 },
+        rangeSpan: 2
+    };
+
+    view._onPointerMove({ pointerId: 7, clientX: 100, clientY: 0, preventDefault() {} });
+    assert.equal(view.timelineStart, -3);
+    assert.equal(view.canvasScroll.scrollLeft, 0);
+
+    view.timelineStart = -2;
+    view.drag.startClientX = 0;
+    view.drag.startScrollLeft = 0;
+    view._onPointerMove({ pointerId: 7, clientX: -200, clientY: 0, preventDefault() {} });
+    assert.equal(view.canvasScroll.scrollLeft, 200);
+});
+
+test('Action Dope Sheet keeps a stable close zoom limit independent of duration and row count', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);
     view.mode = 'dope';
@@ -110,7 +971,13 @@ test('Action Dope Sheet caps zoom before the canvas exceeds browser limits', asy
     view.rows = Array.from({ length: 80 }, () => ({}));
     view.pixelsPerSecond = 1200;
     view.canvasScroll = { scrollLeft: 0, clientWidth: 1600, clientHeight: 500 };
-    view.renderCanvas = () => {};
+    view.canvas = { width: 0, height: 0, style: {} };
+    view.horizontalViewInitialized = true;
+    view.pendingScrollAdjustment = 0;
+    view.drag = null;
+    view.modalTransform = null;
+    view._drawDopeSheet = () => {};
+    view._drawBoxSelectionOverlay = () => {};
     view._drawRuler = () => {};
 
     view._onTimelineWheel({
@@ -121,7 +988,8 @@ test('Action Dope Sheet caps zoom before the canvas exceeds browser limits', asy
     }, true);
 
     const metrics = view._getCanvasMetrics();
-    assert.ok(Math.ceil(metrics.duration * view.pixelsPerSecond) <= metrics.maximumWidth);
+    assert.equal(view.pixelsPerSecond, 2400);
+    assert.equal(view._getMaximumHorizontalZoom(), 2400);
     assert.ok(metrics.maximumWidth <= 32760);
     assert.ok(metrics.maximumWidth * metrics.height <= 16_777_216);
 });
@@ -135,6 +1003,107 @@ test('Action playhead snaps exactly to imported key times', async () => {
     view.snap = true;
 
     assert.equal(view._snapTime(importedKeyTime), importedKeyTime);
+});
+
+test('Action timeline keeps snap spacing separate from playback FPS', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = { document: { tracks: [] } };
+    view.fps = 24;
+    view.snapStep = 2;
+    view.snap = true;
+
+    assert.equal(view._getSnapInterval(), 2 / 24);
+    assert.equal(view._snapTime(0.09), 2 / 24);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.doesNotMatch(panel, /snapStepLabel\.append\(['"](?:Snap )?Step['"]\)/);
+    assert.match(panel, /timelineView\?\.setSnapStep\(snapStep\)/);
+    assert.match(panel, /snapStep: Number\(snapStepInput\.value\)/);
+});
+
+test('Camera marker dragging follows the Action timeline Snap step', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.snap = true;
+    view.snapStep = 4;
+
+    assert.equal(view._snapCameraMarkerFrame(5.8), 4);
+    assert.equal(view._snapCameraMarkerFrame(6.2), 8);
+    view.snap = false;
+    assert.equal(view._snapCameraMarkerFrame(6.2), 6);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /createMenuItem\('Set Camera Marker'/);
+    assert.match(panel, /setCameraMarkerButton\.addEventListener\('click', setSelectedCameraMarker\)/);
+});
+
+test('Action playback samples on the active Step grid without anticipating future keys', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.fps = 24;
+    view.snapStep = 2;
+    view.snap = true;
+
+    assert.equal(view.getPlaybackSampleTime(0.12, 1), 2 / 24);
+    assert.equal(view.getPlaybackSampleTime(0.16, 1), 2 / 24);
+    assert.equal(view.getPlaybackSampleTime(0.17, 1), 4 / 24);
+    assert.equal(view.getPlaybackSampleTime(1, 1), 1);
+
+    view.snapStep = 0.25;
+    assert.equal(view.getPlaybackSampleTime(0.02, 1), 0.25 / 24);
+    view.snap = false;
+    assert.equal(view.getPlaybackSampleTime(0.17, 1), 0.17);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /timelineView\.setCurrentTime\(\s*Math\.max\(start, timelineView\.getPlaybackSampleTime\(playbackTime, end\)\), \{ snap: false \}\s*\)/);
+});
+
+test('Action Preview Range uses frame limits and P arms a timeline drag', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.fps = 24;
+    view.timelineStart = 0;
+    view.pixelsPerSecond = 240;
+    view.canvas = { classList: { add() {}, remove() {} } };
+    view.ruler = {
+        classList: { add() {}, remove() {} },
+        getBoundingClientRect: () => ({ left: 0, width: 240 }),
+        setPointerCapture() {},
+        hasPointerCapture: () => true,
+        releasePointerCapture() {}
+    };
+    view.canvasScroll = { scrollLeft: 0 };
+    view.renderCanvas = () => {};
+    let appliedRange = null;
+    view.onPreviewRangeChange = (start, end) => { appliedRange = { start, end }; };
+    view.drag = null;
+    view.modalTransform = null;
+    view.boxSelectArmed = false;
+    assert.equal(view.startPreviewRangeSelection(), true);
+    assert.equal(view.previewRangeArmed, true);
+    assert.equal(view._previewRangeEventFrame({ clientX: 120 }, view.ruler), 12);
+    view._beginPreviewRangeDrag({ button: 0, pointerId: 3, clientX: 120, preventDefault() {} }, view.ruler);
+    assert.equal(view.drag.startFrame, 12);
+    view._onPointerUp({ pointerId: 3, clientX: 220, preventDefault() {} });
+    assert.deepEqual(appliedRange, { start: 12, end: 22 });
+    assert.equal(view.drag, null);
+    view.previewRange = { enabled: true, startFrame: 12, endFrame: 48 };
+    assert.deepEqual(view._visiblePreviewRange(), view.previewRange);
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /key === 'p'[\s\S]*timelineView\.startPreviewRangeSelection\(\)/);
+    assert.match(panel, /playbackTime = start \+ \(\(playbackTime - start\) % \(end - start\)\)/);
+});
+
+test('Action timeline maps negative times into editable pre-roll space', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.timelineStart = -2;
+    view.pixelsPerSecond = 100;
+
+    assert.equal(view._timeToX(-1), 100);
+    assert.equal(view._timeToX(0), 200);
+    assert.equal(view._xToTime(50), -1.5);
 });
 
 test('Action timeline resets its cached end after final key deletion', async () => {
@@ -157,7 +1126,9 @@ test('Action timeline resets its cached end after final key deletion', async () 
 test('Action Editor resets playback end after completing a keyframe drag', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
-    assert.match(panel, /onChange: \(\) => renderAfterMutation\(\{ resetTimelineEnd: true \}\)/);
+    assert.match(panel, /onChange: \(change = \{\}\) => renderAfterMutation\(\{/);
+    assert.match(panel, /resetTimelineEnd: true/);
+    assert.match(panel, /preserveViewport:/);
 });
 
 test('Action Editor supports vertical timeline zoom and a Dope Sheet summary channel', async () => {
@@ -185,11 +1156,12 @@ test('Action Editor supports vertical timeline zoom and a Dope Sheet summary cha
 
 test('Action Editor toggles playback with Alt+A', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    assert.match(panel, /event\.altKey && !command && key === 'a'/);
-    assert.match(panel, /togglePlayback\(\)/);
+    assert.match(panel, /const playbackShortcut = key === 'a' && event\.altKey && !command && !event\.shiftKey/);
+    assert.match(panel, /if \(!inEditor && !insertFromScene && !playbackShortcut\) return/);
+    assert.match(panel, /if \(event\.repeat !== true\) togglePlayback\(\)/);
 });
 
-test('Action Editor playhead can move beyond the final keyframe', async () => {
+test('Action Editor playhead can move beyond the final keyframe but not before frame zero', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);
     view.model = { document: { duration: 1, tracks: [] } };
@@ -207,7 +1179,84 @@ test('Action Editor playhead can move beyond the final keyframe', async () => {
     assert.equal(view.currentTime, 0.025);
     view.setCurrentTime(-10);
     assert.equal(view.currentTime, 0);
+    view.setCurrentTime(-0.5, { snap: false });
+    assert.equal(view.currentTime, 0);
+    view.moveCurrentTimeByFrames(-1);
+    assert.equal(view.currentTime, 0);
     assert.equal(view.timelineExtent, 4.266666666666667);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /currentFrameInput\.min = '0'/);
+    assert.match(panel, /const frame = Math\.max\(0, Number\(currentFrameInput\.value\) \|\| 0\)/);
+    assert.match(panel, /if \(playbackTime >= end \|\| playbackTime < start\)/);
+    assert.match(panel, /timelineView\.setCurrentTime\(start, \{ snap: false \}\)/);
+});
+
+test('Action Editor up and down arrows jump the playhead to adjacent keyframes', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = {
+        document: {
+            tracks: [
+                { times: [-1, 0, 1, 3] },
+                { times: [0.5, 1, 2, Number.NaN] }
+            ]
+        }
+    };
+    view.currentTime = 1;
+    view.timelineExtent = 3;
+    view.snap = true;
+    view.renderCanvas = () => {};
+    view.onCurrentTimeChange = () => {};
+
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), true);
+    assert.equal(view.currentTime, 2);
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), true);
+    assert.equal(view.currentTime, 3);
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), false);
+    assert.equal(view.currentTime, 3);
+
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(-1), true);
+    assert.equal(view.currentTime, 2);
+    view.setCurrentTime(0, { snap: false });
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(-1), false);
+    assert.equal(view.currentTime, 0);
+
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /key === 'arrowup' \|\| key === 'arrowdown'/);
+    assert.match(panel, /moveCurrentTimeToAdjacentKeyframe\(key === 'arrowup' \? 1 : -1\)/);
+});
+
+test('Action Editor arrow jumps ignore keyframes hidden by the selected-channel filter', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = {
+        document: {
+            tracks: [
+                { times: [0, 1, 3] },
+                { times: [0.5, 2] }
+            ]
+        }
+    };
+    view.currentTime = 1;
+    view.timelineExtent = 3;
+    view.snap = true;
+    view.renderCanvas = () => {};
+    view.onCurrentTimeChange = () => {};
+    view.visibleChannelNames = new Set(['Hand.position']);
+    view.visibleTrackIndices = new Set([0]);
+
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), true);
+    assert.equal(view.currentTime, 3);
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(-1), true);
+    assert.equal(view.currentTime, 1);
+    view.visibleTrackIndices.clear();
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), false);
+    assert.equal(view.currentTime, 1);
+
+    view.visibleChannelNames = null;
+    assert.equal(view.moveCurrentTimeToAdjacentKeyframe(1), true);
+    assert.equal(view.currentTime, 2);
 });
 
 test('Action Editor search preserves manual hierarchy expansion', () => {
@@ -291,7 +1340,8 @@ test('Action Editor renders explicit keying toggles beside channels', () => {
 
     assert.match(panel, /action-timeline-channel-toggle/);
     assert.match(timeline, /Shift-click to add or remove it from the keying set/);
-    assert.match(timeline, /_selectTrackChannels\(row, event\.shiftKey \|\| event\.ctrlKey \|\| event\.metaKey\)/);
+    assert.match(timeline, /const additive = event\.shiftKey \|\| event\.ctrlKey \|\| event\.metaKey;/);
+    assert.match(timeline, /_selectTrackChannels\(row, additive\)/);
 });
 
 test('Action Editor consumes keyframe shortcuts before they reach other panels', () => {
@@ -299,7 +1349,22 @@ test('Action Editor consumes keyframe shortcuts before they reach other panels',
 
     assert.match(panel, /event\.stopImmediatePropagation\(\)/);
     assert.match(panel, /key === 'delete' \|\| key === 'backspace'/);
-    assert.match(panel, /consumeShortcut\(\);\s*\n\s*if \(model\.deleteKeys\(\)\)/);
+    assert.match(panel, /key === 'x'/);
+    assert.match(panel, /key === 'a'/);
+    assert.match(panel, /timelineView\?\.toggleSelectAllKeys\(\)/);
+    assert.match(panel, /deleteTimelineSelection\(\)/);
+    assert.match(panel, /if \(timelineView\?\.selectedCameraMarkerId\)/);
+    assert.match(panel, /else timelineView\?\.deleteSelection\(\)/);
+});
+
+test('Action layer and action switches preserve the global playhead', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+
+    assert.match(panel, /const preservedCurrentTime = options\.resetTime === true/);
+    assert.match(panel, /\? globalTimelineState\.time/);
+    assert.match(panel, /timelineView\.setCurrentTime\(preservedCurrentTime, \{ snap: false \}\)/);
+    assert.match(panel, /createTimeline\(\{ resetTime: true, evaluatePose: options\.evaluatePose !== false \}\)/);
+    assert.match(panel, /preserveViewport: \['keys', 'move', 'scale', 'duplicate', 'handle'\]\.includes\(change\.kind\)/);
 });
 
 test('Action Editor uses the engine modal for destructive confirmations', () => {
@@ -310,32 +1375,56 @@ test('Action Editor uses the engine modal for destructive confirmations', () => 
     assert.doesNotMatch(panel, /window\.confirm\s*\(/);
 });
 
-test('Action Editor groups toolbar actions into File and Edit menus', () => {
+test('Action Editor groups toolbar commands into File, Edit, and Action menus', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(panel, /createToolbarMenu\('File'\)/);
     assert.match(panel, /createToolbarMenu\('Edit'\)/);
-    assert.match(panel, /\[saveButton, reloadButton, revertButton\]/);
-    assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton\]/);
+    assert.match(panel, /createToolbarMenu\('Action'\)/);
+    assert.match(panel, /\[saveButton, bakeActionButton, reloadButton, revertButton\]/);
+    assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton\]\.forEach\(\(item\) => editMenu\.addItem\(item\)\)/);
+    assert.match(panel, /\[convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton\]\.forEach\(\(item\) => actionMenu\.addItem\(item\)\)/);
+    assert.match(panel, /fileMenu\.wrap,\s*editMenu\.wrap,\s*actionMenu\.wrap/);
+    assert.match(panel, /convertToSourceButton\.disabled = convertingAction \|\| !hasDocument \|\| !\/\\\.action\$\/i\.test\(currentPath\)/);
 });
 
 test('Action Editor exposes consecutive duplicate key cleanup for selected channels', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
-    assert.match(panel, /Clean Repeated/);
+    assert.match(panel, /Clear Repeated/);
     assert.match(panel, /model\.removeConsecutiveDuplicateKeys\(selectedTrackIndices\(\)\)/);
 });
 
-test('Action Editor binds scene objects and widgets with compatible animation channels', () => {
+test('Action Editor exposes an only-selected channel filter beside Insert Key', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+
+    assert.match(panel, /selectionFilterButton\.classList\.add\('action-editor-selection-filter'\)/);
+    assert.match(panel, /insertKeyButton,\s*\n\s*selectionFilterButton,\s*\n\s*keyingLabel/);
+    assert.match(panel, /getActionKeyingTargetLabelsForSelection\(\s*boundTarget,\s*getSelectedSceneIds\(\)/);
+    assert.match(panel, /onlyShowSelectedChannels \? getSelectedTimelineChannelDefinitions\(\) : null/);
+    assert.match(timeline, /setVisibleChannelDefinitions\(definitions = null\)/);
+    assert.match(timeline, /visibleChannelNames\.has\(channelName\)/);
+});
+
+test('Action Editor derives its target from the selected object and exposes an Action dropdown', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const binding = read('engine/editor/animation/ActionTargetBinding.js');
+    const selection = read('engine/editor/selection/SelectionController.js');
 
-    assert.match(panel, /targetLabel\.append\('Target'\)/);
-    assert.match(panel, /Scene Objects/);
-    assert.match(panel, /GUI Widgets/);
+    assert.match(panel, /actionLabel\.append\('Action'\)/);
+    assert.match(panel, /actionSelect\.setAttribute\('aria-label', 'Active action for the selected object'\)/);
+    assert.match(panel, /getSelectedObjectContext\(\)/);
+    assert.match(panel, /window\.getSelectedObjectUUIDs/);
+    assert.match(panel, /ownerIds\.size !== 1/);
+    assert.match(panel, /syncActionFromSelectedObject\(\)/);
+    assert.match(panel, /chooseActionForSelectedObject\(actionSelect\.value\)/);
+    assert.match(panel, /edge-object-selection-changed/);
+    assert.match(selection, /new windowRef\.CustomEvent\('edge-object-selection-changed'/);
+    assert.doesNotMatch(panel, /action-editor-target-eyedrop/);
     assert.match(panel, /validateActionTargetCompatibility/);
     assert.match(panel, /Insert Key/);
-    assert.match(panel, /model\.insertKeyframes\(entries, currentTime\)/);
+    assert.match(panel, /model\.insertKeyframes\(entries, currentTime, getBoundTargetBaseValues\(\)\)/);
     assert.match(binding, /boneMatch = targetName\.match/);
     assert.match(binding, /WIDGET_PROPERTIES/);
 });
@@ -343,12 +1432,27 @@ test('Action Editor binds scene objects and widgets with compatible animation ch
 test('Action Editor keeps animated widget values in the live widget state', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const widgetBranchStart = panel.indexOf("if (boundTarget.kind === 'widget')", panel.indexOf('function previewBoundTargetAtTime'));
-    const objectBranchStart = panel.indexOf('if (!hasVisibleViewport())', widgetBranchStart);
-    const widgetBranch = panel.slice(widgetBranchStart, objectBranchStart);
+    const widgetBranchEnd = panel.indexOf('\n    }\n\n    async function ensureEditorTargetsLoaded', widgetBranchStart);
+    const widgetBranch = panel.slice(widgetBranchStart, widgetBranchEnd);
 
     assert.match(widgetBranch, /applyActionTargetPreview\(model\.document, availableChannels, time\)/);
     assert.match(widgetBranch, /previewActionTargetWidget/);
     assert.doesNotMatch(widgetBranch, /restoreActionTargetState/);
+});
+
+test('Action Editor uses one global time to preview every associated scene object without touching gameplay', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const scenePreview = read('engine/editor/animation/ActionEditorScenePreview.js');
+
+    assert.match(panel, /GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline'/);
+    assert.match(panel, /publishGlobalTimelineTime\(globalTimelineState, time, globalTimelineSource\)/);
+    assert.match(panel, /globalTimelineState\.listeners\.add\(onGlobalTimelineTime\)/);
+    assert.match(panel, /Object\.keys\(associations\)\.map\(async \(objectId\)/);
+    assert.match(panel, /getScenePreviewDuration\(\)/);
+    assert.match(panel, /applyActionEditorScenePreview\(previewBindings, time/);
+    assert.match(panel, /getEditorEngine\(\)\?\.isPlaying === true/);
+    assert.match(scenePreview, /if \(options\.isGameplayPlaying === true\)/);
+    assert.match(scenePreview, /\(bindings \|\| \[\]\)\.forEach/);
 });
 
 test('Action Editor provides Play and Loop timeline playback', () => {
@@ -360,50 +1464,126 @@ test('Action Editor provides Play and Loop timeline playback', () => {
     assert.match(panel, /loopInput\.checked = true/);
     assert.match(panel, /window\.requestAnimationFrame\(playbackTick\)/);
     assert.match(panel, /if \(loopInput\.checked\)/);
-    assert.match(panel, /timelineView\.setCurrentTime\(duration, \{ snap: false \}\)/);
+    assert.match(panel, /timelineView\.setCurrentTime\(end, \{ snap: false \}\)/);
     assert.match(panel, /onScrubStart: stopPlayback/);
-    assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        loopLabel') >= 0);
+    assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        recordButton,\n        loopLabel') >= 0);
 });
 
-test('Action Editor FPS controls preview playback speed', () => {
+test('Action Editor FPS is global and controls preview playback speed', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const associations = read('engine/editor/animation/ActionEditorAssociationStore.js');
 
     assert.match(panel, /let playbackReferenceFps = 60;/);
     assert.match(panel, /return selectedFps \/ Math\.max\(1, playbackReferenceFps\);/);
     assert.match(panel, /playbackTime \+= delta \* getPlaybackRate\(\);/);
-    assert.match(panel, /playbackReferenceFps = fps;/);
+    assert.match(panel, /publishGlobalTimelineFps\(globalTimelineState, fps, globalTimelineSource\)/);
+    assert.match(panel, /globalTimelineState\.fpsListeners\.add\(onGlobalTimelineFps\)/);
+    assert.match(panel, /actionAssociations\.setTimelineFps\(fps\)/);
+    assert.match(panel, /timelineView\?\.setFps\(nextFps\)/);
+    assert.doesNotMatch(panel, /model\.setFps\(fps\)/);
+    assert.match(associations, /timelineFps/);
+    assert.match(associations, /async setTimelineFps\(fps\)/);
 });
 
-test('Action Editor target picker keeps its search field above the filtered list', () => {
+test('Action Editor lists action assets and stores editor-only object associations', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const associations = read('engine/editor/animation/ActionEditorAssociationStore.js');
 
-    assert.match(panel, /targetPickerSearchInput\.placeholder = 'Search objects or widgets\.\.\.'/);
-    assert.match(panel, /targetPickerMenu\.append\(targetPickerSearchInput, targetPickerList\)/);
-    assert.match(panel, /entry\.label\.toLowerCase\(\)\.includes\(searchQuery\)/);
-    assert.match(panel, /targetPickerSearchInput\.addEventListener\('input'/);
-    assert.doesNotMatch(panel, /const targetSelect = document\.createElement\('select'\)/);
+    assert.match(panel, /\/fs\/search\?query=/);
+    assert.match(panel, /action\|actionsrc/);
+    assert.match(panel, /actionAssociations\.set\(context\.objectId, normalizedActionPath\)/);
+    assert.match(associations, /\.edge-editor\/action-bindings\.json/);
+    assert.match(associations, /toProjectRelativeActionPath/);
+    assert.doesNotMatch(panel, /eyedropper\.svg/);
 });
 
-test('Action Editor eyedropper binds selections from the 3D View and GUI Editor', () => {
-    const panel = read('engine/editor/animation/ActionEditorPanel.js');
-
-    assert.match(panel, /action-editor-target-eyedrop/);
-    assert.match(panel, /eyedropper\.svg/);
-    assert.match(panel, /window\.getSingleSelectedUUID/);
-    assert.match(panel, /guiEditor\?\.selectedInterfaceId/);
-    assert.match(panel, /guiEditor\?\.selectedWidgetId/);
-    assert.match(panel, /closest\('\.panel-gui-editor-container'\)/);
-    assert.match(panel, /closest\('#panel-viewport-container'\)/);
-    assert.match(panel, /document\.addEventListener\('click', onTargetEyedropDocumentClick, true\)/);
-    assert.match(panel, /setBoundTarget\(targetKey\)/);
-});
-
-test('Action Graph Editor draws and edits free Smooth handles', () => {
+test('Action Graph Editor draws and edits free Bezier handles', () => {
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
 
     assert.match(timeline, /getActionCurveControlPoint/);
     assert.match(timeline, /_findGraphHandleHit\(point\)/);
     assert.match(timeline, /kind: 'handle'/);
     assert.match(timeline, /this\.model\.setCurveHandle/);
+    assert.match(timeline, /this\.model\.clipModel\?\.transaction\?\.before \|\| this\.model\.transaction\?\.before/);
     assert.match(timeline, /context\.lineTo\(handleX, handleY\)/);
+});
+
+test('Action Graph Editor drags Bezier handles inside layered action sources', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const sourceTrack = { times: [0, 1], values: [0, 1] };
+    const view = Object.create(ActionTimelineView.prototype);
+    let edited = null;
+    view.model = {
+        transaction: { before: { layers: [] } },
+        clipModel: { transaction: { before: { tracks: [sourceTrack] } } },
+        previewTransaction(callback) { callback({ tracks: [sourceTrack] }); },
+        setCurveHandle(ref, direction, offset) { edited = { ref, direction, offset }; return true; }
+    };
+    view.drag = {
+        kind: 'handle',
+        pointerId: 7,
+        ref: { trackIndex: 0, keyIndex: 0, componentIndex: 0 },
+        direction: 'out',
+        moved: false
+    };
+    view.modalTransform = null;
+    view.boxSelectArmed = false;
+    view.pixelsPerSecond = 100;
+    view.timelineStart = 0;
+    view.canvas = { height: 100 };
+    view.graphRange = { minimum: 0, maximum: 1, scale: 100 };
+    view._eventCanvasPoint = () => ({ x: 50, y: 25 });
+    view.render = () => {};
+    view.onCurrentTimeChange = () => {};
+
+    view._onPointerMove({ pointerId: 7, preventDefault() {} });
+
+    assert.equal(view.drag.moved, true);
+    assert.deepEqual(edited.ref, view.drag.ref);
+    assert.equal(edited.direction, 'out');
+    assert.equal(edited.offset.time, 0.5);
+    assert.equal(edited.offset.value, 0.75);
+});
+
+test('Action Graph Editor and Dope Sheet open per-keyframe interpolation menus for multi-selection', async () => {
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    const point = { x: 42, y: 18 };
+    const hit = { trackIndex: 2, keyIndex: 3, componentIndex: null };
+    let openedHit = null;
+    view.mode = 'dope';
+    view.modalTransform = null;
+    view.boxSelectArmed = false;
+    view.drag = null;
+    view._eventCanvasPoint = () => point;
+    view._findDopeHit = (candidate) => candidate === point ? hit : null;
+    view._openKeyInterpolationMenu = (_event, candidate) => { openedHit = candidate; };
+    view._closeKeyInterpolationMenu = () => {};
+
+    view._onContextMenu({ preventDefault() {} });
+
+    assert.match(timeline, /_onContextMenu\(event\)/);
+    assert.match(timeline, /this\.mode === 'graph' \? this\._findGraphHit\(point\) : this\._findDopeHit\(point\)/);
+    assert.match(timeline, /const hitRefs = Array\.isArray\(hit\.summaryRefs\) \? hit\.summaryRefs : \[hit\]/);
+    assert.match(timeline, /this\._setKeySelection\(hitRefs\)/);
+    assert.match(timeline, /Set Keyframe Interpolation/);
+    assert.match(timeline, /\['constant', 'Constant'\]/);
+    assert.match(timeline, /\['linear', 'Linear'\]/);
+    assert.match(timeline, /\['smooth', 'Bézier'\]/);
+    assert.match(timeline, /this\.model\.setKeyframeInterpolation\?\.\(refs, mode\)/);
+    assert.match(timeline, /uniqueKeyCount > 1/);
+    assert.match(panel, /\.action-key-interpolation-menu/);
+    assert.equal(openedHit, hit);
+});
+
+test('Action timeline uses theme colors for normal and selected keyframes', () => {
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+
+    assert.match(timeline, /getThemeColor\('--editor-keyframe', DEFAULT_KEYFRAME_COLOR\)/);
+    assert.match(timeline, /getThemeColor\('--editor-keyframe-selected', DEFAULT_SELECTED_KEYFRAME_COLOR\)/);
+    assert.match(timeline, /groupSelected \? selectedKeyframeColor : keyframeColor/);
+    assert.match(timeline, /isSelected \? selectedKeyframeColor : keyframeColor/);
+    assert.doesNotMatch(timeline, /isSelected \? '#ffffff'/);
 });

@@ -70,8 +70,27 @@ test('viewport toolbar exposes a gizmo-free Dynamic transform mode', async () =>
     assert.match(viewportSource, /function setTargetWorldPosition\(target, worldPosition\)/);
     assert.match(viewportSource, /target\.parent\.worldToLocal\(nextLocalPosition\)/);
     assert.match(viewportSource, /function setTargetWorldQuaternion\(target, worldQuaternion\)/);
+    assert.match(viewportSource, /syncModalRotationEntries\(centerRotateState\.entries\)/);
+    assert.match(viewportSource, /syncModalRotationEntries\(trackballRotateState\.entries\)/);
     assert.match(viewportSource, /nextLocalQuaternion\.premultiply\(parentWorldQuaternion\.invert\(\)\)/);
     assert.match(viewportSource, /applyWorldRotationToSelection\(window\.axisVector, rotationAmount\)/);
+});
+
+test('axis rotation persists selected IK handlers when the skeleton root is not selected', async () => {
+    const source = await read('engine/editor/gizmos/ViewportInteractionController.js');
+    const rotationStart = source.indexOf('function applyWorldRotationToSelection');
+    const rotationEnd = source.indexOf('function applyCapturedTransform', rotationStart);
+    const rotationBranch = source.slice(rotationStart, rotationEnd);
+
+    assert.ok(rotationStart >= 0 && rotationEnd > rotationStart);
+    assert.match(rotationBranch, /const entries = captureWorldTransformEntries\(\)/);
+    assert.match(rotationBranch, /setTargetWorldPosition\(entry\.target, nextWorldPosition\)/);
+    assert.match(rotationBranch, /setTargetWorldQuaternion\(entry\.target, nextWorldQuaternion\)/);
+    assert.match(rotationBranch, /syncModalRotationEntries\(entries\)/);
+    assert.ok(
+        rotationBranch.indexOf('syncModalRotationEntries(entries)')
+        > rotationBranch.indexOf('entries.forEach((entry) =>')
+    );
 });
 
 test('viewport pivot menu supports active, median, and individual origins for bones', async () => {
@@ -85,6 +104,7 @@ test('viewport pivot menu supports active, median, and individual origins for bo
     assert.match(html, /data-pivot-mode="median"/);
     assert.match(html, /data-pivot-mode="individual"/);
     assert.match(gizmoSource, /transformPivotMode: 'median'/);
+    assert.match(gizmoSource, /getBoneMedianPivotContributors\(selectedObjects\)/);
     assert.match(gizmoSource, /selectedObjects\[selectedObjects\.length - 1\]/);
     assert.match(gizmoSource, /session\.pivotMode === 'individual'/);
     assert.match(gizmoSource, /startLocalPosition: target\.position\.clone\(\)/);
@@ -97,12 +117,63 @@ test('viewport pivot menu supports active, median, and individual origins for bo
     assert.match(viewportSource, /setTargetWorldTransform\(/);
 });
 
+test('bone Median Point counts only independent selected hierarchy roots', async () => {
+    const { getBoneMedianPivotContributors } = await loadTransformControllerForHistoryTest();
+    const pelvis = { isBone: true, name: 'Pelvis', parent: null };
+    const thighLeft = { isBone: true, name: 'Thigh.L', parent: pelvis };
+    const shinLeft = { isBone: true, name: 'Shin.L', parent: thighLeft };
+    const footLeft = { isBone: true, name: 'Foot.L', parent: shinLeft };
+    const thighRight = { isBone: true, name: 'Thigh.R', parent: pelvis };
+    const shinRight = { isBone: true, name: 'Shin.R', parent: thighRight };
+    const wrap = (mesh) => ({ isVirtual: true, type: 'Bone', mesh });
+    const selections = [
+        wrap(thighLeft),
+        wrap(shinLeft),
+        wrap(footLeft),
+        wrap(thighRight),
+        wrap(shinRight)
+    ];
+
+    const contributors = getBoneMedianPivotContributors(selections);
+
+    assert.deepEqual(contributors.map((entry) => entry.mesh.name), ['Thigh.L', 'Thigh.R']);
+});
+
 test('standard gizmo owns pointer transforms without the legacy drag math running too', async () => {
     const source = await read('engine/editor/gizmos/ViewportInteractionController.js');
 
     assert.match(source, /function usesStandardTransformControls\(\)/);
     assert.match(source, /if \(usesStandardTransformControls\(\)\) return;/);
     assert.match(source, /controls && \(controls\.dragging \|\| controls\.axis\)/);
+    assert.match(source, /transformControls\?\.enabled === true/);
+    assert.match(source, /\(transformControls\.dragging \|\| transformControls\.axis\)/);
+});
+
+test('a directly hit IK ring wins over bones that are merely closer to the camera', async () => {
+    const source = (await read('engine/editor/gizmos/ViewportInteractionController.js'))
+        .replace(/^\uFEFF/, '')
+        .replace(/^import[\s\S]*?;\s*/gm, '');
+    const module = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
+    const bone = { type: 'Bone', viewportHitDistance: 1 };
+    const ring = { type: 'IKHandle', viewportHitDistance: 5 };
+
+    assert.equal(module.prioritizeViewportIKHandle(bone, ring), ring);
+    assert.equal(module.prioritizeViewportIKHandle(bone, null), bone);
+
+    const owner = { uuid: 'hero' };
+    const leftRing = { uuid: 'left-target', isEditorIKHandle: true, editorIKHandleType: 'target', parent: owner };
+    const rightRing = { uuid: 'right-target', isEditorIKHandle: true, editorIKHandleType: 'target', parent: owner };
+    const leftPole = { uuid: 'left-pole', isEditorIKHandle: true, editorIKHandleType: 'pole', parent: owner };
+    const rightPole = { uuid: 'right-pole', isEditorIKHandle: true, editorIKHandleType: 'pole', parent: owner };
+    const handles = [leftRing, rightRing, leftPole, rightPole];
+    assert.deepEqual(
+        module.collectMatchingEditorIKHandleUUIDs(handles, rightRing),
+        ['left-target', 'right-target']
+    );
+    assert.deepEqual(
+        module.collectMatchingEditorIKHandleUUIDs(handles, leftPole, ['hero_node_hand', 'right-pole'], true),
+        ['hero_node_hand', 'right-pole', 'left-pole']
+    );
 });
 
 test('standard gizmo keeps editor history, multi-selection, inspector, and physics integration', async () => {
@@ -123,7 +194,7 @@ test('transform gizmo receives the history commands from the core bootstrap', as
         read('engine/editor/app/EditorCoreBootstrapController.js')
     ]);
 
-    assert.match(dependenciesSource, /import \{ SetTransformCommand, CompositeCommand \} from '\.\.\/history\/Commands\.js\?v=19'/);
+    assert.match(dependenciesSource, /import \{ SetTransformCommand, CompositeCommand \} from '\.\.\/history\/Commands\.js\?v=\d+'/);
     assert.match(dependenciesSource, /createTransformGizmoController,\s*SetTransformCommand,\s*CompositeCommand/);
     assert.match(bootstrapSource, /createTransformGizmoController,\s*SetTransformCommand,\s*CompositeCommand/);
     assert.match(bootstrapSource, /getPreviewTargetUUID:[\s\S]*?SetTransformCommand,\s*CompositeCommand\s*\}\);/);
@@ -271,7 +342,7 @@ test('a completed standard gizmo drag records one undoable and redoable transfor
     const controller = createTransformGizmoController({
         windowRef,
         documentRef: { getElementById() { return null; } },
-        THREE: { Vector3, Plane: class {}, Matrix4, Object3D },
+        THREE: { Vector3, Quaternion, Plane: class {}, Matrix4, Object3D },
         getEngine: () => engine,
         getSingleSelectedUUID: () => gameObject.uuid,
         getSelectedObjects: () => [gameObject],

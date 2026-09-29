@@ -179,20 +179,14 @@ export function createMaterialSlotController(options = {}) {
         }
 
         if (go.mesh) {
-            go.mesh.traverse((node) => {
-                if (node.userData && node.userData.__EDGESlotMap) delete node.userData.__EDGESlotMap;
-            });
-            if (go.meshPath) {
-                await engine.loadMeshForObject(go, true).catch((error) => {
-                    console.error('Failed to reload mesh after material slot change:', error);
-                });
-            } else {
+            // Material edits do not change geometry. Keep the existing mesh and its
+            // slot map so Child Of proxies, bone parents, and local transforms stay intact.
+            if (!Array.isArray(go.materialSlotNames) || go.materialSlotNames.length === 0) {
                 engine.discoverMaterialSlots(go, go.mesh);
-                engine.replaceGameObjectMesh(go, go.mesh);
-                await engine.applyMaterialsToMesh(go).catch((error) => {
-                    console.error('Failed to apply material slot:', error);
-                });
             }
+            await engine.applyMaterialsToMesh(go).catch((error) => {
+                console.error('Failed to apply material slot:', error);
+            });
         }
 
         if (engine.renderer && engine.scene && engine.camera) {

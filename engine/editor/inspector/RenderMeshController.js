@@ -56,6 +56,7 @@ export function createRenderMeshController(options = {}) {
         go.meshPath = finalPath || null;
         go.materialSlots = [];
         go.meshVisibilityOverrides = [];
+        go.blendShapeOverrides = {};
 
         if (engine.loadMeshForObject) {
             await engine.loadMeshForObject(go);

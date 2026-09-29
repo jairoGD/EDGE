@@ -1,5 +1,7 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+import { getActionEditorWorkingSet } from '../animation/ActionEditorWorkingSet.js?v=1';
+
 export function createProjectSaveController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
 
@@ -101,6 +103,20 @@ export function createProjectSaveController(options = {}) {
             return;
         }
 
+        const actionSaveResult = await getActionEditorWorkingSet(windowRef).saveAll(
+            windowRef.fetch.bind(windowRef),
+            { projectRoot }
+        );
+        if (actionSaveResult.failed.length > 0) {
+            const firstFailure = actionSaveResult.failed[0];
+            console.error('[SaveProject] Failed to auto-save Action:', firstFailure.error);
+            showToast(`Error saving Action: ${firstFailure.entry.path}`, 'error');
+            return;
+        }
+        if (actionSaveResult.saved.length > 0) {
+            console.log(`[SaveProject] Auto-saved ${actionSaveResult.saved.length} Action asset(s).`);
+        }
+
         // Terrain density is intentionally stored outside the scene. Each Terrain owns
         // one compact asset in models/, keeping .scene files small even for large maps.
         const terrainAssetPaths = new Set();
@@ -159,7 +175,15 @@ export function createProjectSaveController(options = {}) {
             }
         }
 
-        const sceneJson = engine.toJSON();
+        // Child Of parenting inserts editor proxy nodes, so serialize with them
+        // removed: the scene keeps the elements' own transforms and real parents.
+        const childOfController = windowRef.editorIKController;
+        const serializeScene = () => typeof childOfController?.withChildOfProxiesDetached === 'function'
+            ? childOfController.withChildOfProxiesDetached(() => engine.toJSON())
+            : engine.toJSON();
+        const sceneJson = typeof childOfController?.withDampedTrackRestored === 'function'
+            ? childOfController.withDampedTrackRestored(serializeScene)
+            : serializeScene();
         const currentSceneName = getCurrentSceneName();
         const currentScenePath = getCurrentScenePath();
         let savePath;

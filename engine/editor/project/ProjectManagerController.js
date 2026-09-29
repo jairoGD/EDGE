@@ -92,6 +92,8 @@ export function createProjectManagerController(options = {}) {
     function showProjectManager() {
         const overlay = documentRef.getElementById('project-manager-overlay');
         if (!overlay) return;
+        const backButton = documentRef.getElementById('pm-back-to-project');
+        if (backButton) backButton.hidden = !windowRef.projectRoot;
         overlay.style.display = 'flex';
         refreshRecentProjectsList();
     }
@@ -100,6 +102,11 @@ export function createProjectManagerController(options = {}) {
         const overlay = documentRef.getElementById('project-manager-overlay');
         if (!overlay) return;
         overlay.style.display = 'none';
+    }
+
+    function pmBackToProject() {
+        if (!windowRef.projectRoot) return;
+        hideProjectManager();
     }
 
     function pmNewProject() {
@@ -122,6 +129,7 @@ export function createProjectManagerController(options = {}) {
         windowRef.pmDeleteProject = pmDeleteProject;
         windowRef.showProjectManager = showProjectManager;
         windowRef.hideProjectManager = hideProjectManager;
+        windowRef.pmBackToProject = pmBackToProject;
         windowRef.pmNewProject = pmNewProject;
         windowRef.pmOpenProject = pmOpenProject;
         windowRef.pmOpenRecentProject = pmOpenRecentProject;
@@ -135,6 +143,7 @@ export function createProjectManagerController(options = {}) {
         pmDeleteProject,
         showProjectManager,
         hideProjectManager,
+        pmBackToProject,
         pmNewProject,
         pmOpenProject,
         pmOpenRecentProject,

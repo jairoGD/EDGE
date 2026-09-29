@@ -54,6 +54,23 @@ test('Startup theme uses the editor default palette before the full editor loads
     assert.doesNotMatch(indexSource, /--editor-accent:\s*#ffbd63/i);
 });
 
+test('Editor themes expose configurable normal and selected keyframe colors', async () => {
+    const [indexSource, themeModule] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'index.html'), 'utf8'),
+        loadEsmModuleFromRepo('engine/editor/ui/EditorThemes.js')
+    ]);
+    const fieldKeys = new Set(themeModule.EDITOR_THEME_FIELDS.map((field) => field.key));
+
+    assert.equal(fieldKeys.has('editor-keyframe'), true);
+    assert.equal(fieldKeys.has('editor-keyframe-selected'), true);
+    for (const preset of Object.values(themeModule.EDITOR_THEME_PRESETS)) {
+        assert.equal(preset.colors['editor-keyframe'], '#bfbfbf');
+        assert.equal(preset.colors['editor-keyframe-selected'], '#ffb84d');
+    }
+    assert.match(indexSource, /--editor-keyframe:\s*#bfbfbf;/i);
+    assert.match(indexSource, /--editor-keyframe-selected:\s*#ffb84d;/i);
+});
+
 test('Startup panel keeps only the EDGE title and a full-width progress bar', async () => {
     const [indexSource, bridgeSource, orchestratorSource] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'index.html'), 'utf8'),

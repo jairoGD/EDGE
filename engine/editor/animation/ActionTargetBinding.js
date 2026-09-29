@@ -1,8 +1,8 @@
-import { getTrackInterpolation, getTrackStride } from './ActionClipModel.js?v=7';
+import { getKeyframeInterpolation, getTrackStride } from './ActionClipModel.js?v=16';
 import {
-    hasActionCurveHandles,
-    sampleActionCurveSegment
-} from '../../shared/ActionCurveHandles.js?v=1';
+    sampleActionCurveSegment,
+    stabilizeActionQuaternionTrack
+} from '../../shared/ActionCurveHandles.js?v=5';
 
 const OBJECT_PROPERTIES = Object.freeze([
     { property: 'position', label: 'Position', type: 'vector' },
@@ -23,6 +23,23 @@ const WIDGET_PROPERTIES = Object.freeze([
     { property: 'visible', label: 'Visible', type: 'bool' },
     { property: 'enabled', label: 'Enabled', type: 'bool' }
 ]);
+
+export const ACTION_KEYING_SETS = Object.freeze([
+    { value: 'available', label: 'Available' },
+    { value: 'location', label: 'Location' },
+    { value: 'rotation', label: 'Rotation' },
+    { value: 'scale', label: 'Scale' },
+    { value: 'location_rotation', label: 'Loc & Rot' },
+    { value: 'location_scale', label: 'Loc & Sca' },
+    { value: 'rotation_scale', label: 'Rot & Sca' },
+    { value: 'location_rotation_scale', label: 'Loc, Rot, Sca' }
+]);
+
+const KEYING_SET_PROPERTIES = Object.freeze({
+    location: new Set(['position', 'x', 'y']),
+    rotation: new Set(['quaternion', 'rotation']),
+    scale: new Set(['scale', 'scalex', 'scaley'])
+});
 
 function normalizeName(value) {
     return String(value || '').trim();
@@ -47,6 +64,100 @@ function trackTarget(trackName) {
     const name = normalizeName(trackName);
     const separator = name.lastIndexOf('.');
     return separator > 0 ? name.slice(0, separator).replace(/^\./, '') : '';
+}
+
+function getDescriptorIKHandles(descriptor) {
+    const handles = typeof descriptor?.getEditorIKHandles === 'function'
+        ? descriptor.getEditorIKHandles()
+        : descriptor?.editorIKHandles;
+    return (Array.isArray(handles) ? handles : []).filter((handle) => (
+        handle?.isEditorIKHandle === true
+        && handle.mesh
+        && normalizeName(handle.editorIKBoneName)
+        && ['target', 'pole'].includes(normalizeName(handle.editorIKHandleType).toLowerCase())
+    ));
+}
+
+function getIKHandleTargetLabel(handle) {
+    const boneName = normalizeName(handle?.editorIKBoneName) || 'Bone';
+    const type = normalizeName(handle?.editorIKHandleType).toLowerCase();
+    return `${boneName} IK ${type === 'pole' ? 'Pole' : 'Target'}`;
+}
+
+function getIKHandleTrackName(handle, property) {
+    const boneName = normalizeName(handle?.editorIKBoneName);
+    const type = normalizeName(handle?.editorIKHandleType).toLowerCase();
+    return `.ik[${boneName}][${type}].${property}`;
+}
+
+export function filterActionTargetKeyingChannels(channels, keyingSet = 'location_rotation_scale', targetLabels = []) {
+    const source = Array.isArray(channels) ? channels : [];
+    if (keyingSet === 'available') return source.slice();
+    const groups = String(keyingSet || '').split('_').filter((group) => KEYING_SET_PROPERTIES[group]);
+    const properties = new Set(groups.flatMap((group) => Array.from(KEYING_SET_PROPERTIES[group])));
+    const targets = new Set((targetLabels || []).map((label) => normalizeName(label)).filter(Boolean));
+    return source.filter((channel) => {
+        const targetLabel = normalizeName(channel?.targetLabel);
+        if (targets.size && !targets.has(targetLabel)) return false;
+        const property = normalizeName(channel?.property || trackProperty(channel?.name)).toLowerCase();
+        return properties.has(property);
+    });
+}
+
+export function filterActionTargetKeyingChannelsForSelection(
+    channels,
+    keyingSet = 'location_rotation_scale',
+    targetLabels = [],
+    selectedIds = []
+) {
+    const source = Array.isArray(channels) ? channels : [];
+    const filtered = filterActionTargetKeyingChannels(source, keyingSet, targetLabels);
+    const selected = new Set((Array.isArray(selectedIds) ? selectedIds : []).map(String));
+    const selectedIKChannels = filterActionTargetKeyingChannels(
+        source.filter((channel) => channel?.editorSelectionId && selected.has(String(channel.editorSelectionId))),
+        keyingSet
+    );
+    const byName = new Map();
+    [...filtered, ...selectedIKChannels].forEach((channel) => {
+        if (channel?.name && !byName.has(channel.name)) byName.set(channel.name, channel);
+    });
+    return [...byName.values()];
+}
+
+export function getActionKeyingTargetLabelsForSelection(descriptor, selectedIds = []) {
+    if (descriptor?.kind !== 'object') return [];
+    const objectLabel = normalizeName(descriptor.label) || 'Object';
+    const ownerIds = new Set([
+        descriptor.object?.uuid,
+        descriptor.object?.id,
+        descriptor.object?.mesh?.uuid
+    ].filter((value) => value !== undefined && value !== null).map(String));
+    const selectedBoneNames = [];
+    const selectedIKHandleLabels = [];
+    const ikHandlesById = new Map(getDescriptorIKHandles(descriptor).map((handle) => [
+        String(handle.uuid || ''),
+        getIKHandleTargetLabel(handle)
+    ]));
+    let rootSelected = false;
+    (Array.isArray(selectedIds) ? selectedIds : []).map(String).forEach((selectedId) => {
+        const ikHandleLabel = ikHandlesById.get(selectedId);
+        if (ikHandleLabel) {
+            selectedIKHandleLabels.push(ikHandleLabel);
+            return;
+        }
+        const markerIndex = selectedId.indexOf('_node_');
+        if (markerIndex >= 0) {
+            const ownerId = selectedId.slice(0, markerIndex);
+            const nodeName = selectedId.slice(markerIndex + '_node_'.length);
+            if (ownerIds.has(ownerId) && nodeName) selectedBoneNames.push(nodeName);
+            return;
+        }
+        if (ownerIds.has(selectedId)) rootSelected = true;
+    });
+    if (selectedBoneNames.length || selectedIKHandleLabels.length) {
+        return Array.from(new Set([...selectedBoneNames, ...selectedIKHandleLabels]));
+    }
+    return rootSelected ? [objectLabel] : [];
 }
 
 function valueArray(source, property, type) {
@@ -83,7 +194,17 @@ function writeValue(source, property, type, values) {
     return true;
 }
 
-function makeChannel(name, label, type, sourceReference, property, targetLabel, updateRoot = sourceReference) {
+function makeChannel(
+    name,
+    label,
+    type,
+    sourceReference,
+    property,
+    targetLabel,
+    updateRoot = sourceReference,
+    afterWrite = null,
+    afterBatchWrite = null
+) {
     return {
         name,
         label,
@@ -91,6 +212,8 @@ function makeChannel(name, label, type, sourceReference, property, targetLabel, 
         property,
         targetLabel,
         updateRoot,
+        afterWrite,
+        afterBatchWrite,
         read: () => valueArray(resolveReference(sourceReference), property, type),
         write: (values) => writeValue(resolveReference(sourceReference), property, type, values)
     };
@@ -168,13 +291,23 @@ function collectObjectNodes(root) {
     return nodes;
 }
 
-function resolveObjectTrackSource(descriptor, trackName) {
+function resolveObjectTrackSource(descriptor, trackName, ikHandles = null) {
     const root = descriptor?.object?.mesh || descriptor?.object || null;
     if (!root) return null;
     const targetName = trackTarget(trackName);
     const property = trackProperty(trackName);
     const propertyDefinition = OBJECT_PROPERTIES.find((entry) => entry.property === property);
     if (!propertyDefinition) return null;
+    const matchingIKHandle = (Array.isArray(ikHandles) ? ikHandles : getDescriptorIKHandles(descriptor))
+        .find((handle) => getIKHandleTrackName(handle, property) === trackName);
+    if (matchingIKHandle) {
+        return {
+            source: matchingIKHandle.mesh,
+            definition: propertyDefinition,
+            targetLabel: getIKHandleTargetLabel(matchingIKHandle),
+            ikHandle: matchingIKHandle
+        };
+    }
     if (!targetName || targetName.toLowerCase() === 'object') {
         return { source: root, definition: propertyDefinition, targetLabel: normalizeName(descriptor.label) || 'Object' };
     }
@@ -189,34 +322,105 @@ function resolveObjectTrackSource(descriptor, trackName) {
 function buildObjectChannels(descriptor, clip) {
     const root = descriptor?.object?.mesh || descriptor?.object || null;
     if (!root) return [];
+    const objectNodes = collectObjectNodes(root);
+    const bones = objectNodes.filter((node) => node?.isBone === true || String(node?.type || '') === 'Bone');
+    const ikHandles = getDescriptorIKHandles(descriptor);
+    const objectLabel = normalizeName(descriptor.label) || 'Object';
+    const rootBone = bones.find((bone) => !(bone.parent?.isBone === true || String(bone.parent?.type || '') === 'Bone')) || bones[0];
+    const armatureLabel = bones.length
+        ? (normalizeName(rootBone?.parent?.name) || normalizeName(root.name) || objectLabel || 'Armature')
+        : '';
     const channels = [];
     const usedNames = new Set();
     const sourceKeys = new Set();
-    const addExact = (name, definition, source, targetLabel) => {
+    const ikAfterWrites = new Map();
+    const updateIKAfterBatch = typeof descriptor.updateEditorIK === 'function'
+        ? () => descriptor.updateEditorIK()
+        : null;
+    const getIKAfterWrite = (handle) => {
+        if (!handle) return null;
+        const key = String(handle.uuid || `${handle.editorIKBoneName}:${handle.editorIKHandleType}`);
+        if (!ikAfterWrites.has(key)) {
+            ikAfterWrites.set(key, () => {
+                handle.syncEditorTransform?.();
+            });
+        }
+        return ikAfterWrites.get(key);
+    };
+    const addExact = (name, definition, source, targetLabel, ikHandle = null) => {
         if (usedNames.has(name)) return;
         usedNames.add(name);
         const sourceKey = `${source?.uuid || source?.name || targetLabel}:${definition.property}`;
         sourceKeys.add(sourceKey);
-        channels.push(makeChannel(name, definition.label, definition.type, source, definition.property, targetLabel, root));
+        const channel = makeChannel(
+            name,
+            definition.label,
+            definition.type,
+            source,
+            definition.property,
+            targetLabel,
+            ikHandle?.mesh || root,
+            getIKAfterWrite(ikHandle),
+            ikHandle ? updateIKAfterBatch : null
+        );
+        channel.transformTarget = source;
+        channel.getTransformParent = () => (
+            ikHandle?.getEditorAnimationParent?.()
+            || source?.parent
+            || null
+        );
+        channel.getTransformWorldMatrix = () => (
+            ikHandle?.getEditorAnimationWorldMatrix?.()
+            || source?.matrixWorld?.clone?.()
+            || null
+        );
+        channel.transformTargetKind = ikHandle
+            ? 'ik-handler'
+            : ((source?.isBone === true || String(source?.type || '') === 'Bone') ? 'bone' : 'object');
+        channel.isTransformChannel = ['position', 'quaternion', 'scale'].includes(definition.property);
+        if (ikHandle) channel.ikHandle = ikHandle;
+        if (ikHandle) {
+            channel.previewOrder = 100;
+            if (typeof ikHandle.readEditorAnimationProperty === 'function') {
+                channel.read = () => {
+                    const values = ikHandle.readEditorAnimationProperty(definition.property);
+                    return Array.isArray(values)
+                        ? values.slice()
+                        : valueArray(resolveReference(source), definition.property, definition.type);
+                };
+            }
+            if (typeof ikHandle.writeEditorAnimationProperty === 'function') {
+                channel.write = (values) => ikHandle.writeEditorAnimationProperty(
+                    definition.property,
+                    values
+                ) === true;
+            }
+        }
+        if (armatureLabel) {
+            channel.groupLabel = armatureLabel;
+            channel.hierarchyLabel = source?.isBone === true || String(source?.type || '') === 'Bone' || ikHandle
+                ? `${targetLabel} · ${definition.label}`
+                : definition.label;
+        }
+        if (ikHandle?.uuid) channel.editorSelectionId = String(ikHandle.uuid);
+        channels.push(channel);
     };
-    const addGenerated = (name, definition, source, targetLabel) => {
+    const addGenerated = (name, definition, source, targetLabel, ikHandle = null) => {
         const sourceKey = `${source?.uuid || source?.name || targetLabel}:${definition.property}`;
         if (usedNames.has(name) || sourceKeys.has(sourceKey)) return;
-        addExact(name, definition, source, targetLabel);
+        addExact(name, definition, source, targetLabel, ikHandle);
     };
     (clip?.tracks || []).forEach((track) => {
-        const resolved = resolveObjectTrackSource(descriptor, track.name);
-        if (resolved) addExact(track.name, resolved.definition, resolved.source, resolved.targetLabel);
+        const resolved = resolveObjectTrackSource(descriptor, track.name, ikHandles);
+        if (resolved) addExact(track.name, resolved.definition, resolved.source, resolved.targetLabel, resolved.ikHandle);
     });
     OBJECT_PROPERTIES.forEach((definition) => addGenerated(
         `.${definition.property}`,
         definition,
         root,
-        normalizeName(descriptor.label) || 'Object'
+        objectLabel
     ));
-    collectObjectNodes(root)
-        .filter((node) => node?.isBone === true || String(node?.type || '') === 'Bone')
-        .forEach((bone) => {
+    bones.forEach((bone) => {
             const boneName = normalizeName(bone.name);
             if (!boneName) return;
             OBJECT_PROPERTIES.slice(0, 3).forEach((definition) => addGenerated(
@@ -226,6 +430,18 @@ function buildObjectChannels(descriptor, clip) {
                 boneName
             ));
         });
+    ikHandles.forEach((handle) => {
+        ['position', 'quaternion'].forEach((property) => {
+            const definition = OBJECT_PROPERTIES.find((entry) => entry.property === property);
+            addGenerated(
+                getIKHandleTrackName(handle, property),
+                definition,
+                handle.mesh,
+                getIKHandleTargetLabel(handle),
+                handle
+            );
+        });
+    });
     return channels;
 }
 
@@ -272,7 +488,20 @@ export function validateActionTargetCompatibility(clip, descriptor) {
     if (!tracks.length) return { compatible: true, missingTracks: [] };
     const channels = buildActionTargetChannels(descriptor, clip);
     const names = new Set(channels.map((channel) => channel.name));
-    const missingTracks = tracks.map((track) => track.name).filter((name) => !names.has(name));
+    const root = descriptor?.object?.mesh || descriptor?.object;
+    const bones = new Set(collectObjectNodes(root)
+        .filter((node) => node?.isBone === true || node?.type === 'Bone')
+        .map((bone) => normalizeName(bone.name)));
+    const configuredIKBones = new Set((descriptor?.object?.editorBoneIK || [])
+        .map((settings) => normalizeName(settings?.boneName)));
+    const missingTracks = tracks.map((track) => track.name).filter((name) => {
+        if (names.has(name)) return false;
+        // An action may retain IK keys after a constraint is disabled. Its
+        // handles then disappear, but the action still belongs to this rig.
+        const ikTrack = /^\.ik\[([^\]]+)\]\[(?:target|pole)\]\.(?:position|quaternion)$/.exec(name);
+        if (ikTrack && bones.has(ikTrack[1]) && configuredIKBones.has(ikTrack[1])) return false;
+        return true;
+    });
     return { compatible: missingTracks.length === 0, missingTracks };
 }
 
@@ -306,45 +535,8 @@ function slerpQuaternion(start, end, alpha) {
     return left.map((value, index) => value * leftWeight + right[index] * rightWeight);
 }
 
-function sampleSmoothTrack(track, lowerIndex, upperIndex, time, stride) {
-    const times = track.times;
-    const startTime = finiteNumber(times[lowerIndex]);
-    const endTime = finiteNumber(times[upperIndex]);
-    let previousIndex = lowerIndex - 1;
-    let nextIndex = upperIndex + 1;
-    let previousTime = times[previousIndex];
-    let nextTime = times[nextIndex];
-    if (previousTime === undefined) {
-        previousIndex = upperIndex;
-        previousTime = endTime;
-    }
-    if (nextTime === undefined) {
-        nextIndex = lowerIndex;
-        nextTime = startTime;
-    }
-    const halfDuration = (endTime - startTime) * 0.5;
-    const previousWeight = halfDuration / (startTime - finiteNumber(previousTime));
-    const nextWeight = halfDuration / (finiteNumber(nextTime) - endTime);
-    const alpha = (time - startTime) / Math.max(1e-8, endTime - startTime);
-    const alphaSquared = alpha * alpha;
-    const alphaCubed = alphaSquared * alpha;
-    const previousFactor = -previousWeight * alphaCubed + 2 * previousWeight * alphaSquared - previousWeight * alpha;
-    const startFactor = (1 + previousWeight) * alphaCubed + (-1.5 - 2 * previousWeight) * alphaSquared + (-0.5 + previousWeight) * alpha + 1;
-    const endFactor = (-1 - nextWeight) * alphaCubed + (1.5 + nextWeight) * alphaSquared + 0.5 * alpha;
-    const nextFactor = nextWeight * alphaCubed - nextWeight * alphaSquared;
-    const previousValues = readTrackKey(track, previousIndex, stride);
-    const startValues = readTrackKey(track, lowerIndex, stride);
-    const endValues = readTrackKey(track, upperIndex, stride);
-    const nextValues = readTrackKey(track, nextIndex, stride);
-    return Array.from({ length: stride }, (_entry, componentIndex) => (
-        previousFactor * finiteNumber(previousValues[componentIndex])
-        + startFactor * finiteNumber(startValues[componentIndex])
-        + endFactor * finiteNumber(endValues[componentIndex])
-        + nextFactor * finiteNumber(nextValues[componentIndex])
-    ));
-}
-
 export function sampleActionTrack(track, time = 0) {
+    stabilizeActionQuaternionTrack(track);
     const times = track?.times || [];
     const stride = getTrackStride(track);
     if (!times.length || stride < 1) return [];
@@ -362,7 +554,7 @@ export function sampleActionTrack(track, time = 0) {
     const upperIndex = searchStart;
     const lowerIndex = Math.max(0, upperIndex - 1);
     const type = String(track?.type || '').toLowerCase();
-    const interpolation = getTrackInterpolation(track);
+    const interpolation = getKeyframeInterpolation(track, lowerIndex);
     if (interpolation === 'constant' || type === 'bool' || type === 'boolean' || type === 'string') {
         return readTrackKey(track, lowerIndex, stride);
     }
@@ -371,13 +563,13 @@ export function sampleActionTrack(track, time = 0) {
     const alpha = Math.max(0, Math.min(1, (sampleTime - startTime) / Math.max(1e-8, endTime - startTime)));
     const startValues = readTrackKey(track, lowerIndex, stride);
     const endValues = readTrackKey(track, upperIndex, stride);
-    if (type === 'quaternion' && stride === 4) return slerpQuaternion(startValues, endValues, alpha);
-    if (interpolation === 'smooth' && hasActionCurveHandles(track)) {
-        return Array.from({ length: stride }, (_entry, componentIndex) => (
+    if (interpolation === 'smooth') {
+        const values = Array.from({ length: stride }, (_entry, componentIndex) => (
             sampleActionCurveSegment(track, lowerIndex, upperIndex, sampleTime, componentIndex)
         ));
+        return type === 'quaternion' && stride === 4 ? normalizeQuaternion(values) : values;
     }
-    if (interpolation === 'smooth') return sampleSmoothTrack(track, lowerIndex, upperIndex, sampleTime, stride);
+    if (type === 'quaternion' && stride === 4) return slerpQuaternion(startValues, endValues, alpha);
     return Array.from({ length: stride }, (_entry, componentIndex) => {
         const startValue = finiteNumber(startValues[componentIndex]);
         return startValue + (finiteNumber(endValues[componentIndex]) - startValue) * alpha;
@@ -387,17 +579,37 @@ export function sampleActionTrack(track, time = 0) {
 export function applyActionTargetPreview(clip, channels, time = 0) {
     const channelsByName = new Map((channels || []).map((channel) => [channel.name, channel]));
     const appliedChannels = [];
-    const updateRoots = new Set();
-    (clip?.tracks || []).forEach((track) => {
-        const channel = channelsByName.get(track?.name);
-        if (!channel || typeof channel.write !== 'function') return;
-        const values = sampleActionTrack(track, time);
-        if (!values.length || channel.write(values) !== true) return;
+    const afterWrites = new Set();
+    const afterBatchWrites = new Set();
+    const writes = (clip?.tracks || []).map((track, index) => ({
+        channel: channelsByName.get(track?.name),
+        values: sampleActionTrack(track, time),
+        index
+    })).filter((entry) => entry.channel && typeof entry.channel.write === 'function' && entry.values.length)
+        .sort((left, right) => (
+            finiteNumber(left.channel.previewOrder) - finiteNumber(right.channel.previewOrder)
+            || left.index - right.index
+        ));
+    let activeOrder = null;
+    let updateRoots = new Set();
+    const flushMatrices = () => {
+        updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+        updateRoots = new Set();
+    };
+    writes.forEach(({ channel, values }) => {
+        const order = finiteNumber(channel.previewOrder);
+        if (activeOrder !== null && order !== activeOrder) flushMatrices();
+        activeOrder = order;
+        if (channel.write(values) !== true) return;
         appliedChannels.push(channel);
         const updateRoot = resolveReference(channel.updateRoot);
         if (updateRoot) updateRoots.add(updateRoot);
+        if (typeof channel.afterWrite === 'function') afterWrites.add(channel.afterWrite);
+        if (typeof channel.afterBatchWrite === 'function') afterBatchWrites.add(channel.afterBatchWrite);
     });
-    updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+    flushMatrices();
+    afterWrites.forEach((callback) => callback());
+    afterBatchWrites.forEach((callback) => callback());
     return appliedChannels;
 }
 
@@ -409,13 +621,33 @@ export function captureActionTargetState(channels) {
 
 export function restoreActionTargetState(snapshot) {
     let restoredCount = 0;
-    const updateRoots = new Set();
-    (snapshot || []).forEach((entry) => {
+    const afterWrites = new Set();
+    const afterBatchWrites = new Set();
+    const writes = (snapshot || []).map((entry, index) => ({ ...entry, index }))
+        .filter((entry) => entry?.channel && typeof entry.channel.write === 'function')
+        .sort((left, right) => (
+            finiteNumber(left.channel.previewOrder) - finiteNumber(right.channel.previewOrder)
+            || left.index - right.index
+        ));
+    let activeOrder = null;
+    let updateRoots = new Set();
+    const flushMatrices = () => {
+        updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+        updateRoots = new Set();
+    };
+    writes.forEach((entry) => {
+        const order = finiteNumber(entry.channel.previewOrder);
+        if (activeOrder !== null && order !== activeOrder) flushMatrices();
+        activeOrder = order;
         if (entry?.channel?.write?.(entry.values) !== true) return;
         restoredCount += 1;
         const updateRoot = resolveReference(entry.channel.updateRoot);
         if (updateRoot) updateRoots.add(updateRoot);
+        if (typeof entry.channel.afterWrite === 'function') afterWrites.add(entry.channel.afterWrite);
+        if (typeof entry.channel.afterBatchWrite === 'function') afterBatchWrites.add(entry.channel.afterBatchWrite);
     });
-    updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
+    flushMatrices();
+    afterWrites.forEach((callback) => callback());
+    afterBatchWrites.forEach((callback) => callback());
     return restoredCount;
 }

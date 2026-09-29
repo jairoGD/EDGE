@@ -66,7 +66,7 @@ test('Water Ripple shader node exposes normal composition and impact defaults', 
         'contactDistance', 'movementThreshold', 'emitFrequency'
     ]);
     assert.ok(objectDataDefinition);
-    assert.deepEqual(objectDataDefinition.outputs, ['Objects', 'Position', 'Velocity', 'Speed', 'Scale', 'Radius', 'Count']);
+    assert.deepEqual(objectDataDefinition.outputs, ['Objects', 'Position', 'Rotation', 'Velocity', 'Speed', 'Scale', 'Radius', 'Count']);
     assert.deepEqual(objectDataDefinition.controls.map((control) => control.key), [
         'source', 'object', 'tag', 'maxObjects', 'radiusMode', 'radius'
     ]);
@@ -116,6 +116,37 @@ test('Get Object Data exposes first-match transform data as GPU uniforms', async
         elapsedTime: 1
     });
     assert.deepEqual(shader.uniforms[uniform.name].value.toArray(), [2, 3, 4]);
+});
+
+test('Get Object Data updates world rotation for an angle driven shader', async () => {
+    const graphModule = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const THREE = await import(pathToFileURL(path.resolve('engine/Runtime.js')).href);
+    const graph = createWaterRippleGraph(graphModule);
+    graph.nodes.push({ id: 'object', type: 'getObjectData', source: 'Object', object: 'camera', inputs: [], outputs: ['Rotation'] });
+    graph.links.push({ from: 'object', fromSocket: 'Rotation', to: 'surface', toSocket: 'Base Color' });
+    const program = graphModule.compileMaterialShaderGraphGpuProgram(graphModule.compileMaterialShaderGraph(graph));
+    const uniform = program.uniforms.find((entry) => entry.shaderGraphSocket === 'Rotation');
+    assert.ok(uniform);
+    const material = new THREE.MeshStandardMaterial();
+    material.userData.shaderGraph = graph;
+    graphModule.applyMaterialShaderGraphToMaterial(material, { THREE });
+    const shader = {
+        uniforms: {},
+        vertexShader: '#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',
+        fragmentShader: '#include <common>\nvoid main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <normal_fragment_maps>\n}'
+    };
+    material.onBeforeCompile(shader, null);
+    const parent = new THREE.Group();
+    parent.rotation.y = Math.PI / 4;
+    const mesh = new THREE.Group();
+    mesh.rotation.y = Math.PI / 4;
+    parent.add(mesh);
+    parent.updateMatrixWorld(true);
+    const camera = { uuid: 'camera', name: 'Camera', mesh, enabled: true };
+    graphModule.updateMaterialShaderGraphObjectDataUniforms(material, null, null, null, null, {
+        THREE, engine: { gameObjects: [camera] }, elapsedTime: 1
+    });
+    assert.ok(Math.abs(shader.uniforms[uniform.name].value.y - Math.PI / 2) < 0.000001);
 });
 
 test('Water Ripple compiles a configurable data-texture-backed procedural ripple pool', async () => {

@@ -1,0 +1,86 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { test } = require('./harness.cjs');
+
+async function loadEngineForSkyTest() {
+    const root = path.resolve(__dirname, '..');
+    const source = await fs.readFile(path.join(root, 'engine/core/Engine.js'), 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+    const skyModuleUrl = pathToFileURL(path.join(root, 'engine/core/SceneSkySettings.js')).href;
+    const stubs = `
+        import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from '${skyModuleUrl}';
+        const THREE = {
+            Color: class { constructor(value) { this.value = value; } },
+            MathUtils: { clamp(value, min, max) { return Math.max(min, Math.min(max, value)); } }
+        };
+        function getRuntimeConsoleBridge() { return null; }
+        function createDefaultPostProcessConfig() { return {}; }
+        function createDefaultSceneLightingSettings() { return { method: 'default' }; }
+        function normalizeSceneLightingSettings(value) { return { ...value }; }
+        function normalizeSceneCloudSettings(value) { return { ...value }; }
+        function computeAtmosphericAmbient() { return { color: 0xabcdef, intensity: 0.8 }; }
+    `;
+    return import(`data:text/javascript;base64,${Buffer.from(stubs + sourceWithoutImports).toString('base64')}`);
+}
+
+test('Sky switch removes visual layers and restores the selected background', async () => {
+    const { Engine } = await loadEngineForSkyTest();
+    const engine = Object.create(Engine.prototype);
+    const calls = { sky: [], celestial: [], clouds: [] };
+    engine.scene = { background: null };
+    engine.sceneSky = { enabled: false, overrideBackground: false };
+    engine.sceneBackground = {
+        mode: 'solid', solidColor: 0x123456, gradientTopColor: 0,
+        gradientBottomColor: 0, gradientMode: 'dynamic', gradientSharpness: 0.35,
+        panoramicTexturePath: ''
+    };
+    engine.sceneLighting = { method: 'default' };
+    engine.ambientColor = 0x123456;
+    engine.ambientIntensity = 0.3;
+    engine.sceneClouds = { enabled: true, colorProfile: 'custom' };
+    engine._sceneBackgroundLoadToken = 0;
+    engine._disposeSceneBackgroundTexture = () => {};
+    engine._syncLayerEnvironmentUniforms = () => {};
+    engine._sceneAtmosphericSkyLayer = {
+        apply(_scene, settings) { calls.sky.push(['apply', settings.method]); },
+        dispose() { calls.sky.push(['dispose']); }
+    };
+    engine._sceneCelestialLayer = {
+        apply(_scene, settings) { calls.celestial.push(['apply', settings.method]); },
+        dispose() { calls.celestial.push(['dispose']); }
+    };
+    engine._sceneCloudLayer = {
+        apply(_scene, settings) { calls.clouds.push(settings.enabled); }
+    };
+    engine.updateLighting = () => {};
+
+    assert.deepEqual(engine._getEffectiveAmbientLighting(), { color: 0x123456, intensity: 0.3 });
+
+    engine.setSceneSkySettings({ enabled: true, overrideBackground: true });
+    assert.equal(engine.sceneLighting.method, 'atmospheric');
+    assert.deepEqual(engine._getEffectiveAmbientLighting(), { color: 0xabcdef, intensity: 0.8 });
+    assert.equal(engine.sceneBackground.mode, 'solid');
+    assert.equal(engine.scene.background.value, 0x000000);
+    assert.deepEqual(calls.sky.at(-1), ['apply', 'atmospheric']);
+    assert.deepEqual(calls.celestial.at(-1), ['apply', 'atmospheric']);
+    assert.equal(calls.clouds.at(-1), true);
+    engine.setSceneLightingSettings({ method: 'default' });
+    assert.equal(engine.sceneLighting.method, 'atmospheric');
+
+    engine.setSceneSkySettings({ overrideBackground: false });
+    assert.equal(engine.scene.background.value, 0x123456);
+    assert.deepEqual(calls.sky.at(-1), ['dispose']);
+    assert.equal(calls.clouds.at(-1), true);
+
+    engine.setSceneSkySettings({ enabled: false });
+    assert.equal(engine.sceneLighting.method, 'default');
+    assert.deepEqual(engine._getEffectiveAmbientLighting(), { color: 0x123456, intensity: 0.3 });
+    engine.setSceneLightingSettings({ method: 'atmospheric' });
+    assert.equal(engine.sceneLighting.method, 'default');
+    assert.deepEqual(calls.celestial.at(-1), ['dispose']);
+    assert.equal(calls.clouds.at(-1), false);
+    assert.deepEqual(engine.sceneSky, { enabled: false, overrideBackground: false });
+    assert.equal(engine.sceneBackground.mode, 'solid');
+});

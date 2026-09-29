@@ -39,6 +39,19 @@ export function createModelMaterialRenderInspectorController(options = {}) {
             ? obj.getMeshes()
             : (typeof engine.logic?.getMeshes === 'function' ? engine.logic.getMeshes(obj) : []);
         const hasBones = modelHasBones(obj.mesh);
+        const blendShapeNames = Object.keys(obj.blendShape || {});
+        const blendShapeContent = blendShapeNames.length
+            ? blendShapeNames.map((name) => {
+                const weight = Number(obj.blendShape[name]) || 0;
+                return `<div style="padding:5px 6px; border-bottom:1px solid var(--editor-border);">
+                    <div style="display:flex; justify-content:space-between; gap:8px; font-size:11px;">
+                        <span title="${escapeHtml(name)}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(name)}</span>
+                        <span class="inspector-blend-shape-value">${weight.toFixed(2)}</span>
+                    </div>
+                    <input type="range" class="inspector-blend-shape-slider" data-object-uuid="${escapeHtml(obj.uuid)}" data-shape-name="${escapeHtml(name)}" min="0" max="1" step="0.01" value="${Math.max(0, Math.min(1, weight))}" style="width:100%; margin:3px 0 0;">
+                </div>`;
+            }).join('')
+            : '<div style="padding:6px; color:var(--editor-text-soft); font-size:11px;">No blend shapes loaded.</div>';
         const meshListContent = meshEntries.length > 0
             ? meshEntries.map((mesh) => {
                 const meshName = String(mesh.name || `Mesh ${Number(mesh.index || 0) + 1}`);
@@ -88,6 +101,15 @@ export function createModelMaterialRenderInspectorController(options = {}) {
                     </button>
                     <div id="inspector-model-mesh-list" style="display:none; background:var(--editor-surface-1); border:1px solid var(--editor-border-strong); max-height:180px; overflow-y:auto;">
                         ${meshListContent}
+                    </div>
+                </div>
+                <div style="margin-top:8px;">
+                    <button type="button" id="inspector-blend-shape-list-toggle" aria-expanded="false" style="width:100%; display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; border:0; background:transparent; color:var(--editor-text-soft); font-size:11px; cursor:pointer; text-align:left;">
+                        <span id="inspector-blend-shape-list-arrow" style="font-size:10px;">&#9654;</span>
+                        <span>Blend Shapes (${blendShapeNames.length})</span>
+                    </button>
+                    <div id="inspector-blend-shape-list" style="display:none; background:var(--editor-surface-1); border:1px solid var(--editor-border-strong); max-height:180px; overflow-y:auto;">
+                        ${blendShapeContent}
                     </div>
                 </div>
             </div>

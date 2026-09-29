@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { setBlendShape } from '../../core/BlendShapes.js?v=2';
 
 export function createRenderInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -101,6 +102,30 @@ export function createRenderInspectorBindingController(options = {}) {
                 if (meshListArrow) meshListArrow.innerHTML = expanded ? '&#9660;' : '&#9654;';
             });
         }
+        const blendListToggle = document.getElementById('inspector-blend-shape-list-toggle');
+        const blendList = document.getElementById('inspector-blend-shape-list');
+        const blendListArrow = document.getElementById('inspector-blend-shape-list-arrow');
+        if (blendListToggle && blendList) {
+            blendListToggle.addEventListener('click', () => {
+                const expanded = blendListToggle.getAttribute('aria-expanded') !== 'true';
+                blendListToggle.setAttribute('aria-expanded', String(expanded));
+                blendList.style.display = expanded ? 'block' : 'none';
+                if (blendListArrow) blendListArrow.innerHTML = expanded ? '&#9660;' : '&#9654;';
+            });
+        }
+        document.querySelectorAll('.inspector-blend-shape-slider').forEach((slider) => {
+            const name = slider.dataset.shapeName;
+            slider.addEventListener('input', () => {
+                const value = Number(slider.value);
+                setBlendShape(obj, name, value, false);
+                const label = slider.parentElement?.querySelector('.inspector-blend-shape-value');
+                if (label) label.textContent = value.toFixed(2);
+            });
+            slider.addEventListener('change', () => {
+                const next = { ...(obj.blendShapeOverrides || {}), [name]: Number(slider.value) };
+                executePropertyChange(obj, 'blendShapeOverrides', next);
+            });
+        });
         document.querySelectorAll('.inspector-model-mesh-visible').forEach((button) => {
             button.addEventListener('click', () => {
                 const engine = getEngine();

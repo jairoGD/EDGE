@@ -139,9 +139,10 @@ export function createSceneInspectorController(options = {}) {
             gradientSharpness: 0.35,
             panoramicTexturePath: ''
         };
-        const backgroundMode = ['solid', 'gradient', 'panorama', 'atmospheric'].includes(String(background.mode || '').toLowerCase())
+        const backgroundMode = ['solid', 'gradient', 'panorama'].includes(String(background.mode || '').toLowerCase())
             ? String(background.mode || '').toLowerCase()
             : 'solid';
+        const sky = engine?.sceneSky || { enabled: false, overrideBackground: false };
         const lighting = engine && engine.sceneLighting ? engine.sceneLighting : {
             method: 'default',
             timeOfDay: 12,
@@ -174,7 +175,6 @@ export function createSceneInspectorController(options = {}) {
             starsSizeVariation: 0.65,
             starsDistributionVariation: 0.55
         };
-        const lightingMethod = lighting.method === 'atmospheric' ? 'atmospheric' : 'default';
         const clouds = engine && engine.sceneClouds ? engine.sceneClouds : {
             enabled: false,
             colorProfile: 'custom',
@@ -413,14 +413,7 @@ export function createSceneInspectorController(options = {}) {
                     <input type="number" id="scene-gravity" value="${engine ? engine.gravity : -9.8}" step="0.1"
                            style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
                 </div>
-                <div style="margin-bottom: 8px; border-top: 1px solid var(--editor-border-strong); padding-top: 8px;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Ambient Method:</label>
-                    <select id="scene-lighting-method" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                        <option value="default" ${lightingMethod === 'default' ? 'selected' : ''}>Default</option>
-                        <option value="atmospheric" ${lightingMethod === 'atmospheric' ? 'selected' : ''}>Atmospheric</option>
-                    </select>
-                </div>
-                <div id="scene-default-lighting-options" style="display: ${lightingMethod === 'default' ? 'block' : 'none'};">
+                <div id="scene-default-lighting-options" style="display: ${sky.enabled ? 'none' : 'block'}; border-top: 1px solid var(--editor-border-strong); padding-top: 8px;">
                     <div style="margin-bottom: 8px;">
                         <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Ambient Color:</label>
                         <input type="color" id="scene-ambient-color" value="#${engine ? new THREERef.Color(engine.ambientColor).getHexString() : 'ffffff'}"
@@ -431,37 +424,11 @@ export function createSceneInspectorController(options = {}) {
                         <input type="range" id="scene-ambient-intensity" min="0" max="2" step="0.05" value="${engine ? engine.ambientIntensity : 0.5}" style="width: 100%;">
                     </div>
                 </div>
-                <div id="scene-atmospheric-lighting-options" style="display: ${lightingMethod === 'atmospheric' ? 'block' : 'none'};">
+                <fieldset id="scene-atmospheric-lighting-options" class="scene-sky-controls" style="display: ${sky.enabled ? 'block' : 'none'}; border-top: 1px solid var(--editor-border-strong); padding-top: 8px;" ${sky.enabled ? '' : 'disabled'}>
                     <div style="margin-bottom: 8px;">
-                        <label style="color: var(--editor-text-soft); font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 4px;"><span>Time of Day</span><span id="scene-atmosphere-time-value">${formatTimeOfDay(lighting.timeOfDay ?? 12)}</span></label>
-                        <input type="range" id="scene-atmosphere-time" min="0" max="24" step="0.05" value="${Number(lighting.timeOfDay ?? 12)}" style="width: 100%;">
-                    </div>
-                    <div style="margin-bottom: 8px;">
-                        <label style="color: var(--editor-text-soft); font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 4px;"><span>Horizon Height</span><span id="scene-atmosphere-horizon-height-value">${Number(lighting.horizonHeight ?? 0).toFixed(1)}°</span></label>
-                        <input type="range" id="scene-atmosphere-horizon-height" min="-45" max="45" step="0.5" value="${Number(lighting.horizonHeight ?? 0)}" style="width: 100%;">
-                    </div>
-                    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px;">
                         <div>
-                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Azimuth:</label>
-                            <input type="number" id="scene-atmosphere-azimuth" value="${Number(lighting.azimuth ?? 0).toFixed(1)}" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                        </div>
-                        <div>
-                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Intensity:</label>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Sky Ambient Intensity:</label>
                             <input type="number" id="scene-atmosphere-intensity" value="${Number(lighting.intensity ?? 0.6).toFixed(2)}" min="0" max="4" step="0.05" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                        </div>
-                    </div>
-                    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;">
-                        <div>
-                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Haze:</label>
-                            <input type="number" id="scene-atmosphere-turbidity" value="${Number(lighting.turbidity ?? 3).toFixed(1)}" min="1" max="20" step="0.1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                        </div>
-                        <div>
-                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Rayleigh:</label>
-                            <input type="number" id="scene-atmosphere-rayleigh" value="${Number(lighting.rayleigh ?? 2).toFixed(1)}" min="0" max="4" step="0.1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                        </div>
-                        <div>
-                            <label title="Applies a subtle 20% global color correction after the sky-state colors." style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Subtle Tint:</label>
-                            <input type="color" id="scene-atmosphere-tint" value="${toColorHex(lighting.tint, 0xffffff)}" style="width: 100%; height: 29px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
                         </div>
                     </div>
                     <div style="margin-bottom: 10px;">
@@ -472,53 +439,7 @@ export function createSceneInspectorController(options = {}) {
                         </select>
                         <div style="font-size: 10px; color: var(--editor-text-muted); margin-top: 4px; line-height: 1.3;">Rotation follows the sun. The light's Intensity remains the base value and is multiplied by daylight.</div>
                     </div>
-                    <div id="scene-atmosphere-sky-colors" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:10px;">
-                        <label title="Sunrise sky color" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Rise<input aria-label="Sunrise sky color" type="color" id="scene-atmosphere-sunrise-color" value="${toColorHex(lighting.sunriseColor, 0xffb06a)}" style="display:block;width:100%;height:20px;margin-top:2px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></label>
-                        <label title="Sunset sky color" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Set<input aria-label="Sunset sky color" type="color" id="scene-atmosphere-sunset-color" value="${toColorHex(lighting.sunsetColor, 0xff754d)}" style="display:block;width:100%;height:20px;margin-top:2px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></label>
-                        <label title="Day sky color" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Day<input aria-label="Day sky color" type="color" id="scene-atmosphere-day-sky-color" value="${toColorHex(lighting.daySkyColor, 0x73b5ff)}" style="display:block;width:100%;height:20px;margin-top:2px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></label>
-                        <label title="Night sky color" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Night<input aria-label="Night sky color" type="color" id="scene-atmosphere-night-sky-color" value="${toColorHex(lighting.nightSkyColor, 0x07132f)}" style="display:block;width:100%;height:20px;margin-top:2px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></label>
-                    </div>
-                    <div style="border-top: 1px solid var(--editor-border-strong); padding-top: 8px; margin-bottom: 10px;">
-                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;"><span style="font-weight:bold; color:#dcb67a; font-size:12px;">Sun</span><input type="checkbox" id="scene-atmosphere-sun-enabled" ${lighting.sunEnabled !== false ? 'checked' : ''}></div>
-                        <div id="scene-atmosphere-sun-options" style="display:${lighting.sunEnabled !== false ? 'block' : 'none'};">
-                            <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:8px;">
-                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Color:</label><input type="color" id="scene-atmosphere-sun-color" value="${toColorHex(lighting.sunColor, 0xfff1cf)}" style="width:100%;height:24px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></div>
-                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Size:</label><input type="number" id="scene-atmosphere-sun-size" value="${Number(lighting.sunSize ?? 2).toFixed(1)}" min="0.1" max="20" step="0.1" style="width:100%;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"></div>
-                            </div>
-                            <label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Texture (Optional):</label>
-                            <div style="display:flex;gap:5px;"><input type="text" id="scene-atmosphere-sun-texture" value="${escapeInspectorHtml(lighting.sunTexturePath || '')}" placeholder="Procedural" style="flex:1;min-width:0;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"><button type="button" id="scene-atmosphere-sun-browse" class="gc-btn-small">Browse...</button><button type="button" id="scene-atmosphere-sun-clear" class="gc-btn-small">Clear</button></div>
-                        </div>
-                    </div>
-                    <div style="border-top: 1px solid var(--editor-border-strong); padding-top: 8px; margin-bottom: 8px;">
-                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;"><span style="font-weight:bold; color:#dcb67a; font-size:12px;">Moon</span><input type="checkbox" id="scene-atmosphere-moon-enabled" ${lighting.moonEnabled !== false ? 'checked' : ''}></div>
-                        <div id="scene-atmosphere-moon-options" style="display:${lighting.moonEnabled !== false ? 'block' : 'none'};">
-                            <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-bottom:8px;">
-                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Color:</label><input type="color" id="scene-atmosphere-moon-color" value="${toColorHex(lighting.moonColor, 0xc8d8ff)}" style="width:100%;height:24px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></div>
-                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Size:</label><input type="number" id="scene-atmosphere-moon-size" value="${Number(lighting.moonSize ?? 2.5).toFixed(1)}" min="0.1" max="20" step="0.1" style="width:100%;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"></div>
-                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Glow:</label><input type="number" id="scene-atmosphere-moon-glow" value="${Number(lighting.moonGlow ?? 0.35).toFixed(2)}" min="0" max="2" step="0.05" style="width:100%;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"></div>
-                            </div>
-                            <label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Texture (Optional):</label>
-                            <div style="display:flex;gap:5px;"><input type="text" id="scene-atmosphere-moon-texture" value="${escapeInspectorHtml(lighting.moonTexturePath || '')}" placeholder="Procedural" style="flex:1;min-width:0;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"><button type="button" id="scene-atmosphere-moon-browse" class="gc-btn-small">Browse...</button><button type="button" id="scene-atmosphere-moon-clear" class="gc-btn-small">Clear</button></div>
-                        </div>
-                    </div>
-                    <div style="border-top:1px solid var(--editor-border-strong);padding-top:7px;margin-bottom:8px;">
-                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-                            <span style="font-weight:bold;color:#dcb67a;font-size:12px;">Stars</span>
-                            <div style="display:flex;align-items:center;gap:7px;">
-                                <input aria-label="Star color" title="Star color" type="color" id="scene-atmosphere-stars-color" value="${toColorHex(lighting.starsColor, 0xdde8ff)}" style="width:42px;height:20px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;">
-                                <input type="checkbox" id="scene-atmosphere-stars-enabled" ${lighting.starsEnabled !== false ? 'checked' : ''}>
-                            </div>
-                        </div>
-                        <div id="scene-atmosphere-stars-options" style="display:${lighting.starsEnabled !== false ? 'grid' : 'none'};grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;">
-                            <label title="Pattern seed" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Seed<input type="number" id="scene-atmosphere-stars-seed" value="${Math.round(Number(lighting.starsSeed ?? 1))}" min="0" max="100000" step="1" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
-                            <label title="Star amount" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Amount<input type="number" id="scene-atmosphere-stars-amount" value="${Number(lighting.starsAmount ?? 0.45).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
-                            <label title="Star brightness" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Bright<input type="number" id="scene-atmosphere-stars-brightness" value="${Number(lighting.starsBrightness ?? 1).toFixed(2)}" min="0" max="5" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
-                            <label title="Average star size" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Size<input type="number" id="scene-atmosphere-stars-size" value="${Number(lighting.starsSize ?? 1).toFixed(2)}" min="0.25" max="3" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
-                            <label title="Random size variation" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Var<input type="number" id="scene-atmosphere-stars-size-variation" value="${Number(lighting.starsSizeVariation ?? 0.65).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
-                            <label title="Distribution variation" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Distrib.<input type="number" id="scene-atmosphere-stars-distribution-variation" value="${Number(lighting.starsDistributionVariation ?? 0.55).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:10px;text-align:center;"></label>
-                        </div>
-                    </div>
-                </div>
+                </fieldset>
                 <div style="margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
                     <label style="color: var(--editor-text-soft); font-size: 11px;">Enable Lighting</label>
                     <input type="checkbox" id="scene-lighting-enabled" ${engine && engine.isLit !== false ? 'checked' : ''}>
@@ -564,7 +485,6 @@ export function createSceneInspectorController(options = {}) {
                         <option value="solid" ${backgroundMode === 'solid' ? 'selected' : ''}>Solid Color</option>
                         <option value="gradient" ${backgroundMode === 'gradient' ? 'selected' : ''}>Gradient</option>
                         <option value="panorama" ${backgroundMode === 'panorama' ? 'selected' : ''}>Panoramic Texture</option>
-                        <option value="atmospheric" ${backgroundMode === 'atmospheric' ? 'selected' : ''}>Atmospheric</option>
                     </select>
                 </div>
                 <div id="scene-bg-solid-options" style="display: ${backgroundMode === 'solid' ? 'block' : 'none'}; margin-bottom: 8px;">
@@ -609,22 +529,18 @@ export function createSceneInspectorController(options = {}) {
                     </div>
                     <div style="font-size: 10px; color: #666; margin-top: 5px;">Only project textures are allowed. Use equirectangular PNG/JPG/WebP/HDR images or MP4/WebM/OGV videos.</div>
                 </div>
-                <div id="scene-bg-atmospheric-options" style="display: ${backgroundMode === 'atmospheric' ? 'block' : 'none'}; font-size: 10px; color: #666;">
-                    Sky color follows the Atmospheric controls in General.
-                </div>
+                <div id="scene-bg-sky-override-note" style="display:${sky.enabled && sky.overrideBackground ? 'block' : 'none'};font-size:10px;color:var(--editor-text-muted);line-height:1.4;margin-top:8px;">Sky is overriding this background. Your selected mode is retained.</div>
             </div>
         `;
         const cloudsContent = `
             <div style="padding: 0;">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-                    <div>
-                        <div style="font-weight: bold; color: #dcb67a; font-size: 12px;">Clouds</div>
-                    </div>
+                    <label for="scene-clouds-enabled" style="color: var(--editor-text-soft); font-size: 11px;">Enabled</label>
                     <input type="checkbox" id="scene-clouds-enabled" ${clouds.enabled ? 'checked' : ''}>
                 </div>
                 <div id="scene-clouds-options" style="display: ${clouds.enabled ? 'block' : 'none'};">
                     <div style="margin-bottom:8px;">
-                        <label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Appearance Profile:</label>
+                        <label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Cloud Color Profile:</label>
                         <select id="scene-clouds-color-profile" style="width:100%;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;">
                             <option value="custom" ${clouds.colorProfile !== 'atmospheric' ? 'selected' : ''}>Custom</option>
                             <option value="atmospheric" ${clouds.colorProfile === 'atmospheric' ? 'selected' : ''}>Atmospheric</option>
@@ -719,9 +635,119 @@ export function createSceneInspectorController(options = {}) {
                 </div>
             </div>
         `;
+        const skyDisclosureOpen = (key) => windowRef.inspectorSectionState?.[key] === true ? 'open' : '';
+        const skyContent = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <label for="scene-sky-enabled" style="color:var(--editor-text-soft);font-size:11px;">Enabled</label>
+                <input type="checkbox" id="scene-sky-enabled" ${sky.enabled ? 'checked' : ''}>
+            </div>
+            <fieldset id="scene-sky-controls" class="scene-sky-controls" ${sky.enabled ? '' : 'disabled'}>
+            <details class="scene-sky-disclosure" data-sky-section="sceneSkyBackground" ${skyDisclosureOpen('sceneSkyBackground')}>
+                <summary>Background Override</summary>
+                <div class="scene-sky-disclosure-content">
+                    <label for="scene-sky-override-background" style="display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--editor-text-soft);font-size:11px;">
+                        <span>Override 3D View Background</span>
+                        <input type="checkbox" id="scene-sky-override-background" ${sky.overrideBackground ? 'checked' : ''}>
+                    </label>
+                    <div style="font-size:10px;color:var(--editor-text-muted);line-height:1.4;margin-top:5px;">Replaces the selected background with sky colors and stars. Sun, moon, and clouds can appear over the regular background.</div>
+                </div>
+            </details>
+            <details class="scene-sky-disclosure" data-sky-section="sceneSkyAtmosphere" ${skyDisclosureOpen('sceneSkyAtmosphere')}>
+                <summary>Atmosphere</summary>
+                <div id="scene-atmospheric-sky-options" class="scene-sky-disclosure-content">
+                    <div style="margin-bottom: 8px;">
+                        <label style="color: var(--editor-text-soft); font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 4px;"><span>Time of Day</span><span id="scene-atmosphere-time-value">${formatTimeOfDay(lighting.timeOfDay ?? 12)}</span></label>
+                        <input type="range" id="scene-atmosphere-time" min="0" max="24" step="0.05" value="${Number(lighting.timeOfDay ?? 12)}" style="width: 100%;">
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                        <label style="color: var(--editor-text-soft); font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 4px;"><span>Horizon Height</span><span id="scene-atmosphere-horizon-height-value">${Number(lighting.horizonHeight ?? 0).toFixed(1)}°</span></label>
+                        <input type="range" id="scene-atmosphere-horizon-height" min="-45" max="45" step="0.5" value="${Number(lighting.horizonHeight ?? 0)}" style="width: 100%;">
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Azimuth:</label>
+                            <input type="number" id="scene-atmosphere-azimuth" value="${Number(lighting.azimuth ?? 0).toFixed(1)}" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;">
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Haze:</label>
+                            <input type="number" id="scene-atmosphere-turbidity" value="${Number(lighting.turbidity ?? 3).toFixed(1)}" min="1" max="20" step="0.1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                        <div>
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Rayleigh:</label>
+                            <input type="number" id="scene-atmosphere-rayleigh" value="${Number(lighting.rayleigh ?? 2).toFixed(1)}" min="0" max="4" step="0.1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                        </div>
+                        <div style="grid-column: 1 / -1;">
+                            <label title="Applies a subtle 20% global color correction after the sky-state colors." style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Subtle Tint:</label>
+                            <input type="color" id="scene-atmosphere-tint" value="${toColorHex(lighting.tint, 0xffffff)}" style="width: 100%; height: 29px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
+                        </div>
+                    </div>
+                    <div class="scene-sky-subtitle">Sky Colors</div>
+                    <div id="scene-atmosphere-sky-colors" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:10px;">
+                        <label title="Sunrise sky color" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Rise<input aria-label="Sunrise sky color" type="color" id="scene-atmosphere-sunrise-color" value="${toColorHex(lighting.sunriseColor, 0xffb06a)}" style="display:block;width:100%;height:20px;margin-top:2px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></label>
+                        <label title="Sunset sky color" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Set<input aria-label="Sunset sky color" type="color" id="scene-atmosphere-sunset-color" value="${toColorHex(lighting.sunsetColor, 0xff754d)}" style="display:block;width:100%;height:20px;margin-top:2px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></label>
+                        <label title="Day sky color" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Day<input aria-label="Day sky color" type="color" id="scene-atmosphere-day-sky-color" value="${toColorHex(lighting.daySkyColor, 0x73b5ff)}" style="display:block;width:100%;height:20px;margin-top:2px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></label>
+                        <label title="Night sky color" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Night<input aria-label="Night sky color" type="color" id="scene-atmosphere-night-sky-color" value="${toColorHex(lighting.nightSkyColor, 0x07132f)}" style="display:block;width:100%;height:20px;margin-top:2px;padding:1px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></label>
+                    </div>
+                </div>
+            </details>
+            <details class="scene-sky-disclosure" data-sky-section="sceneSkySun" ${skyDisclosureOpen('sceneSkySun')}>
+                <summary>Sun</summary>
+                <div class="scene-sky-disclosure-content">
+                        <div class="scene-sky-toggle-row"><label for="scene-atmosphere-sun-enabled">Enabled</label><input type="checkbox" id="scene-atmosphere-sun-enabled" ${lighting.sunEnabled !== false ? 'checked' : ''}></div>
+                        <div id="scene-atmosphere-sun-options" style="display:${lighting.sunEnabled !== false ? 'block' : 'none'};">
+                            <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:8px;">
+                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Color:</label><input type="color" id="scene-atmosphere-sun-color" value="${toColorHex(lighting.sunColor, 0xfff1cf)}" style="width:100%;height:24px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></div>
+                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Size:</label><input type="number" id="scene-atmosphere-sun-size" value="${Number(lighting.sunSize ?? 2).toFixed(1)}" min="0.1" max="20" step="0.1" style="width:100%;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"></div>
+                            </div>
+                            <label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Texture (Optional):</label>
+                            <div class="scene-sky-texture-row"><input type="text" id="scene-atmosphere-sun-texture" value="${escapeInspectorHtml(lighting.sunTexturePath || '')}" placeholder="Procedural" style="min-width:0;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"><button type="button" id="scene-atmosphere-sun-browse" class="gc-btn-small">Browse...</button><button type="button" id="scene-atmosphere-sun-clear" class="gc-btn-small">Clear</button></div>
+                        </div>
+                </div>
+            </details>
+            <details class="scene-sky-disclosure" data-sky-section="sceneSkyMoon" ${skyDisclosureOpen('sceneSkyMoon')}>
+                <summary>Moon</summary>
+                <div class="scene-sky-disclosure-content">
+                        <div class="scene-sky-toggle-row"><label for="scene-atmosphere-moon-enabled">Enabled</label><input type="checkbox" id="scene-atmosphere-moon-enabled" ${lighting.moonEnabled !== false ? 'checked' : ''}></div>
+                        <div id="scene-atmosphere-moon-options" style="display:${lighting.moonEnabled !== false ? 'block' : 'none'};">
+                            <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:8px;">
+                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Color:</label><input type="color" id="scene-atmosphere-moon-color" value="${toColorHex(lighting.moonColor, 0xc8d8ff)}" style="width:100%;height:24px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;"></div>
+                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Size:</label><input type="number" id="scene-atmosphere-moon-size" value="${Number(lighting.moonSize ?? 2.5).toFixed(1)}" min="0.1" max="20" step="0.1" style="width:100%;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"></div>
+                                <div><label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Glow:</label><input type="number" id="scene-atmosphere-moon-glow" value="${Number(lighting.moonGlow ?? 0.35).toFixed(2)}" min="0" max="2" step="0.05" style="width:100%;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"></div>
+                            </div>
+                            <label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Texture (Optional):</label>
+                            <div class="scene-sky-texture-row"><input type="text" id="scene-atmosphere-moon-texture" value="${escapeInspectorHtml(lighting.moonTexturePath || '')}" placeholder="Procedural" style="min-width:0;padding:6px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:12px;"><button type="button" id="scene-atmosphere-moon-browse" class="gc-btn-small">Browse...</button><button type="button" id="scene-atmosphere-moon-clear" class="gc-btn-small">Clear</button></div>
+                        </div>
+                </div>
+            </details>
+            <details class="scene-sky-disclosure" data-sky-section="sceneSkyStars" ${skyDisclosureOpen('sceneSkyStars')}>
+                <summary>Stars</summary>
+                <div class="scene-sky-disclosure-content">
+                        <div class="scene-sky-toggle-row"><label for="scene-atmosphere-stars-enabled">Enabled</label><input type="checkbox" id="scene-atmosphere-stars-enabled" ${lighting.starsEnabled !== false ? 'checked' : ''}></div>
+                        <label style="color:var(--editor-text-soft);font-size:11px;display:block;margin-bottom:4px;">Color:</label>
+                        <input aria-label="Star color" title="Star color" type="color" id="scene-atmosphere-stars-color" value="${toColorHex(lighting.starsColor, 0xdde8ff)}" style="width:100%;height:24px;padding:1px;margin-bottom:8px;border:1px solid var(--editor-border-strong);border-radius:3px;background:var(--editor-surface-1);cursor:pointer;">
+                        <div id="scene-atmosphere-stars-options" style="display:${lighting.starsEnabled !== false ? 'grid' : 'none'};grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+                            <label title="Pattern seed" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Seed<input type="number" id="scene-atmosphere-stars-seed" value="${Math.round(Number(lighting.starsSeed ?? 1))}" min="0" max="100000" step="1" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:11px;text-align:center;"></label>
+                            <label title="Star amount" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Amount<input type="number" id="scene-atmosphere-stars-amount" value="${Number(lighting.starsAmount ?? 0.45).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:11px;text-align:center;"></label>
+                            <label title="Star brightness" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Brightness<input type="number" id="scene-atmosphere-stars-brightness" value="${Number(lighting.starsBrightness ?? 1).toFixed(2)}" min="0" max="5" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:11px;text-align:center;"></label>
+                            <label title="Average star size" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Size<input type="number" id="scene-atmosphere-stars-size" value="${Number(lighting.starsSize ?? 1).toFixed(2)}" min="0.25" max="3" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:11px;text-align:center;"></label>
+                            <label title="Random size variation" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Size Variation<input type="number" id="scene-atmosphere-stars-size-variation" value="${Number(lighting.starsSizeVariation ?? 0.65).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:11px;text-align:center;"></label>
+                            <label title="Distribution variation" style="min-width:0;color:var(--editor-text-muted);font-size:9px;text-align:center;">Distribution<input type="number" id="scene-atmosphere-stars-distribution-variation" value="${Number(lighting.starsDistributionVariation ?? 0.55).toFixed(2)}" min="0" max="1" step="0.05" style="display:block;width:100%;margin-top:2px;padding:4px 2px;background:var(--editor-surface-1);color:var(--editor-text);border:1px solid var(--editor-border-strong);border-radius:3px;font-size:11px;text-align:center;"></label>
+                        </div>
+                </div>
+            </details>
+            <details class="scene-sky-disclosure" data-sky-section="sceneSkyClouds" ${skyDisclosureOpen('sceneSkyClouds')}>
+                <summary>Clouds</summary>
+                <div class="scene-sky-disclosure-content">
+                ${cloudsContent}
+                </div>
+            </details>
+            </fieldset>
+        `;
         return createInspectorSection('General', generalContent, 'sceneGeneral')
             + createInspectorSection('3D View Background', backgroundContent, 'sceneViewBackground')
-            + createInspectorSection('Clouds', cloudsContent, 'sceneClouds')
+            + createInspectorSection('Sky', skyContent, 'sceneSky')
             + createInspectorSection('Pos Process', postProcessContent, 'scenePostProcess');
     }
 
@@ -858,11 +884,46 @@ export function createSceneInspectorController(options = {}) {
             markSceneDirty();
         };
 
+        const skyEnabledInput = document.getElementById('scene-sky-enabled');
+        const skyOverrideInput = document.getElementById('scene-sky-override-background');
+        const skyControls = document.getElementById('scene-sky-controls');
+        const skyDisclosures = document.querySelectorAll?.('#scene-sky-controls .scene-sky-disclosure') || [];
+        skyDisclosures.forEach((disclosure) => {
+            disclosure.ontoggle = () => {
+                const key = disclosure.dataset.skySection;
+                if (!key) return;
+                if (!windowRef.inspectorSectionState) windowRef.inspectorSectionState = {};
+                windowRef.inspectorSectionState[key] = disclosure.open;
+            };
+        });
+        const skyBackgroundNote = document.getElementById('scene-bg-sky-override-note');
+        const updateSkyVisibility = () => {
+            const enabled = skyEnabledInput?.checked === true;
+            if (skyControls) skyControls.disabled = !enabled;
+            const defaultLightingControls = document.getElementById('scene-default-lighting-options');
+            if (defaultLightingControls) defaultLightingControls.style.display = enabled ? 'none' : 'block';
+            const atmosphericLightingControls = document.getElementById('scene-atmospheric-lighting-options');
+            if (atmosphericLightingControls) {
+                atmosphericLightingControls.disabled = !enabled;
+                atmosphericLightingControls.style.display = enabled ? 'block' : 'none';
+            }
+            if (skyBackgroundNote) {
+                skyBackgroundNote.style.display = enabled && skyOverrideInput?.checked ? 'block' : 'none';
+            }
+        };
+        const applySceneSkySettings = (patch) => {
+            if (!engine || typeof engine.setSceneSkySettings !== 'function') return;
+            engine.setSceneSkySettings(patch);
+            updateSkyVisibility();
+            markSceneDirty();
+        };
+        if (skyEnabledInput) skyEnabledInput.onchange = (event) => applySceneSkySettings({ enabled: event.target.checked });
+        if (skyOverrideInput) skyOverrideInput.onchange = (event) => applySceneSkySettings({ overrideBackground: event.target.checked });
+
         const sceneBgModeInput = document.getElementById('scene-bg-mode');
         const sceneBgSolidOptions = document.getElementById('scene-bg-solid-options');
         const sceneBgGradientOptions = document.getElementById('scene-bg-gradient-options');
         const sceneBgPanoramaOptions = document.getElementById('scene-bg-panorama-options');
-        const sceneBgAtmosphericOptions = document.getElementById('scene-bg-atmospheric-options');
         const sceneBgSolidColorInput = document.getElementById('scene-bg-solid-color');
         const sceneBgGradientTopInput = document.getElementById('scene-bg-gradient-top');
         const sceneBgGradientBottomInput = document.getElementById('scene-bg-gradient-bottom');
@@ -891,7 +952,6 @@ export function createSceneInspectorController(options = {}) {
             if (sceneBgSolidOptions) sceneBgSolidOptions.style.display = normalizedMode === 'solid' ? 'block' : 'none';
             if (sceneBgGradientOptions) sceneBgGradientOptions.style.display = normalizedMode === 'gradient' ? 'block' : 'none';
             if (sceneBgPanoramaOptions) sceneBgPanoramaOptions.style.display = normalizedMode === 'panorama' ? 'block' : 'none';
-            if (sceneBgAtmosphericOptions) sceneBgAtmosphericOptions.style.display = normalizedMode === 'atmospheric' ? 'block' : 'none';
         };
 
         const getSceneBackgroundMode = () => (sceneBgModeInput ? sceneBgModeInput.value : 'solid');
@@ -924,15 +984,6 @@ export function createSceneInspectorController(options = {}) {
                 const mode = String(event.target.value || 'solid').toLowerCase();
                 updateSceneBackgroundOptionsVisibility(mode);
                 applySceneBackgroundSettings({ mode });
-                if (mode === 'atmospheric' && engine && typeof engine.setSceneLightingSettings === 'function') {
-                    engine.setSceneLightingSettings({ method: 'atmospheric' });
-                    const methodInput = document.getElementById('scene-lighting-method');
-                    if (methodInput) methodInput.value = 'atmospheric';
-                    const defaultOptions = document.getElementById('scene-default-lighting-options');
-                    const atmosphericOptions = document.getElementById('scene-atmospheric-lighting-options');
-                    if (defaultOptions) defaultOptions.style.display = 'none';
-                    if (atmosphericOptions) atmosphericOptions.style.display = 'block';
-                }
             };
         }
 
@@ -1056,11 +1107,6 @@ export function createSceneInspectorController(options = {}) {
             sceneCloudsColorProfileInput.onchange = (event) => {
                 const colorProfile = event.target.value === 'atmospheric' ? 'atmospheric' : 'custom';
                 updateCloudColorProfileVisibility(colorProfile);
-                if (colorProfile === 'atmospheric') {
-                    if (lightingMethodInput) lightingMethodInput.value = 'atmospheric';
-                    updateLightingMethodVisibility('atmospheric');
-                    applySceneLightingSettings({ method: 'atmospheric' });
-                }
                 applySceneCloudSettings({ colorProfile });
             };
         }
@@ -1129,22 +1175,6 @@ export function createSceneInspectorController(options = {}) {
             engine.setSceneLightingSettings(patch);
             markSceneDirty();
         };
-        const lightingMethodInput = document.getElementById('scene-lighting-method');
-        const defaultLightingOptions = document.getElementById('scene-default-lighting-options');
-        const atmosphericLightingOptions = document.getElementById('scene-atmospheric-lighting-options');
-        const updateLightingMethodVisibility = (method) => {
-            const atmospheric = method === 'atmospheric';
-            if (defaultLightingOptions) defaultLightingOptions.style.display = atmospheric ? 'none' : 'block';
-            if (atmosphericLightingOptions) atmosphericLightingOptions.style.display = atmospheric ? 'block' : 'none';
-        };
-        if (lightingMethodInput) {
-            lightingMethodInput.onchange = (event) => {
-                const method = event.target.value === 'atmospheric' ? 'atmospheric' : 'default';
-                updateLightingMethodVisibility(method);
-                applySceneLightingSettings({ method });
-            };
-        }
-
         const formatAtmosphereTime = (value) => {
             const totalMinutes = Math.round(Math.max(0, Math.min(24, Number(value) || 0)) * 60) % (24 * 60);
             return `${String(Math.floor(totalMinutes / 60)).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}`;

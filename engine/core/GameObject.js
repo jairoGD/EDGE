@@ -1,14 +1,34 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=17';
+import { SceneObject } from './SceneObject.js?v=19';
 import {
     BonePhysicsRuntime,
     findBonePhysicsSettings,
     normalizeBonePhysicsSettingsList,
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
-} from './BonePhysicsRuntime.js?v=1';
-import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=1';
+} from './BonePhysicsRuntime.js?v=3';
+import {
+    findEditorBoneIKSettings,
+    normalizeEditorBoneIKSettingsList,
+    removeEditorBoneIKSettings,
+    upsertEditorBoneIKSettings
+} from '../shared/EditorBoneIK.js?v=10';
+import {
+    addEditorBoneChildOfSettings,
+    getEditorBoneChildOfSettings,
+    normalizeEditorBoneChildOfSettingsList,
+    removeEditorBoneChildOfSettings,
+    updateEditorBoneChildOfSettings
+} from '../shared/EditorBoneChildOf.js?v=5';
+import {
+    addEditorBoneDampedTrackSettings,
+    getEditorBoneDampedTrackSettings,
+    normalizeEditorBoneDampedTrackSettingsList,
+    removeEditorBoneDampedTrackSettings,
+    updateEditorBoneDampedTrackSettings
+} from '../shared/EditorBoneDampedTrack.js?v=1';
+import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -32,7 +52,11 @@ export class GameObject extends SceneObject {
         this.materialSlotNames = []; // Array of material names from the source model (parallel to materialSlots)
         this.materialUUIDs = []; // Array of material UUIDs (parallel to materialSlots, for rescue)
         this.meshVisibilityOverrides = [];
+        this.blendShapeOverrides = {};
         this.boneShapeOverrides = [];
+        this.editorBoneIK = [];
+        this.editorBoneChildOf = [];
+        this.editorBoneDampedTrack = [];
         this.bonePhysics = [];
         this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
         this.activeMaterialSlotIndex = 0; // For UI selection
@@ -229,6 +253,50 @@ export class GameObject extends SceneObject {
         return findBonePhysicsSettings(this, boneName);
     }
 
+    getEditorBoneIKSettings(boneName) {
+        return findEditorBoneIKSettings(this, boneName);
+    }
+
+    setEditorBoneIKSettings(boneName, settings = {}) {
+        return upsertEditorBoneIKSettings(this, boneName, settings);
+    }
+
+    removeEditorBoneIKSettings(boneName) {
+        return removeEditorBoneIKSettings(this, boneName);
+    }
+
+    getEditorBoneChildOfSettings(boneName) {
+        return getEditorBoneChildOfSettings(this, boneName);
+    }
+
+    addEditorBoneChildOfSettings(boneName, settings = {}) {
+        return addEditorBoneChildOfSettings(this, boneName, settings);
+    }
+
+    updateEditorBoneChildOfSettings(constraintId, patch = {}) {
+        return updateEditorBoneChildOfSettings(this, constraintId, patch);
+    }
+
+    removeEditorBoneChildOfSettings(constraintId) {
+        return removeEditorBoneChildOfSettings(this, constraintId);
+    }
+
+    getEditorBoneDampedTrackSettings(boneName) {
+        return getEditorBoneDampedTrackSettings(this, boneName);
+    }
+
+    addEditorBoneDampedTrackSettings(boneName, settings = {}) {
+        return addEditorBoneDampedTrackSettings(this, boneName, settings);
+    }
+
+    updateEditorBoneDampedTrackSettings(constraintId, patch = {}) {
+        return updateEditorBoneDampedTrackSettings(this, constraintId, patch);
+    }
+
+    removeEditorBoneDampedTrackSettings(constraintId) {
+        return removeEditorBoneDampedTrackSettings(this, constraintId);
+    }
+
     setBonePhysicsSettings(boneName, settings = {}) {
         const result = upsertBonePhysicsSettings(this, boneName, settings);
         this.resetBonePhysicsRuntime(true);
@@ -241,13 +309,21 @@ export class GameObject extends SceneObject {
         return removed;
     }
 
-    prepareBonePhysicsFrame() {
-        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare();
+    prepareBonePhysicsFrame(preserveExternalChanges = false, animationPlaying = true) {
+        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare(preserveExternalChanges, animationPlaying);
     }
 
-    updateBonePhysics(deltaTime) {
+    updateBonePhysics(deltaTime, animationPlaying = true) {
         if (!this._bonePhysicsRuntime) this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
-        return this._bonePhysicsRuntime.update(this, deltaTime, this.bonePhysics);
+        return this._bonePhysicsRuntime.update(this, deltaTime, this.bonePhysics, animationPlaying);
+    }
+
+    isAnimationRunning() {
+        return Object.values(this.actions || {}).some((action) => (
+            action && (typeof action.isRunning === 'function'
+                ? action.isRunning()
+                : action.enabled === true && action.paused !== true)
+        ));
     }
 
     resetBonePhysicsRuntime(restore = true) {
@@ -1411,9 +1487,13 @@ export class GameObject extends SceneObject {
             meshVisibilityOverrides: Array.isArray(this.meshVisibilityOverrides)
                 ? this.meshVisibilityOverrides.map((entry) => ({ ...entry }))
                 : [],
+            blendShapeOverrides: { ...this.blendShapeOverrides },
             boneShapeOverrides: Array.isArray(this.boneShapeOverrides)
                 ? this.boneShapeOverrides.map((entry) => ({ ...entry }))
                 : [],
+            editorBoneIK: normalizeEditorBoneIKSettingsList(this.editorBoneIK),
+            editorBoneChildOf: normalizeEditorBoneChildOfSettingsList(this.editorBoneChildOf),
+            editorBoneDampedTrack: normalizeEditorBoneDampedTrackSettingsList(this.editorBoneDampedTrack),
             bonePhysics: normalizeBonePhysicsSettingsList(this.bonePhysics),
             gpuInstancer: this.gpuInstancer ? this.gpuInstancer.toJSON() : null,
             activeMaterialSlotIndex: this.activeMaterialSlotIndex,
@@ -1521,7 +1601,7 @@ export class GameObject extends SceneObject {
                     visible: entry.visible !== false
                 }))
             : [];
-        const supportedBoneShapes = new Set(['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE']);
+        const supportedBoneShapes = new Set(['LINE', 'STICK', 'PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE']);
         this.boneShapeOverrides = Array.isArray(data.boneShapeOverrides)
             ? data.boneShapeOverrides
                 .filter((entry) => entry && String(entry.boneName || '').trim())
@@ -1529,10 +1609,22 @@ export class GameObject extends SceneObject {
                     boneName: String(entry.boneName).trim(),
                     shape: String(entry.shape || '').trim().toUpperCase(),
                     thickness: Math.max(0.05, Math.min(10, Number(entry.thickness) || 1)),
-                    length: Math.max(0.05, Math.min(10, Number(entry.length) || 1))
+                    length: Math.max(0.05, Math.min(10, Number(entry.length) || 1)),
+                    offset: Object.fromEntries(['x', 'y', 'z'].map((axis) => {
+                        const value = Number(entry.offset?.[axis]);
+                        return [axis, Number.isFinite(value) ? value : 0];
+                    }))
                 }))
                 .filter((entry) => supportedBoneShapes.has(entry.shape))
             : [];
+        this.blendShapeOverrides = Object.fromEntries(
+            Object.entries(data.blendShapeOverrides || {})
+                .filter(([name, value]) => name && Number.isFinite(Number(value)))
+                .map(([name, value]) => [name, Number(value)])
+        );
+        this.editorBoneIK = normalizeEditorBoneIKSettingsList(data.editorBoneIK);
+        this.editorBoneChildOf = normalizeEditorBoneChildOfSettingsList(data.editorBoneChildOf);
+        this.editorBoneDampedTrack = normalizeEditorBoneDampedTrackSettingsList(data.editorBoneDampedTrack);
         this.bonePhysics = normalizeBonePhysicsSettingsList(data.bonePhysics);
         this.resetBonePhysicsRuntime(false);
         if (this.gpuInstancer) this.gpuInstancer.fromJSON(data.gpuInstancer || {});

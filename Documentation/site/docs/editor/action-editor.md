@@ -1,8 +1,51 @@
 # Action Editor
 
-The Action Editor creates and edits `.action` animation assets. An action can animate a scene object, an armature, or a GUI widget, as long as the selected target exposes channels compatible with the action.
+The Action Editor edits both baked `.action` clips and non-destructive `.actionsrc` animation documents. Both formats can animate a scene object, an armature, or a GUI widget when the selected target exposes compatible channels. Individual bones and external rig controls such as IK Handlers can be edited alongside object animation.
 
-The editor opens as a tab beside the Asset Browser by default. Double-click any `.action` asset to open it.
+The editor opens as a tab beside the Asset Browser by default. Double-click any `.action` or `.actionsrc` asset to open it.
+
+## Action Sources and Layers
+
+Use **New Action Source** in the `actions` category to create an `.actionsrc` document. An action source keeps editable animation layers instead of flattening the result into one runtime clip.
+
+| Format | Best used for |
+| --- | --- |
+| `.actionsrc` | Editable authoring, multiple layers, blend settings, and non-destructive revisions |
+| `.action` | A single baked result for reuse and runtime playback |
+
+The layer stack remains visible above the Dope Sheet or Graph Editor:
+
+- Click a layer to edit its channels and keyframes in the timeline.
+- Choose **Override**, **Combine**, or **Additive** blending.
+- Adjust layer weight, mute or solo layers, and lock a layer against keyframe edits.
+- Duplicate and reorder layers to build a more complex animation without modifying the original keys.
+- Each layer owns an NLA keyframe block. Blocks store their own start, end, source offset, time scale, and future constraint associations in the `.actionsrc` document.
+- Creating, selecting, duplicating, removing, or editing layers preserves the current playhead frame. The playhead resets only when another animation is opened.
+
+The viewport preview evaluates all enabled layers together, including object and armature bone transforms. The active layer only determines which keys are shown and edited in the detailed timeline.
+
+### Layer Blend Modes
+
+- **Override** blends the layer pose over the accumulated pose below it. Use it when a layer should replace part or all of the earlier result.
+- **Combine** applies the layer as a correction over the layers below. It is useful for adjusting an arm, posture, or other part of a base animation without rebuilding it.
+- **Additive** adds transform deltas to the accumulated result. It is useful for offsets, secondary motion, breathing, recoil, and similar effects.
+
+Layer weight controls the strength of the contribution. Mute temporarily removes a layer from evaluation, Solo isolates it, and Lock prevents accidental keyframe edits.
+
+### Merge a Layer Down
+
+Select a layer and click **Merge** to bake its evaluated result into the layer immediately below it. The Merge popup provides:
+
+- **Smart Bake**, which removes redundant samples while keeping the evaluated motion within the selected threshold.
+- **Available Keys** (on by default), which keeps the lower layer's original keys on channels the upper layer does not animate. Turn it off to bake every channel as before. Channels with incompatible block timing or blending are baked to preserve the evaluated motion.
+- **Threshold**, which controls how much deviation is allowed before a key must be kept.
+- **Bake Every**, which samples every frame or at a larger interval.
+
+Disable **Smart Bake** when a key is intentionally required on every sampled frame. A merge is recorded as one Undo/Redo operation.
+
+Use layers while exploring variations, then merge or save a baked `.action` when you need a simpler curve set. Keep the original `.actionsrc` when you may need to return to the editable layer structure.
+
+`.actionsrc` is an authoring format and is not played directly by the runtime. For an armature Action Source, **Save Action** bakes the complete evaluated layer stack and editor constraints into a bone-only `.action` asset.
 
 ## Create an Action
 
@@ -14,16 +57,15 @@ The editor opens as a tab beside the Asset Browser by default. Double-click any 
 
 A new action has no tracks and can accept any supported target. After tracks exist, another target is accepted only when it provides every channel already stored in the action. This prevents an incompatible object or widget from silently replacing the animation structure.
 
-## Set the Target
+## Select the Object and Action
 
-The `Target` field determines which live object supplies values for new keyframes and receives the timeline preview.
+Like Blender's Action Editor, the EDGE Action Editor follows the selected scene object. The `Action` dropdown lists the project's `.action` and `.actionsrc` assets and changes the selected object's active editor Action.
 
-You can set it in two ways:
+1. Select an object in the 3D View or Outliner.
+2. Choose an animation from the `Action` dropdown.
+3. Selecting that object again automatically restores its associated animation in the timeline.
 
-- Open the target picker, search by name, and choose a scene object or GUI widget.
-- Click the eyedropper beside `Target`, then click an object in the 3D View or a widget in the GUI Editor.
-
-The target picker is grouped into `Scene Objects` and `GUI Widgets`. Selecting a GameObject that contains a skeleton also exposes its bones.
+Choose `None` to clear the association. Associations are editor-only conveniences stored in `.edge-editor/action-bindings.json`; they are not added to the object, scene runtime data, or exported game. Selecting a GameObject that contains a skeleton exposes its bones as animation channels.
 
 ::: tip
 Keep the 3D View open while editing objects or armatures, and keep the GUI Editor open while editing widgets. Moving the playhead then updates the corresponding editor immediately.
@@ -50,7 +92,11 @@ An object containing bones exposes transform channels for each named bone:
 - Rotation
 - Scale
 
-Imported actions can be edited by selecting the object that owns the matching `.model`. Existing bone and channel names must match the names stored in the action. Armature editing is still an initial implementation, but key creation, timeline preview, interpolation, and normal key editing are available.
+Imported actions can be edited by selecting the object that owns the matching `.model`. Existing bone and channel names must match the names stored in the action. Bone key creation, timeline preview, interpolation, multi-selection, and normal key editing are available.
+
+IK Handlers appear beside bones in the Action Editor and expose animatable transform channels. They are deliberately handled like bones during editing and manipulation, but internally they are separate control objects rather than members of the skeleton. Hierarchy-aware tools therefore account for both skeletal children and externally parented controls.
+
+When an IK constraint is enabled or disabled, EDGE synchronizes the IK and FK poses at the transition. Enabling IK moves the controls to the current FK result; disabling IK preserves the IK-evaluated pose on the affected bones. This avoids the usual pose pop when switching between IK and FK.
 
 ### GUI Widgets
 
@@ -72,7 +118,7 @@ Layout-managed widgets can still be constrained by their parent layout. For exam
 
 ## Insert Keyframes
 
-1. Set the action target.
+1. Select the object and choose its Action.
 2. Expand the target and its channels in the left panel.
 3. Click the toggle beside every channel you want to key.
 4. Move the playhead to the desired frame.
@@ -87,11 +133,17 @@ Inserting a key at a frame that already has one replaces that channel's value at
 
 - Click and drag on the ruler or an empty timeline area to scrub.
 - Press `Left Arrow` or `Right Arrow` to move one frame.
-- Enable `Snap` to keep both the playhead and moved keyframes on whole frames.
+- Enable `Snap` to quantize the playhead and moved keyframes. `Snap Step` controls the interval in frames independently from the playback `FPS`.
 - Enter an exact value in `Frame` to jump directly to it.
+- Negative frames are available as editable pre-roll space for organizing keys. Playback still starts at frame `0`.
 - The playhead can move beyond the final keyframe, allowing new keys to extend the action.
 - Use the channel search field to filter bones and channels. Search results preserve the hierarchy's manual collapsed or expanded state.
 - Hold `Ctrl` or `Cmd` and use the mouse wheel over the timeline to zoom around the cursor.
+- Hold the middle mouse button and drag to pan freely toward positive or negative time.
+- Regular timeline zoom keeps the time beneath the mouse cursor fixed instead of anchoring the left edge.
+- Change **FPS** once for the shared editor timeline. The value is global rather than stored separately for each selected object.
+
+The playhead is also global in editor mode. Scrubbing from the Action Editor of one object updates every scene object that has an animation associated with the timeline, even when those objects are not selected. This keeps multi-character and multi-object scenes synchronized.
 
 ## Playback
 
@@ -100,7 +152,9 @@ Set `FPS`, choose a starting frame, and click `Play`.
 - `Loop` is enabled by default and restarts the preview at the beginning.
 - Disable `Loop` to stop playback on the final keyframe.
 - Scrubbing or editing the action stops playback.
-- Playback previews the action on the bound target; it does not start the game runtime.
+- Playback previews every animation associated with the global editor timeline; it does not start the game runtime.
+
+Global editor playback does not change gameplay animation behavior. Runtime animation players, state machines, and scripts continue to control gameplay independently.
 
 ## Dope Sheet and Graph Editor
 
@@ -110,15 +164,64 @@ The two tabs show the same action data in different forms:
 - `Graph Editor` displays animated values as curves, making interpolation and value changes easier to inspect.
 - The `Summary` channel at the top of the Dope Sheet combines keyframes from every channel. Selecting a summary key selects every keyframe stored at that time.
 
-Channel groups for objects and bones are collapsible. Keyframe selection is shared between both views.
+Channel groups for objects and bones start collapsed and remain in their manually chosen state when keys are inserted or the Keying set changes. Keyframe selection is shared between both views.
+
+Armature animations start as one collapsed hierarchy row named after the armature. Expanding it reveals the individual bone transform channels, while `Summary` always combines keys from every bone. Selecting multiple bones from the same armature keeps that armature's animation visible.
+
+Press `B` to arm box selection. Two dotted guide lines follow the cursor as feedback; click and drag to draw the selection rectangle. A normal box replaces the current selection, `Shift+B` adds keys, and `Ctrl/Cmd+B` removes keys from it.
 
 ### Graph Editor Navigation
 
-- Scroll the mouse wheel over the graph to zoom the timeline horizontally. The visible left edge remains fixed, so the graph expands from the beginning of the visible timeline instead of following the mouse cursor.
+- Scroll the mouse wheel over the graph to zoom the timeline horizontally around the mouse cursor.
 - Hold the middle mouse button and drag left or right to pan through time.
 - Hold the middle mouse button and drag up or down to move the value view freely and inspect curves outside the automatic framing.
 - Hold `Ctrl/Cmd` and scroll to expand or compress the timeline vertically. In the Dope Sheet this changes channel height; in the Graph Editor it changes the vertical curve scale.
 - Selecting a different channel restores automatic vertical framing for the newly displayed curves.
+
+## Bake Motion to Children
+
+Right-click a bone channel in the Dope Sheet and choose **Bake Motion to Children...** to freeze that bone and transfer its animated motion to all directly parented transform children while preserving their original world-space result.
+
+The command supports both kinds of direct rig child:
+
+- Child bones in the skeleton hierarchy.
+- IK Handler objects whose logical parent is the selected bone.
+
+It is a generic hierarchy operation. The tool follows the real parenting relationships and does not search for specially named hand or foot bones. Descendants below each direct child are not keyed directly because they inherit the transferred motion from that child.
+
+### Bake Options
+
+- **Start Frame** and **End Frame** default to the current Action range.
+- **Location**, **Rotation**, and **Scale** choose which source components are frozen and transferred.
+- **Source Pose: Start Frame** freezes the source at its pose on the first frame of the range.
+- **Source Pose: Current Frame** freezes it at its pose on the current playhead frame.
+- **Smart Bake** simplifies the generated keys using the same curve-reduction system used by layer merging.
+- **Threshold** controls the maximum simplification error.
+
+EDGE first samples every frame and stores the final world transform of every target. Only after sampling is complete does it modify any curves. For every child and frame, it calculates the replacement local transform using matrices:
+
+```text
+new child local = inverse(new parent world) * original child world
+```
+
+The matrix is then decomposed into position, rotation, and scale keys. This works with rotated and scaled hierarchies and does not rely on simply adding transform values. The complete bake is recorded as one Undo/Redo operation.
+
+### Root-Motion and Walk-Cycle Workflow
+
+A common use is converting a moving character animation into a structure that is easier to edit and loop:
+
+1. Animate the walking trajectory on the root bone.
+2. Finish the broad body motion and IK control placement.
+3. Right-click the root channel and choose **Bake Motion to Children...**.
+4. Choose the required range and use **Start Frame** as the source pose.
+5. Bake. The root remains fixed while direct children such as the pelvis and root-parented IK Handlers absorb the equivalent motion.
+6. Edit the foot IK Handler curves to reduce visible foot sliding and prepare a clean loop.
+
+The visual pose and world position remain the same on every baked frame. This command does not automatically lock or correct feet; it reorganizes the motion so those corrections are much easier to make. The same operation can remove root motion, prepare loops, or move animation responsibility away from any parent bone—not only the root.
+
+::: warning Layers and transfer baking
+For predictable results, merge the relevant animation layers before using **Bake Motion to Children**, or perform the operation in a copy of the Action Source. Separate layers can continue contributing transforms after the bake and may produce a result different from what you intended. Keep the original `.actionsrc` as a non-destructive backup.
+:::
 
 ## Edit Keys
 
@@ -134,7 +237,13 @@ Common shortcuts are also supported:
 | Action | Shortcut |
 | --- | --- |
 | Insert key | `I` |
-| Play or pause | `Alt + A` |
+| Box-select keys | `B`, then click and drag |
+| Move selected keys in time | `G`, move the pointer, then click or press `Enter` |
+| Scale selected keys in time | `S`, move the pointer, then click or press `Enter` |
+| Duplicate selected keys | `Shift + D`, move the pointer, then click or press `Enter` |
+| Select/deselect every key in the current layer | `A` |
+| Delete selected keys | `X`, `Delete`, or `Backspace` |
+| Play or pause (with Action Editor open, from any panel) | `Alt + A` |
 | Copy | `Ctrl/Cmd + C` |
 | Paste at playhead | `Ctrl/Cmd + V` |
 | Delete selected keys | `Delete` or `Backspace` |
@@ -143,7 +252,17 @@ Common shortcuts are also supported:
 | Frame selection | `F` |
 | Save | `Ctrl/Cmd + S` |
 
+The `G`, `S`, and `Shift+D` operations are modal, following Blender's timing workflow. Press `Esc` or right-click to cancel without changing the action. Scaling uses the midpoint of the selected time range as its pivot and preserves custom Bezier handle timing proportionally.
+
 Action Editor shortcuts are consumed by the panel, so deleting keyframes does not delete widgets or scene objects in another editor.
+
+Shortcuts follow the panel under the cursor. Moving the pointer from the Action Editor to the 3D View makes the viewport shortcuts active immediately, without requiring an extra click. In the 3D View, `A` selects all bones and IK handles of the active armature (or all selectable objects); pressing `A` again deselects them. `Alt + A` controls Action playback from any panel while the Action Editor is open.
+
+## Keying Sets
+
+The `Keying` dropdown beside `Insert Key` controls which transform channels are recorded by both the button and the `I` shortcut. `Location, Rotation & Scale` is selected by default. Location, Rotation, Scale, and their useful combinations are available; choose `Available` to use only the channels manually enabled in the channel tree.
+
+For an armature, the keying set applies to the active bone or object represented by the enabled channel, rather than inserting keys for every bone at once.
 
 ## Interpolation
 
@@ -151,36 +270,58 @@ Select one or more channels and use `Interpolation`:
 
 - `Constant / Step`: holds the previous value until the next keyframe.
 - `Linear`: changes at a constant rate between keys.
-- `Smooth`: uses a smooth curve between numeric or vector keys.
+- `Bezier`: uses a smooth editable curve between numeric or vector keys and is the default for newly created tracks.
 
-Boolean and string channels use constant interpolation. Quaternion rotation supports constant or linear interpolation.
+Boolean and string channels use constant interpolation. Quaternion rotation supports constant, linear, and smooth interpolation. EDGE also corrects quaternion continuity between keys so equivalent quaternion signs do not cause an unwanted reverse spin when a rotation crosses the 0/360-degree boundary.
 
-### Free Smooth Handles
+If an animation intentionally turns more than 180 degrees between two keys, add intermediate rotation keys so the intended direction remains unambiguous.
 
-In the `Graph Editor`, select a keyframe on a channel using `Smooth` interpolation. The key displays independent incoming and outgoing handles:
+### Free Bezier Handles
+
+In the `Graph Editor`, select a keyframe on a channel using `Bezier` interpolation. The key displays independent incoming and outgoing handles:
 
 - Drag either handle horizontally to control how quickly the curve approaches or leaves the key.
 - Drag it vertically to control the tangent value and curve shape.
 - Incoming and outgoing handles are free and do not force each other to remain aligned.
 - End keys display only the handle that affects an existing segment.
 
-Custom handles are stored inside the `.action` track, support Undo/Redo, follow their key when it is moved, and are used by both editor preview and runtime playback. Tracks without custom handles keep their normal Smooth behavior.
+Custom handles are stored inside the `.action` track, support Undo/Redo, follow their key when it is moved, and are used by both editor preview and runtime playback. Tracks without custom handles keep their normal Bezier behavior.
 
 When a GLB provides interpolation metadata, imported `.action` tracks preserve it, including Blender `Constant` animation exported as glTF `STEP`. A source animation that was baked with a key on every frame remains dense after import; use cleanup only when those consecutive values are actually repeated.
 
-## Clean Repeated Keys
+## Clear Repeated Keys
 
-Select the channels to process and click `Clean Repeated`. The operation removes consecutive keyframes that repeat the previous value while preserving the meaningful changes in the channel.
+Select the channels to process and click `Clear Repeated`. The operation removes consecutive keyframes that repeat the previous value while preserving the meaningful changes in the channel.
 
 This is useful for imported or baked animation, but review constant animations before saving because deliberately repeated hold keys may be part of the intended timing.
+
+## Range Baking and Smart Bake
+
+Baking samples an evaluated animation over a frame range and writes the result as editable keys. It is used when flattening layers, preserving constrained motion, or converting an evaluated result into a regular Action.
+
+When **Smart Bake** is enabled, EDGE preserves meaningful extrema and changes while removing samples that can be reconstructed within the threshold. This keeps curves much easier to edit than a key on every frame. Lower thresholds preserve more detail; higher thresholds produce fewer keys. Disable Smart Bake when exact per-sample keys are required.
+
+Where **Bake Every** is available, increase it to sample at a coarser frame interval. Be careful with fast motion, contacts, and sharp direction changes: a large interval may skip important poses even when Smart Bake is enabled.
+
+## Constraints and Rig Controls
+
+The current editor constraint workflow includes IK and Bone Physics. IK controls and handlers can be animated, baked, and included in hierarchy-aware editing operations.
+
+Enabled Bone Physics also runs in the editor viewport while editing. Its preview is restored to the authored pose when the constraint is disabled or Play starts.
+
+New Bone Physics constraints start enabled. The preset menu includes Hair, Cloth, Spring, Silk, Weightless, Jelly, and Rubber. Silk and Weightless use zero weight, so they react to movement without a downward pull. With several bones selected, the Logic inspector shows the constraints of the last selected bone. Click a bone without Shift to select only that bone. Changing a setting with several bones selected applies that property to matching constraints on the other selected bones; bones without that constraint are left alone. For multiple Child Of or Damped Track constraints, EDGE matches the same instance where possible, then its position in the stack.
+
+The constraint stack also includes **Child Of** and **Damped Track**. Adaptive transition blending intended to further reduce animation pops is a future direction rather than a current Action Editor control.
 
 ## File Operations
 
 The `File` menu provides:
 
-- `Save`: writes the current `.action` file.
+- `Save`: writes the current `.action` or `.actionsrc` document without flattening it.
 - `Reload`: discards unsaved edits and reloads it from disk.
 - `Revert`: restores the last saved state.
+
+When editing an armature `.actionsrc`, use **Save Action** to bake all layers and editor-evaluated bone motion into a separate bone-only `.action` file for runtime use.
 
 Reload and Revert use the engine confirmation dialog. Unsaved actions display an asterisk in the editor title and an `Unsaved changes` status.
 

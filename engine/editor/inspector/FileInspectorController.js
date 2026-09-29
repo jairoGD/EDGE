@@ -802,16 +802,25 @@ export function createFileInspectorController(options = {}) {
                 const utf8Size = (typeof TextEncoder !== 'undefined')
                     ? new TextEncoder().encode(rawText || '').length
                     : String(rawText || '').length;
-                const stats = summarizeActionClipData(data);
+                const isActionSource = filename.toLowerCase().endsWith('.actionsrc') || Array.isArray(data.layers);
+                const summaryData = isActionSource
+                    ? {
+                        name: data.name,
+                        duration: data.duration,
+                        tracks: (data.layers || []).flatMap((layer) => layer?.clip?.tracks || [])
+                    }
+                    : data;
+                const stats = summarizeActionClipData(summaryData);
                 if (!isActiveInspection(contentDiv, normalizedPath)) return;
 
                 contentDiv.innerHTML = `
                     <div style="padding: 10px;">
-                        <div style="font-weight: bold; margin-bottom: 10px; color: #dcb67a;">Action Inspector</div>
+                        <div style="font-weight: bold; margin-bottom: 10px; color: #dcb67a;">${isActionSource ? 'Action Source Inspector' : 'Action Inspector'}</div>
                         <div style="font-size: 13px; margin-bottom: 8px;"><strong>${filename}</strong></div>
                         <div style="font-size: 11px; margin-bottom: 10px; color: var(--editor-text-muted); word-break: break-all;">${relativePath}</div>
                         <div style="background:#161616; border:1px solid var(--editor-border); border-radius:6px; padding:10px; margin-top:10px; margin-bottom:8px;">
                             <div style="font-size:11px; color:var(--editor-text); margin-bottom:4px;"><span style="color:var(--editor-text-muted);">Frames:</span> <strong>${formatInteger(stats.displayFrameCount)}</strong></div>
+                            ${isActionSource ? `<div style="font-size:11px; color:var(--editor-text); margin-bottom:4px;"><span style="color:var(--editor-text-muted);">Layers:</span> <strong>${formatInteger((data.layers || []).length)}</strong></div>` : ''}
                             <div style="font-size:11px; color:var(--editor-text);"><span style="color:var(--editor-text-muted);">File Size:</span> <strong>${formatMegabytes(utf8Size)}</strong></div>
                         </div>
                     </div>
@@ -1061,7 +1070,7 @@ export function createFileInspectorController(options = {}) {
             return true;
         }
 
-        if (filename.endsWith('.action')) {
+        if (filename.endsWith('.action') || filename.endsWith('.actionsrc')) {
             renderActionFileInspector(contentDiv, selectedFilePath, filename);
             return true;
         }

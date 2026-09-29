@@ -1529,6 +1529,18 @@ export function createAssetDirectoryController(options = {}) {
                 }
             ];
         }
+        if (normalizedCategory === 'actions') {
+            return [
+                {
+                    label: 'New Action Source',
+                    action: `window.uiAddActionSource && window.uiAddActionSource('${escapedTargetPath}')`
+                },
+                {
+                    label: 'New Action',
+                    action: `window.uiAddAction && window.uiAddAction('${escapedTargetPath}')`
+                }
+            ];
+        }
         const actionInfo = getCategoryCreateActionInfo(categoryName, targetPath);
         return actionInfo ? [actionInfo] : [];
     }
@@ -1544,6 +1556,7 @@ export function createAssetDirectoryController(options = {}) {
         } else if (normalizedCategory === 'logics') {
             menuItems.push({ label: 'New Logic', action: () => windowRef.uiAddLogic && windowRef.uiAddLogic(targetPath) });
         } else if (normalizedCategory === 'actions') {
+            menuItems.push({ label: 'New Action Source', action: () => windowRef.uiAddActionSource && windowRef.uiAddActionSource(targetPath) });
             menuItems.push({ label: 'New Action', action: () => windowRef.uiAddAction && windowRef.uiAddAction(targetPath) });
         } else if (normalizedCategory === 'scripts') {
             menuItems.push({ label: 'New JavaScript', action: () => windowRef.uiAddScriptAsset && windowRef.uiAddScriptAsset(targetPath) });
@@ -1664,7 +1677,7 @@ export function createAssetDirectoryController(options = {}) {
         if (ext === 'mat') return 'materials';
         if (ext === 'scene') return 'scenes';
         if (ext === 'prefab') return 'prefabs';
-        if (ext === 'action') return 'actions';
+        if (ext === 'action' || ext === 'actionsrc') return 'actions';
         if (ext === 'model' || MODEL_SOURCE_EXTENSIONS.has(ext)) return 'models';
         return 'others';
     }
@@ -2431,6 +2444,7 @@ export function createAssetDirectoryController(options = {}) {
                 if (!file.isDir) {
                     const customIcons = {
                         action: 'engine/editor/ui/icons/action.svg',
+                        actionsrc: 'engine/editor/ui/icons/action.svg',
                         scene: 'engine/editor/ui/icons/scene.svg',
                         prefab: 'engine/editor/ui/icons/prefab.svg',
                         logic: 'engine/editor/ui/icons/node.svg',
@@ -2484,10 +2498,11 @@ export function createAssetDirectoryController(options = {}) {
                         }
                     }
 
-                    if (ext === 'action') {
+                    if (ext === 'action' || ext === 'actionsrc') {
                         if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
                             windowRef.layoutMgr.openPanel('actioneditor', {
-                                fixedTitle: 'Action Editor'
+                                fixedTitle: 'Action Editor',
+                                openActionPath: filePath
                             });
                         }
                         if (typeof windowRef.uiActionEditorLoad === 'function') {

@@ -36,7 +36,9 @@ export function resolveSkeletonHelperBoneIntersection(helper, intersection) {
     }
 }
 
-const EDITOR_BONE_SHAPES = new Set(['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE']);
+const EDITOR_BONE_SHAPES = new Set(['LINE', 'STICK', 'PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE']);
+export const EDITOR_BONE_STICK_THICKNESS_RATIO = 0.035;
+export const EDITOR_BONE_STICK_MIN_THICKNESS = 0.004;
 const MIN_BONE_SHAPE_CHILD_OFFSET_SQ = 1e-12;
 const MAX_CONNECTED_BONE_LATERAL_RATIO = 0.1;
 const DISCONNECTED_BONE_DASH_COUNT = 6;
@@ -49,6 +51,11 @@ export function isEditorBoneSelected(owner, bone, selectedUUIDs) {
     return selectedUUIDs.includes(`${owner.uuid}_node_${bone.name}`);
 }
 
+export function isEditorBoneHidden(owner, bone) {
+    const boneName = String(bone?.name || '');
+    return !!boneName && Array.isArray(owner?.editorHiddenBones) && owner.editorHiddenBones.includes(boneName);
+}
+
 export function isBoneRelationshipSpatiallyConnected(parent, child) {
     if (parent?.isBone !== true || child?.isBone !== true || child.parent !== parent) return false;
     const x = Number(child.position?.x);
@@ -56,25 +63,29 @@ export function isBoneRelationshipSpatiallyConnected(parent, child) {
     const z = Number(child.position?.z);
     if (![x, y, z].every(Number.isFinite)) return false;
     const offsetLength = Math.hypot(x, y, z);
-    if (offsetLength * offsetLength <= MIN_BONE_SHAPE_CHILD_OFFSET_SQ || y <= 0) return false;
+    if (offsetLength * offsetLength <= MIN_BONE_SHAPE_CHILD_OFFSET_SQ || Math.abs(y) <= 1e-6) return false;
     return Math.hypot(x, z) / offsetLength <= MAX_CONNECTED_BONE_LATERAL_RATIO;
 }
 
 export function findBoneShapeChild(bone) {
     let bestChild = null;
-    let bestOffsetSq = MIN_BONE_SHAPE_CHILD_OFFSET_SQ;
+    let bestOffsetSq = Infinity;
+    const usableBoneChildren = [];
     (Array.isArray(bone?.children) ? bone.children : []).forEach((child) => {
-        if (!isBoneRelationshipSpatiallyConnected(bone, child)) return;
+        if (child?.isBone !== true || child.parent !== bone) return;
         const x = Number(child.position?.x);
         const y = Number(child.position?.y);
         const z = Number(child.position?.z);
         if (![x, y, z].every(Number.isFinite)) return;
         const offsetSq = (x * x) + (y * y) + (z * z);
-        if (offsetSq <= bestOffsetSq) return;
+        if (offsetSq <= MIN_BONE_SHAPE_CHILD_OFFSET_SQ) return;
+        usableBoneChildren.push({ child, offsetSq });
+        if (!isBoneRelationshipSpatiallyConnected(bone, child) || offsetSq >= bestOffsetSq) return;
         bestOffsetSq = offsetSq;
         bestChild = child;
     });
-    return bestChild;
+    if (bestChild) return bestChild;
+    return usableBoneChildren.length === 1 ? usableBoneChildren[0].child : null;
 }
 
 export function normalizeBoneShapeOverrides(overrides) {
@@ -86,7 +97,11 @@ export function normalizeBoneShapeOverrides(overrides) {
         if (!boneName || !EDITOR_BONE_SHAPES.has(shape)) return;
         const thickness = Math.max(0.05, Math.min(10, Number(entry?.thickness) || 1));
         const length = Math.max(0.05, Math.min(10, Number(entry?.length) || 1));
-        const normalized = { boneName, shape, thickness, length };
+        const offset = Object.fromEntries(['x', 'y', 'z'].map((axis) => {
+            const value = Number(entry?.offset?.[axis]);
+            return [axis, Number.isFinite(value) ? value : 0];
+        }));
+        const normalized = { boneName, shape, thickness, length, offset };
         if (indexesByName.has(boneName)) result[indexesByName.get(boneName)] = normalized;
         else {
             indexesByName.set(boneName, result.length);
@@ -96,11 +111,36 @@ export function normalizeBoneShapeOverrides(overrides) {
     return result;
 }
 
+export function resolveEffectiveBoneShapeOverrides(owner, bones = []) {
+    const overridesByName = new Map(
+        normalizeBoneShapeOverrides(owner?.boneShapeOverrides)
+            .map((entry) => [entry.boneName, entry])
+    );
+    return (Array.isArray(bones) ? bones : [])
+        .filter((bone) => bone?.isBone === true && String(bone.name || '').trim())
+        .map((bone) => {
+            const boneName = String(bone.name || '').trim();
+            return overridesByName.get(boneName) || {
+                boneName,
+                shape: 'STICK',
+                thickness: 1,
+                length: 1,
+                offset: { x: 0, y: 0, z: 0 }
+            };
+        });
+}
+
 function getBoneShapeSignature(owner) {
-    return normalizeBoneShapeOverrides(owner?.boneShapeOverrides)
+    const shapes = normalizeBoneShapeOverrides(owner?.boneShapeOverrides)
         .sort((a, b) => a.boneName.localeCompare(b.boneName))
-        .map((entry) => `${entry.boneName}:${entry.shape}:${entry.thickness}:${entry.length}`)
+        .map((entry) => `${entry.boneName}:${entry.shape}:${entry.thickness}:${entry.length}:${entry.offset.x},${entry.offset.y},${entry.offset.z}`)
         .join('|');
+    const hidden = (Array.isArray(owner?.editorHiddenBones) ? owner.editorHiddenBones : [])
+        .map((name) => String(name || ''))
+        .filter(Boolean)
+        .sort()
+        .join(',');
+    return `${shapes}#hidden:${hidden}`;
 }
 
 export function createSelectionController(options = {}) {
@@ -230,6 +270,7 @@ export function createSelectionController(options = {}) {
     }
 
     function createBoneShapeGeometry(shape) {
+        if (shape === 'STICK') return new THREERef.CylinderGeometry(0.5, 0.5, 1, 8, 1, false);
         if (shape === 'PRISM') return new THREERef.OctahedronGeometry(0.5, 0);
         if (shape === 'SPHERE') return new THREERef.SphereGeometry(0.5, 16, 12);
         if (shape === 'CUBE') return new THREERef.BoxGeometry(1, 1, 1);
@@ -239,18 +280,43 @@ export function createSelectionController(options = {}) {
         return null;
     }
 
+    function applyBoneShapeVolumeShading(geometry) {
+        const normal = geometry?.getAttribute?.('normal');
+        if (!normal || typeof THREERef.Float32BufferAttribute !== 'function') return false;
+        const colors = new THREERef.Float32BufferAttribute(normal.count * 3, 3);
+        const lightX = 0.32;
+        const lightY = 0.58;
+        const lightZ = 0.75;
+        for (let index = 0; index < normal.count; index++) {
+            const diffuse = Math.max(0,
+                (normal.getX(index) * lightX)
+                + (normal.getY(index) * lightY)
+                + (normal.getZ(index) * lightZ));
+            const shade = 0.38 + (diffuse * 0.62);
+            colors.setXYZ(index, shade, shade, shade);
+        }
+        geometry.setAttribute('color', colors);
+        return true;
+    }
+
     function createBoneShapeFallbackLocalEnd(bone) {
         let localLength = 0.4;
+        const storedLength = Number(bone?.userData?.edgeBoneLength);
+        if (Number.isFinite(storedLength) && storedLength > 1e-6) {
+            return new THREERef.Vector3(0, storedLength, 0);
+        }
         const start = bone.getWorldPosition(new THREERef.Vector3());
         if (bone?.parent?.isBone === true && typeof bone.parent.getWorldPosition === 'function') {
             const parentPosition = bone.parent.getWorldPosition(new THREERef.Vector3());
-            const worldLength = Math.max(0.08, start.distanceTo(parentPosition));
-            if (typeof bone.getWorldScale === 'function') {
-                const worldScale = bone.getWorldScale(new THREERef.Vector3());
-                const axisScale = Math.abs(Number(worldScale?.y));
-                localLength = worldLength / (Number.isFinite(axisScale) && axisScale > 1e-6 ? axisScale : 1);
-            } else {
-                localLength = worldLength;
+            const worldLength = start.distanceTo(parentPosition);
+            if (worldLength > 1e-6) {
+                if (typeof bone.getWorldScale === 'function') {
+                    const worldScale = bone.getWorldScale(new THREERef.Vector3());
+                    const axisScale = Math.abs(Number(worldScale?.y));
+                    localLength = worldLength / (Number.isFinite(axisScale) && axisScale > 1e-6 ? axisScale : 1);
+                } else {
+                    localLength = worldLength;
+                }
             }
         }
         return new THREERef.Vector3(0, localLength, 0);
@@ -277,11 +343,12 @@ export function createSelectionController(options = {}) {
             ? child.position.clone()
             : mesh?.userData?.editorBoneFallbackLocalEnd?.clone?.();
 
+        if (child && typeof child.getWorldPosition === 'function') {
+            if (typeof child.updateWorldMatrix === 'function') child.updateWorldMatrix(true, false);
+            return { start, end: child.getWorldPosition(new THREERef.Vector3()) };
+        }
         if (localEnd && typeof bone.localToWorld === 'function') {
             return { start, end: bone.localToWorld(localEnd) };
-        }
-        if (child && typeof child.getWorldPosition === 'function') {
-            return { start, end: child.getWorldPosition(new THREERef.Vector3()) };
         }
 
         const fallbackLocalEnd = localEnd || new THREERef.Vector3(0, 0.4, 0);
@@ -298,7 +365,7 @@ export function createSelectionController(options = {}) {
 
         const { start, end } = getBoneShapeSpan(bone, mesh);
         const direction = end.clone().sub(start);
-        const baseLength = Math.max(0.08, direction.length());
+        const baseLength = Math.max(1e-6, direction.length());
         if (direction.lengthSq() < 1e-8) direction.set(0, 1, 0);
         else direction.normalize();
 
@@ -306,13 +373,24 @@ export function createSelectionController(options = {}) {
         const lengthMultiplier = Math.max(0.05, Math.min(10, Number(mesh.userData.editorBoneLength) || 1));
         const thicknessMultiplier = Math.max(0.05, Math.min(10, Number(mesh.userData.editorBoneThickness) || 1));
         const length = baseLength * lengthMultiplier;
-        const baseThickness = Math.max(0.07, Math.min(0.5, baseLength * 0.28));
+        const baseThickness = Math.max(1e-6, baseLength * 0.28);
         const thickness = baseThickness * thicknessMultiplier;
         const displayEnd = start.clone().add(direction.clone().multiplyScalar(length));
         mesh.quaternion.identity();
         mesh.position.copy(start).add(displayEnd).multiplyScalar(0.5);
+        const offset = mesh.userData.editorBoneOffset;
+        if (offset && typeof bone.localToWorld === 'function') {
+            const worldOffset = bone.localToWorld(new THREERef.Vector3(offset.x, offset.y, offset.z)).sub(start);
+            mesh.position.add(worldOffset);
+        }
         mesh.quaternion.setFromUnitVectors(new THREERef.Vector3(0, 1, 0), direction);
-        if (shape === 'TORUS') {
+        if (shape === 'STICK') {
+            const stickThickness = Math.max(
+                EDITOR_BONE_STICK_MIN_THICKNESS,
+                baseLength * EDITOR_BONE_STICK_THICKNESS_RATIO * thicknessMultiplier
+            );
+            mesh.scale.set(stickThickness, length, stickThickness);
+        } else if (shape === 'TORUS') {
             const torusDiameter = 1.24;
             mesh.scale.set(thickness / torusDiameter, length / torusDiameter, thickness);
         } else {
@@ -333,9 +411,11 @@ export function createSelectionController(options = {}) {
         if (mesh?.material) mesh.material.opacity = selected ? 0.96 : 0.72;
     }
 
-    function createBoneShapeGroup(owner, helper) {
-        const overrides = normalizeBoneShapeOverrides(owner?.boneShapeOverrides);
-        if (overrides.length === 0 || typeof THREERef.Group !== 'function' || typeof THREERef.Mesh !== 'function') return null;
+    function createBoneShapeGroup(owner, helper, effectiveOverrides = null) {
+        const overrides = Array.isArray(effectiveOverrides)
+            ? effectiveOverrides
+            : resolveEffectiveBoneShapeOverrides(owner, helper?.bones);
+        if (typeof THREERef.Group !== 'function' || typeof THREERef.Mesh !== 'function') return null;
 
         const bonesByName = new Map((Array.isArray(helper?.bones) ? helper.bones : []).map((bone) => [String(bone?.name || ''), bone]));
         const group = new THREERef.Group();
@@ -344,12 +424,16 @@ export function createSelectionController(options = {}) {
         group.layers.set(1);
 
         overrides.forEach((override) => {
+            if (override.shape === 'LINE') return;
             const bone = bonesByName.get(override.boneName);
-            if (!bone) return;
+            if (!bone || isEditorBoneHidden(owner, bone)) return;
             const geometry = createBoneShapeGeometry(override.shape);
             if (!geometry) return;
+            const usesVolumeShading = override.shape !== 'STICK'
+                && applyBoneShapeVolumeShading(geometry);
             const material = new THREERef.MeshBasicMaterial({
                 color: EDITOR_BONE_SHAPE_COLOR,
+                vertexColors: usesVolumeShading,
                 depthTest: false,
                 depthWrite: false,
                 transparent: true,
@@ -365,6 +449,7 @@ export function createSelectionController(options = {}) {
             mesh.userData.editorBoneShape = override.shape;
             mesh.userData.editorBoneThickness = override.thickness;
             mesh.userData.editorBoneLength = override.length;
+            mesh.userData.editorBoneOffset = override.offset;
             mesh.userData.editorBoneFallbackLocalEnd = createBoneShapeFallbackLocalEnd(bone);
             mesh.userData.updateEditorBoneShape = () => {
                 updateBoneShapeMesh(mesh);
@@ -410,8 +495,10 @@ export function createSelectionController(options = {}) {
         const end = new THREERef.Vector3();
         const updateRelationshipLines = () => {
             relationships.forEach((relationship, relationshipIndex) => {
+                const hidden = isEditorBoneHidden(owner, relationship.parent);
                 relationship.parent.getWorldPosition(start);
                 relationship.child.getWorldPosition(end);
+                if (hidden) end.copy(start);
                 const offsetX = end.x - start.x;
                 const offsetY = end.y - start.y;
                 const offsetZ = end.z - start.z;
@@ -494,6 +581,7 @@ export function createSelectionController(options = {}) {
                     }
                     end.add(start);
                 }
+                if (isEditorBoneHidden(owner, bone)) end.copy(start);
                 const vertexIndex = index * 2;
                 position.setXYZ(vertexIndex, start.x, start.y, start.z);
                 position.setXYZ(vertexIndex + 1, end.x, end.y, end.z);
@@ -528,11 +616,16 @@ export function createSelectionController(options = {}) {
         helper.userData.editorBoneOwner = owner;
         helper.userData.editorBoneSegments = buildSkeletonHelperBoneSegments(helper);
         const disconnectedRelationships = helper.userData.editorBoneSegments.filter((relationship) => (
-            !isBoneRelationshipSpatiallyConnected(relationship.parent, relationship.child)
+            !isEditorBoneHidden(owner, relationship.parent)
+            && !isBoneRelationshipSpatiallyConnected(relationship.parent, relationship.child)
         ));
-        const shapedBoneNames = new Set(normalizeBoneShapeOverrides(owner.boneShapeOverrides).map((entry) => entry.boneName));
+        const effectiveShapeOverrides = resolveEffectiveBoneShapeOverrides(owner, helper.bones);
+        const shapedBoneNames = new Set(effectiveShapeOverrides
+            .filter((entry) => entry.shape !== 'LINE')
+            .map((entry) => entry.boneName));
         const terminalBones = helper.bones.filter((bone) => (
             !shapedBoneNames.has(String(bone?.name || ''))
+            && !isEditorBoneHidden(owner, bone)
             && bone?.parent?.isBone === true
             && isBoneRelationshipSpatiallyConnected(bone.parent, bone)
             && findBoneShapeChild(bone) === null
@@ -550,7 +643,7 @@ export function createSelectionController(options = {}) {
                 const position = helper.geometry?.getAttribute?.('position');
                 if (position) {
                     helper.userData.editorBoneSegments.forEach((segment, segmentIndex) => {
-                        if (!replacedLineChildren.has(segment.child)) return;
+                        if (!replacedLineChildren.has(segment.child) && !isEditorBoneHidden(owner, segment.parent)) return;
                         const vertexIndex = segmentIndex * 2;
                         const midX = (position.getX(vertexIndex) + position.getX(vertexIndex + 1)) * 0.5;
                         const midY = (position.getY(vertexIndex) + position.getY(vertexIndex + 1)) * 0.5;
@@ -584,7 +677,7 @@ export function createSelectionController(options = {}) {
         if (disconnectedHelper) engine.gizmoScene.add(disconnectedHelper);
         const terminalHelper = createTerminalBoneHelper(owner, terminalBones);
         if (terminalHelper) engine.gizmoScene.add(terminalHelper);
-        const shapeGroup = createBoneShapeGroup(owner, helper);
+        const shapeGroup = createBoneShapeGroup(owner, helper, effectiveShapeOverrides);
         if (shapeGroup) engine.gizmoScene.add(shapeGroup);
         return { owner, helper, disconnectedHelper, terminalHelper, shapeGroup, shapeSignature: getBoneShapeSignature(owner) };
     }
@@ -606,7 +699,9 @@ export function createSelectionController(options = {}) {
         let selectedBoneOwner = null;
         if (Array.isArray(selectedObjects) && selectedObjects.length === 1) {
             const selectedObject = selectedObjects[0];
-            if (selectedObject?.isVirtual === true && selectedObject.type === 'Bone' && selectedObject.parent?.mesh) {
+            if (selectedObject?.isVirtual === true
+                && (selectedObject.type === 'Bone' || selectedObject.isEditorIKHandle === true)
+                && selectedObject.parent?.mesh) {
                 selectedBoneOwner = selectedObject.parent;
                 desiredOwners.set(selectedBoneOwner.uuid, selectedBoneOwner);
             }
@@ -679,7 +774,8 @@ export function createSelectionController(options = {}) {
         const seen = new Set();
         (Array.isArray(selectedObjects) ? selectedObjects : []).forEach((selectedObject) => {
             if (!selectedObject) return;
-            if (selectedObject.isVirtual && selectedObject.type === 'Bone') return;
+            if (selectedObject.isVirtual
+                && (selectedObject.type === 'Bone' || selectedObject.isEditorIKHandle === true)) return;
             const target = selectedObject.mesh || selectedObject;
             if (!target || !target.isObject3D) return;
             if (seen.has(target)) return;
@@ -722,7 +818,9 @@ export function createSelectionController(options = {}) {
         refreshAssetSelection();
 
         const selectedObjects = getSelectedObjects();
-        const editableObjects = selectedObjects.filter((object) => !(object.isVirtual && object.type !== 'Bone'));
+        const editableObjects = selectedObjects.filter((object) => (
+            !(object.isVirtual && object.type !== 'Bone' && object.isEditorIKHandle !== true)
+        ));
 
         if (editableObjects.length === 0) {
             updateGizmoWithTarget(null);
@@ -743,6 +841,11 @@ export function createSelectionController(options = {}) {
         updateSelectionSkeletonHelper(selectedObjects);
         rebuildSelectionOutlineHelpers(selectedObjects);
         updateSelectionOutlineHelper();
+        if (typeof windowRef.dispatchEvent === 'function' && typeof windowRef.CustomEvent === 'function') {
+            windowRef.dispatchEvent(new windowRef.CustomEvent('edge-object-selection-changed', {
+                detail: { uuids: [...getSelectedUUIDs()] }
+            }));
+        }
     }
 
     function selectGameObject(uuid, shiftKey = false, pushToHistory = true) {

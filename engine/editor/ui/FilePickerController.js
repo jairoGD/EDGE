@@ -111,6 +111,31 @@ export function createFilePickerController(options = {}) {
         return uniqueExtensions.length > 0 ? uniqueExtensions : null;
     }
 
+    function normalizeFileNameExtension(value) {
+        const extension = String(value || '').trim();
+        if (!extension) return '';
+        return extension.startsWith('.') ? extension : `.${extension}`;
+    }
+
+    function stripConfiguredFileNameExtension(value, extension) {
+        let fileName = String(value || '');
+        const suffix = normalizeFileNameExtension(extension);
+        if (!suffix) return fileName;
+        while (fileName.toLowerCase().endsWith(suffix.toLowerCase())) {
+            fileName = fileName.slice(0, -suffix.length);
+        }
+        return fileName;
+    }
+
+    function setPickerFileNameValue(value) {
+        if (!pickerFileNameConfig?.enabled) return;
+        const fileName = stripConfiguredFileNameExtension(value, pickerFileNameConfig.extension);
+        pickerFileNameConfig.value = fileName;
+        const input = documentRef.getElementById('modal-file-name-input');
+        if (input && input.value !== fileName) input.value = fileName;
+        updateConfirmButtonLabel();
+    }
+
     function buildFilePreviewUrl(filePath) {
         const normalized = normalizePickerPath(filePath);
         return '/fs/read?path=' + encodeURIComponent(normalized);
@@ -226,8 +251,7 @@ export function createFilePickerController(options = {}) {
             outline: 'none'
         });
         input.oninput = () => {
-            pickerFileNameConfig.value = input.value;
-            updateConfirmButtonLabel();
+            setPickerFileNameValue(input.value);
         };
         input.onkeydown = (event) => {
             if (event.key === 'Enter') {
@@ -236,6 +260,19 @@ export function createFilePickerController(options = {}) {
             }
         };
         controls.appendChild(input);
+
+        if (pickerFileNameConfig.extension) {
+            const extension = documentRef.createElement('span');
+            extension.textContent = pickerFileNameConfig.extension;
+            extension.title = 'The file extension is added automatically';
+            Object.assign(extension.style, {
+                color: 'var(--editor-text-soft)',
+                fontSize: '12px',
+                whiteSpace: 'nowrap',
+                marginLeft: '-5px'
+            });
+            controls.appendChild(extension);
+        }
 
         updateConfirmButtonLabel();
     }
@@ -444,7 +481,12 @@ export function createFilePickerController(options = {}) {
                 enabled: true,
                 label: String(pickerOptions.fileName.label || 'File Name'),
                 placeholder: String(pickerOptions.fileName.placeholder || 'File name'),
-                value: String(pickerOptions.fileName.value || '')
+                extension: normalizeFileNameExtension(pickerOptions.fileName.extension),
+                syncWithSelection: pickerOptions.fileName.syncWithSelection === true,
+                value: stripConfiguredFileNameExtension(
+                    pickerOptions.fileName.value,
+                    pickerOptions.fileName.extension
+                )
             }
             : null;
         updateFooterControls();
@@ -756,6 +798,9 @@ export function createFilePickerController(options = {}) {
                         } else {
                             pickerSelectedPath = normalizedItemPath;
                         }
+                        if (pickerFileNameConfig?.syncWithSelection) {
+                            setPickerFileNameValue(item.name);
+                        }
                         refreshAllEntrySelectionStyles();
                         updateConfirmButtonLabel();
                     }
@@ -764,6 +809,9 @@ export function createFilePickerController(options = {}) {
                     if (item.isDir) return;
                     if (pickerMultiSelect) return;
                     pickerSelectedPath = normalizePickerPath(item.path);
+                    if (pickerFileNameConfig?.syncWithSelection) {
+                        setPickerFileNameValue(item.name);
+                    }
                     updateConfirmButtonLabel();
                     confirmPicker();
                 };

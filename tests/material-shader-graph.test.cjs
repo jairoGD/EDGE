@@ -1709,6 +1709,40 @@ test('MaterialGraphRuntime updates GPU uniforms without changing shader program 
     assert.equal(Math.round(shader.uniforms.u_tint_color.value.b * 255), 0);
 });
 
+test('MaterialGraphRuntime treats a sampled Image Texture path change as texture dirty', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/first.png', outputs: ['Color'] },
+            { id: 'mix', type: 'mixColor', mode: 'Mix', colorA: '#ffffff', colorB: '#000000', inputs: ['Factor', 'Color A', 'Color B'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: 'mix', toSocket: 'Factor' },
+            { from: 'mix', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        map: null,
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+
+    runtime.apply();
+    assert.deepEqual(runtime.getCompiledGraph().texturePaths, {});
+    const flags = runtime.patchNodeValue('image', 'path', 'textures/second.png');
+
+    assert.equal(flags.topologyDirty, false);
+    assert.equal(flags.textureDirty, true);
+    assert.equal(flags.uniformDirty, true);
+});
+
 test('Shader editor synchronizes the complete live graph before an incremental preview apply', () => {
     const source = fs.readFileSync(path.join(REPO_ROOT, 'engine/editor/ui/Panels.js'), 'utf8');
     const incrementalBranch = source.match(
@@ -4711,6 +4745,66 @@ test('MaterialShaderGraph compiles UV Map UV2 as unlit GPU preview', async () =>
     assert.match(shader.fragmentShader, /varying vec2 vShaderGraphAttr_uvmap_uv2;/);
 });
 
+test('MaterialGraphRuntime recompiles a connected UV Map when its channel changes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uvmap', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV0' },
+            { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', inputs: ['Vector'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-uv-channel-live-update',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {}
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+    runtime.apply();
+    const previousSignature = material.userData._shaderGraphGpuProgram.signature;
+
+    const nextGraph = JSON.parse(JSON.stringify(graph));
+    nextGraph.nodes[1].uvChannel = 'UV1';
+    const flags = runtime.setGraph(nextGraph);
+    assert.equal(flags.topologyDirty, true);
+    runtime.apply();
+
+    assert.notEqual(material.userData._shaderGraphGpuProgram.signature, previousSignature);
+    assert.equal(material.userData._shaderGraphGpuProgram.attributeBindings.some((binding) => binding.attributeName === 'uv1'), true);
+
+    const sceneMaterial = {
+        uuid: 'mat-uv-channel-scene-instance',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {}
+    };
+    mod.applyShaderGraphMaterialState(sceneMaterial, { graph });
+    const sceneSignature = sceneMaterial.userData._shaderGraphGpuProgram.signature;
+    mod.applyShaderGraphMaterialState(sceneMaterial, { graph: nextGraph });
+    assert.notEqual(sceneMaterial.userData._shaderGraphGpuProgram.signature, sceneSignature);
+    assert.equal(sceneMaterial.userData._shaderGraphGpuProgram.attributeBindings.some((binding) => binding.attributeName === 'uv1'), true);
+});
+
 test('MaterialShaderGraph compiles UV Map UV1 through Image Texture on Principled BSDF', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
@@ -5821,6 +5915,59 @@ test('MaterialShaderGraph Flipbook lets Get Var control bounded frames without t
     assert.equal(expressionCode.includes('u_flip_speed * u_flip_time'), false);
     assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'flip' && uniform.key === 'speed'), false);
     assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), false);
+});
+
+test('MaterialShaderGraph Flipbook maps object rotation to frames and fades color and alpha', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'object', type: 'getObjectData', source: 'Object', object: 'camera', outputs: ['Objects', 'Rotation'] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 4, rows: 2, speed: 8, frame: 0, loop: false, angleBased: true, angleAxis: 'Y', angle: 0, fade: true, fadeThreshold: 0.3, inputs: ['UV', 'Columns', 'Rows', 'Speed', 'Frame', 'Angle'], outputs: ['Color', 'Alpha', 'UV'] }
+        ],
+        links: [
+            { from: 'object', fromSocket: 'Objects', to: 'flip', toSocket: 'Angle' },
+            { from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'flip', fromSocket: 'Alpha', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Alpha' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphFlipbookSample/);
+    assert.match(program.expressions.alpha.code, /shaderGraphFlipbookSample/);
+    assert.match(program.expressions.baseColor.code, /u_object_rotation \)\.y/);
+    assert.match(program.expressions.baseColor.code, /6\.28318530718/);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), false);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'speed'), false);
+    assert.equal(program.uniforms.find((uniform) => uniform.key === 'fadeThreshold').value, 0.3);
+    const sampleHelper = program.helperDeclarations.find((source) => source.includes('vec4 shaderGraphFlipbookSample'));
+    assert.match(sampleHelper, /smoothstep\( 1\.0 - fadeThreshold, 1\.0, fract\( position \) \)/);
+    assert.match(sampleHelper, /mix\( currentColor, nextColor, blend \)/);
+
+    graph.nodes[2].fade = false;
+    const snapped = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(snapped.supported, true);
+    assert.doesNotMatch(snapped.expressions.baseColor.code, /shaderGraphFlipbookSample/);
+    assert.match(snapped.expressions.baseColor.code, /u_object_rotation \)\.y/);
+    assert.equal(snapped.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), false);
+});
+
+test('MaterialShaderGraph Flipbook Fade also works with time animation', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 2, rows: 2, speed: 4, frame: 0, loop: true, fade: true, fadeThreshold: 0.5, inputs: ['UV', 'Columns', 'Rows', 'Speed', 'Frame', 'Angle'], outputs: ['Color', 'Alpha', 'UV'] }
+        ],
+        links: [{ from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphFlipbookSample/);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'speed'), true);
 });
 
 test('MaterialShaderGraph compiles Mapping through Image Texture on Principled BSDF', async () => {

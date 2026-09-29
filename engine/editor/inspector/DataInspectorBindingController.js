@@ -46,7 +46,7 @@ export function createDataInspectorBindingController(options = {}) {
 
     function normalizeBoneShape(rawValue) {
         const shape = String(rawValue || '').trim().toUpperCase();
-        return ['PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE'].includes(shape) ? shape : 'LINE';
+        return ['LINE', 'STICK', 'PRISM', 'SPHERE', 'CUBE', 'TORUS', 'CAPSULE', 'CONE'].includes(shape) ? shape : 'STICK';
     }
 
     function normalizeBoneShapeMultiplier(rawValue) {
@@ -61,12 +61,16 @@ export function createDataInspectorBindingController(options = {}) {
         const nextOverrides = currentOverrides
             .filter((entry) => entry?.boneName !== boneName)
             .map((entry) => ({ ...entry }));
-        if (shape === 'LINE') return nextOverrides;
+        const offset = Object.fromEntries(['x', 'y', 'z'].map((axis) => {
+            const value = Number(patch.offset?.[axis] ?? current.offset?.[axis] ?? 0);
+            return [axis, Number.isFinite(value) ? value : 0];
+        }));
         nextOverrides.push({
             boneName,
             shape,
             thickness: normalizeBoneShapeMultiplier(patch.thickness === undefined ? current.thickness : patch.thickness),
-            length: normalizeBoneShapeMultiplier(patch.length === undefined ? current.length : patch.length)
+            length: normalizeBoneShapeMultiplier(patch.length === undefined ? current.length : patch.length),
+            offset
         });
         return nextOverrides;
     }
@@ -229,6 +233,21 @@ export function createDataInspectorBindingController(options = {}) {
         };
         bindBoneShapeSizeInput('inspector-bone-shape-thickness', 'thickness');
         bindBoneShapeSizeInput('inspector-bone-shape-length', 'length');
+
+        for (const axis of ['x', 'y', 'z']) {
+            const input = documentRef.getElementById(`inspector-bone-shape-offset-${axis}`);
+            if (!input || !isVirtual || obj.type !== 'Bone' || !obj.parent) continue;
+            input.addEventListener('change', () => {
+                if (!String(input.value).trim()) return;
+                const value = Number(input.value);
+                if (!Number.isFinite(value)) return;
+                input.value = value.toFixed(2);
+                const nextOverrides = createBoneShapeOverridesForBones(obj.parent, editedBones, {
+                    offset: { [axis]: value }
+                });
+                executePropertyChange(obj.parent, 'boneShapeOverrides', nextOverrides);
+            });
+        }
 
         if (isLockedVirtual) return;
 

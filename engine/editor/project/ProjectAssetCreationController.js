@@ -129,6 +129,7 @@ export function createProjectAssetCreationController(options = {}) {
         if (!normalized) return false;
         return normalized.endsWith('.model')
             || normalized.endsWith('.action')
+            || normalized.endsWith('.actionsrc')
             || normalized.endsWith('.mat');
     }
 
@@ -271,7 +272,10 @@ export function createProjectAssetCreationController(options = {}) {
             showToast('Action file created: ' + filename, 'success');
             loadDirectory(parentPath);
             if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
-                windowRef.layoutMgr.openPanel('actioneditor', { fixedTitle: 'Action Editor' });
+                windowRef.layoutMgr.openPanel('actioneditor', {
+                    fixedTitle: 'Action Editor',
+                    openActionPath: fullPath
+                });
             }
             if (typeof windowRef.uiActionEditorLoad === 'function') {
                 windowRef.uiActionEditorLoad(fullPath);
@@ -280,6 +284,96 @@ export function createProjectAssetCreationController(options = {}) {
         } catch (error) {
             console.error('Error creating action:', error);
             alertUser('Error creating action: ' + error.message);
+            return false;
+        }
+    }
+
+    async function uiAddActionSource(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return false;
+        }
+
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Action Source Name:', 'NewActionSource')
+            : null;
+        if (!name) return false;
+
+        const filename = name.toLowerCase().endsWith('.actionsrc') ? name : name + '.actionsrc';
+        const parentPath = targetDir || (projectRoot.replace(/\\/g, '/') + '/actions');
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
+        const sourceName = filename.slice(0, -'.actionsrc'.length);
+        const layerId = THREERef.MathUtils.generateUUID();
+        const defaultActionSource = {
+            assetType: 'edge-action-source',
+            version: 1,
+            name: sourceName,
+            uuid: THREERef.MathUtils.generateUUID(),
+            fps: 60,
+            duration: 0,
+            layers: [{
+                id: layerId,
+                name: 'Base Layer',
+                blendMode: 'override',
+                weight: 1,
+                muted: false,
+                solo: false,
+                locked: false,
+                mask: { bones: [], channels: [] },
+                referencePose: {},
+                clip: {
+                    name: `${sourceName} Base Layer`,
+                    duration: 0,
+                    tracks: [],
+                    blendMode: 2500
+                },
+                blocks: [{
+                    id: THREERef.MathUtils.generateUUID(),
+                    name: 'Base Layer Keys',
+                    type: 'keyframes',
+                    start: 0,
+                    end: null,
+                    sourceStart: 0,
+                    timeScale: 1,
+                    enabled: true,
+                    constraintIds: []
+                }]
+            }],
+            constraints: [],
+            markers: []
+        };
+
+        try {
+            const response = await windowRef.fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: fullPath,
+                    content: JSON.stringify(defaultActionSource)
+                })
+            });
+            if (!response.ok) {
+                alertUser('Failed to create action source file: ' + await response.text());
+                return false;
+            }
+
+            showToast('Action source created: ' + filename, 'success');
+            loadDirectory(parentPath);
+            if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+                windowRef.layoutMgr.openPanel('actioneditor', {
+                    fixedTitle: 'Action Editor',
+                    openActionPath: fullPath
+                });
+            }
+            if (typeof windowRef.uiActionEditorLoad === 'function') {
+                windowRef.uiActionEditorLoad(fullPath);
+            }
+            return true;
+        } catch (error) {
+            console.error('Error creating action source:', error);
+            alertUser('Error creating action source: ' + error.message);
             return false;
         }
     }
@@ -518,6 +612,7 @@ def update():
         uiAddLogic,
         uiAddMaterial,
         uiAddAction,
+        uiAddActionSource,
         uiAddScriptAsset,
         uiAddPythonScriptAsset,
         uiCreateScriptTemplate,
@@ -528,6 +623,7 @@ def update():
             windowRef.uiAddLogic = uiAddLogic;
             windowRef.uiAddMaterial = uiAddMaterial;
             windowRef.uiAddAction = uiAddAction;
+            windowRef.uiAddActionSource = uiAddActionSource;
             windowRef.uiAddScriptAsset = uiAddScriptAsset;
             windowRef.uiAddPythonScriptAsset = uiAddPythonScriptAsset;
             windowRef.uiCreateScriptTemplate = uiCreateScriptTemplate;

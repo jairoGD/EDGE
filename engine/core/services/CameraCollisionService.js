@@ -19,6 +19,8 @@ export class CameraCollisionService {
         this.three = THREERef;
         this._tagCache = new Map();
         this._castMeshes = [];
+        this._faceCheckMeshes = [];
+        this._visualCheckObjects = [];
         this._intersections = [];
         this._raycaster = null;
         this._direction = null;
@@ -66,23 +68,23 @@ export class CameraCollisionService {
         return taggedObjects;
     }
 
-    _collectVisualFallbackMeshes(taggedObjects, excludedObjects) {
-        this._castMeshes.length = 0;
+    _collectVisualMeshes(taggedObjects, excludedObjects, output = this._castMeshes, includePhysics = false) {
+        output.length = 0;
         const excluded = new Set(excludedObjects);
         const visit = (node, owner, root) => {
             if (!node || node.userData?.isGPUInstance || node.userData?.isGPUInstancerRuntime) return;
             const nodeOwner = node.userData?.gameObject;
             if (node !== root && nodeOwner && nodeOwner !== owner) return;
-            if (node.isMesh || (node === root && !Array.isArray(node.children))) this._castMeshes.push(node);
+            if (node.isMesh || (node === root && !Array.isArray(node.children))) output.push(node);
             (node.children || []).forEach((child) => visit(child, owner, root));
         };
         taggedObjects.forEach((gameObject) => {
             if (!gameObject?.mesh || excluded.has(gameObject)) return;
             const hasPhysicsCollision = !!gameObject.body || gameObject.gpuInstancer?.hasActiveCollisionBodies?.() === true;
-            if (hasPhysicsCollision) return;
+            if (hasPhysicsCollision && !includePhysics) return;
             visit(gameObject.mesh, gameObject, gameObject.mesh);
         });
-        return this._castMeshes;
+        return output;
     }
 
     _createPhysicsTargets(taggedObjects, excludedObjects) {
@@ -95,7 +97,7 @@ export class CameraCollisionService {
         return { taggedObjects, tagged, excluded, byUuid };
     }
 
-    _castPhysicsRay(origin, direction, maxDistance, targets) {
+    _castPhysicsRay(origin, direction, maxDistance, targets, visualCheckObjects) {
         const world = this.engine?.physicsWorld;
         const RAPIERRef = globalThis.RAPIER;
         if (!world || !RAPIERRef?.Ray || typeof world.intersectionsWithRay !== 'function') return Infinity;
@@ -104,7 +106,9 @@ export class CameraCollisionService {
             { x: origin.x, y: origin.y, z: origin.z },
             { x: direction.x, y: direction.y, z: direction.z }
         );
-        world.intersectionsWithRay(ray, maxDistance, true, (hitInfo) => {
+        // A solid ray begins with a zero-distance hit inside a closed collider.
+        // Request the actual surface and defer one-sided faces to Three.js.
+        world.intersectionsWithRay(ray, maxDistance, false, (hitInfo) => {
             const collider = hitInfo?.collider;
             const body = collider?.parent?.();
             if (!body) return true;
@@ -114,7 +118,18 @@ export class CameraCollisionService {
                 || null;
             if (!hitObject || !targets.tagged.has(hitObject) || targets.excluded.has(hitObject)) return true;
             const distance = readRayHitDistance(hitInfo);
-            if (Number.isFinite(distance) && distance >= 0) closest = Math.min(closest, distance);
+            if (!Number.isFinite(distance) || distance < 0) return true;
+            const isGpuInstancer = hitObject.gpuInstancer?.hasActiveCollisionBodies?.() === true;
+            const isTrimesh = !isGpuInstancer && typeof hitInfo.collider?.shapeType === 'function'
+                && hitInfo.collider.shapeType() === RAPIERRef.ShapeType?.TriMesh;
+            const isInside = !isGpuInstancer && !isTrimesh
+                && typeof hitInfo.collider?.containsPoint === 'function'
+                && hitInfo.collider.containsPoint(origin);
+            if (!isGpuInstancer && (isInside || isTrimesh)) {
+                if (!visualCheckObjects.includes(hitObject)) visualCheckObjects.push(hitObject);
+            } else {
+                closest = Math.min(closest, distance);
+            }
             return true;
         });
         return closest;
@@ -136,7 +151,7 @@ export class CameraCollisionService {
 
         const taggedObjects = this._getTaggedObjects(collisionTag);
         const excludedObjects = Array.isArray(options.excludedObjects) ? options.excludedObjects : [];
-        const visualMeshes = this._collectVisualFallbackMeshes(taggedObjects, excludedObjects);
+        const visualMeshes = this._collectVisualMeshes(taggedObjects, excludedObjects);
         const canUsePhysics = !!(this.engine?.physicsWorld && globalThis.RAPIER?.Ray);
         const physicsTargets = canUsePhysics ? this._createPhysicsTargets(taggedObjects, excludedObjects) : null;
         if (visualMeshes.length === 0 && !canUsePhysics) return false;
@@ -158,9 +173,15 @@ export class CameraCollisionService {
             this._raycaster.set(this._sampleOrigin, direction);
             this._raycaster.near = 0;
             this._raycaster.far = baseDistance + collisionDistance;
+            this._visualCheckObjects.length = 0;
             let hitDistance = canUsePhysics
-                ? this._castPhysicsRay(this._sampleOrigin, direction, baseDistance + collisionDistance, physicsTargets)
+                ? this._castPhysicsRay(this._sampleOrigin, direction, baseDistance + collisionDistance, physicsTargets, this._visualCheckObjects)
                 : Infinity;
+            const fallbackMeshCount = visualMeshes.length;
+            if (this._visualCheckObjects.length > 0) {
+                const faceMeshes = this._collectVisualMeshes(this._visualCheckObjects, [], this._faceCheckMeshes, true);
+                for (let index = 0; index < faceMeshes.length; index++) visualMeshes.push(faceMeshes[index]);
+            }
             if (visualMeshes.length > 0) {
                 this._intersections.length = 0;
                 const result = this._raycaster.intersectObjects(visualMeshes, false, this._intersections);
@@ -169,6 +190,7 @@ export class CameraCollisionService {
                     hitDistance = Math.min(hitDistance, Math.max(0, Number(intersections[0].distance) || 0));
                 }
             }
+            visualMeshes.length = fallbackMeshCount;
             if (!Number.isFinite(hitDistance)) continue;
             allowedDistance = Math.min(allowedDistance, Math.max(0, hitDistance - collisionDistance));
         }

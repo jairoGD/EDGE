@@ -2,28 +2,30 @@
 
 import {
     findBoneShapeChild,
-    isBoneRelationshipSpatiallyConnected
-} from '../selection/SelectionController.js?v=11';
+    isBoneRelationshipSpatiallyConnected,
+    isEditorBoneHidden
+} from '../selection/SelectionController.js?v=22';
 
 const EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1.08;
-const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.04;
+const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.2;
 const VIEWPORT_MARQUEE_START_DISTANCE_PX = 5;
 const VIEWPORT_MARQUEE_BONE_PADDING_PX = 6;
 const VIEWPORT_TRANSFORM_PRECISION_FACTOR = 0.1;
 // Dynamic R,R trackball sensitivity. Increase/decrease this value to tune it.
 const TRACKBALL_ROTATION_RADIANS_PER_PIXEL = 0.006;
 
-export function collectBoneDescendantSelectionUUIDs(ownerUuid, rootBone) {
+export function collectBoneDescendantSelectionUUIDs(ownerUuid, rootBone, hiddenBoneNames = []) {
     if (typeof ownerUuid !== 'string' || !ownerUuid || !rootBone) return [];
     const result = [];
     const seenNodes = new Set();
     const seenUUIDs = new Set();
+    const hidden = new Set(Array.isArray(hiddenBoneNames) ? hiddenBoneNames : []);
     const pending = [rootBone];
     while (pending.length > 0) {
         const node = pending.shift();
         if (!node || seenNodes.has(node)) continue;
         seenNodes.add(node);
-        if (node.isBone === true && typeof node.name === 'string' && node.name) {
+        if (node.isBone === true && typeof node.name === 'string' && node.name && !hidden.has(node.name)) {
             const uuid = `${ownerUuid}_node_${node.name}`;
             if (!seenUUIDs.has(uuid)) {
                 seenUUIDs.add(uuid);
@@ -44,6 +46,40 @@ export function computeViewportOrbitAngleDelta(previousAngle, currentAngle) {
     if (delta > Math.PI) delta -= Math.PI * 2;
     if (delta < -Math.PI) delta += Math.PI * 2;
     return delta;
+}
+
+export function orientViewportAxisToTargetWorld(direction, target, QuaternionClass) {
+    if (!direction || typeof direction.applyQuaternion !== 'function' || !target) return direction;
+
+    if (typeof target.updateWorldMatrix === 'function') {
+        target.updateWorldMatrix(true, false);
+    } else if (typeof target.updateMatrixWorld === 'function') {
+        target.updateMatrixWorld(true);
+    }
+
+    if (typeof target.getWorldQuaternion === 'function' && typeof QuaternionClass === 'function') {
+        const worldQuaternion = target.getWorldQuaternion(new QuaternionClass());
+        if (worldQuaternion) return direction.applyQuaternion(worldQuaternion);
+    }
+
+    if (target.quaternion) direction.applyQuaternion(target.quaternion);
+    return direction;
+}
+
+export function getBoneRollWorldDirection(bone, shapeChild, Vector3Class) {
+    if (!bone?.isBone
+        || !shapeChild
+        || typeof Vector3Class !== 'function'
+        || typeof bone.getWorldPosition !== 'function'
+        || typeof shapeChild.getWorldPosition !== 'function') return null;
+
+    if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
+    if (typeof shapeChild.updateWorldMatrix === 'function') shapeChild.updateWorldMatrix(true, false);
+    const start = bone.getWorldPosition(new Vector3Class());
+    const end = shapeChild.getWorldPosition(new Vector3Class());
+    const direction = end.sub(start);
+    if (direction.lengthSq() < 1e-8) return null;
+    return direction.normalize();
 }
 
 export function normalizeViewportMarqueeRect(startX, startY, endX, endY) {
@@ -102,6 +138,32 @@ export function viewportMarqueeIntersectsSegment(rect, start, end, padding = 0) 
         || lineSegmentsIntersect2D(start, end, bottomLeft, topLeft);
 }
 
+export function viewportCircleIntersectsSegment(center, radius, start, end, padding = 0) {
+    if (!center || !start || !end) return false;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lengthSquared = dx * dx + dy * dy;
+    const projection = lengthSquared > 0
+        ? Math.max(0, Math.min(1, ((center.x - start.x) * dx + (center.y - start.y) * dy) / lengthSquared))
+        : 0;
+    const closestX = start.x + projection * dx;
+    const closestY = start.y + projection * dy;
+    const reach = Math.max(0, Number(radius) || 0) + Math.max(0, Number(padding) || 0);
+    return (center.x - closestX) ** 2 + (center.y - closestY) ** 2 <= reach ** 2;
+}
+
+export function viewportCircleIntersectsRect(center, radius, rect) {
+    if (!center || !rect) return false;
+    const closestX = Math.max(rect.left, Math.min(rect.right, center.x));
+    const closestY = Math.max(rect.top, Math.min(rect.bottom, center.y));
+    return (center.x - closestX) ** 2 + (center.y - closestY) ** 2 <= radius ** 2;
+}
+
+export function isBoneCirclePaintButtonHeld(button, buttons) {
+    const mask = button === 0 ? 1 : button === 1 ? 4 : 0;
+    return mask !== 0 && (Number(buttons) & mask) !== 0;
+}
+
 export function partitionEditorBonePickables(pickables) {
     const shapes = [];
     const lines = [];
@@ -117,6 +179,34 @@ export function prioritizeEditorBoneIntersections(shapeIntersections, lineInters
         ...(Array.isArray(shapeIntersections) ? shapeIntersections : []),
         ...(Array.isArray(lineIntersections) ? lineIntersections : [])
     ];
+}
+
+export function prioritizeViewportIKHandle(bone, ikHandle) {
+    return ikHandle || bone || null;
+}
+
+export function collectMatchingEditorIKHandleUUIDs(handles, clickedHandle, existingUUIDs = [], additive = false) {
+    const type = String(clickedHandle?.editorIKHandleType || '');
+    const owner = clickedHandle?.parent || null;
+    const clickedUUID = String(clickedHandle?.uuid || '');
+    if (!type || !owner || !clickedUUID) return [];
+
+    const matchingUUIDs = (Array.isArray(handles) ? handles : [])
+        .filter((handle) => handle?.isEditorIKHandle === true
+            && handle.parent === owner
+            && handle.editorIKHandleType === type
+            && typeof handle.uuid === 'string'
+            && handle.uuid)
+        .map((handle) => handle.uuid);
+    const orderedMatches = [
+        ...matchingUUIDs.filter((uuid) => uuid !== clickedUUID),
+        clickedUUID
+    ];
+    const matchSet = new Set(orderedMatches);
+    const existing = additive
+        ? (Array.isArray(existingUUIDs) ? existingUUIDs : []).filter((uuid) => !matchSet.has(uuid))
+        : [];
+    return [...existing, ...orderedMatches];
 }
 
 export function createViewportInteractionController(options = {}) {
@@ -158,7 +248,7 @@ export function createViewportInteractionController(options = {}) {
         startX: 0,
         startY: 0,
         exceededMove: false,
-        hitObjectUUID: null
+        hitTarget: null
     };
     const marqueeSelectionState = {
         pending: false,
@@ -172,6 +262,16 @@ export function createViewportInteractionController(options = {}) {
         additive: false,
         selectOnQuickClick: false,
         overlay: null
+    };
+    const boneCircleSelectState = {
+        active: false,
+        owner: null,
+        radius: 72,
+        x: 0,
+        y: 0,
+        button: -1,
+        overlay: null,
+        exitingRightClick: false
     };
     const MODAL_DEFAULT_AXIS_BY_MODE = Object.freeze({
         translate: 'XYZ',
@@ -388,7 +488,7 @@ export function createViewportInteractionController(options = {}) {
             rightClickContextState.startX = Number(event && event.clientX) || 0;
             rightClickContextState.startY = Number(event && event.clientY) || 0;
             rightClickContextState.exceededMove = false;
-            rightClickContextState.hitObjectUUID = null;
+            rightClickContextState.hitTarget = null;
         }
 
         function updateRightClickContextTracking(event) {
@@ -406,14 +506,16 @@ export function createViewportInteractionController(options = {}) {
             rightClickContextState.startX = 0;
             rightClickContextState.startY = 0;
             rightClickContextState.exceededMove = false;
-            rightClickContextState.hitObjectUUID = null;
+            rightClickContextState.hitTarget = null;
         }
 
         function getActiveBoneOwner() {
             const selected = getSelectedObjects();
             for (let index = selected.length - 1; index >= 0; index -= 1) {
                 const object = selected[index];
-                if (object?.isVirtual === true && object.type === 'Bone' && object.parent?.mesh) {
+                if (object?.isVirtual === true
+                    && (object.type === 'Bone' || object.isEditorIKHandle === true)
+                    && object.parent?.mesh) {
                     return object.parent;
                 }
             }
@@ -493,7 +595,9 @@ export function createViewportInteractionController(options = {}) {
             marqueeSelectionState.endY = point.y;
             marqueeSelectionState.initialSelection = selectedObjects
                 .filter((object) => boneOwner
-                    ? object?.isVirtual === true && object.type === 'Bone' && object.parent === boneOwner
+                    ? object?.isVirtual === true
+                        && (object.type === 'Bone' || object.isEditorIKHandle === true)
+                        && object.parent === boneOwner
                     : object?.isVirtual !== true)
                 .map((object) => object.uuid)
                 .filter((uuid) => typeof uuid === 'string' && uuid.length > 0);
@@ -604,7 +708,7 @@ export function createViewportInteractionController(options = {}) {
             const shapesByBone = getBoneShapesForMarquee(owner);
             owner.mesh.updateMatrixWorld?.(true);
             owner.mesh.traverse((bone) => {
-                if (bone?.isBone !== true || !bone.name) return;
+                if (bone?.isBone !== true || !bone.name || isEditorBoneHidden(owner, bone)) return;
                 const shape = shapesByBone.get(bone) || null;
                 if (shape) {
                     shape.userData?.updateEditorBoneShape?.();
@@ -623,7 +727,105 @@ export function createViewportInteractionController(options = {}) {
                     result.push(`${owner.uuid}_node_${bone.name}`);
                 }
             });
+            const ikHandles = typeof window.getEditorIKSelectionObjectsForOwner === 'function'
+                ? window.getEditorIKSelectionObjectsForOwner(owner)
+                : [];
+            (Array.isArray(ikHandles) ? ikHandles : []).forEach((handle) => {
+                const bounds = getProjectedObjectBounds(handle?.mesh, camera, viewportRect);
+                if (bounds && viewportMarqueeRectsOverlap(selectionRect, bounds, VIEWPORT_MARQUEE_BONE_PADDING_PX)) {
+                    result.push(handle.uuid);
+                }
+            });
             return result;
+        }
+
+        function collectCircleBoneUUIDs(owner, center, radius, camera, viewportRect) {
+            if (!owner?.mesh || typeof owner.mesh.traverse !== 'function') return [];
+            const result = [];
+            const shapesByBone = getBoneShapesForMarquee(owner);
+            owner.mesh.updateMatrixWorld?.(true);
+            owner.mesh.traverse((bone) => {
+                if (bone?.isBone !== true || !bone.name || isEditorBoneHidden(owner, bone)) return;
+                const shape = shapesByBone.get(bone) || null;
+                if (shape) {
+                    shape.userData?.updateEditorBoneShape?.();
+                    const bounds = getProjectedObjectBounds(shape, camera, viewportRect);
+                    if (bounds && viewportCircleIntersectsRect(center, radius, bounds)) {
+                        result.push(`${owner.uuid}_node_${bone.name}`);
+                    }
+                    return;
+                }
+                const segment = getBoneMarqueeWorldSegment(bone);
+                if (!segment) return;
+                const start = projectWorldPointToViewport(segment.start, camera, viewportRect);
+                const end = projectWorldPointToViewport(segment.end, camera, viewportRect);
+                if (start && end && viewportCircleIntersectsSegment(center, radius, start, end, VIEWPORT_MARQUEE_BONE_PADDING_PX)) {
+                    result.push(`${owner.uuid}_node_${bone.name}`);
+                }
+            });
+            return result;
+        }
+
+        function updateBoneCircleOverlay() {
+            const state = boneCircleSelectState;
+            if (!state.overlay) return;
+            const diameter = state.radius * 2;
+            state.overlay.style.left = `${state.x - state.radius}px`;
+            state.overlay.style.top = `${state.y - state.radius}px`;
+            state.overlay.style.width = `${diameter}px`;
+            state.overlay.style.height = `${diameter}px`;
+        }
+
+        function stopBoneCircleSelect() {
+            const state = boneCircleSelectState;
+            state.active = false;
+            state.owner = null;
+            state.button = -1;
+            state.overlay?.remove();
+            state.overlay = null;
+        }
+
+        function startBoneCircleSelect() {
+            const owner = getActiveBoneOwner();
+            const pointer = modalTransformState.lastViewportPointerEvent;
+            if (!owner || !pointer || !isEventInsideViewport(pointer) || modalTransformState.active) return false;
+            resetMarqueeSelectionState();
+            const state = boneCircleSelectState;
+            state.active = true;
+            state.owner = owner;
+            state.button = -1;
+            state.x = pointer.clientX;
+            state.y = pointer.clientY;
+            const overlay = document.createElement('div');
+            overlay.dataset.editorBoneCircleSelect = 'true';
+            overlay.style.cssText = [
+                'position:fixed', 'pointer-events:none', 'z-index:2147483000',
+                'border:1px dashed #fff', 'border-radius:50%', 'box-sizing:border-box',
+                'box-shadow:0 0 0 1px rgba(0,0,0,.8),inset 0 0 0 1px rgba(0,0,0,.65)'
+            ].join(';');
+            document.body.appendChild(overlay);
+            state.overlay = overlay;
+            updateBoneCircleOverlay();
+            return true;
+        }
+
+        function paintBoneCircleSelection(event) {
+            const state = boneCircleSelectState;
+            if (!isBoneCirclePaintButtonHeld(state.button, event?.buttons)) return;
+            const host = getViewportHostElement();
+            const camera = window.engineRef?.camera;
+            const viewportRect = host?.getBoundingClientRect?.();
+            if (!state.active || !state.owner || !camera || !viewportRect || state.button < 0) return;
+            const matches = collectCircleBoneUUIDs(state.owner, { x: state.x, y: state.y }, state.radius, camera, viewportRect);
+            if (matches.length === 0) return;
+            const selected = getSelectedObjectUUIDs();
+            const matchSet = new Set(matches);
+            const next = state.button === 0
+                ? [...new Set([...selected, ...matches])]
+                : selected.filter((uuid) => !matchSet.has(uuid));
+            if (next.length === selected.length && next.every((uuid, index) => uuid === selected[index])) return;
+            if (typeof window.selectGameObjects === 'function') window.selectGameObjects(next, true);
+            else if (typeof window.applySelectionState === 'function') window.applySelectionState(next);
         }
 
         function collectMarqueeGameObjectUUIDs(selectionRect, camera, viewportRect) {
@@ -780,7 +982,9 @@ export function createViewportInteractionController(options = {}) {
                 const planeNormal = new THREE.Vector3(0, 1, 0);
                 if (window.selectedAxis === 'XY') planeNormal.set(0, 0, 1);
                 if (window.selectedAxis === 'YZ') planeNormal.set(1, 0, 0);
-                if (window.isLocal) planeNormal.applyQuaternion(window.activeGizmo.target.quaternion);
+                const useLocalAxis = (window.isLocal === true)
+                    || (modalTransformState.active && modalTransformState.axisSpace === 'local');
+                if (useLocalAxis) orientActiveAxisToWorld(planeNormal);
 
                 const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
                 if (Math.abs(camDir.dot(planeNormal)) < 0.15) {
@@ -876,6 +1080,46 @@ export function createViewportInteractionController(options = {}) {
             return [];
         }
 
+        function getActiveLocalAxisTarget() {
+            const gizmoTarget = window.activeGizmo && window.activeGizmo.target;
+            if (!gizmoTarget || gizmoTarget.name !== 'MultiSelectionProxy') return gizmoTarget;
+
+            const selected = getTransformableSelectedObjects();
+            const activeObject = Array.isArray(selected) && selected.length > 0
+                ? selected[selected.length - 1]
+                : null;
+            return (activeObject && (activeObject.mesh || activeObject)) || gizmoTarget;
+        }
+
+        function orientActiveAxisToWorld(direction) {
+            return orientViewportAxisToTargetWorld(
+                direction,
+                getActiveLocalAxisTarget(),
+                THREE.Quaternion
+            );
+        }
+
+        function createActiveAxisDirection(axisName, useLocalAxis = false) {
+            const localTarget = getActiveLocalAxisTarget();
+            if (useLocalAxis && axisName === 'Y' && localTarget?.isBone === true) {
+                const rollDirection = getBoneRollWorldDirection(
+                    localTarget,
+                    findBoneShapeChild(localTarget),
+                    THREE.Vector3
+                );
+                if (rollDirection) return rollDirection;
+            }
+
+            const direction = new THREE.Vector3(
+                axisName === 'X' ? 1 : 0,
+                axisName === 'Y' ? 1 : 0,
+                axisName === 'Z' ? 1 : 0
+            );
+            if (useLocalAxis) orientActiveAxisToWorld(direction);
+            if (direction.lengthSq() < 1e-8) return null;
+            return direction.normalize();
+        }
+
         function updateModalAxisGuide() {
             const guidePrimary = ensureAxisGuide();
             const guideSecondary = ensureAxisGuideSecondary();
@@ -900,15 +1144,14 @@ export function createViewportInteractionController(options = {}) {
             const halfLength = Math.max(3, distance * 0.8);
 
             const buildDirection = (axisName) => {
-                const direction = new THREE.Vector3(
-                    axisName === 'X' ? 1 : 0,
-                    axisName === 'Y' ? 1 : 0,
-                    axisName === 'Z' ? 1 : 0
-                );
-                if (useLocalAxis) direction.applyQuaternion(window.activeGizmo.target.quaternion);
-                if (direction.lengthSq() < 1e-8) return null;
-                direction.normalize();
-                return direction;
+                if (window.currentMode === 'rotate'
+                    && guideAxes.length === 1
+                    && axisName === window.selectedAxis
+                    && window.dragRotationAxisWorld
+                    && window.dragRotationAxisWorld.lengthSq() > 1e-8) {
+                    return window.dragRotationAxisWorld.clone().normalize();
+                }
+                return createActiveAxisDirection(axisName, useLocalAxis);
             };
 
             const dirA = buildDirection(guideAxes[0]);
@@ -1018,19 +1261,9 @@ export function createViewportInteractionController(options = {}) {
             trackballRotateState.active = false;
             trackballRotateState.entries = [];
             if (window.currentMode === 'rotate' && (axis === 'X' || axis === 'Y' || axis === 'Z')) {
-                const baseAxis = new THREE.Vector3(
-                    axis === 'X' ? 1 : 0,
-                    axis === 'Y' ? 1 : 0,
-                    axis === 'Z' ? 1 : 0
-                );
                 const useLocalAxis = (window.isLocal === true)
                     || (modalTransformState.active && modalTransformState.axisSpace === 'local');
-                if (useLocalAxis && window.activeGizmo.target && window.activeGizmo.target.quaternion) {
-                    baseAxis.applyQuaternion(window.activeGizmo.target.quaternion);
-                }
-                if (baseAxis.lengthSq() > 1e-8) {
-                    window.dragRotationAxisWorld = baseAxis.normalize();
-                }
+                window.dragRotationAxisWorld = createActiveAxisDirection(axis, useLocalAxis);
             }
             if (window.currentMode === 'rotate' && (axis === 'XYZ' || axis === 'ROTATE_CENTER')) {
                 const startX = Number(seedEvent.clientX);
@@ -1131,6 +1364,17 @@ export function createViewportInteractionController(options = {}) {
             return true;
         }
 
+        function syncModalRotationEntries(entries) {
+            (Array.isArray(entries) ? entries : []).forEach((entry) => {
+                const object = entry?.go || entry?.object;
+                if (typeof object?.syncEditorTransform === 'function') object.syncEditorTransform();
+                else if (typeof object?.syncPhysicsToMesh === 'function') object.syncPhysicsToMesh();
+            });
+            window.activeGizmo?.updatePosition?.(window.isLocal);
+            if (modalTransformState.active) updateModalAxisGuide();
+            window.updateInspectorValues?.();
+        }
+
         function applyCenterRotateFromPointer(event, snapEnabled, rotateSnapStep, precisionFactor = 1) {
             if (!centerRotateState.active || (window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'ROTATE_CENTER')) return false;
             if (!event) return false;
@@ -1228,6 +1472,7 @@ export function createViewportInteractionController(options = {}) {
             if (window.activeGizmo && window.activeGizmo.target) {
                 window.activeGizmo.target.updateMatrixWorld(true);
             }
+            syncModalRotationEntries(centerRotateState.entries);
             return true;
         }
 
@@ -1302,6 +1547,7 @@ export function createViewportInteractionController(options = {}) {
             });
 
             window.activeGizmo.target.updateMatrixWorld(true);
+            syncModalRotationEntries(trackballRotateState.entries);
             return true;
         }
 
@@ -1511,6 +1757,11 @@ export function createViewportInteractionController(options = {}) {
                 target.getWorldQuaternion(proxyWorldQuaternion);
                 setTargetWorldQuaternion(target, qDelta.clone().multiply(proxyWorldQuaternion));
             }
+            // Axis-constrained rotation must persist virtual pose controls too.
+            // Without this, IK handles move visually for one frame, then the IK
+            // controller rebuilds them from their stale stored transform. This is
+            // especially visible when the skeleton root is not part of selection.
+            syncModalRotationEntries(entries);
         }
 
         function applyCapturedTransform(target, capturedData) {
@@ -1531,7 +1782,8 @@ export function createViewportInteractionController(options = {}) {
                     const go = engine.gameObjects && engine.gameObjects.find((obj) => obj && obj.uuid === entry.uuid);
                     if (!go || !go.mesh) return;
                     applyCapturedTransform(go.mesh, entry.data);
-                    if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                    if (go.syncEditorTransform) go.syncEditorTransform();
+                    else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
                 });
                 return;
             }
@@ -1541,7 +1793,8 @@ export function createViewportInteractionController(options = {}) {
             const go = selected[0];
             if (!go || !go.mesh) return;
             applyCapturedTransform(go.mesh, window.startTransform);
-            if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+            if (go.syncEditorTransform) go.syncEditorTransform();
+            else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
         }
 
         function findGameObjectFromHit(hitObject) {
@@ -1642,14 +1895,16 @@ export function createViewportInteractionController(options = {}) {
                         ? window.resolveEditorBoneHelperIntersection(helper, intersection)
                         : null
                 );
-                if (!owner || !bone || owner.editorUnpickable || owner._editorViewportSuppressed === true) continue;
+                if (!owner || !bone || isEditorBoneHidden(owner, bone)
+                    || owner.editorUnpickable || owner._editorViewportSuppressed === true) continue;
                 return {
                     uuid: `${owner.uuid}_node_${bone.name}`,
                     name: bone.name || 'Bone',
                     type: 'Bone',
                     mesh: bone,
                     isVirtual: true,
-                    parent: owner
+                    parent: owner,
+                    viewportHitDistance: Number(intersection.distance) || 0
                 };
             }
             return null;
@@ -1678,13 +1933,21 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function raycastViewportSelectable(event) {
-            return raycastViewportBone(event) || raycastViewportGameObject(event);
+            const bone = raycastViewportBone(event);
+            const ikHandle = typeof window.raycastEditorIKHandle === 'function'
+                ? window.raycastEditorIKHandle(raycaster)
+                : null;
+            return prioritizeViewportIKHandle(bone, ikHandle) || raycastViewportGameObject(event);
         }
 
         function selectBoneHierarchy(boneSelection, additive = false) {
             if (!boneSelection || boneSelection.type !== 'Bone' || !boneSelection.mesh) return false;
             const ownerUuid = boneSelection.parent && boneSelection.parent.uuid;
-            const hierarchyUUIDs = collectBoneDescendantSelectionUUIDs(ownerUuid, boneSelection.mesh);
+            const hierarchyUUIDs = collectBoneDescendantSelectionUUIDs(
+                ownerUuid,
+                boneSelection.mesh,
+                boneSelection.parent?.editorHiddenBones
+            );
             if (hierarchyUUIDs.length === 0) return false;
             const clickedUUID = typeof boneSelection.uuid === 'string' && boneSelection.uuid
                 ? boneSelection.uuid
@@ -1709,6 +1972,28 @@ export function createViewportInteractionController(options = {}) {
             return true;
         }
 
+        function selectIKHandleType(handleSelection, additive = false) {
+            if (handleSelection?.isEditorIKHandle !== true || !handleSelection.parent) return false;
+            const handles = typeof window.getEditorIKSelectionObjectsForOwner === 'function'
+                ? window.getEditorIKSelectionObjectsForOwner(handleSelection.parent)
+                : [];
+            const nextSelection = collectMatchingEditorIKHandleUUIDs(
+                handles,
+                handleSelection,
+                getSelectedObjectUUIDs(),
+                additive
+            );
+            if (nextSelection.length === 0) return false;
+            if (typeof window.selectGameObjects === 'function') {
+                window.selectGameObjects(nextSelection, true);
+            } else if (typeof window.applySelectionState === 'function') {
+                window.applySelectionState(nextSelection);
+            } else {
+                return false;
+            }
+            return true;
+        }
+
         function maybeOpenViewportObjectContextMenu(event) {
             if (!rightClickContextState.active) return false;
 
@@ -1716,20 +2001,14 @@ export function createViewportInteractionController(options = {}) {
             const isQuickClick = !rightClickContextState.exceededMove
                 && elapsedMs <= QUICK_RIGHT_CLICK_MAX_DURATION_MS;
             const endedInsideViewport = isEventInsideViewport(event);
-            const hitObjectUUID = rightClickContextState.hitObjectUUID;
+            const hitTarget = rightClickContextState.hitTarget;
             clearRightClickContextTracking();
             if (!isQuickClick || !endedInsideViewport) return false;
 
-            let foundGO = null;
-            if (hitObjectUUID && window.engineRef && Array.isArray(window.engineRef.gameObjects)) {
-                foundGO = window.engineRef.gameObjects.find((gameObject) => gameObject && gameObject.uuid === hitObjectUUID) || null;
-                if (foundGO && (foundGO.editorUnpickable || foundGO._editorViewportSuppressed === true)) {
-                    foundGO = null;
-                }
-            }
-            if (!foundGO) {
-                foundGO = raycastViewportGameObject(event);
-            }
+            let foundGO = hitTarget;
+            if (foundGO && (foundGO.editorUnpickable || foundGO._editorViewportSuppressed === true)) foundGO = null;
+            if (!foundGO) foundGO = raycastViewportSelectable(event);
+            if (foundGO?.isEditorIKHandle) foundGO = foundGO.parent || null;
             if (!foundGO) return false;
             if (typeof window.showGameObjectContextMenu !== 'function') return false;
 
@@ -1856,6 +2135,11 @@ export function createViewportInteractionController(options = {}) {
                 if (window.currentMode === 'rotate') {
                     window.isFirstDragFrame = true;
                     window.lastRotationAngle = null;
+                    if (axis === 'X' || axis === 'Y' || axis === 'Z') {
+                        const useLocalAxis = (window.isLocal === true)
+                            || modalTransformState.axisSpace === 'local';
+                        window.dragRotationAxisWorld = createActiveAxisDirection(axis, useLocalAxis);
+                    }
                 }
             }
             updateModalAxisGuide();
@@ -1978,7 +2262,84 @@ export function createViewportInteractionController(options = {}) {
             return window.showGameObjectContextMenu(fakeEvent, targetGO, { selectOnOpen: false }) === true;
         }
 
+        const consumeBoneCirclePointer = (event) => {
+            event.preventDefault?.();
+            event.stopImmediatePropagation?.();
+            event.stopPropagation?.();
+        };
+        window.addEventListener('pointerdown', (event) => {
+            const state = boneCircleSelectState;
+            if (!state.active || !isEventInsideViewport(event) || ![0, 1, 2].includes(event.button)) return;
+            if (event.button === 2) {
+                state.exitingRightClick = true;
+                stopBoneCircleSelect();
+            } else {
+                state.button = event.button;
+                state.x = event.clientX;
+                state.y = event.clientY;
+                updateBoneCircleOverlay();
+                paintBoneCircleSelection(event);
+            }
+            consumeBoneCirclePointer(event);
+        }, true);
+        window.addEventListener('mousedown', (event) => {
+            const state = boneCircleSelectState;
+            if (state.exitingRightClick && event.button === 2) {
+                consumeBoneCirclePointer(event);
+                return;
+            }
+            if (!state.active || !isEventInsideViewport(event) || ![0, 1, 2].includes(event.button)) return;
+            if (event.button === 2) {
+                state.exitingRightClick = true;
+                stopBoneCircleSelect();
+            } else {
+                state.button = event.button;
+                state.x = event.clientX;
+                state.y = event.clientY;
+                updateBoneCircleOverlay();
+                paintBoneCircleSelection(event);
+            }
+            consumeBoneCirclePointer(event);
+        }, true);
+        const handleBoneCirclePointerMove = (event) => {
+            const state = boneCircleSelectState;
+            if (!state.active) return;
+            if (state.button >= 0 && !isBoneCirclePaintButtonHeld(state.button, event.buttons)) state.button = -1;
+            if (state.button >= 0 || isEventInsideViewport(event)) {
+                const point = clampPointToViewport(event.clientX, event.clientY);
+                state.x = point.x;
+                state.y = point.y;
+                updateBoneCircleOverlay();
+                paintBoneCircleSelection(event);
+            }
+            if (state.button >= 0) consumeBoneCirclePointer(event);
+        };
+        window.addEventListener('pointermove', handleBoneCirclePointerMove, true);
+        window.addEventListener('mousemove', handleBoneCirclePointerMove, true);
+        window.addEventListener('mouseup', (event) => {
+            const state = boneCircleSelectState;
+            if (state.exitingRightClick && event.button === 2) {
+                state.exitingRightClick = false;
+                consumeBoneCirclePointer(event);
+                return;
+            }
+            if (!state.active || state.button !== event.button) return;
+            state.button = -1;
+            consumeBoneCirclePointer(event);
+        }, true);
+        window.addEventListener('wheel', (event) => {
+            const state = boneCircleSelectState;
+            if (!state.active || !isEventInsideViewport(event)) return;
+            state.radius = Math.max(12, Math.min(300, state.radius + (event.deltaY < 0 ? -8 : 8)));
+            updateBoneCircleOverlay();
+            paintBoneCircleSelection(event);
+            consumeBoneCirclePointer(event);
+        }, { capture: true, passive: false });
         window.addEventListener('contextmenu', (event) => {
+            if (boneCircleSelectState.exitingRightClick) {
+                consumeBoneCirclePointer(event);
+                return;
+            }
             if (!isEventInsideViewport(event)) return;
 
             event.preventDefault();
@@ -2007,7 +2368,14 @@ export function createViewportInteractionController(options = {}) {
                 || !isViewportActionTriggered(event, 'select_object', 'press')) return;
 
             const bone = raycastViewportBone(event);
-            if (!bone || !selectBoneHierarchy(bone, event.shiftKey)) return;
+            const ikHandle = typeof window.raycastEditorIKHandle === 'function'
+                ? window.raycastEditorIKHandle(raycaster)
+                : null;
+            const selectable = prioritizeViewportIKHandle(bone, ikHandle);
+            const selectionChanged = selectable?.isEditorIKHandle === true
+                ? selectIKHandleType(selectable, event.shiftKey)
+                : selectBoneHierarchy(selectable, event.shiftKey);
+            if (!selectionChanged) return;
 
             rememberViewportPointerEvent(event);
             // This capture listener runs before TransformControls, so conventional
@@ -2058,18 +2426,33 @@ export function createViewportInteractionController(options = {}) {
                 || !window.activeGizmo?.visible
                 || !isViewportActionTriggered(event, 'select_object', 'press')) return;
 
+            const transformControls = window.standardTransformControls;
+            if (usesStandardTransformControls()
+                && transformControls?.enabled === true
+                && (transformControls.dragging || transformControls.axis)) {
+                // A hovered TransformControls picker owns this click. Bones and IK
+                // handles only take priority when the pointer is on their own shape.
+                return;
+            }
+
             const bone = raycastViewportBone(event, { exactShapeOnly: true });
-            if (!bone) return;
+            const ikHandle = typeof window.raycastEditorIKHandle === 'function'
+                ? window.raycastEditorIKHandle(raycaster)
+                : null;
+            const selectable = prioritizeViewportIKHandle(bone, ikHandle);
+            if (!selectable) return;
 
             rememberViewportPointerEvent(event);
             priorityBonePointerState.active = true;
             priorityBonePointerState.clientX = Number(event.clientX) || 0;
             priorityBonePointerState.clientY = Number(event.clientY) || 0;
             priorityBonePointerState.timeStamp = Number(event.timeStamp) || 0;
-            if (isPriorityBoneDoubleClick(event, bone) && selectBoneHierarchy(bone, event.shiftKey)) {
+            if (selectable.type === 'Bone'
+                && isPriorityBoneDoubleClick(event, selectable)
+                && selectBoneHierarchy(selectable, event.shiftKey)) {
                 // The selected hierarchy includes the double-clicked bone itself.
             } else if (typeof window.selectGameObject === 'function') {
-                window.selectGameObject(bone.uuid, event.shiftKey);
+                window.selectGameObject(selectable.uuid, event.shiftKey);
             }
 
             // TransformControls listens to pointerdown on the canvas. Capturing
@@ -2126,8 +2509,7 @@ export function createViewportInteractionController(options = {}) {
                     return;
                 }
                 beginRightClickContextTracking(event);
-                const rightClickTarget = raycastViewportGameObject(event);
-                rightClickContextState.hitObjectUUID = rightClickTarget ? rightClickTarget.uuid : null;
+                rightClickContextState.hitTarget = raycastViewportSelectable(event);
                 return;
             }
 
@@ -2348,7 +2730,7 @@ export function createViewportInteractionController(options = {}) {
             const useLocalAxis = (window.isLocal === true)
                 || (modalTransformState.active && modalTransformState.axisSpace === 'local');
             if (useLocalAxis && window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'SCREEN') {
-                window.axisVector.applyQuaternion(window.activeGizmo.target.quaternion);
+                orientActiveAxisToWorld(window.axisVector);
             }
             if (window.currentMode === 'rotate'
                 && (window.selectedAxis === 'X' || window.selectedAxis === 'Y' || window.selectedAxis === 'Z')
@@ -2428,7 +2810,7 @@ export function createViewportInteractionController(options = {}) {
                         const upVector = new THREE.Vector3(0, 1, 0);
                         if (window.selectedAxis === 'XY') upVector.set(0, 0, 1);
                         if (window.selectedAxis === 'YZ') upVector.set(1, 0, 0);
-                        if (window.isLocal) upVector.applyQuaternion(window.activeGizmo.target.quaternion);
+                        if (useLocalAxis) orientActiveAxisToWorld(upVector);
 
                         // Movement is the full worldDelta minus the component along the normal (upVector)
                         const verticalComponent = upVector.clone().multiplyScalar(window.worldDelta.dot(upVector));
@@ -2611,11 +2993,13 @@ export function createViewportInteractionController(options = {}) {
                 // Sync physics while dragging so debug wireframes follow instantly
                 if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
                     getTransformableSelectedObjects().forEach(go => {
-                        if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                        if (go.syncEditorTransform) go.syncEditorTransform();
+                        else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
                     });
                 } else if (window.activeGizmo.target.userData && window.activeGizmo.target.userData.gameObject) {
                     const go = window.activeGizmo.target.userData.gameObject;
-                    if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                    if (go.syncEditorTransform) go.syncEditorTransform();
+                    else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
                 }
             }
 
@@ -2655,6 +3039,8 @@ export function createViewportInteractionController(options = {}) {
         });
 
         window.addEventListener('blur', () => {
+            stopBoneCircleSelect();
+            boneCircleSelectState.exitingRightClick = false;
             resetMarqueeSelectionState();
             clearRightClickContextTracking();
             if (modalTransformState.active) {
@@ -2668,6 +3054,9 @@ export function createViewportInteractionController(options = {}) {
         startModalTransform: (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent),
         confirmModalTransform: () => confirmModalTransform(),
         cancelModalTransform: () => cancelModalTransform(),
+        startBoneCircleSelect: () => startBoneCircleSelect(),
+        stopBoneCircleSelect: () => stopBoneCircleSelect(),
+        isBoneCircleSelectActive: () => boneCircleSelectState.active,
         setModalAxis: (axisToken) => setModalAxis(axisToken),
         setModalAxisConstraint: (axisToken) => setModalAxisConstraint(axisToken),
         setModalAxisExclusion: (axisToken) => setModalAxisExclusion(axisToken),
@@ -2685,6 +3074,9 @@ export function createViewportInteractionController(options = {}) {
             windowRef.openViewportObjectContextMenuFromKey = (triggerEvent = null) => openViewportContextMenuFromKeyboard(triggerEvent);
             windowRef.isViewportModalTransformActive = () => modalTransformState.active === true;
             windowRef.getViewportModalTransformMode = () => modalTransformState.mode;
+            windowRef.startViewportBoneCircleSelect = () => startBoneCircleSelect();
+            windowRef.stopViewportBoneCircleSelect = () => stopBoneCircleSelect();
+            windowRef.isViewportBoneCircleSelectActive = () => boneCircleSelectState.active;
             return controller;
         }
     };

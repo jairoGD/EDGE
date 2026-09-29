@@ -110,6 +110,7 @@ WATCH_IGNORED_DIR_NAMES = {
 
 UUID_BEARING_ASSET_SUFFIXES = {
     '.action',
+    '.actionsrc',
     '.logic',
     '.mat',
     '.model',

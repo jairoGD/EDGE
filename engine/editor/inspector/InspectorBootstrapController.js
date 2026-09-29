@@ -283,6 +283,7 @@ export function createInspectorBootstrapController(options = {}) {
     const logicInspectorBindingController = createLogicInspectorBindingControllerRef({
         windowRef: windowRef,
         getEngine: () => getEngine(),
+        getSelectedObjects: () => getSelectedObjects(),
         normalizePath: (...args) => normalizePath(...args),
         relativizePath: (...args) => relativizePath(...args),
         showPicker: (...args) => showPicker(...args),

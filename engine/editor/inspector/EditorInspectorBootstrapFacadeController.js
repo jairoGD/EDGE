@@ -1,4 +1,4 @@
-import { createInspectorBootstrapController } from './InspectorBootstrapController.js?v=3';
+import { createInspectorBootstrapController } from './InspectorBootstrapController.js?v=4';
 
 export function createEditorInspectorBootstrapFacadeController({
     THREE,

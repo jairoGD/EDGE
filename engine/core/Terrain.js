@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameObject } from './GameObject.js?v=152';
+import { GameObject } from './GameObject.js?v=175';
 import {
     TERRAIN_LOD_STEPS,
     buildTerrainChunkGeometry,
@@ -26,7 +26,7 @@ import {
     paintTerrainTextureWeights,
     resizeTerrainPaintWeights
 } from './terrain/TerrainTexturePaint.js?v=5';
-import { syncTerrainPaintMaterialGraph } from './terrain/TerrainMaterialGraph.js?v=8';
+import { syncTerrainPaintMaterialGraph } from './terrain/TerrainMaterialGraph.js?v=9';
 
 const MIN_AXIS_CELLS = 2;
 const MAX_TERRAIN_SIZE = 1000;

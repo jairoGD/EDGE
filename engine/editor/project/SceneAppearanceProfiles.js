@@ -1,3 +1,5 @@
+import { normalizeSceneSkySettings } from '../../core/SceneSkySettings.js?v=1';
+
 export const SCENE_APPEARANCE_PROFILE_VERSION = 1;
 
 function cloneJson(value, fallback) {
@@ -31,6 +33,7 @@ export function normalizeSceneAppearanceSettings(source = {}) {
         ambientColor: source.ambientColor !== undefined ? cloneJson(source.ambientColor, 0xffffff) : 0xffffff,
         isLit: source.isLit !== false,
         sceneLighting: cloneLightingWithoutSceneBinding(source.sceneLighting),
+        sceneSky: normalizeSceneSkySettings(source.sceneSky),
         sceneBackground: cloneJson(source.sceneBackground, {}),
         sceneClouds: cloneJson(source.sceneClouds, {}),
         sceneMist: cloneJson(source.sceneMist, {}),
@@ -92,6 +95,7 @@ export function captureSceneAppearanceSettings(engine) {
         ambientColor: engine.ambientColor,
         isLit: engine.isLit,
         sceneLighting: engine.sceneLighting,
+        sceneSky: engine.sceneSky,
         sceneBackground: engine.sceneBackground,
         sceneClouds: engine.sceneClouds,
         sceneMist: engine.sceneMist,
@@ -122,6 +126,9 @@ export function applySceneAppearanceSettings(engine, source = {}) {
             ...settings.sceneLighting,
             directionalLightUUID
         });
+    }
+    if (typeof engine.setSceneSkySettings === 'function') {
+        engine.setSceneSkySettings(settings.sceneSky);
     }
     if (typeof engine.setSceneBackgroundSettings === 'function') {
         engine.setSceneBackgroundSettings(settings.sceneBackground);

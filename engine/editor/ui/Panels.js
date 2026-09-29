@@ -1,9 +1,9 @@
 // Panels.js
 import { LogicSystem } from '../logic/LogicSystem.js?v=172';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=183';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=185';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=10';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=2';
-import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=41';
+import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=105';
 import { createProfilerPanel } from '../profiling/ProfilerPanel.js?v=3';
 import {
     editorConsoleEntryMatchesFilter,
@@ -21,14 +21,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=67';
+} from '../../shared/MaterialShaderGraph.js?v=73';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=25';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=28';
 import {
     createMaterialShaderColorRampStopId,
     ensureMaterialShaderColorRampStopIds,
@@ -804,7 +804,10 @@ const DEFAULT_PREFERENCE_KEYMAP_BINDINGS = Object.freeze({
     reveal_hidden_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) })]),
     toggle_selection_lock_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyL']) })]),
     unlock_selection_lock_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) })]),
-    select_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyA']) })]),
+    select_all: Object.freeze([
+        Object.freeze({ trigger: 'press', tokens: Object.freeze(['Ctrl', 'KeyA']) }),
+        Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyA']) })
+    ]),
     duplicate_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) })]),
     delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
     play_game_external: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyP']) })]),
@@ -1011,7 +1014,7 @@ const BUILTIN_KEYMAP_PROFILES = Object.freeze([
                 reveal_hidden_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) })]),
                 toggle_selection_lock_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyL']) })]),
                 unlock_selection_lock_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) })]),
-                select_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyA']) })]),
+                select_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyA']) })]),
                 duplicate_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) })]),
                 delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
                 reset_position: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyG']) })]),
@@ -4040,7 +4043,9 @@ function createShaderEditorPanelContent(container, panel) {
         if (render) renderGraph();
         else renderLinks();
         const normalizedNodeType = normalizeMaterialShaderNodeType(node.type);
-        const requiresFullGraphApply = normalizedNodeType === 'normalMap'
+        const requiresFullGraphApply = (normalizedNodeType === 'flipbook' && (control.key === 'angleBased' || control.key === 'angleAxis' || control.key === 'fade'))
+            || (normalizedNodeType === 'uvMap' && control.key === 'uvChannel')
+            || normalizedNodeType === 'normalMap'
             || normalizedNodeType === 'bump'
             || normalizedNodeType === 'vertexColor'
             || normalizedNodeType === 'waterRipple'

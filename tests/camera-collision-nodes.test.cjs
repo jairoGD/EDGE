@@ -251,6 +251,97 @@ test('camera collision reads timeOfImpact from the bundled Rapier runtime', asyn
     }
 });
 
+test('camera collision respects visible faces when the camera starts inside a solid room collider', async () => {
+    const previousRapier = globalThis.RAPIER;
+    const rapier = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/libs/rapier.js')).href);
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const { CameraCollisionService } = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/core/services/CameraCollisionService.js')).href);
+    await rapier.init();
+    globalThis.RAPIER = rapier;
+    const world = new rapier.World({ x: 0, y: 0, z: 0 });
+    try {
+        const body = world.createRigidBody(rapier.RigidBodyDesc.fixed());
+        body.userData = { uuid: 'room' };
+        world.createCollider(rapier.ColliderDesc.cuboid(5, 5, 5), body);
+        world.step();
+        const material = new THREE.MeshBasicMaterial({ side: THREE.FrontSide });
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), material);
+        mesh.updateMatrixWorld(true);
+        const room = { uuid: 'room', tags: ['wall'], mesh, body };
+        const service = new CameraCollisionService({ physicsWorld: world, gameObjects: [room] }, THREE);
+        const origin = new THREE.Vector3();
+        let visualRaycasts = 0;
+        const originalRaycast = mesh.raycast.bind(mesh);
+        mesh.raycast = (...args) => { visualRaycasts++; return originalRaycast(...args); };
+        const safeTarget = new THREE.Vector3(0, 0, 2);
+        assert.equal(service.resolve({ originPosition: origin, targetPosition: safeTarget, collisionTag: 'wall', collisionDistance: 0.3 }), false);
+        assert.equal(visualRaycasts, 0);
+        const outwardTarget = new THREE.Vector3(0, 0, 4.8);
+
+        assert.equal(service.resolve({ originPosition: origin, targetPosition: outwardTarget, collisionTag: 'wall', collisionDistance: 0.3 }), false);
+        assert.ok(Math.abs(outwardTarget.z - 4.8) < 1e-6);
+
+        material.side = THREE.BackSide;
+        const inwardTarget = new THREE.Vector3(0, 0, 4.8);
+        assert.equal(service.resolve({ originPosition: origin, targetPosition: inwardTarget, collisionTag: 'wall', collisionDistance: 0.3 }), true);
+        assert.ok(Math.abs(inwardTarget.z - 4.7) < 1e-6, `expected z=4.7, got ${inwardTarget.z}`);
+
+        material.side = THREE.FrontSide;
+        const index = mesh.geometry.index;
+        for (let offset = 0; offset < index.count; offset += 3) {
+            const second = index.getX(offset + 1);
+            index.setX(offset + 1, index.getX(offset + 2));
+            index.setX(offset + 2, second);
+        }
+        index.needsUpdate = true;
+        const invertedTarget = new THREE.Vector3(0, 0, 4.8);
+        assert.equal(service.resolve({ originPosition: origin, targetPosition: invertedTarget, collisionTag: 'wall', collisionDistance: 0.3 }), true);
+        assert.ok(Math.abs(invertedTarget.z - 4.7) < 1e-6);
+        mesh.geometry.dispose();
+        material.dispose();
+    } finally {
+        world.free();
+        globalThis.RAPIER = previousRapier;
+    }
+});
+
+test('camera collision uses rendered face direction for a trimesh room', async () => {
+    const previousRapier = globalThis.RAPIER;
+    const rapier = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/libs/rapier.js')).href);
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const { CameraCollisionService } = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/core/services/CameraCollisionService.js')).href);
+    await rapier.init();
+    globalThis.RAPIER = rapier;
+    const world = new rapier.World({ x: 0, y: 0, z: 0 });
+    try {
+        const geometry = new THREE.BoxGeometry(10, 10, 10).toNonIndexed();
+        const positions = geometry.getAttribute('position');
+        const indices = Uint32Array.from({ length: positions.count }, (_entry, index) => index);
+        const body = world.createRigidBody(rapier.RigidBodyDesc.fixed());
+        body.userData = { uuid: 'trimesh-room' };
+        world.createCollider(rapier.ColliderDesc.trimesh(new Float32Array(positions.array), indices), body);
+        world.step();
+        const material = new THREE.MeshBasicMaterial({ side: THREE.FrontSide });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.updateMatrixWorld(true);
+        const room = { uuid: 'trimesh-room', tags: ['wall'], mesh, body };
+        const service = new CameraCollisionService({ physicsWorld: world, gameObjects: [room] }, THREE);
+        const origin = new THREE.Vector3();
+        const outwardTarget = new THREE.Vector3(0, 0, 4.8);
+        assert.equal(service.resolve({ originPosition: origin, targetPosition: outwardTarget, collisionTag: 'wall', collisionDistance: 0.3 }), false);
+
+        material.side = THREE.BackSide;
+        const inwardTarget = new THREE.Vector3(0, 0, 4.8);
+        assert.equal(service.resolve({ originPosition: origin, targetPosition: inwardTarget, collisionTag: 'wall', collisionDistance: 0.3 }), true);
+        assert.ok(Math.abs(inwardTarget.z - 4.7) < 1e-6);
+        geometry.dispose();
+        material.dispose();
+    } finally {
+        world.free();
+        globalThis.RAPIER = previousRapier;
+    }
+});
+
 test('camera logic nodes expose collision distance and Game Camera title', async () => {
     const { NodeRegistry } = await loadEsmModuleFromRepo('engine/editor/logic/NodeRegistry.js');
     const registry = new NodeRegistry();

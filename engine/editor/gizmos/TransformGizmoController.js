@@ -81,6 +81,28 @@ function transformsMatch(a, b, epsilon = 1e-8) {
         && a.scale.distanceToSquared(b.scale) <= epsilon;
 }
 
+function isEditorBoneObject(object) {
+    return object?.isVirtual === true && object.type === 'Bone' && object.mesh?.isBone === true;
+}
+
+export function getBoneMedianPivotContributors(selectedObjects = []) {
+    const objects = Array.isArray(selectedObjects) ? selectedObjects.filter(Boolean) : [];
+    const selectedBoneTargets = new Set(objects
+        .filter(isEditorBoneObject)
+        .map((object) => object.mesh));
+    if (!selectedBoneTargets.size) return objects;
+
+    return objects.filter((object) => {
+        if (!isEditorBoneObject(object)) return true;
+        let ancestor = object.mesh.parent;
+        while (ancestor?.isBone === true) {
+            if (selectedBoneTargets.has(ancestor)) return false;
+            ancestor = ancestor.parent;
+        }
+        return true;
+    });
+}
+
 export function createTransformGizmoController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -130,7 +152,7 @@ export function createTransformGizmoController(options = {}) {
         object
         && object.type !== 'Terrain'
         && object.editorTransformLocked !== true
-        && !(object.isVirtual && object.type !== 'Bone')
+        && !(object.isVirtual && object.type !== 'Bone' && object.isEditorIKHandle !== true)
     ));
 
     function captureTransform(object) {
@@ -487,10 +509,13 @@ export function createTransformGizmoController(options = {}) {
 
         const activeObject = selectedObjects[selectedObjects.length - 1] || null;
         const activeTarget = activeObject && (activeObject.mesh || activeObject);
+        const pivotContributors = state.transformPivotMode === 'median'
+            ? getBoneMedianPivotContributors(selectedObjects)
+            : selectedObjects;
         const worldPosition = new THREERef.Vector3();
         const average = new THREERef.Vector3();
         let validCount = 0;
-        selectedObjects.forEach((object) => {
+        pivotContributors.forEach((object) => {
             const target = object && (object.mesh || object);
             if (!target || typeof target.getWorldPosition !== 'function') return;
             target.updateMatrixWorld(true);
@@ -690,7 +715,9 @@ export function createTransformGizmoController(options = {}) {
         const session = state.dragSession;
         if (!session) return;
         session.entries.forEach((entry) => {
-            if (entry.object && typeof entry.object.syncPhysicsToMesh === 'function') {
+            if (entry.object && typeof entry.object.syncEditorTransform === 'function') {
+                entry.object.syncEditorTransform();
+            } else if (entry.object && typeof entry.object.syncPhysicsToMesh === 'function') {
                 entry.object.syncPhysicsToMesh();
             }
         });
@@ -725,7 +752,7 @@ export function createTransformGizmoController(options = {}) {
         state.dragSession = null;
         state.startTransform = null;
         state.selectedAxis = null;
-        state.isDragging = false;
+        setStandardDragging(false);
 
         if (snapApplied && typeof windowRef.dispatchEvent === 'function') {
             windowRef.dispatchEvent(new CustomEvent(CONTEXT_ACTION_SHOW_EVENT, {
@@ -741,10 +768,18 @@ export function createTransformGizmoController(options = {}) {
         if (typeof windowRef.updateInspectorValues === 'function') windowRef.updateInspectorValues();
     }
 
+    function setStandardDragging(value) {
+        state.isDragging = value === true;
+        // Published for consumers that must tell a viewport drag apart from an
+        // external transform write (for example the Child Of constraint, which
+        // folds drag deltas into the element's own transform).
+        windowRef.editorTransformDragging = state.isDragging;
+    }
+
     function bindStandardControlEvents(controls) {
         controls.addEventListener('mouseDown', () => {
             state.selectedAxis = controls.axis;
-            state.isDragging = true;
+            setStandardDragging(true);
             captureStandardDragSession();
         });
         controls.addEventListener('objectChange', () => {
@@ -756,7 +791,7 @@ export function createTransformGizmoController(options = {}) {
             finishStandardDrag();
         });
         controls.addEventListener('dragging-changed', (event) => {
-            state.isDragging = event.value === true;
+            setStandardDragging(event.value);
         });
     }
 
@@ -915,6 +950,9 @@ export function createTransformGizmoController(options = {}) {
 
         const adapter = createStandardGizmoAdapter(controls, helper);
         state.standardTransformControls = controls;
+        // Also published on the window: viewport tools (gizmo hover, GPU
+        // instance picking, Child Of dragging) read it from there.
+        windowRef.standardTransformControls = controls;
         state.transformHelper = helper;
         state.standardGizmo = adapter;
         state.positionGizmo = adapter;

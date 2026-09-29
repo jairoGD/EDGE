@@ -1,20 +1,172 @@
 import {
     ActionClipModel,
-    estimateActionFrameRate,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=7';
-import { ActionTimelineView } from './ActionTimelineView.js?v=17';
+} from './ActionClipModel.js?v=16';
+import { ActionTimelineView } from './ActionTimelineView.js?v=42';
 import {
+    ActionSourceModel,
+    applyActionSourceTargetPreview,
+    buildActionSourceBindingClip,
+    calculateActionSourceDuration,
+    evaluateActionSourcePropertyStrips,
+    isActionSourceData,
+    normalizeActionSourceData,
+    remapActionSourceCombineKeyframes,
+    simplifyBakedTrack
+} from './ActionSourceModel.js?v=22';
+import {
+    applyBoneConstraintAnimatedProperty,
+    getBoneConstraintAnimatedPropertyKey,
+    readBoneConstraintAnimatedProperty
+} from './BoneConstraintPropertyRegistry.js?v=7';
+import {
+    bakeActionSourceBones,
+    resolveBakedActionPath
+} from './ActionSourceBake.js?v=2';
+import {
+    ACTION_KEYING_SETS,
     applyActionTargetPreview,
     buildActionTargetChannels,
     captureActionTargetState,
+    filterActionTargetKeyingChannelsForSelection,
+    getActionKeyingTargetLabelsForSelection,
     restoreActionTargetState,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=6';
+} from './ActionTargetBinding.js?v=21';
+import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=3';
+import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
+import { CameraMarkerCommand } from './CameraMarkerCommand.js?v=1';
+import { TimelineMarkerCommand } from './TimelineMarkerCommand.js?v=1';
+import { collectActionBakeTracks, makeActionBakeFrames, readGlobalActionBakeTransform } from './ActionSelectionBake.js?v=2';
+import {
+    ActionPlaybackRecorder,
+    buildActionPlaybackRecordingTracks,
+    collectActionPlaybackRecordingChannels
+} from './ActionPlaybackRecording.js?v=1';
+import { collectBonePhysicsBakeTracks, withFreshBonePhysicsBakeRuntimes } from './ActionBonePhysicsBake.js?v=1';
+import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
+import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
+import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
+const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
+
+function getGlobalTimelineState() {
+    const existing = window[GLOBAL_TIMELINE_STATE_KEY];
+    if (existing?.listeners instanceof Set) {
+        if (!(existing.fpsListeners instanceof Set)) existing.fpsListeners = new Set();
+        if (!(existing.playingSources instanceof Set)) existing.playingSources = new Set();
+        if (!Number.isFinite(Number(existing.fps))) existing.fps = null;
+        if (typeof existing.projectRoot !== 'string') existing.projectRoot = '';
+        return existing;
+    }
+    const state = { time: 0, fps: null, projectRoot: '', listeners: new Set(), fpsListeners: new Set(), playingSources: new Set() };
+    window[GLOBAL_TIMELINE_STATE_KEY] = state;
+    return state;
+}
+
+function publishGlobalTimelineFps(state, fps, source) {
+    const nextFps = Math.max(1, Math.min(240, Math.round(Number(fps) || 60)));
+    state.fps = nextFps;
+    state.fpsListeners.forEach((listener) => listener(nextFps, source));
+    return nextFps;
+}
+
+function publishGlobalTimelineTime(state, time, source) {
+    const nextTime = Math.max(0, Number(time) || 0);
+    state.time = nextTime;
+    state.listeners.forEach((listener) => listener(nextTime, source));
+    return nextTime;
+}
+
+function actionTransformPropertyOrder(property) {
+    return ['position', 'quaternion', 'scale'].indexOf(String(property || ''));
+}
+
+export function collectDirectActionTransformChildren(channels, sourceTargetLabel) {
+    const targets = new Map();
+    (Array.isArray(channels) ? channels : []).forEach((channel) => {
+        if (!channel?.isTransformChannel || !channel.transformTarget || !channel.targetLabel) return;
+        let target = targets.get(channel.targetLabel);
+        if (!target) {
+            target = {
+                label: channel.targetLabel,
+                object: channel.transformTarget,
+                kind: channel.transformTargetKind || 'object',
+                channels: new Map(),
+                getParent: channel.getTransformParent,
+                getWorldMatrix: channel.getTransformWorldMatrix
+            };
+            targets.set(channel.targetLabel, target);
+        }
+        target.channels.set(channel.property, channel);
+    });
+    const source = targets.get(String(sourceTargetLabel || '')) || null;
+    if (!source) return { source: null, children: [] };
+    const children = Array.from(targets.values()).filter((target) => (
+        target !== source
+        && target.object !== source.object
+        && (typeof target.getParent === 'function' ? target.getParent() : target.object?.parent) === source.object
+    ));
+    return { source, children };
+}
+
+export function replaceBakedActionTrackRange(clip, bakedTracks, startTime, endTime) {
+    if (!clip || !Array.isArray(clip.tracks)) return false;
+    const minimum = Math.min(Number(startTime) || 0, Number(endTime) || 0);
+    const maximum = Math.max(Number(startTime) || 0, Number(endTime) || 0);
+    let changed = false;
+    (Array.isArray(bakedTracks) ? bakedTracks : []).forEach((bakedTrack) => {
+        if (!bakedTrack?.name || !Array.isArray(bakedTrack.times) || !bakedTrack.times.length) return;
+        let track = clip.tracks.find((candidate) => candidate.name === bakedTrack.name);
+        if (!track) {
+            clip.tracks.push({
+                name: bakedTrack.name,
+                type: bakedTrack.type,
+                interpolation: 2301,
+                times: bakedTrack.times.slice(),
+                values: bakedTrack.values.slice()
+            });
+            changed = true;
+            return;
+        }
+        const stride = track.times.length
+            ? Math.max(1, Math.floor(track.values.length / track.times.length))
+            : (bakedTrack.type === 'quaternion' ? 4 : 3);
+        const entries = [];
+        track.times.forEach((time, keyIndex) => {
+            const numericTime = Number(time) || 0;
+            if (numericTime >= minimum - 1e-7 && numericTime <= maximum + 1e-7) return;
+            entries.push({
+                time: numericTime,
+                values: track.values.slice(keyIndex * stride, (keyIndex + 1) * stride),
+                handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[keyIndex] || null : null,
+                keyInterpolation: Array.isArray(track.edgeKeyInterpolations) ? track.edgeKeyInterpolations[keyIndex] ?? null : null,
+                baked: false
+            });
+        });
+        bakedTrack.times.forEach((time, keyIndex) => entries.push({
+            time: Number(time) || 0,
+            values: bakedTrack.values.slice(keyIndex * stride, (keyIndex + 1) * stride),
+            handles: null,
+            keyInterpolation: 2301,
+            baked: true
+        }));
+        entries.sort((left, right) => left.time - right.time || Number(left.baked) - Number(right.baked));
+        track.times = entries.map((entry) => entry.time);
+        track.values = entries.flatMap((entry) => entry.values);
+        if (Array.isArray(track.edgeBezierHandles) || entries.some((entry) => entry.handles)) {
+            track.edgeBezierHandles = entries.map((entry) => entry.handles);
+        }
+        if (Number(track.interpolation) !== 2301 || Array.isArray(track.edgeKeyInterpolations)) {
+            track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation);
+        }
+        changed = true;
+    });
+    return changed;
+}
 
 function ensureStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -24,6 +176,10 @@ function ensureStyles() {
         .action-editor-root { display:flex; flex-direction:column; width:100%; height:100%; min-width:0; min-height:0; background:#17191d; color:var(--editor-text, #ddd); font:12px Arial,sans-serif; }
         .action-editor-toolbar { display:flex; align-items:center; gap:6px; min-height:34px; padding:4px 7px; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-bottom:1px solid var(--editor-border, #3a3d43); flex-wrap:wrap; }
         .action-editor-toolbar .gc-btn-small { min-height:24px; }
+        .action-editor-record.is-armed { color:#fff; background:#a42636; border-color:#d65261; }
+        .action-editor-selection-filter { width:26px; min-width:26px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+        .action-editor-selection-filter.is-active { color:#fff; background:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); }
+        .action-editor-selection-filter-icon { width:14px; height:14px; display:block; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/cursor-select.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/cursor-select.svg') center/contain no-repeat; }
         .action-editor-file { min-width:130px; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; margin-left:auto; }
         .action-editor-separator { width:1px; height:20px; background:var(--editor-border, #444); margin:0 2px; }
         .action-editor-toolbar-menu-wrap { position:relative; display:inline-flex; align-items:center; }
@@ -35,29 +191,64 @@ function ensureStyles() {
         .action-editor-toolbar-menu-item:disabled { color:var(--editor-text-muted, #777); cursor:default; opacity:.55; }
         .action-editor-field { display:inline-flex; align-items:center; gap:4px; color:var(--editor-text-muted, #aaa); white-space:nowrap; }
         .action-editor-field input[type="number"] { width:68px; height:24px; box-sizing:border-box; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; padding:2px 5px; }
+        .action-editor-preview-range { display:inline-flex; align-items:center; gap:5px; }
+        .action-editor-preview-toggle { width:25px; height:24px; padding:3px; border:1px solid var(--editor-border, #444); border-radius:3px; background:var(--editor-surface-1, #191b20); color:var(--editor-text-muted, #999); cursor:pointer; }
+        .action-editor-preview-toggle.is-active { color:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); background:var(--editor-accent-bg, #2d3b53); }
+        .action-editor-preview-icon { display:block; width:16px; height:16px; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/clock.svg') center / contain no-repeat; mask:url('engine/editor/ui/icons/clock.svg') center / contain no-repeat; }
+        .action-editor-preview-field input[type="number"] { width:57px; }
         .action-editor-field select { height:24px; min-width:96px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; }
-        .action-editor-target-button { width:210px; max-width:28vw; height:24px; display:flex; align-items:center; justify-content:space-between; gap:8px; box-sizing:border-box; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; padding:2px 7px; cursor:pointer; font-size:11px; }
-        .action-editor-target-button::after { content:'\\25BE'; flex:0 0 auto; color:var(--editor-text-muted, #aaa); }
-        .action-editor-target-button:disabled { opacity:.55; cursor:default; }
-        .action-editor-target-value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .action-editor-target-eyedrop { width:24px; min-width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
-        .action-editor-target-eyedrop.is-active { color:#fff; background:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); }
-        .action-editor-target-eyedrop-icon { width:14px; height:14px; display:block; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/eyedropper.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/eyedropper.svg') center/contain no-repeat; }
-        .action-editor-target-picker { position:fixed; z-index:10020; width:320px; max-width:calc(100vw - 16px); max-height:380px; display:flex; flex-direction:column; gap:6px; padding:7px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:6px; background:var(--editor-surface-1, #202226); box-shadow:0 10px 28px rgba(0,0,0,.42); }
-        .action-editor-target-picker-search { width:100%; height:27px; flex:0 0 auto; box-sizing:border-box; color:var(--editor-text, #ddd); background:var(--editor-surface-0, #17191d); border:1px solid var(--editor-border-strong, #4a4d54); border-radius:4px; padding:3px 7px; font-size:11px; outline:none; }
-        .action-editor-target-picker-search:focus { border-color:var(--editor-accent, #568bd8); }
-        .action-editor-target-picker-list { min-height:0; max-height:330px; overflow-y:auto; border:1px solid var(--editor-border, #343840); border-radius:4px; background:#191b20; }
-        .action-editor-target-picker-group { padding:6px 8px 3px; color:var(--editor-text-muted, #969ca7); font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
-        .action-editor-target-picker-item { width:100%; min-height:27px; display:block; border:0; border-bottom:1px solid rgba(255,255,255,.035); padding:5px 9px; background:transparent; color:var(--editor-text, #ddd); text-align:left; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
-        .action-editor-target-picker-item:hover, .action-editor-target-picker-item:focus-visible { background:#30343b; outline:none; }
-        .action-editor-target-picker-item.is-selected { background:rgba(86,139,216,.24); color:#fff; }
-        .action-editor-target-picker-empty { padding:12px 8px; color:var(--editor-text-muted, #858b96); text-align:center; font-size:11px; }
+        .action-editor-keying select { width:96px; max-width:22vw; font-size:11px; }
+        .action-editor-action-select { width:115px; max-width:30vw; height:24px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; font-size:11px; }
         .action-editor-tabs { display:flex; align-items:flex-end; gap:2px; min-height:33px; padding:4px 7px 0; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-bottom:1px solid var(--editor-border, #3a3d43); }
         .action-editor-tab { min-width:110px; height:28px; border:1px solid transparent; border-bottom:0; border-radius:4px 4px 0 0; color:var(--editor-text-muted, #aaa); background:transparent; cursor:pointer; font-weight:700; }
         .action-editor-tab:hover { background:rgba(255,255,255,.05); color:var(--editor-text, #ddd); }
         .action-editor-tab.is-active { color:#fff; background:#30343b; border-color:var(--editor-border, #444); box-shadow:inset 0 2px 0 var(--editor-accent, #568bd8); }
-        .action-editor-workspace { flex:1; min-width:0; min-height:0; position:relative; }
-        .action-editor-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--editor-text-muted, #999); background:#17191d; }
+        .action-editor-workspace { flex:1; min-width:0; min-height:0; position:relative; display:flex; flex-direction:row; overflow:hidden; }
+        .action-editor-empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:var(--editor-text-muted, #999); background:#17191d; }
+        .action-editor-new-form { display:flex; align-items:center; gap:6px; }
+        .action-editor-new-form[hidden], .action-editor-empty-message[hidden] { display:none; }
+        .action-editor-new-name { width:210px; height:27px; box-sizing:border-box; padding:4px 7px; border:1px solid var(--editor-border, #444); border-radius:3px; background:var(--editor-surface-1, #191b20); color:var(--editor-text, #ddd); }
+        .action-editor-new-form button { height:27px; padding:0 10px; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:3px; background:var(--editor-surface-3, #343840); color:var(--editor-text, #ddd); cursor:pointer; }
+        .action-editor-new-form button:hover:not(:disabled) { background:#444a55; }
+        .action-editor-new-form button:disabled { opacity:.55; cursor:default; }
+        .action-layer-editor { width:clamp(250px, 22vw, 340px); max-width:40%; min-width:230px; min-height:0; flex:0 0 clamp(250px, 22vw, 340px); overflow-x:hidden; overflow-y:auto; border-left:1px solid var(--editor-border, #3a3d43); background:#181a1f; }
+        .action-layer-toolbar { position:sticky; top:0; z-index:2; min-height:54px; display:flex; flex-direction:column; align-items:stretch; gap:5px; padding:6px; box-sizing:border-box; background:#24272d; border-bottom:1px solid #343840; }
+        .action-layer-toolbar-title { color:#d9dce1; font-size:11px; font-weight:700; }
+        .action-layer-toolbar-actions { position:relative; display:flex; align-items:center; gap:4px; min-width:0; }
+        .action-layer-toolbar-actions .gc-btn-small { min-width:0; padding-left:6px; padding-right:6px; }
+        .action-layer-merge-popover { position:absolute; z-index:4; top:calc(100% + 6px); right:0; width:250px; padding:10px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:6px; background:var(--editor-surface-1, #202226); box-shadow:0 8px 24px rgba(0,0,0,.4); color:var(--editor-text, #ddd); }
+        .action-layer-merge-popover[hidden] { display:none; }
+        .action-layer-merge-title { margin-bottom:9px; font-size:11px; font-weight:700; }
+        .action-layer-merge-field { display:grid; grid-template-columns:88px minmax(0, 1fr) 44px; align-items:center; gap:6px; min-height:28px; font-size:10px; color:var(--editor-text-muted, #aaa); }
+        .action-layer-merge-field input[type="range"] { width:100%; min-width:0; accent-color:var(--editor-accent, #568bd8); }
+        .action-layer-merge-field input[type="number"] { width:100%; height:23px; box-sizing:border-box; padding:2px 5px; border:1px solid #454a54; border-radius:3px; background:#191b20; color:#d9dce1; }
+        .action-layer-merge-field output { text-align:right; color:#d9dce1; font-variant-numeric:tabular-nums; }
+        .action-layer-merge-check { display:flex; align-items:center; gap:7px; min-height:28px; color:#d9dce1; font-size:10px; }
+        .action-layer-merge-actions { display:flex; justify-content:flex-end; gap:5px; padding-top:8px; border-top:1px solid #343840; }
+        .action-motion-bake-popup { position:fixed; z-index:10005; width:290px; padding:11px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:6px; background:var(--editor-surface-1, #202226); box-shadow:0 10px 30px rgba(0,0,0,.48); color:var(--editor-text, #ddd); }
+        .action-motion-bake-popup-title { margin-bottom:8px; font-size:12px; font-weight:700; }
+        .action-motion-bake-popup .action-layer-merge-field { grid-template-columns:92px minmax(0, 1fr) 42px; }
+        .action-motion-bake-components { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; margin:6px 0; }
+        .action-motion-bake-source-pose { margin:7px 0; padding:6px 0; border:0; border-top:1px solid #343840; border-bottom:1px solid #343840; }
+        .action-motion-bake-source-pose legend { padding:0 5px 0 0; color:#9da4af; font-size:10px; }
+        .action-motion-bake-source-pose label { display:flex; align-items:center; gap:5px; min-height:23px; font-size:10px; }
+        .action-selection-bake-fields { display:grid; grid-template-columns:78px 1fr; align-items:center; gap:6px; font-size:11px; margin:9px 0; }
+        .action-selection-bake-fields input { min-width:0; width:100%; height:24px; box-sizing:border-box; padding:2px 6px; border:1px solid var(--editor-border, #454a54); border-radius:3px; background:var(--editor-bg, #191b20); color:var(--editor-text, #d9dce1); }
+        .action-selection-bake-option { display:flex; align-items:center; gap:6px; min-height:23px; font-size:11px; }
+        .action-selection-bake-option input { accent-color:var(--editor-accent, #568bd8); }
+        .action-selection-bake-actions { display:flex; gap:6px; margin-top:10px; }
+        .action-selection-bake-actions button { flex:1; }
+        .action-layer-row { min-height:55px; display:grid; grid-template-columns:minmax(0, 1fr); grid-template-rows:auto auto; align-items:center; gap:5px; padding:7px; box-sizing:border-box; border-bottom:1px solid #292c32; color:#cfd3da; }
+        .action-layer-row:hover { background:#22252b; }
+        .action-layer-row.is-active { background:rgba(86,139,216,.18); box-shadow:inset 3px 0 0 var(--editor-accent, #568bd8); }
+        .action-layer-row.is-muted { opacity:.58; }
+        .action-layer-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; font-weight:700; }
+        .action-layer-controls { display:flex; align-items:center; gap:3px; min-width:0; }
+        .action-layer-mini { width:23px; min-width:23px; height:21px; padding:0; border:1px solid #454a54; border-radius:3px; background:#202329; color:#aeb4bf; cursor:pointer; font-size:9px; font-weight:700; }
+        .action-layer-mini.is-active { color:#fff; background:#7855a6; border-color:#9b72ce; }
+        .action-layer-blend { min-width:70px; flex:1 1 auto; height:22px; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
+        .action-layer-weight { width:48px; height:22px; box-sizing:border-box; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
+        .action-editor-timeline-host { flex:1 1 auto; min-width:0; min-height:0; }
         .action-editor-status { display:flex; align-items:center; gap:12px; min-height:23px; padding:2px 8px; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-top:1px solid var(--editor-border, #3a3d43); color:var(--editor-text-muted, #aaa); font-size:11px; }
         .action-editor-status .is-dirty { color:#ffb84d; }
         .action-editor-status-selection { margin-left:auto; }
@@ -72,7 +263,10 @@ function ensureStyles() {
         .action-timeline-tree-row:nth-child(even) { background:rgba(255,255,255,.018); }
         .action-timeline-tree-row:hover { background:#2b2f36; }
         .action-timeline-tree-row.is-target { color:#fff; font-weight:700; background:#24272d; }
+        .action-timeline-tree-row.is-channel-group { color:#e2e5ea; font-weight:700; background:rgba(255,255,255,.025); }
         .action-timeline-tree-row.is-summary { color:#f4b44c; font-weight:700; background:#25221c; }
+        .action-timeline-tree-row.is-property-strip { color:#c4d4f2; border-top:1px solid #3a4050; font-size:10px; }
+        .action-timeline-tree-row.is-property-strip-selected { color:#fff; background:rgba(88,111,157,.32); }
         .action-timeline-tree-row.is-active-channel { color:#fff; background:rgba(86,139,216,.22); }
         .action-timeline-disclosure { width:11px; flex:0 0 11px; color:#aeb4bf; text-align:center; }
         .action-timeline-channel-toggle { width:13px; height:13px; flex:0 0 13px; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid #69717e; border-radius:3px; background:#15171b; color:#fff; font:10px/1 Arial,sans-serif; }
@@ -80,11 +274,29 @@ function ensureStyles() {
         .action-timeline-channel-toggle.is-partial { border-color:#7d9dc8; background:rgba(86,139,216,.35); }
         .action-timeline-row-label { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .action-timeline-interpolation-badge { flex:0 0 auto; font:8px ui-monospace,Consolas,monospace; color:#7f8794; }
+        .action-key-interpolation-menu { position:fixed; z-index:10020; min-width:190px; padding:6px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:5px; background:var(--editor-surface-1, #202226); box-shadow:0 8px 24px rgba(0,0,0,.4); color:var(--editor-text, #ddd); font-size:11px; }
+        .action-key-interpolation-menu-title { padding:4px 7px 7px; margin-bottom:3px; border-bottom:1px solid var(--editor-border, #3a3d43); color:var(--editor-text-muted, #aaa); }
+        .action-key-interpolation-menu-item { display:flex; align-items:center; gap:8px; width:100%; min-height:26px; padding:4px 7px; border:0; border-radius:3px; background:transparent; color:inherit; text-align:left; cursor:pointer; }
+        .action-key-interpolation-menu-item:hover, .action-key-interpolation-menu-item:focus-visible { background:#373a41; outline:none; }
         .action-timeline-canvas-pane { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; background:#17191d; }
         .action-timeline-ruler { display:block; width:100%; height:28px; min-height:28px; cursor:crosshair; }
+        .action-timeline-ruler.is-preview-ranging, .action-timeline-canvas.is-preview-ranging { cursor:crosshair; }
         .action-timeline-canvas-scroll { flex:1; min-width:0; min-height:0; overflow:auto; }
         .action-timeline-canvas { display:block; cursor:crosshair; touch-action:none; }
         .action-timeline-canvas.is-panning { cursor:grabbing; }
+        .action-timeline-canvas.is-box-selecting { cursor:crosshair; }
+        .action-timeline-canvas.is-modal-transform { cursor:ew-resize; }
+        .action-timeline-marker-lane { height:27px; min-height:27px; position:relative; overflow:hidden; background:color-mix(in srgb, var(--editor-bg, #17191d) 82%, #000); border-top:1px solid var(--editor-border, #343840); }
+        .action-timeline-marker-lane[hidden] { display:none; }
+        .action-timeline-marker-content { position:absolute; inset:0 auto 0 0; }
+        .action-timeline-camera-marker { position:absolute; top:2px; display:flex; align-items:center; gap:3px; height:22px; padding:0 5px; border:1px solid transparent; border-radius:3px; background:transparent; color:var(--editor-text-soft, #888); font:10px Arial,sans-serif; white-space:nowrap; cursor:grab; touch-action:none; }
+        .action-timeline-camera-marker:hover, .action-timeline-camera-marker.is-selected { color:var(--editor-text, #ddd); background:color-mix(in srgb, var(--editor-accent, #79a9ee) 14%, transparent); border-color:color-mix(in srgb, var(--editor-accent, #79a9ee) 35%, transparent); }
+        .action-timeline-camera-marker.is-dragging { cursor:grabbing; }
+        .action-timeline-camera-icon { width:13px; height:13px; flex:0 0 13px; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/camera.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/camera.svg') center/contain no-repeat; }
+        .action-timeline-utility-marker { position:absolute; top:2px; display:flex; align-items:center; gap:3px; height:22px; padding:0 5px; border:1px solid transparent; border-radius:3px; background:transparent; color:var(--editor-text-soft, #888); font:10px Arial,sans-serif; white-space:nowrap; cursor:grab; touch-action:none; }
+        .action-timeline-utility-marker:hover, .action-timeline-utility-marker.is-selected { color:var(--editor-text, #ddd); background:color-mix(in srgb, var(--editor-accent, #79a9ee) 14%, transparent); border-color:color-mix(in srgb, var(--editor-accent, #79a9ee) 35%, transparent); }
+        .action-timeline-utility-marker.is-dragging { cursor:grabbing; }
+        .action-timeline-utility-icon { width:13px; height:13px; flex:0 0 13px; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/maker.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/maker.svg') center/contain no-repeat; }
     `;
     document.head.appendChild(style);
 }
@@ -148,7 +360,7 @@ export function createActionEditorPanelContent(panel) {
     root.addEventListener('pointerdown', (event) => {
         if (!isTypingTarget(event.target)) root.focus({ preventScroll: true });
     }, true);
-    const model = new ActionClipModel();
+    let model = new ActionClipModel();
     let currentPath = '';
     let timelineView = null;
     let mode = 'dope';
@@ -162,20 +374,177 @@ export function createActionEditorPanelContent(panel) {
     let playbackTime = 0;
     let playbackReferenceFps = 60;
     let isPlaying = false;
+    let recordArmed = false;
+    let recording = null;
+    let playbackConstraintOptions = null;
     let availableChannels = [];
-    let targetPickerMenu = null;
-    let targetPickerSearchInput = null;
-    let targetPickerList = null;
-    let targetEyedropActive = false;
-    let targetEyedropPendingTimer = null;
+    let onlyShowSelectedChannels = false;
+    let actionAssets = [];
+    let selectionSyncSerial = 0;
+    let scenePreviewRefreshSerial = 0;
+    let startupComplete = false;
+    let syncingGlobalTimeline = false;
+    const globalTimelineState = getGlobalTimelineState();
+    const globalTimelineSource = Symbol('action-editor-panel');
+    globalTimelineState.activePanels = Math.max(0, Number(globalTimelineState.activePanels) || 0) + 1;
+    const actionWorkingSet = getActionEditorWorkingSet(window);
+    window.__actionEditorSceneAnimationService?.setPanelActive?.(true);
+    const scenePreviewBindings = new Map();
+    const sceneActionCache = new Map();
+    const propertyPreviewSnapshots = new Map();
+    const mergeBakeSettings = {
+        smartBake: true,
+        availableKeys: true,
+        thresholdPercent: 0.1,
+        sampleIntervalFrames: 1
+    };
+    let bakeMotionPopup = null;
+    let bakeSelectionPopup = null;
+    let startupRequestedPath = normalizePath(
+        panel?.options?.openActionPath || panel?.state?.openActionPath || ''
+    );
     const targetDescriptors = new Map();
     const toolbarMenus = [];
+    const actionAssociations = new ActionEditorAssociationStore({
+        fetch: window.fetch.bind(window),
+        getProjectRoot: () => window.projectRoot || getEditorEngine()?.projectRoot || ''
+    });
+    let cameraMarkers = [];
+    let markerScenePath = '';
+    let markerSource = null;
+    let timelineMarkers = [];
+    let timelineMarkerScenePath = '';
+    let timelineMarkerSource = null;
+    let previewSuppressedCamera = null;
+    const getCameraObjects = () => (getEditorEngine()?.getAllGameObjects?.({ includeRemoved: false })
+        || getEditorEngine()?.gameObjects || []).filter((object) => object?.type === 'Camera' && object.cameraComponent);
+    const getMarkerScenePath = () => normalizePath(getEditorEngine()?.currentScenePath || window.currentScenePath || '');
+    function syncCameraMarkers() {
+        const engine = getEditorEngine();
+        const scenePath = getMarkerScenePath();
+        if (scenePath === markerScenePath && engine?.cameraMarkers === markerSource) return;
+        markerScenePath = scenePath;
+        markerSource = engine?.cameraMarkers;
+        cameraMarkers = Array.isArray(markerSource) ? markerSource.map((marker) => ({ ...marker })) : [];
+        timelineView?.setCameraMarkers(cameraMarkers.map((marker) => ({
+            ...marker, name: getCameraObjects().find((camera) => camera.uuid === marker.cameraId)?.name || 'Camera'
+        })));
+    }
+    function commitCameraMarkers(nextMarkers, label) {
+        const engine = getEditorEngine();
+        if (!engine) return false;
+        const command = new CameraMarkerCommand(engine, nextMarkers, label);
+        if (JSON.stringify(command.before) === JSON.stringify(command.after)) return false;
+        if (window.historyRef?.execute) window.historyRef.execute(command);
+        else {
+            command.execute();
+            window.markSceneDirty?.();
+        }
+        updateUi();
+        return true;
+    }
+    function syncTimelineMarkers() {
+        const engine = getEditorEngine();
+        const scenePath = getMarkerScenePath();
+        if (scenePath === timelineMarkerScenePath && engine?.timelineMarkers === timelineMarkerSource) return;
+        timelineMarkerScenePath = scenePath;
+        timelineMarkerSource = engine?.timelineMarkers;
+        timelineMarkers = Array.isArray(timelineMarkerSource) ? timelineMarkerSource.map((marker) => ({ ...marker })) : [];
+        timelineView?.setTimelineMarkers(timelineMarkers);
+    }
+    function commitTimelineMarkers(nextMarkers, label) {
+        const engine = getEditorEngine();
+        if (!engine) return false;
+        const command = new TimelineMarkerCommand(engine, nextMarkers, label);
+        if (JSON.stringify(command.before) === JSON.stringify(command.after)) return false;
+        if (window.historyRef?.execute) window.historyRef.execute(command);
+        else {
+            command.execute();
+            window.markSceneDirty?.();
+        }
+        updateUi();
+        return true;
+    }
+    function addTimelineMarker() {
+        syncTimelineMarkers();
+        const frame = Math.max(0, Math.round((timelineView?.currentTime ?? globalTimelineState.time ?? 0) * Number(fpsInput.value || 60)));
+        const existing = timelineMarkers.find((marker) => marker.frame === frame);
+        if (existing) {
+            timelineView?.selectTimelineMarker(existing.id);
+            return false;
+        }
+        return commitTimelineMarkers([...timelineMarkers, { id: crypto.randomUUID(), frame, name: '' }], 'Add Timeline Marker');
+    }
+    async function renameTimelineMarker(id) {
+        syncTimelineMarkers();
+        const marker = timelineMarkers.find((entry) => entry.id === id);
+        if (!marker) return;
+        const name = await window.EditorModal?.prompt?.('Marker Name:', marker.name || String(marker.frame));
+        if (name === null || name === undefined) return;
+        commitTimelineMarkers(timelineMarkers.map((entry) => entry.id === id ? { ...entry, name: String(name).trim() } : entry), 'Rename Timeline Marker');
+    }
+    function setSelectedCameraMarker() {
+        syncCameraMarkers();
+        const selectedId = window.getSingleSelectedUUID?.() || window.selectedObjectUUID;
+        const camera = getCameraObjects().find((entry) => entry.uuid === selectedId);
+        if (!camera) {
+            window.showToast?.('Select a Camera first.', 'warning');
+            return false;
+        }
+        const frame = Math.max(0, Math.round((timelineView?.currentTime ?? globalTimelineState.time ?? 0) * Number(fpsInput.value || 60)));
+        const existingMarker = cameraMarkers.find((marker) => marker.frame === frame);
+        const nextMarkers = existingMarker
+            ? cameraMarkers.map((marker) => marker.id === existingMarker.id ? { ...marker, cameraId: camera.uuid } : marker)
+            : [...cameraMarkers, { id: crypto.randomUUID(), frame, cameraId: camera.uuid }];
+        return commitCameraMarkers(nextMarkers, existingMarker ? 'Bind Camera Marker' : 'Add Camera Marker');
+    }
+    function hasSceneMarkerHistory(direction) {
+        const history = window.historyRef;
+        const stack = direction === 'redo' ? history?.redoStack : history?.undoStack;
+        const command = stack?.[stack.length - 1];
+        return (command?.kind === 'camera-markers' || command?.kind === 'timeline-markers')
+            && command.scenePath === String(getEditorEngine()?.currentScenePath || '');
+    }
+    function undoEditorChange() {
+        if (hasSceneMarkerHistory('undo')) window.historyRef.undo();
+        else if (model.undo()) renderAfterMutation();
+        updateUi();
+    }
+    function redoEditorChange() {
+        if (hasSceneMarkerHistory('redo')) window.historyRef.redo();
+        else if (model.redo()) renderAfterMutation();
+        updateUi();
+    }
+    function updateCameraMarkerPreview(time) {
+        syncCameraMarkers();
+        if (!window.isPilotingCamera || !window.pilotCameraTarget || cameraMarkers.length === 0) {
+            window.cameraMarkerPreviewTarget = null;
+            previewSuppressedCamera?.setEditorPilotViewSuppressed?.(false);
+            previewSuppressedCamera = null;
+            return;
+        }
+        const cameras = getCameraObjects();
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        const markerCamera = resolveCameraMarkerObject(cameraMarkers, Math.floor(time * fps + 1e-6), cameras);
+        const baseId = window.uiAnimationRenderGetSelectedCameraId?.();
+        const nextCamera = markerCamera
+            || cameras.find((camera) => camera.uuid === baseId)
+            || window.pilotCameraTarget;
+        const previousCamera = window.cameraMarkerPreviewTarget;
+        if (previewSuppressedCamera !== nextCamera) {
+            previewSuppressedCamera?.setEditorPilotViewSuppressed?.(false);
+            previewSuppressedCamera = nextCamera !== window.pilotCameraTarget ? nextCamera : null;
+            previewSuppressedCamera?.setEditorPilotViewSuppressed?.(true);
+        }
+        window.cameraMarkerPreviewTarget = nextCamera;
+        if (previousCamera !== nextCamera) window.alignPilotViewToCamera?.(nextCamera);
+    }
 
     const toolbar = document.createElement('div');
     toolbar.className = 'action-editor-toolbar';
     const fileInfo = document.createElement('span');
     fileInfo.className = 'action-editor-file';
-    fileInfo.textContent = 'No .action selected';
+    fileInfo.textContent = 'No animation selected';
 
     function closeToolbarMenus(except = null) {
         toolbarMenus.forEach((entry) => {
@@ -246,6 +615,7 @@ export function createActionEditorPanelContent(panel) {
 
     const fileMenu = createToolbarMenu('File');
     const editMenu = createToolbarMenu('Edit');
+    const actionMenu = createToolbarMenu('Action');
     const saveButton = createMenuItem('Save', 'Save action (Ctrl+S)');
     const reloadButton = createMenuItem('Reload', 'Discard edits and reload the file');
     const revertButton = createMenuItem('Revert', 'Restore the last saved state');
@@ -255,48 +625,72 @@ export function createActionEditorPanelContent(panel) {
     const pasteButton = createMenuItem('Paste', 'Paste keyframes at the playhead (Ctrl+V)');
     const deleteButton = createMenuItem('Delete', 'Delete selected keyframes (Delete)');
     const frameButton = createMenuItem('Frame', 'Center selected keyframes (F)');
-    [saveButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
+    const convertToSourceButton = createMenuItem('Convert to Action Source', 'Create an editable .actionsrc from the open .action');
+    const bakeActionButton = createMenuItem('Save As Action', 'Bake all layers and editor constraints into a bone-only .action');
+    bakeActionButton.hidden = true;
+    const cleanRepeatedButton = createMenuItem('Clear Repeated', 'Remove consecutive duplicate keyframes from selected channels');
+    const bakeSelectionButton = createMenuItem('Bake Action', 'Bake selected objects or bones over a frame range');
+    const setCameraMarkerButton = createMenuItem('Set Camera Marker', 'Bind the selected camera at the current frame (Ctrl+B)');
+    const addTimelineMarkerButton = createMenuItem('Add Marker', 'Add a marker at the current frame (M)');
+    [saveButton, bakeActionButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
     [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton].forEach((item) => editMenu.addItem(item));
-    const cleanRepeatedButton = createButton('Clean Repeated', 'Remove consecutive duplicate keyframes from selected channels');
-    const insertKeyButton = createButton('Insert Key', 'Insert or replace a keyframe from the selected target channels (I)');
+    [convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => actionMenu.addItem(item));
+    const insertKeyButton = createButton('Insert Key', 'Insert or replace keyframes using the active Keying set (I)');
+    const selectionFilterButton = createButton('', 'Only show channels for selected bones and IK handles');
+    selectionFilterButton.classList.add('action-editor-selection-filter');
+    selectionFilterButton.setAttribute('aria-label', 'Only show selected bone and IK handle channels');
+    selectionFilterButton.setAttribute('aria-pressed', 'false');
+    const selectionFilterIcon = document.createElement('span');
+    selectionFilterIcon.className = 'action-editor-selection-filter-icon';
+    selectionFilterIcon.setAttribute('aria-hidden', 'true');
+    selectionFilterButton.appendChild(selectionFilterIcon);
+    const keyingLabel = document.createElement('label');
+    keyingLabel.className = 'action-editor-field action-editor-keying';
+    keyingLabel.append('Keying');
+    const keyingSelect = document.createElement('select');
+    keyingSelect.setAttribute('aria-label', 'Keying set');
+    keyingSelect.title = 'Choose which transform channels Insert Key and I will key';
+    ACTION_KEYING_SETS.forEach(({ value, label }) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        keyingSelect.appendChild(option);
+    });
+    keyingSelect.value = 'location_rotation_scale';
+    keyingLabel.appendChild(keyingSelect);
     const playButton = createButton('Play', 'Play the action from the current frame (Alt+A)');
+    const recordButton = createButton('Rec', 'Arm recording of selected bones during Action playback');
+    recordButton.classList.add('action-editor-record');
+    recordButton.setAttribute('aria-label', 'Record selected bones during playback');
+    recordButton.setAttribute('aria-pressed', 'false');
     const loopLabel = document.createElement('label');
     loopLabel.className = 'action-editor-field';
     const loopInput = document.createElement('input');
     loopInput.type = 'checkbox';
     loopInput.checked = true;
     loopLabel.append(loopInput, 'Loop');
-    const targetLabel = document.createElement('label');
-    targetLabel.className = 'action-editor-field action-editor-target';
-    targetLabel.append('Target');
-    const targetPickerButton = document.createElement('button');
-    targetPickerButton.type = 'button';
-    targetPickerButton.className = 'action-editor-target-button';
-    targetPickerButton.title = 'Object, armature, or GUI widget used to expose and sample animation channels';
-    targetPickerButton.setAttribute('aria-haspopup', 'listbox');
-    targetPickerButton.setAttribute('aria-expanded', 'false');
-    const targetPickerValue = document.createElement('span');
-    targetPickerValue.className = 'action-editor-target-value';
-    targetPickerValue.textContent = 'None';
-    targetPickerButton.appendChild(targetPickerValue);
-    const targetEyedropButton = document.createElement('button');
-    targetEyedropButton.type = 'button';
-    targetEyedropButton.className = 'gc-btn-small action-editor-target-eyedrop';
-    targetEyedropButton.title = 'Pick a target from the 3D View or GUI Editor';
-    targetEyedropButton.setAttribute('aria-label', 'Pick animation target');
-    targetEyedropButton.setAttribute('aria-pressed', 'false');
-    const targetEyedropIcon = document.createElement('span');
-    targetEyedropIcon.className = 'action-editor-target-eyedrop-icon';
-    targetEyedropButton.appendChild(targetEyedropIcon);
-    targetLabel.append(targetPickerButton, targetEyedropButton);
+    const actionLabel = document.createElement('label');
+    actionLabel.className = 'action-editor-field action-editor-action';
+    actionLabel.append('Action');
+    const actionSelect = document.createElement('select');
+    actionSelect.className = 'action-editor-action-select';
+    actionSelect.setAttribute('aria-label', 'Active action for the selected object');
+    actionSelect.title = 'Choose the active .action or .actionsrc for the selected object';
+    const noActionOption = document.createElement('option');
+    noActionOption.value = '';
+    noActionOption.textContent = 'None';
+    actionSelect.appendChild(noActionOption);
+    actionLabel.appendChild(actionSelect);
     toolbar.append(
         fileMenu.wrap,
         editMenu.wrap,
+        actionMenu.wrap,
         createSeparator(),
-        cleanRepeatedButton,
         insertKeyButton,
+        selectionFilterButton,
+        keyingLabel,
         createSeparator(),
-        targetLabel,
+        actionLabel,
         createSeparator()
     );
     const onToolbarMenuKeyDown = (event) => {
@@ -312,7 +706,7 @@ export function createActionEditorPanelContent(panel) {
     fpsInput.min = '1';
     fpsInput.max = '240';
     fpsInput.step = '1';
-    fpsInput.value = '60';
+    fpsInput.value = String(globalTimelineState.fps || 60);
     fpsLabel.appendChild(fpsInput);
 
     const frameLabel = document.createElement('label');
@@ -325,12 +719,53 @@ export function createActionEditorPanelContent(panel) {
     currentFrameInput.value = '0';
     frameLabel.appendChild(currentFrameInput);
 
+    const previewRangeControls = document.createElement('div');
+    previewRangeControls.className = 'action-editor-preview-range';
+    const previewRangeToggle = document.createElement('button');
+    previewRangeToggle.type = 'button';
+    previewRangeToggle.className = 'action-editor-preview-toggle';
+    previewRangeToggle.title = 'Toggle Preview Range';
+    previewRangeToggle.setAttribute('aria-label', 'Toggle Preview Range');
+    previewRangeToggle.setAttribute('aria-pressed', 'false');
+    const previewRangeIcon = document.createElement('span');
+    previewRangeIcon.className = 'action-editor-preview-icon';
+    previewRangeToggle.appendChild(previewRangeIcon);
+    const previewStartLabel = document.createElement('label');
+    previewStartLabel.className = 'action-editor-field action-editor-preview-field';
+    previewStartLabel.append('Start');
+    const previewStartInput = document.createElement('input');
+    previewStartInput.type = 'number';
+    previewStartInput.min = '0';
+    previewStartInput.step = '1';
+    previewStartInput.value = '1';
+    previewStartLabel.appendChild(previewStartInput);
+    const previewEndLabel = document.createElement('label');
+    previewEndLabel.className = 'action-editor-field action-editor-preview-field';
+    previewEndLabel.append('End');
+    const previewEndInput = document.createElement('input');
+    previewEndInput.type = 'number';
+    previewEndInput.min = '1';
+    previewEndInput.step = '1';
+    previewEndInput.value = '250';
+    previewEndLabel.appendChild(previewEndInput);
+    previewRangeControls.append(previewRangeToggle, previewStartLabel, previewEndLabel);
+
     const snapLabel = document.createElement('label');
     snapLabel.className = 'action-editor-field';
     const snapInput = document.createElement('input');
     snapInput.type = 'checkbox';
     snapInput.checked = true;
     snapLabel.append(snapInput, 'Snap');
+
+    const snapStepLabel = document.createElement('label');
+    snapStepLabel.className = 'action-editor-field';
+    const snapStepInput = document.createElement('input');
+    snapStepInput.type = 'number';
+    snapStepInput.min = '0.01';
+    snapStepInput.step = '0.25';
+    snapStepInput.value = '1';
+    snapStepInput.title = 'Snap interval in frames, independent from the playback FPS';
+    snapStepLabel.appendChild(snapStepInput);
 
     const interpolationLabel = document.createElement('label');
     interpolationLabel.className = 'action-editor-field';
@@ -339,7 +774,7 @@ export function createActionEditorPanelContent(panel) {
     [
         ['linear', 'Linear'],
         ['constant', 'Constant / Step'],
-        ['smooth', 'Smooth']
+        ['smooth', 'Bezier']
     ].forEach(([value, label]) => {
         const option = document.createElement('option');
         option.value = value;
@@ -351,9 +786,12 @@ export function createActionEditorPanelContent(panel) {
         fpsLabel,
         frameLabel,
         playButton,
+        recordButton,
         loopLabel,
+        previewRangeControls,
         createSeparator(),
         snapLabel,
+        snapStepLabel,
         interpolationLabel,
         fileInfo
     );
@@ -374,7 +812,23 @@ export function createActionEditorPanelContent(panel) {
     workspace.className = 'action-editor-workspace';
     const emptyState = document.createElement('div');
     emptyState.className = 'action-editor-empty';
-    emptyState.textContent = 'Double-click an .action asset to edit it.';
+    const emptyMessage = document.createElement('span');
+    emptyMessage.className = 'action-editor-empty-message';
+    emptyMessage.textContent = 'Select an object or double-click an .action or .actionsrc asset to edit it.';
+    const newActionForm = document.createElement('form');
+    newActionForm.className = 'action-editor-new-form';
+    newActionForm.hidden = true;
+    const newActionName = document.createElement('input');
+    newActionName.className = 'action-editor-new-name';
+    newActionName.type = 'text';
+    newActionName.placeholder = 'Action name';
+    newActionName.setAttribute('aria-label', 'New action name');
+    newActionName.autocomplete = 'off';
+    const newActionButton = document.createElement('button');
+    newActionButton.type = 'submit';
+    newActionButton.textContent = 'New Action';
+    newActionForm.append(newActionName, newActionButton);
+    emptyState.append(emptyMessage, newActionForm);
     workspace.appendChild(emptyState);
 
     const status = document.createElement('div');
@@ -385,6 +839,622 @@ export function createActionEditorPanelContent(panel) {
     statusSelection.className = 'action-editor-status-selection';
     status.append(statusMain, statusDirty, statusSelection);
     root.append(toolbar, tabs, workspace, status);
+
+    const onGlobalTimelineTime = (time, source) => {
+        if (source === globalTimelineSource) return;
+        currentFrameInput.value = String(Math.round(time * Number(fpsInput.value || 60)));
+        if (timelineView && Math.abs((Number(timelineView.currentTime) || 0) - time) > 1e-9) {
+            syncingGlobalTimeline = true;
+            try {
+                timelineView.setCurrentTime(time, { snap: false });
+            } finally {
+                syncingGlobalTimeline = false;
+            }
+        }
+        previewBoundTargetAtTime(time);
+    };
+    globalTimelineState.listeners.add(onGlobalTimelineTime);
+    const applyGlobalTimelineFps = (fps) => {
+        const nextFps = Math.max(1, Math.min(240, Math.round(Number(fps) || 60)));
+        fpsInput.value = String(nextFps);
+        actionAssociations.updateTimelineFps(nextFps);
+        timelineView?.setFps(nextFps);
+        currentFrameInput.value = String(Math.round((timelineView?.currentTime || globalTimelineState.time) * nextFps));
+        updateUi();
+        return nextFps;
+    };
+    const onGlobalTimelineFps = (fps, source) => {
+        if (source === globalTimelineSource) return;
+        applyGlobalTimelineFps(fps);
+    };
+    globalTimelineState.fpsListeners.add(onGlobalTimelineFps);
+
+    function isSourceMode() {
+        return model?.isActionSource === true;
+    }
+
+    function capturePropertyPreviewSnapshot(owner, target) {
+        const key = getBoneConstraintAnimatedPropertyKey(owner, target);
+        if (!owner || !key || propertyPreviewSnapshots.has(key)) return;
+        const original = readBoneConstraintAnimatedProperty(owner, target);
+        if (!original.found) return;
+        propertyPreviewSnapshots.set(key, { owner, target: { ...target }, value: original.value });
+    }
+
+    function restorePropertyPreviews() {
+        propertyPreviewSnapshots.forEach((snapshot) => {
+            if (!snapshot.owner) return;
+            applyBoneConstraintAnimatedProperty(
+                snapshot.owner,
+                snapshot.target,
+                snapshot.value,
+                { windowRef: window }
+            );
+            syncVisibleConstraintCheckbox(snapshot.target, snapshot.value);
+        });
+        propertyPreviewSnapshots.clear();
+        window.editorIKController?.update?.();
+    }
+
+    function syncVisibleConstraintCheckbox(target, value) {
+        const panelId = target.constraintType === 'inverseKinematics'
+            ? 'bone-ik-panel'
+            : (target.constraintType === 'bonePhysics' ? 'bone-physics-panel' : '');
+        const inputId = target.constraintType === 'inverseKinematics'
+            ? 'bone-ik-enabled'
+            : (target.constraintType === 'bonePhysics' ? 'bone-physics-enabled' : '');
+        if (target.constraintType === 'childOf' || target.constraintType === 'dampedTrack') {
+            const prefix = target.constraintType === 'childOf' ? 'bone-child-of' : 'bone-damped-track';
+            const panelElement = [...document.querySelectorAll(`.${prefix}-panel`)].find((element) => (
+                String(element.dataset.constraintId || '') === String(target.constraintId || '')
+            ));
+            const input = target.property === 'influence'
+                ? panelElement?.querySelector(`.${prefix}-influence`)
+                : panelElement?.querySelector(`.${prefix}-enabled`);
+            if (input) {
+                if (input.type === 'checkbox') input.checked = value === true;
+                else input.value = String(value);
+            }
+            return;
+        }
+        if (!panelId || !inputId) return;
+        const panelElement = document.getElementById(panelId);
+        const input = document.getElementById(inputId);
+        if (String(panelElement?.dataset?.boneName || '') === String(target.boneName || '') && input) {
+            input.checked = value === true;
+        }
+    }
+
+    function applyPropertyStripValue(owner, entry) {
+        const target = entry?.target || {};
+        if (!owner || target.kind !== 'bone-constraint') return false;
+        const boneName = String(target.boneName || '').trim();
+        if (!boneName) return false;
+        capturePropertyPreviewSnapshot(owner, target);
+        if (!applyBoneConstraintAnimatedProperty(owner, target, entry.value, { windowRef: window })) return false;
+        syncVisibleConstraintCheckbox(target, entry.value);
+        return true;
+    }
+
+    function applySourcePropertyStrips(source, time, owner) {
+        let applied = 0;
+        evaluateActionSourcePropertyStrips(source, time).forEach((entry) => {
+            if (applyPropertyStripValue(owner, entry)) applied += 1;
+        });
+        return applied;
+    }
+
+    function getBindingClip() {
+        return isSourceMode() ? buildActionSourceBindingClip(model.sourceDocument) : model.document;
+    }
+
+    function getDocumentDuration() {
+        return isSourceMode()
+            ? calculateActionSourceDuration(model.sourceDocument)
+            : Math.max(0, Number(model.document?.duration) || 0);
+    }
+
+    function getSelectedSceneIds() {
+        const selectedIds = typeof window.getSelectedObjectUUIDs === 'function'
+            ? window.getSelectedObjectUUIDs().map(String)
+            : [];
+        if (!selectedIds.length) {
+            const selectedUuid = typeof window.getSingleSelectedUUID === 'function'
+                ? window.getSingleSelectedUUID()
+                : window.selectedObjectUUID;
+            if (selectedUuid) selectedIds.push(String(selectedUuid));
+        }
+        return selectedIds;
+    }
+
+    function getSelectedObjectContext() {
+        collectTargetDescriptors();
+        const selectedIds = getSelectedSceneIds();
+        const ownerIds = new Set(selectedIds.map((selectedId) => {
+            const ikHandle = window.resolveEditorIKSelectionObject?.(selectedId);
+            if (ikHandle?.parent) return String(ikHandle.parent.uuid || ikHandle.parent.id || '');
+            return selectedId.includes('_node_') ? selectedId.split('_node_')[0] : selectedId;
+        }).filter(Boolean));
+        if (ownerIds.size !== 1) return null;
+        const ownerId = Array.from(ownerIds)[0];
+        const descriptor = Array.from(targetDescriptors.values()).find((entry) => {
+            if (entry.kind !== 'object') return false;
+            return [entry.object?.uuid, entry.object?.id, entry.object?.mesh?.uuid]
+                .filter((value) => value !== undefined && value !== null)
+                .map(String)
+                .includes(ownerId);
+        });
+        if (!descriptor) return null;
+        return {
+            descriptor,
+            objectId: String(descriptor.object?.uuid || descriptor.object?.id || ownerId)
+        };
+    }
+
+    let creatingAction = false;
+    let convertingAction = false;
+    newActionForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (creatingAction) return;
+        const context = getSelectedObjectContext();
+        if (!context || model.document) return;
+        const name = newActionName.value.trim().replace(/\.actionsrc$/i, '');
+        if (!name || name === '.' || name === '..' || /[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name)) {
+            window.showToast?.('Enter a valid action name.', 'warning');
+            newActionName.focus();
+            return;
+        }
+        const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '').replace(/\/$/, '');
+        if (!projectRoot) {
+            window.showToast?.('Open a project before creating an Action.', 'warning');
+            return;
+        }
+        const path = `${projectRoot}/actions/${name}.actionsrc`;
+        creatingAction = true;
+        newActionButton.disabled = true;
+        try {
+            const existing = await fetch(`/fs/read?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+            if (existing.ok) throw new Error('An Action with this name already exists.');
+            if (existing.status !== 404) throw new Error(`Could not check the Action name (${existing.status}).`);
+            const source = normalizeActionSourceData({ name, fps: Number(fpsInput.value) || 60 });
+            const saved = await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path, content: JSON.stringify(source, null, 2) })
+            });
+            if (!saved.ok) throw new Error(`Could not create Action (${saved.status}).`);
+            const associated = await actionAssociations.set(context.objectId, path);
+            if (!associated) throw new Error('Action created, but it could not be assigned to the selected object.');
+            const selectedContext = getSelectedObjectContext();
+            if (selectedContext?.objectId === context.objectId) {
+                const loaded = await loadAction(path, { targetKey: selectedContext.descriptor.key });
+                if (!loaded) throw new Error('Action created and assigned, but it could not be opened.');
+            } else {
+                await refreshActionAssets();
+            }
+            await refreshScenePreviewBindings();
+            await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true, force: true });
+            Promise.resolve(window.loadDirectory?.(`${projectRoot}/actions`)).catch((error) => {
+                console.warn('[ActionEditor] Could not refresh Action assets:', error);
+            });
+        } catch (error) {
+            console.error('[ActionEditor] Could not create Action:', error);
+            window.showToast?.(error.message || String(error), 'error');
+        } finally {
+            creatingAction = false;
+            newActionButton.disabled = false;
+        }
+    });
+
+    function syncActionSelectValue() {
+        const normalizedCurrentPath = normalizePath(currentPath).toLowerCase();
+        const matchingOption = Array.from(actionSelect.options).find((option) => (
+            normalizePath(option.value).toLowerCase() === normalizedCurrentPath
+        ));
+        actionSelect.value = matchingOption?.value || '';
+        actionSelect.title = boundTarget?.kind === 'object'
+            ? `Active editor action for ${boundTarget.label}`
+            : 'Choose an action to inspect. Select an object to associate it in the editor.';
+    }
+
+    async function refreshActionAssets() {
+        const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '');
+        if (!projectRoot) {
+            actionAssets = [];
+            actionSelect.replaceChildren(noActionOption);
+            syncActionSelectValue();
+            return actionAssets;
+        }
+        try {
+            const response = await fetch(`/fs/search?query=${encodeURIComponent('.action')}&root=${encodeURIComponent(projectRoot)}`, { cache: 'no-store' });
+            if (!response.ok) throw new Error(`Could not list actions (${response.status})`);
+            const payload = await response.json();
+            const paths = (Array.isArray(payload?.items) ? payload.items : [])
+                .map((item) => normalizePath(item?.path))
+                .filter((path) => /\.(?:action|actionsrc)$/i.test(path));
+            if (currentPath && /\.(?:action|actionsrc)$/i.test(currentPath)) paths.push(normalizePath(currentPath));
+            actionAssets = Array.from(new Set(paths)).sort((left, right) => left.localeCompare(right));
+        } catch (error) {
+            console.warn('[ActionEditor] Could not refresh action list:', error);
+            actionAssets = currentPath ? [normalizePath(currentPath)] : [];
+        }
+
+        const options = [noActionOption];
+        actionAssets.forEach((path) => {
+            const option = document.createElement('option');
+            option.value = path;
+            option.textContent = getFilename(path).replace(/\.(?:actionsrc|action)$/i, '');
+            option.title = path;
+            options.push(option);
+        });
+        actionSelect.replaceChildren(...options);
+        syncActionSelectValue();
+        return actionAssets;
+    }
+
+    async function clearLoadedAction(options = {}) {
+        stopPlayback();
+        releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
+        currentPath = '';
+        model = new ActionClipModel();
+        availableChannels = [];
+        createTimeline({ resetTime: true, evaluatePose: options.evaluatePose !== false });
+        if (panel) {
+            panel.state = panel.state || {};
+            panel.state.openActionPath = '';
+        }
+        syncActionSelectValue();
+        updateUi();
+        return true;
+    }
+
+    async function syncActionFromSelectedObject() {
+        const serial = ++selectionSyncSerial;
+        await actionAssociations.ensureLoaded();
+        await ensureEditorTargetsLoaded();
+        await refreshScenePreviewBindings();
+        if (serial !== selectionSyncSerial) return false;
+        const context = getSelectedObjectContext();
+        if (!context) {
+            // Keep the current action and its evaluated pose while the object is
+            // temporarily deselected (for example while changing selected bones).
+            syncActionSelectValue();
+            return false;
+        }
+
+        const associatedPath = actionAssociations.get(context.objectId);
+        if (!associatedPath) {
+            if (context.descriptor?.object?.type === 'Camera' && model.document) {
+                // Keep the edited animation visible while a camera is selected
+                // for a scene-wide camera marker.
+                syncActionSelectValue();
+                return true;
+            }
+            if (!await clearLoadedAction({ evaluatePose: false })) return false;
+            setBoundTarget(context.descriptor.key, { silent: true, evaluatePose: false });
+            syncActionSelectValue();
+            return true;
+        }
+
+        if (normalizePath(associatedPath).toLowerCase() === normalizePath(currentPath).toLowerCase()) {
+            if (boundTargetKey !== context.descriptor.key) {
+                setBoundTarget(context.descriptor.key, { silent: true, evaluatePose: false });
+            } else {
+                // A bone-selection change only changes which channels are keyed.
+                // It must not resample the action and overwrite the live pose.
+                boundTarget = context.descriptor;
+                refreshBoundTargetChannels(false);
+                updateUi();
+            }
+            syncActionSelectValue();
+            return true;
+        }
+        return loadAction(associatedPath, {
+            targetKey: context.descriptor.key,
+            evaluatePose: false
+        });
+    }
+
+    async function chooseActionForSelectedObject(actionPath) {
+        const context = getSelectedObjectContext();
+        const normalizedActionPath = normalizePath(actionPath);
+        if (!normalizedActionPath) {
+            if (!await clearLoadedAction()) {
+                syncActionSelectValue();
+                return false;
+            }
+            if (context) {
+                setBoundTarget(context.descriptor.key, { silent: true });
+                await actionAssociations.set(context.objectId, '');
+                await refreshScenePreviewBindings();
+                await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true });
+                previewBoundTargetAtTime(globalTimelineState.time);
+            }
+            return true;
+        }
+
+        const loaded = await loadAction(normalizedActionPath, {
+            targetKey: context?.descriptor?.key || boundTargetKey
+        });
+        if (!loaded) {
+            syncActionSelectValue();
+            return false;
+        }
+        if (context) {
+            if (boundTargetKey !== context.descriptor.key) {
+                const compatibility = validateActionTargetCompatibility(getBindingClip(), context.descriptor);
+                const missing = compatibility.missingTracks.slice(0, 3).join(', ');
+                const suffix = compatibility.missingTracks.length > 3 ? ', ...' : '';
+                const message = missing
+                    ? `Action was not assigned. Target is missing channels: ${missing}${suffix}`
+                    : 'Action was not assigned to the selected object.';
+                window.showToast?.(message, 'warning');
+                syncActionSelectValue();
+                return false;
+            }
+            const saved = await actionAssociations.set(context.objectId, normalizedActionPath);
+            if (!saved && typeof window.showToast === 'function') {
+                window.showToast('The animation opened, but its editor-only object association could not be saved.', 'warning');
+            }
+            await refreshScenePreviewBindings();
+            await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true, force: true });
+            previewBoundTargetAtTime(globalTimelineState.time);
+        }
+        syncActionSelectValue();
+        return true;
+    }
+
+    function syncSourceTimelineExtent() {
+        if (!timelineView) return;
+        timelineView.timelineExtent = Math.max(
+            Number(timelineView.currentTime) || 0,
+            getScenePreviewDuration()
+        );
+        timelineView.renderCanvas();
+    }
+
+    function commitLayerChange(callback, options = {}) {
+        stopPlayback();
+        const changed = callback();
+        if (!changed) return false;
+        refreshBoundTargetChannels(false);
+        if (options.recreateTimeline === true) createTimeline();
+        else {
+            timelineView?.resetTimelineEnd({ preserveViewport: true });
+            syncSourceTimelineExtent();
+            timelineView?.render();
+            renderLayerEditor();
+            previewBoundTargetAtTime(timelineView?.currentTime || 0);
+            updateUi();
+        }
+        return true;
+    }
+
+    function renderLayerEditor() {
+        const previous = workspace.querySelector('.action-layer-editor');
+        if (previous) {
+            previous.__mergePopoverAbort?.abort();
+            previous.remove();
+        }
+        if (!isSourceMode()) return null;
+
+        const editor = document.createElement('div');
+        editor.className = 'action-layer-editor';
+        const layerToolbar = document.createElement('div');
+        layerToolbar.className = 'action-layer-toolbar';
+        const title = document.createElement('span');
+        title.className = 'action-layer-toolbar-title';
+        title.textContent = 'Animation Layers / NLA';
+        const addButton = createButton('+ Layer', 'Add an animation layer');
+        const duplicateButton = createButton('Duplicate', 'Duplicate the active animation layer');
+        const removeButton = createButton('− Layer', 'Remove the active animation layer');
+        const mergeButton = createButton('Merge', 'Bake the active layer into the layer directly below it');
+        const upButton = createButton('↑', 'Move the active layer up in the blend stack');
+        const downButton = createButton('↓', 'Move the active layer down in the blend stack');
+        removeButton.disabled = model.layers.length <= 1;
+        mergeButton.disabled = !model.canMergeActiveLayerDown();
+        const toolbarActions = document.createElement('div');
+        toolbarActions.className = 'action-layer-toolbar-actions';
+        toolbarActions.append(addButton, duplicateButton, removeButton, mergeButton, upButton, downButton);
+
+        const mergePopover = document.createElement('div');
+        mergePopover.className = 'action-layer-merge-popover';
+        mergePopover.hidden = true;
+        mergePopover.setAttribute('role', 'dialog');
+        mergePopover.setAttribute('aria-label', 'Merge bake settings');
+        const mergeTitle = document.createElement('div');
+        mergeTitle.className = 'action-layer-merge-title';
+        mergeTitle.textContent = 'Merge Layer Down';
+        const smartBakeLabel = document.createElement('label');
+        smartBakeLabel.className = 'action-layer-merge-check';
+        const smartBakeInput = document.createElement('input');
+        smartBakeInput.type = 'checkbox';
+        smartBakeInput.checked = mergeBakeSettings.smartBake;
+        smartBakeInput.setAttribute('aria-label', 'Smart Bake');
+        smartBakeLabel.append(smartBakeInput, document.createTextNode('Smart Bake'));
+        const availableKeysLabel = document.createElement('label');
+        availableKeysLabel.className = 'action-layer-merge-check';
+        const availableKeysInput = document.createElement('input');
+        availableKeysInput.type = 'checkbox';
+        availableKeysInput.checked = mergeBakeSettings.availableKeys;
+        availableKeysInput.setAttribute('aria-label', 'Available Keys');
+        availableKeysLabel.append(availableKeysInput, document.createTextNode('Available Keys'));
+        const thresholdLabel = document.createElement('label');
+        thresholdLabel.className = 'action-layer-merge-field';
+        const thresholdText = document.createElement('span');
+        thresholdText.textContent = 'Threshold';
+        const thresholdInput = document.createElement('input');
+        thresholdInput.type = 'range';
+        thresholdInput.min = '0';
+        thresholdInput.max = '5';
+        thresholdInput.step = '0.05';
+        thresholdInput.value = String(mergeBakeSettings.thresholdPercent);
+        const thresholdOutput = document.createElement('output');
+        thresholdOutput.textContent = `${mergeBakeSettings.thresholdPercent.toFixed(2)}%`;
+        thresholdLabel.append(thresholdText, thresholdInput, thresholdOutput);
+        const intervalLabel = document.createElement('label');
+        intervalLabel.className = 'action-layer-merge-field';
+        const intervalText = document.createElement('span');
+        intervalText.textContent = 'Bake Every';
+        const intervalInput = document.createElement('input');
+        intervalInput.type = 'number';
+        intervalInput.min = '1';
+        intervalInput.max = '120';
+        intervalInput.step = '1';
+        intervalInput.value = String(mergeBakeSettings.sampleIntervalFrames);
+        intervalInput.setAttribute('aria-label', 'Bake interval in frames');
+        const intervalUnit = document.createElement('output');
+        intervalUnit.textContent = 'frame';
+        intervalLabel.append(intervalText, intervalInput, intervalUnit);
+        const mergeActions = document.createElement('div');
+        mergeActions.className = 'action-layer-merge-actions';
+        const cancelMergeButton = createButton('Cancel');
+        const confirmMergeButton = createButton('Merge Down');
+        mergeActions.append(cancelMergeButton, confirmMergeButton);
+        mergePopover.append(mergeTitle, smartBakeLabel, availableKeysLabel, thresholdLabel, intervalLabel, mergeActions);
+        toolbarActions.appendChild(mergePopover);
+        layerToolbar.append(title, toolbarActions);
+        editor.appendChild(layerToolbar);
+
+        const mergePopoverAbort = new AbortController();
+        editor.__mergePopoverAbort = mergePopoverAbort;
+        const closeMergePopover = () => {
+            mergePopover.hidden = true;
+            mergeButton.setAttribute('aria-expanded', 'false');
+        };
+        const syncSmartBakeControls = () => {
+            thresholdInput.disabled = !smartBakeInput.checked;
+            thresholdLabel.classList.toggle('is-disabled', !smartBakeInput.checked);
+        };
+        mergeButton.setAttribute('aria-haspopup', 'dialog');
+        mergeButton.setAttribute('aria-expanded', 'false');
+        syncSmartBakeControls();
+
+        addButton.addEventListener('click', () => commitLayerChange(
+            () => model.addLayer('', getBoundTargetReferencePose()),
+            { recreateTimeline: true }
+        ));
+        duplicateButton.addEventListener('click', () => commitLayerChange(() => model.duplicateActiveLayer(), { recreateTimeline: true }));
+        removeButton.addEventListener('click', () => commitLayerChange(() => model.removeActiveLayer(), { recreateTimeline: true }));
+        mergeButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            mergePopover.hidden = !mergePopover.hidden;
+            mergeButton.setAttribute('aria-expanded', String(!mergePopover.hidden));
+            if (!mergePopover.hidden) {
+                smartBakeInput.checked = mergeBakeSettings.smartBake;
+                availableKeysInput.checked = mergeBakeSettings.availableKeys;
+                thresholdInput.value = String(mergeBakeSettings.thresholdPercent);
+                thresholdOutput.textContent = `${mergeBakeSettings.thresholdPercent.toFixed(2)}%`;
+                intervalInput.value = String(mergeBakeSettings.sampleIntervalFrames);
+                intervalUnit.textContent = mergeBakeSettings.sampleIntervalFrames === 1 ? 'frame' : 'frames';
+                syncSmartBakeControls();
+                smartBakeInput.focus();
+            }
+        });
+        smartBakeInput.addEventListener('change', () => {
+            syncSmartBakeControls();
+        });
+        thresholdInput.addEventListener('input', () => {
+            const thresholdPercent = Math.max(0, Math.min(5, Number(thresholdInput.value) || 0));
+            thresholdOutput.textContent = `${thresholdPercent.toFixed(2)}%`;
+        });
+        intervalInput.addEventListener('change', () => {
+            const sampleIntervalFrames = Math.max(1, Math.min(120, Math.round(Number(intervalInput.value) || 1)));
+            intervalInput.value = String(sampleIntervalFrames);
+            intervalUnit.textContent = sampleIntervalFrames === 1 ? 'frame' : 'frames';
+        });
+        cancelMergeButton.addEventListener('click', closeMergePopover);
+        confirmMergeButton.addEventListener('click', () => {
+            mergeBakeSettings.smartBake = smartBakeInput.checked;
+            mergeBakeSettings.availableKeys = availableKeysInput.checked;
+            mergeBakeSettings.thresholdPercent = Math.max(0, Math.min(5, Number(thresholdInput.value) || 0));
+            mergeBakeSettings.sampleIntervalFrames = Math.max(1, Math.min(120, Math.round(Number(intervalInput.value) || 1)));
+            closeMergePopover();
+            commitLayerChange(() => model.mergeActiveLayerDown({
+                fps: Number(fpsInput.value) || model.sourceDocument?.fps || 60,
+                baseValues: getBoundTargetBaseValues(),
+                simplify: mergeBakeSettings.smartBake,
+                availableKeys: mergeBakeSettings.availableKeys,
+                relativeTolerance: mergeBakeSettings.thresholdPercent / 100,
+                rotationToleranceDegrees: mergeBakeSettings.thresholdPercent,
+                sampleIntervalFrames: mergeBakeSettings.sampleIntervalFrames
+            }), { recreateTimeline: true });
+        });
+        document.addEventListener('pointerdown', (event) => {
+            if (!mergePopover.hidden && !toolbarActions.contains(event.target)) closeMergePopover();
+        }, { signal: mergePopoverAbort.signal });
+        document.addEventListener('keydown', (event) => {
+            if (!mergePopover.hidden && event.key === 'Escape') closeMergePopover();
+        }, { signal: mergePopoverAbort.signal });
+        upButton.addEventListener('click', () => commitLayerChange(() => model.moveActiveLayer(1)));
+        downButton.addEventListener('click', () => commitLayerChange(() => model.moveActiveLayer(-1)));
+
+        [...model.layers].reverse().forEach((layer) => {
+            const row = document.createElement('div');
+            row.className = `action-layer-row${layer.id === model.activeLayerId ? ' is-active' : ''}${layer.muted ? ' is-muted' : ''}`;
+            row.dataset.layerId = layer.id;
+
+            const name = document.createElement('span');
+            name.className = 'action-layer-name';
+            name.textContent = layer.name;
+            name.title = 'Click to edit this layer. Double-click to rename it.';
+            name.addEventListener('click', () => {
+                commitLayerChange(() => model.setActiveLayer(layer.id), { recreateTimeline: true });
+            });
+            name.addEventListener('dblclick', async (event) => {
+                event.stopPropagation();
+                const nextName = await window.EditorModal?.prompt?.('Layer Name:', layer.name);
+                if (nextName) commitLayerChange(() => model.updateLayer(layer.id, { name: nextName }));
+            });
+
+            const controls = document.createElement('div');
+            controls.className = 'action-layer-controls';
+            const muteButton = document.createElement('button');
+            muteButton.type = 'button';
+            muteButton.className = `action-layer-mini${layer.muted ? ' is-active' : ''}`;
+            muteButton.textContent = 'M';
+            muteButton.title = 'Mute layer';
+            const soloButton = document.createElement('button');
+            soloButton.type = 'button';
+            soloButton.className = `action-layer-mini${layer.solo ? ' is-active' : ''}`;
+            soloButton.textContent = 'S';
+            soloButton.title = 'Solo layer';
+            const lockButton = document.createElement('button');
+            lockButton.type = 'button';
+            lockButton.className = `action-layer-mini${layer.locked ? ' is-active' : ''}`;
+            lockButton.textContent = 'L';
+            lockButton.title = 'Lock keyframe editing on this layer';
+            const blendSelect = document.createElement('select');
+            blendSelect.className = 'action-layer-blend';
+            [['override', 'Override'], ['combine', 'Combine'], ['additive', 'Additive']].forEach(([value, label]) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = label;
+                blendSelect.appendChild(option);
+            });
+            blendSelect.value = layer.blendMode;
+            const weightInput = document.createElement('input');
+            weightInput.className = 'action-layer-weight';
+            weightInput.type = 'number';
+            weightInput.min = '0';
+            weightInput.max = '1';
+            weightInput.step = '0.05';
+            weightInput.value = String(layer.weight);
+            weightInput.title = 'Layer weight';
+            controls.append(muteButton, soloButton, lockButton, blendSelect, weightInput);
+
+            muteButton.addEventListener('click', () => commitLayerChange(() => model.updateLayer(layer.id, { muted: !layer.muted })));
+            soloButton.addEventListener('click', () => commitLayerChange(() => model.updateLayer(layer.id, { solo: !layer.solo })));
+            lockButton.addEventListener('click', () => commitLayerChange(() => model.updateLayer(layer.id, { locked: !layer.locked })));
+            blendSelect.addEventListener('change', () => commitLayerChange(() => model.updateLayer(layer.id, { blendMode: blendSelect.value })));
+            weightInput.addEventListener('change', () => commitLayerChange(() => model.updateLayer(layer.id, { weight: Number(weightInput.value) })));
+
+            row.append(name, controls);
+            editor.appendChild(row);
+        });
+        workspace.appendChild(editor);
+        return editor;
+    }
 
     function getEditorEngine() {
         return window.engineRef || window.engine || window.logic?.engine || null;
@@ -433,36 +1503,54 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
-    function restoreBoundTargetPreview() {
-        if (boundTarget?.kind === 'widget') {
-            let refreshed = false;
-            getVisibleGUIEditorControllers().forEach((controller) => {
-                if (typeof controller.renderStage !== 'function') return;
-                controller.renderStage();
-                refreshed = true;
-            });
-            return refreshed;
-        }
-        if (!boundTargetPreviewSnapshot) return false;
-        const restored = restoreActionTargetState(boundTargetPreviewSnapshot) > 0;
+    function releaseBoundTargetPreview(options = {}) {
         boundTargetPreviewSnapshot = null;
-        if (restored) scheduleObjectPreviewRender();
-        return restored;
+        if (options.preservePropertyState !== true) restorePropertyPreviews();
     }
 
     function ensureBoundTargetPreviewSnapshot() {
-        if (boundTarget?.kind !== 'object' || boundTargetPreviewSnapshot) return;
+        if ((!isSourceMode() && boundTarget?.kind !== 'object') || boundTargetPreviewSnapshot) return;
         boundTargetPreviewSnapshot = captureActionTargetState(availableChannels);
     }
 
-    function previewBoundTargetAtTime(time) {
-        if (!boundTarget || !model.document || !availableChannels.length) return false;
+    function getBoundTargetBaseValues() {
+        ensureBoundTargetPreviewSnapshot();
+        return new Map((boundTargetPreviewSnapshot || []).map((entry) => [
+            entry.channel.name,
+            entry.values.slice()
+        ]));
+    }
+
+    function getBoundTargetReferencePose() {
+        return Object.fromEntries(Array.from(getBoundTargetBaseValues().entries()));
+    }
+
+    function applyPreviewAtTime(time) {
+        if (isSourceMode()) {
+            ensureBoundTargetPreviewSnapshot();
+            return applyActionSourceTargetPreview(
+                model.sourceDocument,
+                availableChannels,
+                time,
+                boundTargetPreviewSnapshot
+            );
+        }
+        return applyActionTargetPreview(model.document, availableChannels, time);
+    }
+
+    function previewBoundTargetAtTime(time, constraintOptions = null) {
+        if (getEditorEngine()?.isPlaying === true) return false;
+        const sceneApplied = previewSceneObjectsAtTime(time, constraintOptions);
+        updateCameraMarkerPreview(time);
+        if (!boundTarget || !model.document || !availableChannels.length) return sceneApplied;
         if (boundTarget.kind === 'widget') {
             const controllers = getVisibleGUIEditorControllers();
             const liveWidget = resolveBoundTargetWidget();
-            if (!liveWidget) return false;
-            const appliedChannels = applyActionTargetPreview(model.document, availableChannels, time);
-            if (!appliedChannels.length) return false;
+            if (!liveWidget) return sceneApplied;
+            const appliedChannels = isSourceMode()
+                ? applyPreviewAtTime(time)
+                : applyActionTargetPreview(model.document, availableChannels, time);
+            if (!appliedChannels.length) return sceneApplied;
             const properties = appliedChannels.map((channel) => channel.property).filter(Boolean);
             controllers.forEach((controller) => {
                 if (typeof controller.previewActionTargetWidget === 'function') {
@@ -473,15 +1561,7 @@ export function createActionEditorPanelContent(panel) {
             });
             return true;
         }
-        if (!hasVisibleViewport()) {
-            restoreBoundTargetPreview();
-            return false;
-        }
-        ensureBoundTargetPreviewSnapshot();
-        const appliedChannels = applyActionTargetPreview(model.document, availableChannels, time);
-        if (!appliedChannels.length) return false;
-        scheduleObjectPreviewRender();
-        return true;
+        return sceneApplied;
     }
 
     async function ensureEditorTargetsLoaded() {
@@ -505,7 +1585,13 @@ export function createActionEditorPanelContent(panel) {
                 key,
                 kind: 'object',
                 label: String(object.name || object.mesh?.name || 'Game Object'),
-                object
+                object,
+                getEditorIKHandles: () => {
+                    const resolver = window.getEditorIKAnimationObjectsForOwner
+                        || window.getEditorIKSelectionObjectsForOwner;
+                    return typeof resolver === 'function' ? resolver(object) : [];
+                },
+                updateEditorIK: () => window.editorIKController?.update?.()
             });
         });
 
@@ -526,176 +1612,180 @@ export function createActionEditorPanelContent(panel) {
         });
     }
 
-    function updateTargetPickerButton() {
-        targetPickerValue.textContent = boundTarget?.label || 'None';
-        targetPickerButton.title = boundTarget?.label
-            ? `${boundTarget.label} — click to choose another animation target`
-            : 'Choose an object, armature, or GUI widget animation target';
-    }
-
-    function setTargetEyedropActive(active) {
-        targetEyedropActive = active === true;
-        targetEyedropButton.classList.toggle('is-active', targetEyedropActive);
-        targetEyedropButton.setAttribute('aria-pressed', String(targetEyedropActive));
-        targetEyedropButton.title = targetEyedropActive
-            ? 'Click an object in the 3D View or a widget in the GUI Editor'
-            : 'Pick a target from the 3D View or GUI Editor';
-    }
-
-    function resolveSelectedObjectTargetKey() {
-        const selectedUuid = typeof window.getSingleSelectedUUID === 'function'
-            ? window.getSingleSelectedUUID()
-            : window.selectedObjectUUID;
-        if (!selectedUuid) return '';
-        const selectedId = String(selectedUuid);
-        const descriptor = Array.from(targetDescriptors.values()).find((entry) => {
-            if (entry.kind !== 'object') return false;
-            const objectIds = [entry.object?.uuid, entry.object?.id, entry.object?.mesh?.uuid]
-                .filter((value) => value !== undefined && value !== null)
-                .map(String);
-            return objectIds.includes(selectedId);
+    function getSceneActionDuration(data, sourceFile = isActionSourceData(data)) {
+        if (sourceFile) return calculateActionSourceDuration(data);
+        let finalKeyTime = 0;
+        (data?.tracks || []).forEach((track) => {
+            (track?.times || []).forEach((time) => {
+                finalKeyTime = Math.max(finalKeyTime, Number(time) || 0);
+            });
         });
-        return descriptor?.key || '';
+        return Math.max(0, Number(data?.duration) || finalKeyTime);
     }
 
-    function resolveSelectedWidgetTargetKey() {
-        const guiEditor = getProjectGUIEditorSingleton();
-        const interfaceId = guiEditor?.selectedInterfaceId;
-        const widgetId = guiEditor?.selectedWidgetId;
-        if (!interfaceId || !widgetId) return '';
-        const targetKey = `widget:${interfaceId}:${widgetId}`;
-        return targetDescriptors.has(targetKey) ? targetKey : '';
+    async function loadSceneAction(actionPath, force = false) {
+        const normalizedPath = normalizePath(actionPath);
+        const cacheKey = normalizedPath.toLowerCase();
+        const workingPreview = !force ? actionWorkingSet.getPreviewData(normalizedPath) : null;
+        if (workingPreview) {
+            const loaded = {
+                ...workingPreview,
+                duration: getSceneActionDuration(workingPreview.data, workingPreview.sourceFile)
+            };
+            sceneActionCache.set(cacheKey, loaded);
+            return loaded;
+        }
+        if (!force && sceneActionCache.has(cacheKey)) return sceneActionCache.get(cacheKey);
+        const response = await fetch(`/fs/read?path=${encodeURIComponent(normalizedPath)}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Could not read scene action (${response.status})`);
+        const rawData = JSON.parse(await response.text());
+        const sourceFile = normalizedPath.toLowerCase().endsWith('.actionsrc') || isActionSourceData(rawData);
+        const data = sourceFile
+            ? normalizeActionSourceData(rawData)
+            : new ActionClipModel(rawData).document;
+        if (!data) throw new Error('Invalid scene action data.');
+        const loaded = {
+            path: normalizedPath,
+            sourceFile,
+            data,
+            duration: getSceneActionDuration(data, sourceFile)
+        };
+        sceneActionCache.set(cacheKey, loaded);
+        return loaded;
     }
 
-    async function commitEyedropTarget(scope) {
+    async function refreshScenePreviewBindings(options = {}) {
+        const serial = ++scenePreviewRefreshSerial;
+        await actionAssociations.ensureLoaded();
         await ensureEditorTargetsLoaded();
-        refreshTargetOptions();
-        const targetKey = scope === 'widget'
-            ? resolveSelectedWidgetTargetKey()
-            : resolveSelectedObjectTargetKey();
-        if (!targetKey) {
-            if (typeof window.showToast === 'function') {
-                window.showToast(`No ${scope === 'widget' ? 'widget' : 'object'} was selected.`, 'warning');
+        collectTargetDescriptors();
+        const descriptorsByObjectId = new Map();
+        Array.from(targetDescriptors.values()).filter((descriptor) => descriptor.kind === 'object').forEach((descriptor) => {
+            [descriptor.object?.uuid, descriptor.object?.id, descriptor.object?.mesh?.uuid]
+                .filter((value) => value !== undefined && value !== null && String(value))
+                .forEach((value) => descriptorsByObjectId.set(String(value), descriptor));
+        });
+        const associations = actionAssociations.document?.objectActions || {};
+        const loadedBindings = await Promise.all(Object.keys(associations).map(async (objectId) => {
+            const descriptor = descriptorsByObjectId.get(String(objectId));
+            const actionPath = actionAssociations.get(objectId);
+            if (!descriptor || !actionPath) return null;
+            try {
+                const loaded = await loadSceneAction(actionPath, options.force === true);
+                const bindingClip = loaded.sourceFile ? buildActionSourceBindingClip(loaded.data) : loaded.data;
+                const channels = buildActionTargetChannels(descriptor, bindingClip);
+                const existing = scenePreviewBindings.get(String(objectId));
+                const matchesBoundTarget = descriptor.object === boundTarget?.object;
+                const snapshot = matchesBoundTarget && boundTargetPreviewSnapshot
+                    ? boundTargetPreviewSnapshot
+                    : (existing?.object === descriptor.object ? existing.snapshot : captureActionTargetState(channels));
+                return {
+                    ...loaded,
+                    objectId: String(objectId),
+                    object: descriptor.object,
+                    descriptor,
+                    channels,
+                    snapshot
+                };
+            } catch (error) {
+                console.warn(`[ActionEditor] Could not prepare ${actionPath} for global preview:`, error);
+                return null;
             }
+        }));
+        if (serial !== scenePreviewRefreshSerial) return false;
+        scenePreviewBindings.clear();
+        loadedBindings.filter(Boolean).forEach((binding) => scenePreviewBindings.set(binding.objectId, binding));
+        if (timelineView) {
+            timelineView.timelineExtent = Math.max(
+                Number(timelineView.currentTime) || 0,
+                getScenePreviewDuration()
+            );
+            timelineView.renderCanvas();
+        }
+        return true;
+    }
+
+    function getScenePreviewDuration() {
+        let duration = getDocumentDuration();
+        scenePreviewBindings.forEach((binding) => {
+            const usesOpenAction = normalizePath(binding.path).toLowerCase() === normalizePath(currentPath).toLowerCase();
+            duration = Math.max(duration, usesOpenAction ? getDocumentDuration() : binding.duration);
+        });
+        return duration;
+    }
+
+    function previewSceneObjectsAtTime(time, constraintOptions = null) {
+        const engine = getEditorEngine();
+        if (engine?.isPlaying === true) {
+            restorePropertyPreviews();
             return false;
         }
-        const applied = setBoundTarget(targetKey);
-        if (applied && typeof window.showToast === 'function') {
-            window.showToast(`Animation target set to ${boundTarget?.label || 'selection'}.`, 'success');
+        const evaluatedObjects = new Set();
+        const previewBindings = [];
+        scenePreviewBindings.forEach((binding) => {
+            const usesOpenAction = currentPath
+                && normalizePath(binding.path).toLowerCase() === normalizePath(currentPath).toLowerCase();
+            const sourceFile = usesOpenAction ? isSourceMode() : binding.sourceFile;
+            const data = usesOpenAction
+                ? (sourceFile ? model.sourceDocument : model.document)
+                : binding.data;
+            if (!data) return;
+            const bindingClip = sourceFile ? buildActionSourceBindingClip(data) : data;
+            const isBoundObject = binding.object === boundTarget?.object;
+            const channels = isBoundObject && usesOpenAction
+                ? availableChannels
+                : buildActionTargetChannels(binding.descriptor, bindingClip);
+            const snapshot = isBoundObject && boundTargetPreviewSnapshot
+                ? boundTargetPreviewSnapshot
+                : binding.snapshot;
+            previewBindings.push({
+                object: binding.object,
+                objectId: binding.objectId,
+                sourceFile,
+                data,
+                channels,
+                snapshot
+            });
+            evaluatedObjects.add(binding.object);
+        });
+
+        if (boundTarget?.kind === 'object' && model.document && !evaluatedObjects.has(boundTarget.object)) {
+            ensureBoundTargetPreviewSnapshot();
+            previewBindings.push({
+                object: boundTarget.object,
+                objectId: String(boundTarget.object?.uuid || boundTarget.object?.id || ''),
+                sourceFile: isSourceMode(),
+                data: isSourceMode() ? model.sourceDocument : model.document,
+                channels: availableChannels,
+                snapshot: boundTargetPreviewSnapshot
+            });
+        }
+        const controller = window.editorIKController;
+        const canMarkAuthoredWrite = typeof controller?.beginAuthoredWrite === 'function';
+        if (canMarkAuthoredWrite) controller.beginAuthoredWrite();
+        let result;
+        let applied = false;
+        try {
+            result = applyActionEditorScenePreview(previewBindings, time, {
+                isGameplayPlaying: engine?.isPlaying === true,
+                applyPropertyStrips: (source, previewTime, binding) => (
+                    applySourcePropertyStrips(source, previewTime, binding.object)
+                )
+            });
+            applied = result.appliedChannels > 0 || result.appliedProperties > 0;
+            // Solve the editor constraints INSIDE the authored-write window, so the
+            // values the timeline just wrote are read as the elements' own
+            // transforms. Solving outside the window makes them look like viewport
+            // edits, which then cancels the constraint (the animation appeared to
+            // override the parenting).
+            if (applied || constraintOptions?.forceUpdate === true) controller?.update?.(constraintOptions || undefined);
+        } finally {
+            if (canMarkAuthoredWrite) controller.endAuthoredWrite();
+        }
+        if (applied) {
+            scheduleObjectPreviewRender();
         }
         return applied;
-    }
-
-    function renderTargetPickerList(searchText = '') {
-        if (!targetPickerList) return;
-        const searchQuery = String(searchText || '').trim().toLowerCase();
-        targetPickerList.replaceChildren();
-        const createItem = (label, targetKey) => {
-            const item = document.createElement('button');
-            item.type = 'button';
-            item.className = 'action-editor-target-picker-item';
-            item.textContent = label;
-            item.title = label;
-            item.setAttribute('role', 'option');
-            item.setAttribute('aria-selected', String(targetKey === boundTargetKey));
-            item.classList.toggle('is-selected', targetKey === boundTargetKey);
-            item.addEventListener('click', () => {
-                if (setBoundTarget(targetKey)) closeTargetPicker();
-            });
-            targetPickerList.appendChild(item);
-        };
-
-        if (!searchQuery || 'none clear target'.includes(searchQuery)) createItem('None', '');
-        let resultCount = 0;
-        const groups = [
-            ['object', 'Scene Objects'],
-            ['widget', 'GUI Widgets']
-        ];
-        groups.forEach(([kind, label]) => {
-            const entries = Array.from(targetDescriptors.values())
-                .filter((entry) => entry.kind === kind)
-                .filter((entry) => !searchQuery || entry.label.toLowerCase().includes(searchQuery))
-                .sort((left, right) => left.label.localeCompare(right.label));
-            if (!entries.length) return;
-            const group = document.createElement('div');
-            group.className = 'action-editor-target-picker-group';
-            group.textContent = label;
-            targetPickerList.appendChild(group);
-            entries.forEach((entry) => {
-                createItem(entry.label, entry.key);
-                resultCount += 1;
-            });
-        });
-
-        if (resultCount === 0 && searchQuery) {
-            const empty = document.createElement('div');
-            empty.className = 'action-editor-target-picker-empty';
-            empty.textContent = 'No matching targets.';
-            targetPickerList.appendChild(empty);
-        }
-    }
-
-    function positionTargetPicker() {
-        if (!targetPickerMenu) return;
-        const rect = targetPickerButton.getBoundingClientRect();
-        const width = Math.max(280, Math.min(360, rect.width || 320));
-        targetPickerMenu.style.width = `${width}px`;
-        targetPickerMenu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
-        const menuHeight = Math.min(380, targetPickerMenu.scrollHeight || 380);
-        const belowTop = rect.bottom + 4;
-        const top = belowTop + menuHeight <= window.innerHeight - 8
-            ? belowTop
-            : Math.max(8, rect.top - menuHeight - 4);
-        targetPickerMenu.style.top = `${top}px`;
-    }
-
-    function closeTargetPicker() {
-        if (targetPickerMenu?.isConnected) targetPickerMenu.remove();
-        targetPickerMenu = null;
-        targetPickerSearchInput = null;
-        targetPickerList = null;
-        targetPickerButton.setAttribute('aria-expanded', 'false');
-    }
-
-    async function openTargetPicker() {
-        if (targetPickerButton.disabled) return;
-        if (targetPickerMenu) {
-            closeTargetPicker();
-            return;
-        }
-        closeToolbarMenus();
-        await ensureEditorTargetsLoaded();
-        refreshTargetOptions();
-        if (targetPickerButton.disabled || targetPickerMenu) return;
-
-        targetPickerMenu = document.createElement('div');
-        targetPickerMenu.className = 'action-editor-target-picker';
-        targetPickerMenu.setAttribute('role', 'listbox');
-        targetPickerSearchInput = document.createElement('input');
-        targetPickerSearchInput.type = 'search';
-        targetPickerSearchInput.className = 'action-editor-target-picker-search';
-        targetPickerSearchInput.placeholder = 'Search objects or widgets...';
-        targetPickerSearchInput.setAttribute('aria-label', 'Search animation targets');
-        targetPickerList = document.createElement('div');
-        targetPickerList.className = 'action-editor-target-picker-list';
-        targetPickerMenu.append(targetPickerSearchInput, targetPickerList);
-        document.body.appendChild(targetPickerMenu);
-        targetPickerButton.setAttribute('aria-expanded', 'true');
-        renderTargetPickerList();
-        positionTargetPicker();
-
-        targetPickerSearchInput.addEventListener('input', () => renderTargetPickerList(targetPickerSearchInput.value));
-        targetPickerSearchInput.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                closeTargetPicker();
-                targetPickerButton.focus();
-            } else if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                targetPickerList.querySelector('.action-editor-target-picker-item')?.focus();
-            }
-        });
-        setTimeout(() => targetPickerSearchInput?.focus(), 0);
     }
 
     function refreshTargetOptions(options = {}) {
@@ -706,13 +1796,12 @@ export function createActionEditorPanelContent(panel) {
             boundTargetKey = '';
             boundTarget = null;
         }
-        updateTargetPickerButton();
-        if (targetPickerList) renderTargetPickerList(targetPickerSearchInput?.value || '');
     }
 
     function refreshBoundTargetChannels(resetTimeline = true) {
+        const bindingClip = getBindingClip();
         availableChannels = boundTarget && model.document
-            ? buildActionTargetChannels(boundTarget, model.document)
+            ? buildActionTargetChannels(boundTarget, bindingClip)
             : [];
         if (timelineView) {
             if (resetTimeline) timelineView.setAvailableChannels(availableChannels);
@@ -720,6 +1809,8 @@ export function createActionEditorPanelContent(panel) {
                 timelineView.availableChannels = availableChannels.slice();
                 timelineView.render();
             }
+            syncTimelineKeyingChannels();
+            syncTimelineSelectionFilter();
         }
     }
 
@@ -728,11 +1819,14 @@ export function createActionEditorPanelContent(panel) {
         refreshTargetOptions();
         const previousKey = boundTargetKey;
         const candidate = targetDescriptors.get(String(targetKey || '')) || null;
+        const preservedAnimationSnapshot = options.evaluatePose === false && candidate?.kind === 'object'
+            ? Array.from(scenePreviewBindings.values()).find((binding) => binding.object === candidate.object)?.snapshot || null
+            : null;
         if (candidate && model.document) {
-            const compatibility = validateActionTargetCompatibility(model.document, candidate);
+            const compatibility = validateActionTargetCompatibility(getBindingClip(), candidate);
             if (!compatibility.compatible) {
                 boundTargetKey = previousKey;
-                updateTargetPickerButton();
+                syncActionSelectValue();
                 if (!options.silent && typeof window.showToast === 'function') {
                     const names = compatibility.missingTracks.slice(0, 3).join(', ');
                     const suffix = compatibility.missingTracks.length > 3 ? ', ...' : '';
@@ -741,44 +1835,754 @@ export function createActionEditorPanelContent(panel) {
                 return false;
             }
         }
-        if ((candidate?.key || '') !== previousKey) restoreBoundTargetPreview();
+        const targetChanged = (candidate?.key || '') !== previousKey;
+        if (targetChanged) {
+            releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
+        }
         boundTargetKey = candidate?.key || '';
         boundTarget = candidate;
-        updateTargetPickerButton();
-        refreshBoundTargetChannels(true);
+        refreshBoundTargetChannels(targetChanged);
+        if (preservedAnimationSnapshot) boundTargetPreviewSnapshot = preservedAnimationSnapshot;
         ensureBoundTargetPreviewSnapshot();
-        previewBoundTargetAtTime(timelineView?.currentTime || 0);
+        if (options.evaluatePose !== false && (targetChanged || options.evaluatePose === true)) {
+            previewBoundTargetAtTime(timelineView?.currentTime || 0);
+        }
         updateUi();
         return true;
+    }
+
+    /**
+     * Brings the editor constraints (IK, Child Of) up to date before recording so
+     * any pending gizmo edit or external transform write is folded in first.
+     */
+    function syncEditorConstraintsForKeying() {
+        const controller = window.editorIKController;
+        if (!controller || typeof controller.update !== 'function') return false;
+        controller.update();
+        getEditorEngine()?.render?.();
+        return true;
+    }
+
+    /**
+     * Value a keyframe must store for one channel.
+     *
+     * A Child Of controlled element displays its SOLVED pose but owns a
+     * different, pre-constraint transform. Keys have to record the owned value:
+     * storing the solved pose makes playback feed it back as the element's own
+     * transform and apply the driver a second time, which is what made animating
+     * a constrained element drift away from whatever was carrying it.
+     */
+    function readKeyingValues(channel) {
+        if (channel?.isTransformChannel === true) {
+            const controller = window.editorIKController;
+            const authored = typeof controller?.resolveChildOfAuthoredTransform === 'function'
+                ? controller.resolveChildOfAuthoredTransform(channel.transformTarget)
+                : null;
+            const property = String(channel.property || '');
+            if (authored && Array.isArray(authored[property])) return authored[property].slice();
+        }
+        return channel.read();
     }
 
     function insertTargetKeyframes() {
         if (!boundTarget || !timelineView || !model.document) return false;
         stopPlayback();
-        const selectedChannels = timelineView.getActiveChannelDefinitions();
+        const selectedChannels = getKeyingChannels();
         if (!selectedChannels.length) {
-            if (typeof window.showToast === 'function') window.showToast('Select a channel before inserting a keyframe.', 'info');
+            if (typeof window.showToast === 'function') {
+                window.showToast('No target channels match the active Keying set.', 'info');
+            }
             return false;
         }
+        // Fold in any pending gizmo edit or external transform write first, then
+        // record the element's authored value (see readKeyingValues).
+        syncEditorConstraintsForKeying();
         const entries = selectedChannels.map((channel) => ({
             name: channel.name,
             type: channel.type,
-            values: channel.read()
+            values: readKeyingValues(channel)
         }));
         const currentTime = timelineView.currentTime || 0;
-        if (!model.insertKeyframes(entries, currentTime)) return false;
-        refreshBoundTargetChannels(true);
+        if (!model.insertKeyframes(entries, currentTime, getBoundTargetBaseValues())) return false;
+        refreshBoundTargetChannels(false);
         timelineView.setCurrentTime(currentTime);
         updateUi();
         return true;
+    }
+
+    function getActiveKeyingTargetLabels() {
+        if (boundTarget?.kind === 'object') {
+            return getActionKeyingTargetLabelsForSelection(boundTarget, getSelectedSceneIds());
+        }
+        const activeChannels = timelineView.getActiveChannelDefinitions();
+        const activeTargetLabels = Array.from(new Set(activeChannels
+            .map((channel) => channel?.targetLabel)
+            .filter(Boolean)));
+        if (!activeTargetLabels.length && availableChannels[0]?.targetLabel) {
+            activeTargetLabels.push(availableChannels[0].targetLabel);
+        }
+        return activeTargetLabels;
+    }
+
+    function getKeyingChannels() {
+        if (!timelineView) return [];
+        const activeChannels = timelineView.getActiveChannelDefinitions();
+        const targetLabels = getActiveKeyingTargetLabels();
+        if (keyingSelect.value !== 'available') {
+            return filterActionTargetKeyingChannelsForSelection(
+                availableChannels,
+                keyingSelect.value,
+                targetLabels,
+                getSelectedSceneIds()
+            );
+        }
+        if (boundTarget?.kind !== 'object') return activeChannels;
+        const selectedTargets = new Set(targetLabels);
+        return activeChannels.filter((channel) => selectedTargets.has(channel?.targetLabel));
+    }
+
+    function syncTimelineKeyingChannels() {
+        if (!timelineView || keyingSelect.value === 'available') return;
+        timelineView.setActiveChannelDefinitions(getKeyingChannels());
+    }
+
+    function getSelectedTimelineChannelDefinitions() {
+        if (boundTarget?.kind !== 'object') return [];
+        const selectedLabels = new Set(getActionKeyingTargetLabelsForSelection(
+            boundTarget,
+            getSelectedSceneIds()
+        ));
+        if (!selectedLabels.size) return [];
+        return availableChannels.filter((channel) => selectedLabels.has(channel?.targetLabel));
+    }
+
+    function syncTimelineSelectionFilter() {
+        if (!timelineView) return;
+        timelineView.setVisibleChannelDefinitions(
+            onlyShowSelectedChannels ? getSelectedTimelineChannelDefinitions() : null
+        );
     }
 
     function selectedTrackIndices() {
         return timelineView ? timelineView.getSelectedTrackIndices() : [];
     }
 
+    function closeBakeMotionPopup() {
+        if (bakeMotionPopup?.isConnected) bakeMotionPopup.remove();
+        bakeMotionPopup = null;
+    }
+
+    function getTimelineRowTargetLabel(row) {
+        if (row?.kind === 'channel-group') return String(row.label || '');
+        if (row?.kind === 'track' || row?.kind === 'component') {
+            return String(row.channelDefinition?.targetLabel || '');
+        }
+        return '';
+    }
+
+    function makeBakeFrameTimes(startFrame, endFrame, fps) {
+        const first = Math.min(startFrame, endFrame);
+        const last = Math.max(startFrame, endFrame);
+        return Array.from({ length: last - first + 1 }, (_entry, index) => (first + index) / fps);
+    }
+
+    async function createSelectedBakeAction(tracks, fps, endTime, previousTime) {
+        const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '').replace(/\/$/, '');
+        if (!projectRoot || !currentPath) throw new Error('Open an Action in a project first.');
+        const extension = isSourceMode() ? '.actionsrc' : '.action';
+        const stem = getFilename(currentPath).replace(/\.(actionsrc|action)$/i, '').replace(/\.\d{3}$/, '');
+        let outputPath = '';
+        let outputName = '';
+        for (let index = 1; index <= 9999; index++) {
+            outputName = `${stem}.${String(index).padStart(3, '0')}`;
+            outputPath = `${projectRoot}/actions/${outputName}${extension}`;
+            const existing = await window.fetch(`/fs/read?path=${encodeURIComponent(outputPath)}`, { cache: 'no-store' });
+            if (existing.status === 404) break;
+            if (!existing.ok) throw new Error(`Could not check the Action name (${existing.status}).`);
+            if (index === 9999) throw new Error('No free Action name is available.');
+        }
+        const clip = { name: outputName, duration: endTime, tracks };
+        const data = isSourceMode()
+            ? normalizeActionSourceData({
+                name: outputName,
+                fps,
+                layers: [{ name: 'Base Layer', blendMode: 'override', clip }]
+            })
+            : new ActionClipModel(clip).document;
+        const saved = await window.fetch('/api/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: outputPath, content: JSON.stringify(data, null, 2) })
+        });
+        if (!saved.ok) throw new Error(`Could not create baked Action (${saved.status}).`);
+        const objectId = String(boundTarget?.object?.uuid || boundTarget?.object?.id || '');
+        if (objectId && !await actionAssociations.set(objectId, outputPath)) {
+            throw new Error('Baked Action was created, but could not be assigned to the selected object.');
+        }
+        await refreshActionAssets();
+        const targetKey = boundTargetKey;
+        if (!await loadAction(outputPath, { targetKey })) {
+            throw new Error('Baked Action was created, but could not be opened.');
+        }
+        timelineView?.setCurrentTime(previousTime, { snap: false });
+        await refreshScenePreviewBindings({ force: true });
+        await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true, force: true });
+        return outputName;
+    }
+
+    async function performSelectedActionBake(settings) {
+        if (!model.document || boundTarget?.kind !== 'object') {
+            window.showToast?.('Open an Action for the selected object first.', 'warning');
+            return false;
+        }
+        if (getEditorEngine()?.isPlaying === true) {
+            window.showToast?.('Stop gameplay before baking an Action.', 'warning');
+            return false;
+        }
+        if (settings.overwrite && isSourceMode() && model.activeLayer?.locked === true) {
+            window.showToast?.('Unlock the active layer before baking.', 'warning');
+            return false;
+        }
+        const properties = new Set([
+            settings.location ? 'position' : '',
+            settings.rotation ? 'quaternion' : '',
+            settings.scale ? 'scale' : ''
+        ].filter(Boolean));
+        if (!properties.size) {
+            window.showToast?.('Enable Location, Rotation, or Scale.', 'warning');
+            return false;
+        }
+        const selectedIds = getSelectedSceneIds();
+        const labels = getActionKeyingTargetLabelsForSelection(boundTarget, selectedIds);
+        const ownerIds = [boundTarget.object?.uuid, boundTarget.object?.id, boundTarget.object?.mesh?.uuid]
+            .filter(Boolean).map(String);
+        const handleIds = new Set(availableChannels.map((channel) => channel.editorSelectionId).filter(Boolean).map(String));
+        const foreignSelection = selectedIds.some((id) => !ownerIds.includes(id)
+            && !ownerIds.some((ownerId) => id.startsWith(`${ownerId}_node_`))
+            && !handleIds.has(id));
+        if (foreignSelection) {
+            window.showToast?.('Bake one Action at a time. Select objects or bones from the open Action.', 'warning');
+            return false;
+        }
+        if (selectedIds.some((id) => ownerIds.includes(id)) && !labels.includes(boundTarget.label)) {
+            labels.push(boundTarget.label);
+        }
+        if (!selectedIds.length || !labels.length) {
+            window.showToast?.('Select an object or bone in the open Action first.', 'warning');
+            return false;
+        }
+        const channels = filterActionTargetKeyingChannelsForSelection(
+            availableChannels, 'location_rotation_scale', labels, selectedIds
+        ).filter((channel) => properties.has(channel.property));
+        if (!channels.length) {
+            window.showToast?.('The selection has no transform channels to bake.', 'warning');
+            return false;
+        }
+        if (settings.globalTransform && !window.THREE?.Matrix4) {
+            window.showToast?.('Global transform evaluation is unavailable.', 'error');
+            return false;
+        }
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        const frames = makeActionBakeFrames(settings.startFrame, settings.endFrame, settings.step);
+        if (frames.length > 30000) {
+            window.showToast?.('Reduce the bake range or increase Frame Step.', 'warning');
+            return false;
+        }
+        stopPlayback();
+        const previousTime = Number(timelineView?.currentTime) || 0;
+        const baseValues = getBoundTargetBaseValues();
+        let tracks;
+        try {
+            const readFrame = (_frame, time) => {
+                boundTarget.object?.mesh?.updateMatrixWorld?.(true);
+                const globalTransforms = new Map();
+                const readBakeValues = (channel) => {
+                    if (!settings.globalTransform || !channel.isTransformChannel || !channel.transformTarget) {
+                        return readKeyingValues(channel);
+                    }
+                    const target = channel.transformTarget;
+                    if (!globalTransforms.has(target)) {
+                        globalTransforms.set(target, readGlobalActionBakeTransform(window.THREE, target));
+                    }
+                    const values = globalTransforms.get(target)?.[channel.property];
+                    if (!values) throw new Error(`Could not evaluate the global transform of ${channel.targetLabel || channel.name}.`);
+                    return values.slice();
+                };
+                const entries = channels.map((channel) => ({
+                    name: channel.name,
+                    type: channel.type,
+                    values: readBakeValues(channel)
+                }));
+                return settings.overwrite && isSourceMode()
+                    ? remapActionSourceCombineKeyframes(
+                        model.sourceDocument, model.activeLayerId, entries, time, baseValues
+                    )
+                    : entries;
+            };
+            tracks = withFreshBonePhysicsBakeRuntimes(getEditorEngine(), window.THREE, (hasBonePhysics) => {
+                if (hasBonePhysics) {
+                    return collectBonePhysicsBakeTracks(frames, fps, (_frame, time) => {
+                        previewSceneObjectsAtTime(time, {
+                            forceUpdate: true,
+                            bonePhysicsPlaying: true,
+                            bonePhysicsDeltaTime: 1 / fps
+                        });
+                    }, readFrame);
+                }
+                return collectActionBakeTracks(frames, fps, (frame, time) => {
+                    previewSceneObjectsAtTime(time);
+                    window.editorIKController?.update?.();
+                    return readFrame(frame, time);
+                });
+            });
+        } catch (error) {
+            console.error('[ActionEditor] Selected Action bake failed:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        } finally {
+            previewBoundTargetAtTime(previousTime);
+        }
+        if (!tracks.length) return false;
+        const firstTime = frames[0] / fps;
+        const lastTime = frames[frames.length - 1] / fps;
+        if (!settings.overwrite) {
+            try {
+                const outputName = await createSelectedBakeAction(tracks, fps, lastTime, previousTime);
+                window.showToast?.(`${outputName} baked from the selection.`, 'success');
+                return true;
+            } catch (error) {
+                console.error('[ActionEditor] Could not create selected bake Action:', error);
+                window.showToast?.(error.message || String(error), 'error');
+                return false;
+            }
+        }
+        if (!model.beginTransaction()) {
+            window.showToast?.('The active animation layer is locked.', 'warning');
+            return false;
+        }
+        model.previewTransaction((clip) => replaceBakedActionTrackRange(clip, tracks, firstTime, lastTime));
+        if (!model.commitTransaction()) return false;
+        renderAfterMutation({ resetTimelineEnd: true, preserveViewport: true });
+        window.showToast?.(`${channels.length} selected channel${channels.length === 1 ? '' : 's'} baked.`, 'success');
+        return true;
+    }
+
+    function closeBakeSelectionPopup() {
+        bakeSelectionPopup?.remove();
+        bakeSelectionPopup = null;
+    }
+
+    function openBakeSelectionPopup(event) {
+        if (!model.document || boundTarget?.kind !== 'object') {
+            window.showToast?.('Open an Action for the selected object first.', 'warning');
+            return;
+        }
+        closeBakeSelectionPopup();
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        const previewActive = previewRangeToggle.classList.contains('is-active');
+        const defaults = {
+            start: previewActive ? Number(previewStartInput.value) : 0,
+            end: previewActive ? Number(previewEndInput.value) : Math.max(0, Math.ceil(getScenePreviewDuration() * fps))
+        };
+        const popup = document.createElement('div');
+        popup.className = 'action-motion-bake-popup';
+        popup.setAttribute('role', 'dialog');
+        popup.setAttribute('aria-label', 'Bake Action');
+        const title = document.createElement('div');
+        title.className = 'action-motion-bake-popup-title';
+        title.textContent = 'Bake Action';
+        const fields = document.createElement('div');
+        fields.className = 'action-selection-bake-fields';
+        const addFrameField = (label, value, min) => {
+            const text = document.createElement('span');
+            text.textContent = label;
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = String(min);
+            input.step = '1';
+            input.value = String(value);
+            fields.append(text, input);
+            return input;
+        };
+        const startInput = addFrameField('Start', defaults.start, 0);
+        const endInput = addFrameField('End', defaults.end, 0);
+        const stepInput = addFrameField('Frame Step', 1, 1);
+        const addCheck = (label) => {
+            const row = document.createElement('label');
+            row.className = 'action-selection-bake-option';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = true;
+            row.append(input, document.createTextNode(label));
+            return { row, input };
+        };
+        const location = addCheck('Location');
+        const rotation = addCheck('Rotation');
+        const scale = addCheck('Scale');
+        const globalTransform = addCheck('Global Transform');
+        const overwrite = addCheck('Overwrite Current Action');
+        const actions = document.createElement('div');
+        actions.className = 'action-selection-bake-actions';
+        const bake = createButton('Bake');
+        const cancel = createButton('Cancel');
+        actions.append(bake, cancel);
+        popup.append(title, fields, location.row, rotation.row, scale.row, globalTransform.row, overwrite.row, actions);
+        document.body.appendChild(popup);
+        const x = Number(event?.clientX) || window.innerWidth / 2;
+        const y = Number(event?.clientY) || window.innerHeight / 2;
+        popup.style.left = `${Math.max(8, Math.min(x, window.innerWidth - popup.offsetWidth - 8))}px`;
+        popup.style.top = `${Math.max(8, Math.min(y, window.innerHeight - popup.offsetHeight - 8))}px`;
+        bakeSelectionPopup = popup;
+        cancel.addEventListener('click', closeBakeSelectionPopup);
+        bake.addEventListener('click', async () => {
+            const startFrame = Math.round(Number(startInput.value));
+            const endFrame = Math.round(Number(endInput.value));
+            const step = Math.round(Number(stepInput.value));
+            if (!Number.isFinite(startFrame) || !Number.isFinite(endFrame) || !Number.isFinite(step)
+                || startFrame < 0 || endFrame < startFrame || step < 1) {
+                window.showToast?.('Enter a valid Start, End, and Frame Step.', 'warning');
+                return;
+            }
+            bake.disabled = true;
+            const success = await performSelectedActionBake({
+                startFrame, endFrame, step,
+                location: location.input.checked,
+                rotation: rotation.input.checked,
+                scale: scale.input.checked,
+                globalTransform: globalTransform.input.checked,
+                overwrite: overwrite.input.checked
+            });
+            if (success) closeBakeSelectionPopup();
+            else bake.disabled = false;
+        });
+        startInput.focus();
+    }
+
+    function readTransformComponents(object) {
+        return {
+            position: [Number(object?.position?.x) || 0, Number(object?.position?.y) || 0, Number(object?.position?.z) || 0],
+            quaternion: [
+                Number(object?.quaternion?.x) || 0,
+                Number(object?.quaternion?.y) || 0,
+                Number(object?.quaternion?.z) || 0,
+                Number.isFinite(Number(object?.quaternion?.w)) ? Number(object.quaternion.w) : 1
+            ],
+            scale: [
+                Number.isFinite(Number(object?.scale?.x)) ? Number(object.scale.x) : 1,
+                Number.isFinite(Number(object?.scale?.y)) ? Number(object.scale.y) : 1,
+                Number.isFinite(Number(object?.scale?.z)) ? Number(object.scale.z) : 1
+            ]
+        };
+    }
+
+    function performBakeMotionToChildren(targetLabel, settings) {
+        const THREE = window.THREE;
+        if (!THREE?.Matrix4 || !THREE?.Vector3 || !THREE?.Quaternion || !boundTarget || !model.document) return false;
+        const relationship = collectDirectActionTransformChildren(availableChannels, targetLabel);
+        if (relationship.source?.kind !== 'bone' || !relationship.children.length) {
+            window.showToast?.('This bone has no directly parented transform children to bake.', 'info');
+            return false;
+        }
+        const enabledProperties = new Set([
+            settings.location ? 'position' : '',
+            settings.rotation ? 'quaternion' : '',
+            settings.scale ? 'scale' : ''
+        ].filter(Boolean));
+        if (!enabledProperties.size) {
+            window.showToast?.('Enable at least one source transform component.', 'warning');
+            return false;
+        }
+
+        stopPlayback();
+        ensureBoundTargetPreviewSnapshot();
+        const baseSnapshot = boundTargetPreviewSnapshot || captureActionTargetState(availableChannels);
+        const visibleSnapshot = captureActionTargetState(availableChannels);
+        const baseValues = getBoundTargetBaseValues();
+        const fps = Math.max(1, Math.min(240, Math.round(Number(settings.fps) || 60)));
+        const times = makeBakeFrameTimes(settings.startFrame, settings.endFrame, fps);
+        const sourceObject = relationship.source.object;
+        const updateEvaluatedWorld = () => {
+            boundTarget.object?.mesh?.updateMatrixWorld?.(true);
+            sourceObject?.updateWorldMatrix?.(true, true);
+            relationship.children.forEach((child) => child.object?.updateWorldMatrix?.(true, true));
+        };
+        const evaluateAt = (time) => {
+            restoreActionTargetState(baseSnapshot);
+            applyPreviewAtTime(time);
+            updateEvaluatedWorld();
+        };
+
+        const samples = [];
+        let frozenPose;
+        try {
+            evaluateAt(settings.sourcePose === 'current' ? settings.currentTime : times[0]);
+            frozenPose = readTransformComponents(sourceObject);
+            times.forEach((time) => {
+                evaluateAt(time);
+                const parentWorld = sourceObject.parent?.matrixWorld?.clone?.() || new THREE.Matrix4();
+                const childWorld = new Map();
+                relationship.children.forEach((child) => {
+                    childWorld.set(child, child.getWorldMatrix?.() || child.object.matrixWorld.clone());
+                });
+                samples.push({
+                    time,
+                    parentWorld,
+                    sourceLocal: readTransformComponents(sourceObject),
+                    childWorld
+                });
+            });
+        } catch (error) {
+            console.error('[ActionEditor] Bake Motion to Children sampling failed:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        } finally {
+            restoreActionTargetState(visibleSnapshot);
+            updateEvaluatedWorld();
+        }
+
+        const tracksByName = new Map();
+        const appendEntries = (time, entries) => {
+            const remapped = isSourceMode()
+                ? remapActionSourceCombineKeyframes(model.sourceDocument, model.activeLayerId, entries, time, baseValues)
+                : entries;
+            remapped.forEach((entry) => {
+                let track = tracksByName.get(entry.name);
+                if (!track) {
+                    track = { name: entry.name, type: entry.type, times: [], values: [] };
+                    tracksByName.set(entry.name, track);
+                }
+                track.times.push(time);
+                track.values.push(...entry.values);
+            });
+        };
+
+        samples.forEach((sample) => {
+            const sourceLocal = {
+                position: enabledProperties.has('position') ? frozenPose.position : sample.sourceLocal.position,
+                quaternion: enabledProperties.has('quaternion') ? frozenPose.quaternion : sample.sourceLocal.quaternion,
+                scale: enabledProperties.has('scale') ? frozenPose.scale : sample.sourceLocal.scale
+            };
+            const localMatrix = new THREE.Matrix4().compose(
+                new THREE.Vector3(...sourceLocal.position),
+                new THREE.Quaternion(...sourceLocal.quaternion).normalize(),
+                new THREE.Vector3(...sourceLocal.scale)
+            );
+            const newSourceWorld = new THREE.Matrix4().multiplyMatrices(sample.parentWorld, localMatrix);
+            const inverseSourceWorld = newSourceWorld.clone().invert();
+            const entries = [];
+            enabledProperties.forEach((property) => {
+                const channel = relationship.source.channels.get(property);
+                if (channel) entries.push({ name: channel.name, type: channel.type, values: frozenPose[property].slice() });
+            });
+            relationship.children.forEach((child) => {
+                const childLocal = new THREE.Matrix4().multiplyMatrices(inverseSourceWorld, sample.childWorld.get(child));
+                const position = new THREE.Vector3();
+                const quaternion = new THREE.Quaternion();
+                const scale = new THREE.Vector3();
+                childLocal.decompose(position, quaternion, scale);
+                const valuesByProperty = {
+                    position: [position.x, position.y, position.z],
+                    quaternion: [quaternion.x, quaternion.y, quaternion.z, quaternion.w],
+                    scale: [scale.x, scale.y, scale.z]
+                };
+                Array.from(child.channels.values())
+                    .sort((left, right) => actionTransformPropertyOrder(left.property) - actionTransformPropertyOrder(right.property))
+                    .forEach((channel) => entries.push({
+                        name: channel.name,
+                        type: channel.type,
+                        values: valuesByProperty[channel.property].slice()
+                    }));
+            });
+            appendEntries(sample.time, entries);
+        });
+
+        const range = [{ start: times[0], end: times[times.length - 1] }];
+        const bakedTracks = Array.from(tracksByName.values()).map((track) => simplifyBakedTrack({
+            ...track,
+            interpolation: 2301
+        }, range, {
+            simplify: settings.smartBake,
+            relativeTolerance: settings.thresholdPercent / 100,
+            rotationToleranceDegrees: settings.thresholdPercent
+        }));
+        if (!model.beginTransaction()) {
+            window.showToast?.('The active animation layer is locked.', 'warning');
+            return false;
+        }
+        model.previewTransaction((clip) => {
+            replaceBakedActionTrackRange(clip, bakedTracks, range[0].start, range[0].end);
+        });
+        const changed = model.commitTransaction();
+        if (!changed) return false;
+        renderAfterMutation({ resetTimelineEnd: true, preserveViewport: true });
+        const childNames = relationship.children.map((child) => child.label).join(', ');
+        window.showToast?.(`Motion baked from ${targetLabel} to ${childNames}.`, 'success');
+        return true;
+    }
+
+    function openBakeMotionPopup(targetLabel, event) {
+        closeBakeMotionPopup();
+        const fps = Math.max(1, Math.min(240, Math.round(Number(fpsInput.value) || 60)));
+        const popup = document.createElement('div');
+        popup.className = 'action-motion-bake-popup';
+        popup.setAttribute('role', 'dialog');
+        popup.setAttribute('aria-label', 'Bake Motion to Children');
+        const title = document.createElement('div');
+        title.className = 'action-motion-bake-popup-title';
+        title.textContent = 'Bake Motion to Children';
+        const makeNumberField = (labelText, value) => {
+            const label = document.createElement('label');
+            label.className = 'action-layer-merge-field';
+            const text = document.createElement('span');
+            text.textContent = labelText;
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.step = '1';
+            input.value = String(value);
+            const unit = document.createElement('output');
+            unit.textContent = 'frame';
+            label.append(text, input, unit);
+            return { label, input };
+        };
+        const start = makeNumberField('Start Frame', 0);
+        const end = makeNumberField('End Frame', Math.max(0, Math.round(getDocumentDuration() * fps)));
+        const components = document.createElement('div');
+        components.className = 'action-motion-bake-components';
+        const componentInputs = {};
+        [['location', 'Location'], ['rotation', 'Rotation'], ['scale', 'Scale']].forEach(([key, labelText]) => {
+            const label = document.createElement('label');
+            label.className = 'action-layer-merge-check';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = true;
+            componentInputs[key] = input;
+            label.append(input, document.createTextNode(labelText));
+            components.appendChild(label);
+        });
+        const pose = document.createElement('fieldset');
+        pose.className = 'action-motion-bake-source-pose';
+        const poseLegend = document.createElement('legend');
+        poseLegend.textContent = 'Source Pose';
+        pose.appendChild(poseLegend);
+        const poseGroupName = `action-motion-bake-pose-${Date.now()}`;
+        [['start', 'Start Frame'], ['current', 'Current Frame']].forEach(([value, labelText], index) => {
+            const label = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'radio';
+            input.name = poseGroupName;
+            input.value = value;
+            input.checked = index === 0;
+            label.append(input, document.createTextNode(labelText));
+            pose.appendChild(label);
+        });
+        const smartLabel = document.createElement('label');
+        smartLabel.className = 'action-layer-merge-check';
+        const smartInput = document.createElement('input');
+        smartInput.type = 'checkbox';
+        smartInput.checked = mergeBakeSettings.smartBake;
+        smartLabel.append(smartInput, document.createTextNode('Smart Bake'));
+        const thresholdLabel = document.createElement('label');
+        thresholdLabel.className = 'action-layer-merge-field';
+        const thresholdText = document.createElement('span');
+        thresholdText.textContent = 'Threshold';
+        const thresholdInput = document.createElement('input');
+        thresholdInput.type = 'range';
+        thresholdInput.min = '0';
+        thresholdInput.max = '5';
+        thresholdInput.step = '0.05';
+        thresholdInput.value = String(mergeBakeSettings.thresholdPercent);
+        const thresholdOutput = document.createElement('output');
+        thresholdOutput.textContent = `${mergeBakeSettings.thresholdPercent.toFixed(2)}%`;
+        thresholdLabel.append(thresholdText, thresholdInput, thresholdOutput);
+        const actions = document.createElement('div');
+        actions.className = 'action-layer-merge-actions';
+        const cancel = createButton('Cancel');
+        const bake = createButton('Bake');
+        actions.append(cancel, bake);
+        popup.append(title, start.label, end.label, components, pose, smartLabel, thresholdLabel, actions);
+        document.body.appendChild(popup);
+        const rect = popup.getBoundingClientRect();
+        popup.style.left = `${Math.max(4, Math.min(Number(event?.clientX) || 0, window.innerWidth - rect.width - 4))}px`;
+        popup.style.top = `${Math.max(4, Math.min(Number(event?.clientY) || 0, window.innerHeight - rect.height - 4))}px`;
+        bakeMotionPopup = popup;
+        const syncSmart = () => {
+            thresholdInput.disabled = !smartInput.checked;
+            thresholdLabel.classList.toggle('is-disabled', !smartInput.checked);
+        };
+        syncSmart();
+        smartInput.addEventListener('change', syncSmart);
+        thresholdInput.addEventListener('input', () => {
+            thresholdOutput.textContent = `${Math.max(0, Math.min(5, Number(thresholdInput.value) || 0)).toFixed(2)}%`;
+        });
+        cancel.addEventListener('click', closeBakeMotionPopup);
+        bake.addEventListener('click', () => {
+            const startFrame = Math.round(Number(start.input.value) || 0);
+            const endFrame = Math.round(Number(end.input.value) || 0);
+            mergeBakeSettings.smartBake = smartInput.checked;
+            mergeBakeSettings.thresholdPercent = Math.max(0, Math.min(5, Number(thresholdInput.value) || 0));
+            const sourcePose = popup.querySelector('input[type="radio"]:checked')?.value || 'start';
+            closeBakeMotionPopup();
+            performBakeMotionToChildren(targetLabel, {
+                startFrame,
+                endFrame,
+                fps,
+                sourcePose,
+                currentTime: Number(timelineView?.currentTime) || 0,
+                location: componentInputs.location.checked,
+                rotation: componentInputs.rotation.checked,
+                scale: componentInputs.scale.checked,
+                smartBake: smartInput.checked,
+                thresholdPercent: mergeBakeSettings.thresholdPercent
+            });
+        });
+        start.input.focus();
+    }
+
+    function showChannelContextMenu(row, event) {
+        if (typeof window.showContextMenu !== 'function') return false;
+        const targetLabel = getTimelineRowTargetLabel(row);
+        const relationship = collectDirectActionTransformChildren(availableChannels, targetLabel);
+        if (relationship.source?.kind !== 'bone') return false;
+        window.showContextMenu?.(event, [{
+            label: 'Bake Motion to Children...',
+            disabled: relationship.children.length === 0 || (isSourceMode() && model.activeLayer?.locked === true),
+            action: () => openBakeMotionPopup(targetLabel, event)
+        }]);
+        return true;
+    }
+
     function getPlaybackDuration() {
-        return Math.max(0, Number(model.document?.duration) || 0);
+        return getScenePreviewDuration();
+    }
+
+    function getPlaybackBounds() {
+        if (!previewRangeToggle.classList.contains('is-active')) {
+            return { start: 0, end: getPlaybackDuration() };
+        }
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        return {
+            start: Number(previewStartInput.value) / fps,
+            end: Number(previewEndInput.value) / fps
+        };
+    }
+
+    function applyPreviewRange(enabled, startFrame, endFrame, save = true) {
+        const start = Math.max(0, Math.round(Number(startFrame) || 0));
+        const end = Math.max(start + 1, Math.round(Number(endFrame) || 0));
+        previewStartInput.value = String(start);
+        previewEndInput.value = String(end);
+        previewEndInput.min = String(start + 1);
+        previewRangeToggle.classList.toggle('is-active', enabled === true);
+        previewRangeToggle.setAttribute('aria-pressed', String(enabled === true));
+        timelineView?.setPreviewRange({ enabled: enabled === true, startFrame: start, endFrame: end });
+        if (isPlaying) {
+            const bounds = getPlaybackBounds();
+            if (playbackTime < bounds.start || playbackTime > bounds.end) playbackTime = bounds.start;
+        }
+        updateUi();
+        if (save) actionAssociations.setPreviewRange(enabled, start, end).catch((error) => {
+            console.warn('[ActionEditor] Could not save Preview Range:', error);
+        });
     }
 
     function getPlaybackRate() {
@@ -790,60 +2594,174 @@ export function createActionEditorPanelContent(panel) {
         playButton.textContent = isPlaying ? 'Stop' : 'Play';
         playButton.title = isPlaying ? 'Stop action playback (Alt+A)' : 'Play the action from the current frame (Alt+A)';
         playButton.classList.toggle('is-active', isPlaying);
+        const active = recordArmed || !!recording;
+        recordButton.classList.toggle('is-armed', active);
+        recordButton.setAttribute('aria-pressed', String(active));
+        recordButton.title = recording
+            ? 'Stop and keep the last complete recorded loop'
+            : (recordArmed ? 'Disarm recording' : 'Arm recording of selected bones during Action playback');
     }
 
-    function stopPlayback() {
+    function getPlaybackRecordingChannels() {
+        if (boundTarget?.kind !== 'object' || !model.document) return [];
+        return collectActionPlaybackRecordingChannels(
+            availableChannels,
+            onlyShowSelectedChannels ? new Set(timelineView?.visibleChannelNames || []) : null
+        );
+    }
+
+    function capturePlaybackRecording(time) {
+        recording?.capture(time);
+    }
+
+    function finishPlaybackRecording() {
+        const completed = recording;
+        recording = null;
+        recordArmed = false;
+        updatePlaybackControls();
+        if (!completed) return;
+        const samples = completed.completedSamples;
+        if (!samples || samples.length < 2) {
+            window.showToast?.('Rec needs one complete playback loop before stopping.', 'warning');
+            return;
+        }
+        const baseValues = getBoundTargetBaseValues();
+        const mappedSamples = isSourceMode() ? samples.map((sample) => ({
+            time: sample.time,
+            entries: remapActionSourceCombineKeyframes(
+                model.sourceDocument, model.activeLayerId, sample.entries, sample.time, baseValues
+            )
+        })) : samples;
+        const tracks = buildActionPlaybackRecordingTracks(mappedSamples);
+        if (!tracks.length || !model.beginTransaction()) {
+            window.showToast?.('The recorded Action could not be edited.', 'warning');
+            return;
+        }
+        const firstTime = samples[0].time;
+        const lastTime = samples[samples.length - 1].time;
+        model.previewTransaction((clip) => {
+            replaceBakedActionTrackRange(clip, tracks, firstTime, lastTime);
+            if (isSourceMode() && loopInput.checked
+                && previewRangeToggle.classList.contains('is-active')
+                && clip.tracks.every((track) => track.times.every((time) => time <= lastTime + 1e-7))) {
+                (model.activeLayer?.blocks || []).forEach((block) => {
+                    if (block.enabled === false || block.type !== 'keyframes') return;
+                    if (Math.abs((Number(block.start) || 0) - firstTime) > 1e-7
+                        || Math.abs((Number(block.sourceStart) || 0) - firstTime) > 1e-7
+                        || Math.abs((Number(block.timeScale) || 1) - 1) > 1e-7) return;
+                    if (block.end == null || Number(block.end) > lastTime) block.end = lastTime;
+                });
+            }
+        });
+        if (!model.commitTransaction()) return;
+        renderAfterMutation({ resetTimelineEnd: true, preserveViewport: true });
+        window.showToast?.(`Rec captured ${tracks.length} channels over the last complete loop. Save the Action to keep it.`, 'success');
+    }
+
+    function stopPlayback(options = {}) {
         if (playbackFrame !== null && typeof window.cancelAnimationFrame === 'function') {
             window.cancelAnimationFrame(playbackFrame);
         }
         playbackFrame = null;
         playbackLastTimestamp = null;
         isPlaying = false;
+        globalTimelineState.playingSources.delete(globalTimelineSource);
         updatePlaybackControls();
+        if (options.discardRecording === true) {
+            recording = null;
+            recordArmed = false;
+            updatePlaybackControls();
+        } else if (recording) finishPlaybackRecording();
     }
 
     function playbackTick(timestamp) {
         playbackFrame = null;
-        if (!isPlaying || !timelineView || !model.document) {
+        if (!isPlaying || !timelineView || !model.document || getEditorEngine()?.isPlaying === true) {
             stopPlayback();
             return;
         }
-        const duration = getPlaybackDuration();
-        if (duration <= 0) {
+        const { start, end } = getPlaybackBounds();
+        if (end <= start) {
             stopPlayback();
             return;
         }
-        if (playbackLastTimestamp === null) playbackLastTimestamp = timestamp;
+        if (playbackLastTimestamp === null) {
+            playbackLastTimestamp = timestamp;
+            playbackFrame = window.requestAnimationFrame(playbackTick);
+            return;
+        }
         const delta = Math.max(0, Math.min(0.25, (timestamp - playbackLastTimestamp) / 1000));
         playbackLastTimestamp = timestamp;
         playbackTime += delta * getPlaybackRate();
-        if (playbackTime >= duration) {
+        if (playbackTime >= end) {
+            if (recording) {
+                playbackConstraintOptions = { bonePhysicsDeltaTime: delta };
+                try {
+                    timelineView.setCurrentTime(loopInput.checked ? start : end, { snap: false });
+                } finally {
+                    playbackConstraintOptions = null;
+                }
+                recording.completeCycle(end, loopInput.checked ? start : null);
+                if (!loopInput.checked) {
+                    stopPlayback();
+                    return;
+                }
+                playbackTime = start;
+                playbackFrame = window.requestAnimationFrame(playbackTick);
+                return;
+            }
             if (loopInput.checked) {
-                playbackTime %= duration;
-                timelineView.setCurrentTime(playbackTime, { snap: false });
+                playbackTime = start + ((playbackTime - start) % (end - start));
             } else {
-                playbackTime = duration;
-                timelineView.setCurrentTime(duration, { snap: false });
+                playbackTime = end;
+                timelineView.setCurrentTime(end, { snap: false });
                 stopPlayback();
                 return;
             }
-        } else {
-            timelineView.setCurrentTime(playbackTime, { snap: false });
         }
+        playbackConstraintOptions = { bonePhysicsDeltaTime: delta };
+        try {
+            timelineView.setCurrentTime(
+                Math.max(start, timelineView.getPlaybackSampleTime(playbackTime, end)), { snap: false }
+            );
+        } finally {
+            playbackConstraintOptions = null;
+        }
+        capturePlaybackRecording(playbackTime);
         playbackFrame = window.requestAnimationFrame(playbackTick);
     }
 
     function startPlayback() {
-        const duration = getPlaybackDuration();
-        if (!timelineView || duration <= 0 || typeof window.requestAnimationFrame !== 'function') return false;
+        const { start, end } = getPlaybackBounds();
+        if (getEditorEngine()?.isPlaying === true
+            || !timelineView
+            || end <= start
+            || typeof window.requestAnimationFrame !== 'function') return false;
         stopPlayback();
-        playbackTime = timelineView.currentTime;
-        if (playbackTime >= duration || playbackTime < 0) {
-            playbackTime = 0;
-            timelineView.setCurrentTime(0, { snap: false });
+        if (recordArmed) {
+            if (isSourceMode() && model.activeLayer?.locked === true) {
+                window.showToast?.('Unlock the active animation layer before recording.', 'warning');
+                return false;
+            }
+            const channels = getPlaybackRecordingChannels();
+            if (!channels.length) {
+                window.showToast?.('No visible transform channels are available to record.', 'warning');
+                return false;
+            }
+            recording = new ActionPlaybackRecorder(channels);
+        }
+        playbackTime = recording ? start : timelineView.currentTime;
+        if (playbackTime >= end || playbackTime < start) {
+            playbackTime = start;
+            timelineView.setCurrentTime(start, { snap: false });
+        }
+        if (recording) {
+            timelineView.setCurrentTime(start, { snap: false });
+            capturePlaybackRecording(start);
         }
         playbackLastTimestamp = null;
         isPlaying = true;
+        globalTimelineState.playingSources.add(globalTimelineSource);
         updatePlaybackControls();
         playbackFrame = window.requestAnimationFrame(playbackTick);
         return true;
@@ -856,57 +2774,81 @@ export function createActionEditorPanelContent(panel) {
 
     function updateInterpolationControl() {
         const indices = selectedTrackIndices();
-        interpolationSelect.disabled = !indices.length;
+        const layerLocked = isSourceMode() && model.activeLayer?.locked === true;
+        interpolationSelect.disabled = !indices.length || layerLocked;
         if (!indices.length || !model.document) return;
-        const supportedModes = indices.reduce((commonModes, trackIndex) => {
-            const modes = getSupportedTrackInterpolations(model.document.tracks[trackIndex]);
-            return commonModes.filter((mode) => modes.includes(mode));
-        }, ['constant', 'linear', 'smooth']);
+        const selectedTracks = indices
+            .map((trackIndex) => model.document.tracks[trackIndex])
+            .filter(Boolean);
+        const supportedModes = ['constant', 'linear', 'smooth'].filter((mode) => (
+            selectedTracks.some((track) => getSupportedTrackInterpolations(track).includes(mode))
+        ));
         Array.from(interpolationSelect.options).forEach((option) => {
             option.disabled = !supportedModes.includes(option.value);
         });
         const modes = new Set(indices.map((trackIndex) => getTrackInterpolation(model.document.tracks[trackIndex])));
         interpolationSelect.value = modes.size === 1 ? Array.from(modes)[0] : 'linear';
-        interpolationSelect.title = modes.size > 1 ? 'Selected channels use mixed interpolation modes' : '';
+        const partiallySupported = supportedModes.filter((mode) => selectedTracks.some((track) => (
+            !getSupportedTrackInterpolations(track).includes(mode)
+        )));
+        interpolationSelect.title = partiallySupported.length
+            ? 'Some interpolation modes apply only to compatible channels'
+            : (modes.size > 1 ? 'Selected channels use mixed interpolation modes' : '');
     }
 
     function updateUi() {
         const hasDocument = !!model.document;
-        const selectionCount = model.selection.length;
-        fileInfo.textContent = currentPath ? `${getFilename(currentPath)}${model.isDirty ? ' *' : ''}` : 'No .action selected';
+        if (!hasDocument) {
+            const canCreateAction = !!getSelectedObjectContext();
+            newActionForm.hidden = !canCreateAction;
+            emptyMessage.hidden = canCreateAction;
+        }
+        const keySelectionCount = model.selection.length;
+        const stripSelectionCount = timelineView?.getSelectedPropertyStripRefs?.().length || 0;
+        const markerSelectionCount = timelineView?.selectedCameraMarkerId || timelineView?.selectedTimelineMarkerId ? 1 : 0;
+        const selectionCount = keySelectionCount + stripSelectionCount + markerSelectionCount;
+        const layerLocked = isSourceMode() && model.activeLayer?.locked === true;
+        fileInfo.textContent = currentPath ? `${getFilename(currentPath)}${model.isDirty ? ' *' : ''}` : 'No animation selected';
         fileInfo.title = currentPath;
         saveButton.disabled = !hasDocument || !model.isDirty;
+        bakeActionButton.hidden = !isSourceMode();
+        bakeActionButton.disabled = !hasDocument || !isSourceMode();
         reloadButton.disabled = !currentPath;
         revertButton.disabled = !hasDocument || !model.isDirty;
-        undoButton.disabled = !model.undoStack.length;
-        redoButton.disabled = !model.redoStack.length;
-        copyButton.disabled = !selectionCount;
-        pasteButton.disabled = !model.clipboard;
-        deleteButton.disabled = !selectionCount;
+        undoButton.disabled = !model.undoStack.length && !hasSceneMarkerHistory('undo');
+        redoButton.disabled = !model.redoStack.length && !hasSceneMarkerHistory('redo');
+        copyButton.disabled = !keySelectionCount;
+        pasteButton.disabled = !model.clipboard || layerLocked;
+        deleteButton.disabled = !selectionCount || (layerLocked && !stripSelectionCount && !markerSelectionCount);
         frameButton.disabled = !selectionCount;
-        cleanRepeatedButton.disabled = !hasDocument || selectedTrackIndices().length === 0;
-        targetPickerButton.disabled = !hasDocument;
-        targetEyedropButton.disabled = !hasDocument;
-        if (!hasDocument) {
-            closeTargetPicker();
-            setTargetEyedropActive(false);
-        }
-        insertKeyButton.disabled = !hasDocument || !boundTarget;
-        const canPlay = hasDocument && getPlaybackDuration() > 0;
+        convertToSourceButton.disabled = convertingAction || !hasDocument || !/\.action$/i.test(currentPath);
+        cleanRepeatedButton.disabled = !hasDocument || selectedTrackIndices().length === 0 || layerLocked;
+        selectionFilterButton.disabled = !hasDocument || !boundTarget;
+        selectionFilterButton.classList.toggle('is-active', onlyShowSelectedChannels);
+        selectionFilterButton.setAttribute('aria-pressed', String(onlyShowSelectedChannels));
+        actionSelect.disabled = actionAssets.length === 0 && !currentPath;
+        keyingSelect.disabled = !hasDocument || !boundTarget || layerLocked;
+        insertKeyButton.disabled = !hasDocument || !boundTarget || layerLocked;
+        const bounds = getPlaybackBounds();
+        const canPlay = hasDocument && bounds.end > bounds.start;
         playButton.disabled = !canPlay;
+        recordButton.disabled = !recording && (!canPlay || !boundTarget || layerLocked);
         loopInput.disabled = !canPlay;
         if (!canPlay && isPlaying) stopPlayback();
         else updatePlaybackControls();
         statusDirty.textContent = model.isDirty ? 'Unsaved changes' : (hasDocument ? 'Saved' : '');
         statusDirty.classList.toggle('is-dirty', model.isDirty);
         if (hasDocument) {
-            const trackCount = model.document.tracks.length;
-            const keyCount = model.document.tracks.reduce((total, track) => total + track.times.length, 0);
-            statusMain.textContent = `${trackCount} tracks · ${keyCount} keys · ${Number(model.document.duration || 0).toFixed(3)}s · ${fpsInput.value} FPS`;
+            const clips = isSourceMode() ? model.layers.map((layer) => layer.clip) : [model.document];
+            const trackCount = clips.reduce((total, clip) => total + (clip?.tracks?.length || 0), 0);
+            const keyCount = clips.reduce((total, clip) => total + (clip?.tracks || []).reduce((sum, track) => sum + track.times.length, 0), 0);
+            const sourceSuffix = isSourceMode() ? ` · ${model.layers.length} layers · editing ${model.activeLayer?.name || 'Layer'}` : '';
+            statusMain.textContent = `${trackCount} tracks · ${keyCount} keys · ${getDocumentDuration().toFixed(3)}s · ${fpsInput.value} FPS${sourceSuffix}`;
         } else {
             statusMain.textContent = '';
         }
         statusSelection.textContent = selectionCount ? `${selectionCount} selected` : '';
+        syncActionSelectValue();
         updateInterpolationControl();
         if (panel) {
             panel.options = panel.options || {};
@@ -915,7 +2857,39 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
-    function createTimeline() {
+    function setAnimationPropertyStrip(definition = {}) {
+        if (!isSourceMode() || !model.sourceDocument || !timelineView) {
+            window.showToast?.('Open an .actionsrc in the Action Editor before creating a property strip.', 'warning');
+            return false;
+        }
+        if (mode !== 'dope') {
+            setMode('dope');
+        }
+        const ownerId = String(definition?.target?.ownerId || '');
+        const boundOwnerIds = [boundTarget?.object?.uuid, boundTarget?.object?.id, boundTarget?.object?.mesh?.uuid]
+            .filter((value) => value !== undefined && value !== null)
+            .map(String);
+        if (!ownerId || !boundOwnerIds.includes(ownerId)) {
+            window.showToast?.('The open Action Source is not bound to this constraint owner.', 'warning');
+            return false;
+        }
+        stopPlayback();
+        const fps = Math.max(1, Number(fpsInput.value) || model.sourceDocument.fps || 60);
+        const reference = model.addPropertyStrip(definition, timelineView.currentTime, 1);
+        if (!reference) return false;
+        timelineView.resetTimelineEnd({ preserveViewport: true });
+        timelineView.setPropertyStripSelection([reference]);
+        syncSourceTimelineExtent();
+        previewBoundTargetAtTime(timelineView.currentTime);
+        updateUi();
+        window.showToast?.(`${definition.label || 'Property'} strip added (${fps} frames).`, 'success');
+        return true;
+    }
+
+    function createTimeline(options = {}) {
+        const preservedCurrentTime = options.resetTime === true
+            ? globalTimelineState.time
+            : Number(timelineView?.currentTime) || 0;
         if (timelineView) timelineView.destroy();
         workspace.replaceChildren();
         if (!model.document) {
@@ -924,63 +2898,116 @@ export function createActionEditorPanelContent(panel) {
             return;
         }
         const host = document.createElement('div');
-        host.style.width = '100%';
-        host.style.height = '100%';
+        host.className = 'action-editor-timeline-host';
         workspace.appendChild(host);
+        renderLayerEditor();
         timelineView = new ActionTimelineView(host, model, {
             mode,
             fps: Number(fpsInput.value),
             snap: snapInput.checked,
+            snapStep: Number(snapStepInput.value),
+            previewRange: {
+                enabled: previewRangeToggle.classList.contains('is-active'),
+                startFrame: Number(previewStartInput.value),
+                endFrame: Number(previewEndInput.value)
+            },
+            onPreviewRangeChange: (startFrame, endFrame) => applyPreviewRange(true, startFrame, endFrame),
+            cameraMarkers: cameraMarkers.map((marker) => ({
+                ...marker, name: getCameraObjects().find((camera) => camera.uuid === marker.cameraId)?.name || 'Camera'
+            })),
+            timelineMarkers,
+            onCameraMarkerMove: (id, frame) => {
+                const marker = cameraMarkers.find((entry) => entry.id === id);
+                if (!marker) return;
+                commitCameraMarkers(cameraMarkers.map((entry) => entry.id === id ? { ...entry, frame } : entry), 'Move Camera Marker');
+            },
+            onCameraMarkerSelect: updateUi,
+            onTimelineMarkerMove: (id, frame) => {
+                if (!timelineMarkers.some((entry) => entry.id === id)) return;
+                commitTimelineMarkers(timelineMarkers.map((entry) => entry.id === id ? { ...entry, frame } : entry), 'Move Timeline Marker');
+            },
+            onTimelineMarkerSelect: updateUi,
+            onTimelineMarkerRename: renameTimelineMarker,
             availableChannels,
             onSelectionChange: updateUi,
-            onChange: () => renderAfterMutation({ resetTimelineEnd: true }),
+            onPropertyStripSelectionChange: updateUi,
+            onActiveChannelsChange: ({ additive }) => {
+                if (additive) keyingSelect.value = 'available';
+                else syncTimelineKeyingChannels();
+                updateUi();
+            },
+            onChange: (change = {}) => renderAfterMutation({
+                resetTimelineEnd: true,
+                preserveViewport: ['keys', 'move', 'scale', 'duplicate', 'handle'].includes(change.kind)
+            }),
+            onChannelContextMenu: showChannelContextMenu,
             onScrubStart: stopPlayback,
             onCurrentTimeChange: (time) => {
                 currentFrameInput.value = String(Math.round(time * Number(fpsInput.value || 60)));
-                previewBoundTargetAtTime(time);
+                if (syncingGlobalTimeline) return;
+                publishGlobalTimelineTime(globalTimelineState, time, globalTimelineSource);
+                previewBoundTargetAtTime(time, playbackConstraintOptions);
             }
         });
-        previewBoundTargetAtTime(timelineView.currentTime);
+        syncingGlobalTimeline = true;
+        try {
+            timelineView.setCurrentTime(preservedCurrentTime, { snap: false });
+        } finally {
+            syncingGlobalTimeline = false;
+        }
+        syncTimelineKeyingChannels();
+        syncCameraMarkers();
+        syncTimelineSelectionFilter();
+        syncTimelineMarkers();
+        syncSourceTimelineExtent();
+        if (options.evaluatePose !== false) previewBoundTargetAtTime(timelineView.currentTime);
     }
 
     async function loadAction(path, options = {}) {
         const normalizedPath = normalizePath(path);
         if (!normalizedPath) return false;
-        if (!options.force && currentPath && currentPath !== normalizedPath && model.isDirty) {
-            const shouldDiscard = await confirmAction(
-                'Discard Action Changes',
-                `Discard unsaved changes to ${getFilename(currentPath)}?`
-            );
-            if (!shouldDiscard) return false;
-        }
         const serial = ++loadingSerial;
         stopPlayback();
         try {
-            const response = await fetch(`/fs/read?path=${encodeURIComponent(normalizedPath)}`, { cache: 'no-store' });
-            if (!response.ok) throw new Error(`Could not read action (${response.status})`);
-            const data = JSON.parse(await response.text());
-            if (!data || !Array.isArray(data.tracks)) throw new Error('Invalid .action file: tracks array not found.');
+            let workingEntry = options.force ? null : actionWorkingSet.get(normalizedPath);
+            if (!workingEntry) {
+                const response = await fetch(`/fs/read?path=${encodeURIComponent(normalizedPath)}`, { cache: 'no-store' });
+                if (!response.ok) throw new Error(`Could not read action (${response.status})`);
+                const data = JSON.parse(await response.text());
+                const sourceFile = normalizedPath.toLowerCase().endsWith('.actionsrc') || isActionSourceData(data);
+                if (!data || (!sourceFile && !Array.isArray(data.tracks))) {
+                    throw new Error('Invalid animation file: expected .action tracks or .actionsrc layers.');
+                }
+                const loadedModel = sourceFile ? new ActionSourceModel(data) : new ActionClipModel(data);
+                workingEntry = actionWorkingSet.set(normalizedPath, loadedModel, { sourceFile });
+            }
             if (serial !== loadingSerial) return false;
-            restoreBoundTargetPreview();
+            releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
             currentPath = normalizedPath;
-            model.load(data);
+            model = workingEntry.model;
+            sceneActionCache.delete(normalizedPath.toLowerCase());
             await ensureEditorTargetsLoaded();
             if (serial !== loadingSerial) return false;
             refreshTargetOptions();
-            if (boundTargetKey) {
-                if (!setBoundTarget(boundTargetKey, { silent: true })) setBoundTarget('', { silent: true });
+            const selectedContext = getSelectedObjectContext();
+            const requestedTargetKey = options.targetKey !== undefined
+                ? options.targetKey
+                : (selectedContext?.descriptor?.key || boundTargetKey);
+            if (requestedTargetKey) {
+                if (!setBoundTarget(requestedTargetKey, { silent: true, evaluatePose: options.evaluatePose })) {
+                    setBoundTarget('', { silent: true, evaluatePose: options.evaluatePose });
+                }
             } else {
                 refreshBoundTargetChannels(false);
             }
-            const fps = estimateActionFrameRate(model.document);
-            playbackReferenceFps = fps;
-            fpsInput.value = String(fps);
             currentFrameInput.value = '0';
-            createTimeline();
+            createTimeline({ resetTime: true, evaluatePose: options.evaluatePose !== false });
             if (panel) {
                 panel.state = panel.state || {};
                 panel.state.openActionPath = currentPath;
             }
+            await refreshActionAssets();
+            syncActionSelectValue();
             updateUi();
             return true;
         } catch (error) {
@@ -993,17 +3020,13 @@ export function createActionEditorPanelContent(panel) {
     async function saveAction() {
         if (!currentPath || !model.document) return false;
         try {
-            const response = await fetch('/api/save', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ path: currentPath, content: model.serialize() })
-            });
-            if (!response.ok) throw new Error(await response.text() || `Save failed (${response.status})`);
-            model.markSaved();
+            await actionWorkingSet.save(currentPath, window.fetch.bind(window));
             const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
             if (preloader && typeof preloader.invalidateAsset === 'function') {
                 preloader.invalidateAsset(currentPath, { clearPending: true });
             }
+            sceneActionCache.delete(normalizePath(currentPath).toLowerCase());
+            await refreshScenePreviewBindings({ force: true });
             updateUi();
             if (window.showToast) window.showToast(`${getFilename(currentPath)} saved.`, 'success');
             return true;
@@ -1014,19 +3037,238 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
+    async function convertOpenActionToSource() {
+        if (convertingAction || !model.document || !/\.action$/i.test(currentPath)) return false;
+        const sourcePath = currentPath;
+        const previousTime = timelineView?.currentTime || 0;
+        const targetKey = boundTargetKey;
+        const selectedContext = getSelectedObjectContext();
+        convertingAction = true;
+        convertToSourceButton.disabled = true;
+        try {
+            const outputPath = await findAvailableActionSourcePath(sourcePath, window.fetch.bind(window));
+            const name = getFilename(outputPath).replace(/\.actionsrc$/i, '');
+            const source = createActionSourceFromClip(model.document, {
+                name,
+                fps: Number(model.document.fps) || Number(fpsInput.value) || 60
+            });
+            const response = await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: outputPath, content: JSON.stringify(source, null, 2) })
+            });
+            if (!response.ok) throw new Error(`Could not create Action Source (${response.status}).`);
+            if (selectedContext?.descriptor?.key === targetKey) {
+                const assigned = await actionAssociations.set(selectedContext.objectId, outputPath);
+                if (!assigned) throw new Error('Action Source was created, but could not be assigned to the selected object.');
+            }
+            if (!await loadAction(outputPath, { targetKey })) {
+                throw new Error('Action Source was created, but could not be opened.');
+            }
+            timelineView?.setCurrentTime(previousTime, { snap: false });
+            await refreshScenePreviewBindings({ force: true });
+            await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true, force: true });
+            const outputDirectory = outputPath.slice(0, outputPath.lastIndexOf('/'));
+            const browserDirectory = normalizePath(document.getElementById('browser-content')?.dataset?.currentPath || '');
+            if (browserDirectory.toLowerCase() === outputDirectory.toLowerCase()) {
+                Promise.resolve(window.loadDirectory?.(outputDirectory)).catch((error) => {
+                    console.warn('[ActionEditor] Could not refresh Action assets:', error);
+                });
+            }
+            window.showToast?.(`${getFilename(outputPath)} created and opened.`, 'success');
+            return true;
+        } catch (error) {
+            console.error('[ActionEditor] Failed to convert Action:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        } finally {
+            convertingAction = false;
+            updateUi();
+        }
+    }
+
+    async function saveDirtyActions() {
+        const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '');
+        const dirtyEntries = actionWorkingSet.getDirtyEntries({ projectRoot });
+        if (!dirtyEntries.length) return true;
+        const result = await actionWorkingSet.saveAll(window.fetch.bind(window), { projectRoot });
+        const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
+        result.saved.forEach((entry) => {
+            preloader?.invalidateAsset?.(entry.path, { clearPending: true });
+            sceneActionCache.delete(normalizePath(entry.path).toLowerCase());
+        });
+        await refreshScenePreviewBindings({ force: true });
+        updateUi();
+        if (result.failed.length) {
+            const firstFailure = result.failed[0];
+            console.error('[ActionEditor] Failed to save Action:', firstFailure.error);
+            window.showToast?.(`Could not save ${getFilename(firstFailure.entry.path)}.`, 'error');
+            return false;
+        }
+        window.showToast?.(`${result.saved.length} Action${result.saved.length === 1 ? '' : 's'} saved.`, 'success');
+        return true;
+    }
+
+    function collectBoundArmatureBones() {
+        const bones = [];
+        const rootObject = boundTarget?.kind === 'object'
+            ? (boundTarget.object?.mesh || boundTarget.object)
+            : null;
+        rootObject?.traverse?.((node) => {
+            if (node?.isBone === true && String(node.name || '').trim()) bones.push(node);
+        });
+        return bones;
+    }
+
+    function chooseBakedActionPath() {
+        if (typeof window.showPicker !== 'function') {
+            window.showToast?.('The Actions file explorer is unavailable.', 'warning');
+            return Promise.resolve('');
+        }
+        const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '').replace(/\/$/, '');
+        if (!projectRoot) {
+            window.showToast?.('Open a project before saving a baked action.', 'warning');
+            return Promise.resolve('');
+        }
+        const actionsRoot = `${projectRoot}/actions`;
+        const sourceName = getFilename(currentPath).replace(/\.actionsrc$/i, '') || 'BakedAction';
+        const defaultActionName = sourceName;
+        return new Promise((resolve) => {
+            window.showPicker(
+                'Save As Action (.action)',
+                actionsRoot,
+                (selection) => resolve(resolveBakedActionPath(selection, defaultActionName)),
+                ['.action'],
+                {
+                    rootPath: actionsRoot,
+                    rootLabel: 'Actions',
+                    confirmLabel: 'Save As Action',
+                    fileName: {
+                        label: 'Action Name',
+                        placeholder: 'Walk',
+                        value: defaultActionName,
+                        extension: '.action',
+                        syncWithSelection: true
+                    }
+                }
+            );
+        });
+    }
+
+    async function bakeAndSaveAction() {
+        if (!isSourceMode() || !model.sourceDocument) return false;
+        const bones = collectBoundArmatureBones();
+        if (!bones.length) {
+            window.showToast?.('Select or bind an armature before baking the Action Source.', 'warning');
+            return false;
+        }
+        const outputPath = await chooseBakedActionPath();
+        if (!outputPath) return false;
+
+        stopPlayback();
+        const duration = model.duration;
+        const fps = Math.max(1, Number(fpsInput.value) || Number(model.sourceDocument.fps) || 60);
+        ensureBoundTargetPreviewSnapshot();
+        const baseSnapshot = boundTargetPreviewSnapshot || captureActionTargetState(availableChannels);
+        const visiblePoseSnapshot = captureActionTargetState(availableChannels);
+        bakeActionButton.disabled = true;
+        let bakedAction;
+        try {
+            bakedAction = bakeActionSourceBones({
+                name: getFilename(outputPath).replace(/\.action$/i, ''),
+                duration,
+                fps,
+                bones,
+                // One key is retained for every constant transform channel so
+                // the runtime clip always produces a complete skeleton pose.
+                includeConstantTrack: () => true,
+                createUuid: () => window.THREE?.MathUtils?.generateUUID?.(),
+                sampleAtTime: (time) => {
+                    restoreActionTargetState(baseSnapshot);
+                    applyActionSourceTargetPreview(
+                        model.sourceDocument,
+                        availableChannels,
+                        time,
+                        baseSnapshot
+                    );
+                    applySourcePropertyStrips(model.sourceDocument, time, boundTarget?.object);
+                    boundTarget.object?.mesh?.updateMatrixWorld?.(true);
+                }
+            });
+        } catch (error) {
+            console.error('[ActionEditor] Failed to evaluate baked action:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        } finally {
+            restoreActionTargetState(visiblePoseSnapshot);
+            applySourcePropertyStrips(
+                model.sourceDocument,
+                Number(timelineView?.currentTime) || 0,
+                boundTarget?.object
+            );
+            scheduleObjectPreviewRender();
+            bakeActionButton.disabled = false;
+        }
+
+        if (!bakedAction?.tracks?.length) {
+            window.showToast?.('The Action Source produced no animated bone channels to bake.', 'warning');
+            return false;
+        }
+        try {
+            const response = await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: outputPath,
+                    content: `${JSON.stringify(bakedAction, null, 2)}\n`
+                })
+            });
+            if (!response.ok) throw new Error(await response.text() || `Save failed (${response.status})`);
+            const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
+            preloader?.invalidateAsset?.(outputPath, { clearPending: true });
+            const outputDirectory = outputPath.slice(0, outputPath.lastIndexOf('/'));
+            const browserPath = normalizePath(document.getElementById('browser-content')?.dataset?.currentPath || '').replace(/\/$/, '');
+            if (browserPath && browserPath.toLowerCase() === outputDirectory.toLowerCase()) {
+                await Promise.resolve(window.loadDirectory?.(outputDirectory));
+            }
+            await refreshActionAssets();
+            const keyCount = bakedAction.tracks.reduce((total, track) => total + track.times.length, 0);
+            window.showToast?.(`${getFilename(outputPath)} baked: ${bakedAction.tracks.length} bone tracks, ${keyCount} keys.`, 'success');
+            return true;
+        } catch (error) {
+            console.error('[ActionEditor] Failed to bake action:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        }
+    }
+
     function renderAfterMutation(options = {}) {
         stopPlayback();
-        restoreBoundTargetPreview();
         refreshBoundTargetChannels(false);
         if (options.resetTimelineEnd === true) {
-            timelineView?.resetTimelineEnd({ clampCurrentTime: true });
+            timelineView?.resetTimelineEnd({
+                clampCurrentTime: true,
+                preserveViewport: options.preserveViewport === true
+            });
         }
+        syncSourceTimelineExtent();
+        renderLayerEditor();
         previewBoundTargetAtTime(timelineView?.currentTime || 0);
         updateUi();
     }
 
     saveButton.addEventListener('click', saveAction);
+    convertToSourceButton.addEventListener('click', convertOpenActionToSource);
+    bakeActionButton.addEventListener('click', bakeAndSaveAction);
     playButton.addEventListener('click', togglePlayback);
+    recordButton.addEventListener('click', () => {
+        if (recording) {
+            stopPlayback();
+            return;
+        }
+        recordArmed = !recordArmed;
+        updatePlaybackControls();
+    });
     reloadButton.addEventListener('click', async () => {
         if (!currentPath) return;
         if (model.isDirty && !await confirmAction('Reload Action', 'Discard unsaved edits and reload this action?')) return;
@@ -1035,18 +3277,13 @@ export function createActionEditorPanelContent(panel) {
     revertButton.addEventListener('click', async () => {
         if (!model.isDirty || !await confirmAction('Revert Action', 'Revert all unsaved edits?')) return;
         stopPlayback();
-        restoreBoundTargetPreview();
         model.restoreOriginal();
         refreshBoundTargetChannels(false);
         createTimeline();
         updateUi();
     });
-    undoButton.addEventListener('click', () => {
-        if (model.undo()) renderAfterMutation();
-    });
-    redoButton.addEventListener('click', () => {
-        if (model.redo()) renderAfterMutation();
-    });
+    undoButton.addEventListener('click', undoEditorChange);
+    redoButton.addEventListener('click', redoEditorChange);
     copyButton.addEventListener('click', () => {
         model.copyKeys();
         updateUi();
@@ -1054,9 +3291,17 @@ export function createActionEditorPanelContent(panel) {
     pasteButton.addEventListener('click', () => {
         if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();
     });
-    deleteButton.addEventListener('click', () => {
-        if (model.deleteKeys()) renderAfterMutation({ resetTimelineEnd: true });
-    });
+    function deleteTimelineSelection() {
+        if (timelineView?.selectedCameraMarkerId) {
+            commitCameraMarkers(cameraMarkers.filter((marker) => marker.id !== timelineView.selectedCameraMarkerId), 'Delete Camera Marker');
+        } else if (timelineView?.selectedTimelineMarkerId) {
+            commitTimelineMarkers(timelineMarkers.filter((marker) => marker.id !== timelineView.selectedTimelineMarkerId), 'Delete Timeline Marker');
+        } else timelineView?.deleteSelection();
+    }
+    deleteButton.addEventListener('click', deleteTimelineSelection);
+    bakeSelectionButton.addEventListener('click', openBakeSelectionPopup);
+    setCameraMarkerButton.addEventListener('click', setSelectedCameraMarker);
+    addTimelineMarkerButton.addEventListener('click', addTimelineMarker);
     frameButton.addEventListener('click', () => timelineView?.frameSelection());
     cleanRepeatedButton.addEventListener('click', () => {
         const removedCount = model.removeConsecutiveDuplicateKeys(selectedTrackIndices());
@@ -1069,48 +3314,40 @@ export function createActionEditorPanelContent(panel) {
             window.showToast('No consecutive repeated keyframes found in the selected channels.', 'info');
         }
     });
-    const onTargetPickerDocumentPointerDown = (event) => {
-        if (!targetPickerMenu) return;
-        if (targetPickerButton.contains(event.target) || targetPickerMenu.contains(event.target)) return;
-        closeTargetPicker();
-    };
-    const onTargetPickerWindowResize = () => closeTargetPicker();
-    const onTargetEyedropDocumentClick = (event) => {
-        if (!targetEyedropActive) return;
-        const clickedElement = event.target instanceof Element ? event.target : null;
-        const clickedGUIEditor = clickedElement?.closest('.panel-gui-editor-container');
-        const clickedViewport = clickedElement?.closest('#panel-viewport-container');
-        if (!clickedGUIEditor && !clickedViewport) return;
-        if (targetEyedropPendingTimer !== null) window.clearTimeout(targetEyedropPendingTimer);
-        targetEyedropPendingTimer = window.setTimeout(async () => {
-            targetEyedropPendingTimer = null;
-            await commitEyedropTarget(clickedGUIEditor ? 'widget' : 'object');
-            setTargetEyedropActive(false);
-        }, 0);
-    };
-    document.addEventListener('pointerdown', onTargetPickerDocumentPointerDown, true);
-    document.addEventListener('click', onTargetEyedropDocumentClick, true);
-    window.addEventListener('resize', onTargetPickerWindowResize);
-    targetPickerButton.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        openTargetPicker();
+    actionSelect.addEventListener('change', () => {
+        chooseActionForSelectedObject(actionSelect.value).catch((error) => {
+            console.error('[ActionEditor] Failed to change selected object action:', error);
+            syncActionSelectValue();
+            if (typeof window.showToast === 'function') {
+                window.showToast(error?.message || 'Could not change the selected object action.', 'error');
+            }
+        });
     });
-    targetEyedropButton.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        closeToolbarMenus();
-        closeTargetPicker();
-        setTargetEyedropActive(!targetEyedropActive);
+    actionSelect.addEventListener('focus', () => {
+        refreshActionAssets().catch((error) => {
+            console.warn('[ActionEditor] Could not refresh action list:', error);
+        });
     });
     insertKeyButton.addEventListener('click', insertTargetKeyframes);
+    selectionFilterButton.addEventListener('click', () => {
+        onlyShowSelectedChannels = !onlyShowSelectedChannels;
+        syncTimelineSelectionFilter();
+        updateUi();
+    });
+    keyingSelect.addEventListener('change', () => {
+        syncTimelineKeyingChannels();
+        updateUi();
+    });
 
     fpsInput.addEventListener('change', () => {
-        const fps = Math.max(1, Math.min(240, Number(fpsInput.value) || 60));
-        fpsInput.value = String(fps);
-        timelineView?.setFps(fps);
-        currentFrameInput.value = String(Math.round((timelineView?.currentTime || 0) * fps));
-        updateUi();
+        const fps = applyGlobalTimelineFps(fpsInput.value);
+        publishGlobalTimelineFps(globalTimelineState, fps, globalTimelineSource);
+        actionAssociations.setTimelineFps(fps).then((saved) => {
+            if (!saved) console.warn('[ActionEditor] Could not save the global timeline FPS.');
+        }).catch((error) => {
+            console.warn('[ActionEditor] Could not save the global timeline FPS:', error);
+        });
+        renderLayerEditor();
     });
     currentFrameInput.addEventListener('change', () => {
         stopPlayback();
@@ -1118,7 +3355,21 @@ export function createActionEditorPanelContent(panel) {
         currentFrameInput.value = String(Math.round(frame));
         timelineView?.setCurrentTime(frame / Math.max(1, Number(fpsInput.value) || 60));
     });
+    previewRangeToggle.addEventListener('click', () => {
+        applyPreviewRange(!previewRangeToggle.classList.contains('is-active'), previewStartInput.value, previewEndInput.value);
+    });
+    previewStartInput.addEventListener('change', () => {
+        applyPreviewRange(previewRangeToggle.classList.contains('is-active'), previewStartInput.value, previewEndInput.value);
+    });
+    previewEndInput.addEventListener('change', () => {
+        applyPreviewRange(previewRangeToggle.classList.contains('is-active'), previewStartInput.value, previewEndInput.value);
+    });
     snapInput.addEventListener('change', () => timelineView?.setSnap(snapInput.checked));
+    snapStepInput.addEventListener('change', () => {
+        const snapStep = Math.max(0.01, Number(snapStepInput.value) || 1);
+        snapStepInput.value = String(snapStep);
+        timelineView?.setSnapStep(snapStep);
+    });
     interpolationSelect.addEventListener('change', () => {
         const indices = selectedTrackIndices();
         if (model.setInterpolation(indices, interpolationSelect.value)) renderAfterMutation();
@@ -1135,11 +3386,34 @@ export function createActionEditorPanelContent(panel) {
 
     const onKeyDown = (event) => {
         const activeElement = document.activeElement;
-        const inEditor = root.contains(activeElement) || root.matches(':hover');
-        if (!inEditor) return;
+        const inEditor = root.matches(':hover');
+        const inViewport = document.getElementById('gl-canvas')?.matches(':hover') === true;
         const command = event.ctrlKey || event.metaKey;
-        if (isTypingTarget(activeElement) && !(command && String(event.key).toLowerCase() === 's')) return;
         const key = String(event.key || '').toLowerCase();
+        const playbackShortcut = key === 'a' && event.altKey && !command && !event.shiftKey;
+        const previewRangeShortcut = key === 'p' && !command && !event.altKey && !event.shiftKey
+            && timelineView?.isPointerOverTimeline();
+        const cameraMarkerShortcut = key === 'b' && command && !event.shiftKey && !event.altKey
+            && timelineView?.isPointerOverTimeline();
+        const timelineMarkerShortcut = key === 'm' && !command && !event.shiftKey && !event.altKey
+            && timelineView?.isPointerOverTimeline();
+        const insertFromScene = key === 'i'
+            && !command
+            && !event.altKey
+            && !event.shiftKey
+            && event.repeat !== true
+            && !!model.document
+            && !!boundTarget
+            && !!timelineView
+            && (inEditor || inViewport);
+        if (!inEditor && !insertFromScene && !playbackShortcut) return;
+        if (isTypingTarget(activeElement)
+            && !(command && String(event.key).toLowerCase() === 's')
+            && !(insertFromScene && inViewport)
+            && !previewRangeShortcut
+            && !cameraMarkerShortcut
+            && !timelineMarkerShortcut
+            && !playbackShortcut) return;
         const consumeShortcut = () => {
             event.preventDefault();
             event.stopPropagation();
@@ -1147,21 +3421,23 @@ export function createActionEditorPanelContent(panel) {
         };
         if (key === 'escape') {
             consumeShortcut();
+            timelineView?.cancelModalOperation();
             closeToolbarMenus();
-            closeTargetPicker();
-            setTargetEyedropActive(false);
-        } else if (event.altKey && !command && key === 'a') {
+            closeBakeSelectionPopup();
+        } else if (key === 'enter' && timelineView?.confirmModalOperation()) {
             consumeShortcut();
-            togglePlayback();
+        } else if (playbackShortcut) {
+            consumeShortcut();
+            if (event.repeat !== true) togglePlayback();
         } else if (command && key === 's') {
             consumeShortcut();
-            saveAction();
+            saveDirtyActions();
         } else if (command && key === 'z' && !event.shiftKey) {
             consumeShortcut();
-            if (model.undo()) renderAfterMutation();
+            undoEditorChange();
         } else if ((command && key === 'y') || (command && event.shiftKey && key === 'z')) {
             consumeShortcut();
-            if (model.redo()) renderAfterMutation();
+            redoEditorChange();
         } else if (command && key === 'c') {
             consumeShortcut();
             model.copyKeys();
@@ -1169,60 +3445,214 @@ export function createActionEditorPanelContent(panel) {
         } else if (command && key === 'v') {
             consumeShortcut();
             if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();
-        } else if (key === 'delete' || key === 'backspace') {
+        } else if (!command && !event.altKey && event.shiftKey && key === 'd') {
             consumeShortcut();
-            if (model.deleteKeys()) renderAfterMutation({ resetTimelineEnd: true });
+            stopPlayback();
+            timelineView?.startDuplicateSelection();
+        } else if (!command && !event.altKey && key === 'b') {
+            consumeShortcut();
+            stopPlayback();
+            timelineView?.startBoxSelection({
+                additive: event.shiftKey === true,
+                subtract: event.ctrlKey === true || event.metaKey === true
+            });
+        } else if (cameraMarkerShortcut) {
+            consumeShortcut();
+            setSelectedCameraMarker();
+        } else if (timelineMarkerShortcut) {
+            consumeShortcut();
+            addTimelineMarker();
+        } else if (previewRangeShortcut) {
+            consumeShortcut();
+            stopPlayback();
+            timelineView.startPreviewRangeSelection();
+        } else if (!command && !event.altKey && key === 'g') {
+            consumeShortcut();
+            stopPlayback();
+            timelineView?.startMoveSelection();
+        } else if (!command && !event.altKey && key === 's') {
+            consumeShortcut();
+            stopPlayback();
+            timelineView?.startScaleSelection();
+        } else if (key === 'delete' || key === 'backspace' || (!command && !event.altKey && key === 'x')) {
+            consumeShortcut();
+            deleteTimelineSelection();
+        } else if (!command && !event.altKey && key === 'a') {
+            consumeShortcut();
+            timelineView?.toggleSelectAllKeys();
         } else if (key === 'f') {
             consumeShortcut();
             timelineView?.frameSelection();
-        } else if (key === 'i' && !command) {
+        } else if (insertFromScene) {
             consumeShortcut();
             insertTargetKeyframes();
         } else if (key === 'arrowleft' || key === 'arrowright') {
             consumeShortcut();
             stopPlayback();
             timelineView?.moveCurrentTimeByFrames(key === 'arrowleft' ? -1 : 1);
+        } else if (key === 'arrowup' || key === 'arrowdown') {
+            consumeShortcut();
+            stopPlayback();
+            timelineView?.moveCurrentTimeToAdjacentKeyframe(key === 'arrowup' ? 1 : -1);
         }
     };
     window.addEventListener('keydown', onKeyDown, true);
 
-    const loadHandler = (path) => loadAction(path);
+    const loadHandler = (path) => {
+        const normalizedPath = normalizePath(path);
+        if (!normalizedPath) return Promise.resolve(false);
+        if (!startupComplete) {
+            startupRequestedPath = normalizedPath;
+            return Promise.resolve(true);
+        }
+        return loadAction(normalizedPath);
+    };
+    const onSelectedObjectChanged = () => {
+        if (!startupComplete) return;
+        syncActionFromSelectedObject()
+            .then(() => updateUi())
+            .catch((error) => {
+                console.error('[ActionEditor] Failed to follow selected object:', error);
+            });
+    };
+    window.addEventListener('edge-object-selection-changed', onSelectedObjectChanged);
+    const markerEngine = getEditorEngine();
+    const onCameraMarkersChanged = () => {
+        syncCameraMarkers();
+        updateCameraMarkerPreview(timelineView?.currentTime || globalTimelineState.time || 0);
+        updateUi();
+    };
+    const onTimelineMarkersChanged = () => {
+        syncTimelineMarkers();
+        updateUi();
+    };
+    if (markerEngine) {
+        markerEngine.cameraMarkerListeners ||= new Set();
+        markerEngine.cameraMarkerListeners.add(onCameraMarkersChanged);
+        markerEngine.timelineMarkerListeners ||= new Set();
+        markerEngine.timelineMarkerListeners.add(onTimelineMarkersChanged);
+    }
+    const unsubscribeWorkingSet = actionWorkingSet.subscribe((change) => {
+        const affectsCurrent = (change?.entries || []).some((entry) => (
+            normalizePath(entry.path).toLowerCase() === normalizePath(currentPath).toLowerCase()
+        ));
+        if (affectsCurrent) updateUi();
+    });
     window.uiActionEditorLoad = loadHandler;
+    window.uiActionEditorSetPropertyStrip = setAnimationPropertyStrip;
+    const getAnimationRenderRange = () => {
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        const previewEnabled = previewRangeToggle.classList.contains('is-active');
+        const startFrame = previewEnabled ? Math.max(0, Math.round(Number(previewStartInput.value) || 0)) : 0;
+        const endFrame = previewEnabled
+            ? Math.max(startFrame + 1, Math.round(Number(previewEndInput.value) || 0))
+            : Math.max(0, Math.ceil(getScenePreviewDuration() * fps));
+        return {
+            fps,
+            startFrame,
+            endFrame,
+            previewEnabled
+        };
+    };
+    window.uiActionEditorGetRenderRange = getAnimationRenderRange;
+    window.uiActionEditorStopPlayback = stopPlayback;
+    const refreshCameraMarkerPreview = () => updateCameraMarkerPreview(timelineView?.currentTime || globalTimelineState.time || 0);
+    window.uiActionEditorRefreshCameraMarkerPreview = refreshCameraMarkerPreview;
+    const persistentPrepareForGameplay = window.uiActionEditorPrepareForGameplay;
+    const persistentRefreshPropertyPreview = window.uiActionEditorRefreshPropertyPreview;
+    const prepareActionEditorForGameplay = () => {
+        restorePropertyPreviews();
+        persistentPrepareForGameplay?.();
+    };
+    const refreshActionEditorPropertyPreview = () => {
+        persistentRefreshPropertyPreview?.();
+        previewBoundTargetAtTime(timelineView?.currentTime || 0);
+    };
+    window.uiActionEditorPrepareForGameplay = prepareActionEditorForGameplay;
+    window.uiActionEditorRefreshPropertyPreview = refreshActionEditorPropertyPreview;
     window.uiOpenActionEditor = (path) => {
         if (window.layoutMgr && typeof window.layoutMgr.openPanel === 'function') {
-            window.layoutMgr.openPanel('actioneditor', { fixedTitle: 'Action Editor' });
+            window.layoutMgr.openPanel('actioneditor', {
+                fixedTitle: 'Action Editor',
+                openActionPath: normalizePath(path)
+            });
         }
         if (path && typeof window.uiActionEditorLoad === 'function') window.uiActionEditorLoad(path);
     };
 
-    if (panel?.state?.openActionPath) {
-        setTimeout(() => loadAction(panel.state.openActionPath), 0);
-    } else {
-        ensureEditorTargetsLoaded().finally(() => {
-            refreshTargetOptions();
-            updateUi();
-        });
-    }
+    setTimeout(async () => {
+        await actionAssociations.load();
+        applyPreviewRange(
+            actionAssociations.document.previewRangeEnabled,
+            actionAssociations.document.previewStartFrame,
+            actionAssociations.document.previewEndFrame,
+            false
+        );
+        const activeProjectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '');
+        if (globalTimelineState.fps === null || globalTimelineState.projectRoot !== activeProjectRoot) {
+            const storedFps = actionAssociations.getTimelineFps();
+            globalTimelineState.projectRoot = activeProjectRoot;
+            playbackReferenceFps = storedFps;
+            publishGlobalTimelineFps(globalTimelineState, storedFps, null);
+        } else {
+            playbackReferenceFps = globalTimelineState.fps;
+            applyGlobalTimelineFps(globalTimelineState.fps);
+        }
+        await refreshScenePreviewBindings();
+        await refreshActionAssets();
+        if (startupRequestedPath) {
+            while (startupRequestedPath) {
+                const requestedPath = startupRequestedPath;
+                startupRequestedPath = '';
+                await loadAction(requestedPath);
+            }
+        } else {
+            await syncActionFromSelectedObject();
+        }
+        startupComplete = true;
+        updateUi();
+    }, 0);
 
     root._panelCleanup = () => {
-        stopPlayback();
+        stopPlayback({ discardRecording: true });
         if (objectPreviewRenderFrame !== null && typeof window.cancelAnimationFrame === 'function') {
             window.cancelAnimationFrame(objectPreviewRenderFrame);
             objectPreviewRenderFrame = null;
         }
-        restoreBoundTargetPreview();
+        releaseBoundTargetPreview();
+        globalTimelineState.activePanels = Math.max(0, (Number(globalTimelineState.activePanels) || 0) - 1);
+        if (globalTimelineState.activePanels === 0) {
+            window.__actionEditorSceneAnimationService?.setPanelActive?.(false);
+        }
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
-        document.removeEventListener('pointerdown', onTargetPickerDocumentPointerDown, true);
-        document.removeEventListener('click', onTargetEyedropDocumentClick, true);
-        window.removeEventListener('resize', onTargetPickerWindowResize);
-        if (targetEyedropPendingTimer !== null) window.clearTimeout(targetEyedropPendingTimer);
-        targetEyedropPendingTimer = null;
-        setTargetEyedropActive(false);
-        closeTargetPicker();
+        window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);
+        markerEngine?.cameraMarkerListeners?.delete(onCameraMarkersChanged);
+        markerEngine?.timelineMarkerListeners?.delete(onTimelineMarkersChanged);
+        unsubscribeWorkingSet();
+        globalTimelineState.listeners.delete(onGlobalTimelineTime);
+        globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);
         toolbarMenus.forEach((entry) => entry.destroy());
+        closeBakeMotionPopup();
+        closeBakeSelectionPopup();
         timelineView?.destroy();
         if (window.uiActionEditorLoad === loadHandler) delete window.uiActionEditorLoad;
+        if (window.uiActionEditorSetPropertyStrip === setAnimationPropertyStrip) delete window.uiActionEditorSetPropertyStrip;
+        if (window.uiActionEditorGetRenderRange === getAnimationRenderRange) delete window.uiActionEditorGetRenderRange;
+        if (window.uiActionEditorStopPlayback === stopPlayback) delete window.uiActionEditorStopPlayback;
+        if (window.uiActionEditorRefreshCameraMarkerPreview === refreshCameraMarkerPreview) {
+            delete window.uiActionEditorRefreshCameraMarkerPreview;
+            window.cameraMarkerPreviewTarget = null;
+            previewSuppressedCamera?.setEditorPilotViewSuppressed?.(false);
+        }
+        if (window.uiActionEditorPrepareForGameplay === prepareActionEditorForGameplay) {
+            if (persistentPrepareForGameplay) window.uiActionEditorPrepareForGameplay = persistentPrepareForGameplay;
+            else delete window.uiActionEditorPrepareForGameplay;
+        }
+        if (window.uiActionEditorRefreshPropertyPreview === refreshActionEditorPropertyPreview) {
+            if (persistentRefreshPropertyPreview) window.uiActionEditorRefreshPropertyPreview = persistentRefreshPropertyPreview;
+            else delete window.uiActionEditorRefreshPropertyPreview;
+        }
         if (window.uiOpenActionEditor) delete window.uiOpenActionEditor;
     };
     return root;

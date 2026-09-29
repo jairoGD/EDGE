@@ -1387,6 +1387,10 @@ interface EdgeStateMachineAPI {
   available(): string[];
 }
 
+interface EdgeBlendShapeMap {
+  [name: string]: number | null;
+}
+
 interface EdgeGameObject {
   /** Inspector variables support direct indexed access: `self['Health'] += 1` or `logic.getObject('Player')['Health'] = 100`. */
   [variableName: string]: any;
@@ -1409,6 +1413,8 @@ interface EdgeGameObject {
   readonly meshes: EdgeMeshCollection | null;
   readonly meshCount: number;
   readonly meshNames: string[];
+  /** Live blend shape weights by name; assigning changes this model instance. */
+  readonly blendShape: EdgeBlendShapeMap;
   /** Effective whole-object visibility. Assign directly to show or hide this object. */
   visible: boolean;
   /** True after the object has been removed from the engine. */

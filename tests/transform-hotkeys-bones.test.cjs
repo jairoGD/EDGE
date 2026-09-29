@@ -316,6 +316,70 @@ test('Shift+W/E/R resets every selected bone component to bind pose in one histo
     assert.deepEqual([child.scale.x, child.scale.y, child.scale.z], [3, 3, 3]);
 });
 
+test('Dynamic Alt+G/R/S resets IK handles through their bone-like reset transform', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const mesh = {
+        position: new Vector3(8, 7, 6),
+        rotation: new Euler(0.8, 0.7, 0.6),
+        scale: new Vector3(3, 2, 4),
+        updateMatrixWorld() {}
+    };
+    let syncCount = 0;
+    const handle = {
+        uuid: 'editor-ik-handle:hero:hand.L:target',
+        type: 'IKHandle',
+        isVirtual: true,
+        isEditorIKHandle: true,
+        mesh,
+        getEditorResetTransform() {
+            return {
+                position: new Vector3(1, 2, 3),
+                rotation: new Euler(0.1, 0.2, 0.3),
+                scale: new Vector3(1, 1, 1)
+            };
+        },
+        syncEditorTransform() { syncCount += 1; }
+    };
+    class SetTransformCommand {
+        constructor(_engine, _uuid, before, after) { this.before = before; this.after = after; }
+        apply(transform) {
+            mesh.position.copy(transform.position);
+            mesh.rotation.copy(transform.rotation);
+            mesh.scale.copy(transform.scale);
+            handle.syncEditorTransform();
+        }
+        execute() { this.apply(this.after); }
+        undo() { this.apply(this.before); }
+    }
+    const history = { commands: [], execute(command) { command.execute(); this.commands.push(command); } };
+    const harness = createHotkeyHarness({ windowRef: { isDynamicTransformMode: true } });
+    createEditorHotkeysController({
+        windowRef: harness.windowRef,
+        documentRef: harness.documentRef,
+        THREE: {},
+        getEngine: () => ({ gameObjects: [] }),
+        getHistory: () => history,
+        getSelectedObjects: () => [handle],
+        captureTransform: (object) => ({
+            position: object.mesh.position.clone(),
+            rotation: object.mesh.rotation.clone(),
+            scale: object.mesh.scale.clone()
+        }),
+        SetTransformCommand
+    });
+
+    const keydown = harness.getKeydown();
+    keydown(createKeyEvent('KeyG', 100, { altKey: true }));
+    assert.deepEqual([mesh.position.x, mesh.position.y, mesh.position.z], [1, 2, 3]);
+    assert.deepEqual([mesh.rotation.x, mesh.rotation.y, mesh.rotation.z], [0.8, 0.7, 0.6]);
+    keydown(createKeyEvent('KeyR', 200, { altKey: true }));
+    assert.deepEqual([mesh.rotation.x, mesh.rotation.y, mesh.rotation.z], [0.1, 0.2, 0.3]);
+    keydown(createKeyEvent('KeyS', 300, { altKey: true }));
+    assert.deepEqual([mesh.scale.x, mesh.scale.y, mesh.scale.z], [1, 1, 1]);
+    assert.equal(history.commands.length, 3);
+    assert.ok(syncCount >= 6);
+});
+
 test('cursor-bound modal transforms keep using viewport drag math with standard gizmos installed', async () => {
     const source = await fs.readFile(
         path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'),
@@ -361,6 +425,71 @@ test('viewport orbital rotation follows clockwise cursor motion and crosses the 
         (-179 * Math.PI) / 180
     );
     assert.ok(Math.abs(seamDelta - ((2 * Math.PI) / 180)) < 1e-10);
+});
+
+test('local bone roll axes use the complete world hierarchy and the visible bone span', async () => {
+    const source = (await fs.readFile(
+        path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'),
+        'utf8'
+    )).replace(/^\uFEFF/, '').replace(/^import[\s\S]*?;\s*/gm, '');
+    const moduleUrl = `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`;
+    const {
+        orientViewportAxisToTargetWorld,
+        getBoneRollWorldDirection
+    } = await import(moduleUrl);
+
+    class TestQuaternion {}
+    const localQuaternion = { space: 'local' };
+    const direction = {
+        appliedQuaternion: null,
+        applyQuaternion(quaternion) {
+            this.appliedQuaternion = quaternion;
+            return this;
+        }
+    };
+    let worldMatrixUpdated = false;
+    const target = {
+        quaternion: localQuaternion,
+        updateWorldMatrix(updateParents, updateChildren) {
+            worldMatrixUpdated = updateParents === true && updateChildren === false;
+        },
+        getWorldQuaternion(quaternion) {
+            quaternion.space = 'world';
+            return quaternion;
+        }
+    };
+
+    orientViewportAxisToTargetWorld(direction, target, TestQuaternion);
+    assert.equal(worldMatrixUpdated, true);
+    assert.equal(direction.appliedQuaternion.space, 'world');
+    assert.notEqual(direction.appliedQuaternion, localQuaternion);
+
+    class TestVector3 {
+        constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+        sub(other) { this.x -= other.x; this.y -= other.y; this.z -= other.z; return this; }
+        lengthSq() { return this.x ** 2 + this.y ** 2 + this.z ** 2; }
+        normalize() {
+            const length = Math.sqrt(this.lengthSq());
+            this.x /= length;
+            this.y /= length;
+            this.z /= length;
+            return this;
+        }
+    }
+    const bone = {
+        isBone: true,
+        getWorldPosition(out) { Object.assign(out, { x: 2, y: 3, z: 4 }); return out; }
+    };
+    const child = {
+        getWorldPosition(out) { Object.assign(out, { x: 5, y: 7, z: 4 }); return out; }
+    };
+    const rollAxis = getBoneRollWorldDirection(bone, child, TestVector3);
+    assert.ok(Math.abs(rollAxis.x - 0.6) < 1e-10);
+    assert.ok(Math.abs(rollAxis.y - 0.8) < 1e-10);
+    assert.ok(Math.abs(rollAxis.z) < 1e-10);
+
+    assert.match(source, /findBoneShapeChild\(localTarget\)/);
+    assert.match(source, /window\.dragRotationAxisWorld = createActiveAxisDirection\(axis, useLocalAxis\)/);
 });
 
 test('double-click bone hierarchy collection includes every parented descendant', async () => {
