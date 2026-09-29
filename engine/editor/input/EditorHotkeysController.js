@@ -74,6 +74,20 @@ export function createEditorHotkeysController(options = {}) {
         else if (typeof windowRef.showToast === 'function') windowRef.showToast(message, type);
     };
     let saveProjectHotkeyInFlight = null;
+    let selectAllBoneOwner = null;
+    const findSelectedBoneOwner = (selectedObjects) => {
+        for (let index = selectedObjects.length - 1; index >= 0; index -= 1) {
+            const object = selectedObjects[index];
+            if (object?.isVirtual === true
+                && (object.type === 'Bone' || object.isEditorIKHandle === true)
+                && object.parent?.mesh) return object.parent;
+        }
+        return null;
+    };
+    const rememberSelectionScope = () => {
+        const selectedObjects = getSelectedObjects();
+        if (selectedObjects.length > 0) selectAllBoneOwner = findSelectedBoneOwner(selectedObjects);
+    };
     const hotkeySequenceState = {
         tokens: [],
         times: [],
@@ -866,18 +880,20 @@ export function createEditorHotkeysController(options = {}) {
         if (hoveredType === 'actioneditor') return false;
 
         const engine = getEngine();
+        if (engine?.isPlaying === true) return false;
         if (!Array.isArray(engine?.gameObjects)) return false;
 
         const selectedObjects = getSelectedObjects();
-        let activeArmatureOwner = null;
-        for (let index = selectedObjects.length - 1; index >= 0; index -= 1) {
-            const object = selectedObjects[index];
-            if (object?.isVirtual === true
-                && (object.type === 'Bone' || object.isEditorIKHandle === true)
-                && object.parent?.mesh) {
-                activeArmatureOwner = object.parent;
-                break;
-            }
+        let activeArmatureOwner = findSelectedBoneOwner(selectedObjects);
+
+        if (activeArmatureOwner) {
+            selectAllBoneOwner = activeArmatureOwner;
+        } else if (selectedObjects.length > 0) {
+            selectAllBoneOwner = null;
+        } else if (selectAllBoneOwner && engine.gameObjects.includes(selectAllBoneOwner)) {
+            activeArmatureOwner = selectAllBoneOwner;
+        } else {
+            selectAllBoneOwner = null;
         }
 
         let uuids = [];
@@ -1479,12 +1495,14 @@ export function createEditorHotkeysController(options = {}) {
 
     windowRef.addEventListener('keydown', handleKeyDownCapture, true);
     windowRef.addEventListener('keydown', handleKeyDown);
+    windowRef.addEventListener('edge-object-selection-changed', rememberSelectionScope);
 
     const controller = {
         handleKeyDown,
         dispose() {
             windowRef.removeEventListener('keydown', handleKeyDownCapture, true);
             windowRef.removeEventListener('keydown', handleKeyDown);
+            windowRef.removeEventListener('edge-object-selection-changed', rememberSelectionScope);
         }
     };
 
