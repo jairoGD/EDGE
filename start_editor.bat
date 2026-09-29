@@ -8,10 +8,9 @@ set "LOCAL_ELECTRON=node_modules\electron\dist\electron.exe"
 set "LOCAL_ELECTRON_ABS=%~dp0node_modules\electron\dist\electron.exe"
 set "EDGE_PYTHON=%~dp0vendor\python\win-x64\python.exe"
 
-if not exist "%EDGE_PYTHON%" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-python-runtime.ps1"
-    if not %errorlevel%==0 goto :runtimeMissing
-)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-python-runtime.ps1"
+if errorlevel 1 goto :runtimeMissing
+if not exist "%EDGE_PYTHON%" goto :runtimeMissing
 
 if exist "%LOCAL_ELECTRON%" (
     start "" /D "%~dp0" "%LOCAL_ELECTRON_ABS%" .
