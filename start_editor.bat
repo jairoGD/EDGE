@@ -4,33 +4,39 @@ cd /d "%~dp0"
 
 echo Starting EDGE (Easy Design Game Engine) in Electron...
 
-set "LOCAL_ELECTRON=node_modules\electron\dist\electron.exe"
 set "LOCAL_ELECTRON_ABS=%~dp0node_modules\electron\dist\electron.exe"
-set "EDGE_PYTHON=%~dp0vendor\python\win-x64\python.exe"
 
-if not exist "%EDGE_PYTHON%" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-python-runtime.ps1"
-    if not %errorlevel%==0 goto :runtimeMissing
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-python-runtime.ps1"
+if errorlevel 1 goto :runtimeMissing
+
+if not exist "%LOCAL_ELECTRON_ABS%" (
+    if not exist "%~dp0node_modules\electron\install.js" goto :dependenciesMissing
+    where node >nul 2>&1
+    if errorlevel 1 goto :dependenciesMissing
+    echo Installing the missing Electron executable...
+    set "electron_config_cache=%~dp0node_modules\.cache\electron"
+    node "%~dp0node_modules\electron\install.js"
+    if errorlevel 1 goto :electronMissing
+    if not exist "%LOCAL_ELECTRON_ABS%" goto :electronMissing
 )
 
-if exist "%LOCAL_ELECTRON%" (
-    start "" /D "%~dp0" "%LOCAL_ELECTRON_ABS%" .
-    exit /b 0
-)
+"%LOCAL_ELECTRON_ABS%" .
+set "EDGE_EXIT_CODE=%errorlevel%"
+if not "%EDGE_EXIT_CODE%"=="0" pause
+exit /b %EDGE_EXIT_CODE%
 
-where npm >nul 2>&1
-if %errorlevel%==0 (
-    call npm run electron
-    exit /b %errorlevel%
-)
-
+:dependenciesMissing
 echo.
-echo ERROR: Electron local not found and npm is unavailable.
-echo This usually means Node.js was removed after formatting the PC.
+echo ERROR: Electron is not installed in node_modules, or Node.js is unavailable.
+echo Run pnpm install or npm install, then start EDGE again.
 echo.
-echo Fix options:
-echo 1. Restore project dependencies with: npm install
-echo 2. Or install/reinstall Node.js so npm works again
+pause
+exit /b 1
+
+:electronMissing
+echo.
+echo ERROR: The Electron executable could not be installed.
+echo Check the error above, then run pnpm install or npm install and retry.
 echo.
 pause
 exit /b 1
