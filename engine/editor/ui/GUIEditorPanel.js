@@ -1436,6 +1436,9 @@ class GUIEditorPanelController {
             : null;
         const selectedIds = this.editor.setSelectedWidgetIds(safeInterfaceId, resolvedIds, resolvedPreferred);
         this.stageSelectionMode = selectedIds.length > 0 ? 'widget' : 'none';
+        window.dispatchEvent(new CustomEvent('edge-widget-selection-changed', {
+            detail: { refs: this.getSelectedWidgetRefs() }
+        }));
         return selectedIds;
     }
 
@@ -1459,6 +1462,9 @@ class GUIEditorPanelController {
             : null;
         const selectedRefs = this.editor.setSelectedWidgetRefs(resolvedRefs, resolvedPreferred);
         this.stageSelectionMode = selectedRefs.length > 0 ? 'widget' : 'none';
+        window.dispatchEvent(new CustomEvent('edge-widget-selection-changed', {
+            detail: { refs: selectedRefs }
+        }));
         return selectedRefs;
     }
 
@@ -1531,6 +1537,9 @@ class GUIEditorPanelController {
         this.editor.clearSelection();
         this.outlinerSelectionAnchorRef = null;
         this.stageSelectionMode = 'none';
+        window.dispatchEvent(new CustomEvent('edge-widget-selection-changed', {
+            detail: { refs: [] }
+        }));
     }
 
     isInterfaceSelectionActive(interfaceId = this.editor.selectedInterfaceId) {

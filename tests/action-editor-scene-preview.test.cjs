@@ -186,6 +186,59 @@ test('associated objects remain editable while the Action Editor is closed', asy
     service.dispose();
 });
 
+test('associated widgets preview on the shared timeline and restore before gameplay', async () => {
+    const root = path.join(__dirname, '..');
+    const serviceUrl = pathToFileURL(path.join(root, 'engine/editor/animation/ActionEditorSceneAnimationService.js')).href;
+    const guiUrl = pathToFileURL(path.join(root, 'engine/editor/gui/GUIEditor.js')).href;
+    const { getProjectGUIEditorSingleton } = await import(`${guiUrl}?v=75`);
+    const { createActionEditorSceneAnimationService } = await import(`${serviceUrl}?widget-preview-test`);
+    const guiEditor = getProjectGUIEditorSingleton();
+    const original = {
+        projectRoot: guiEditor.projectRoot,
+        assetPath: guiEditor.assetPath,
+        loadState: guiEditor.loadState,
+        asset: guiEditor.asset
+    };
+    const widget = { id: 'notice', name: 'Notice', type: 'panel', opacity: 1 };
+    guiEditor.projectRoot = 'C:/Project';
+    guiEditor.assetPath = 'C:/Project/gui.json';
+    guiEditor.loadState = 'loaded';
+    guiEditor.asset = { interfaces: [{ id: 'main', name: 'Main', widgets: [widget] }] };
+    guiEditor.invalidateWidgetPrefabIndex();
+    let rendered = 0;
+    const engine = { isPlaying: false, gameObjects: [], render() { rendered += 1; } };
+    const windowRef = {
+        projectRoot: 'C:/Project',
+        engineRef: engine,
+        layoutMgr: { panels: [{ state: { guiEditorController: {
+            _panelActive: true,
+            previewActionTargetWidget() { rendered += 1; }
+        } } }] },
+        fetch: async (url) => ({
+            ok: true,
+            text: async () => JSON.stringify(String(url).includes('action-bindings.json')
+                ? { widgetActions: { 'widget:main:notice': 'actions/fade.action' } }
+                : { name: 'Fade', duration: 1, tracks: [{
+                    name: '.opacity', type: 'number', times: [0, 1], values: [1, 0]
+                }] })
+        })
+    };
+    const service = createActionEditorSceneAnimationService({ windowRef, getEngine: () => engine });
+    try {
+        await service.refresh({ reloadAssociations: true });
+        assert.equal(widget.opacity, 1);
+        assert.equal(service.evaluate(0.5), true);
+        assert.equal(widget.opacity, 0.5);
+        assert.ok(rendered > 0);
+        service.prepareForGameplay();
+        assert.equal(widget.opacity, 1);
+    } finally {
+        service.dispose();
+        Object.assign(guiEditor, original);
+        guiEditor.invalidateWidgetPrefabIndex();
+    }
+});
+
 test('an Action Editor restored before the animation service owns timeline preview during playback', async () => {
     const fs = require('node:fs/promises');
     const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Runtime.js')).href);

@@ -45,7 +45,7 @@ Disable **Smart Bake** when a key is intentionally required on every sampled fra
 
 Use layers while exploring variations, then merge or save a baked `.action` when you need a simpler curve set. Keep the original `.actionsrc` when you may need to return to the editable layer structure.
 
-`.actionsrc` is an authoring format and is not played directly by the runtime. For an armature Action Source, **Save Action** bakes the complete evaluated layer stack and editor constraints into a bone-only `.action` asset.
+`.actionsrc` is an authoring format and is not played directly by the runtime. **Save As Action** bakes an armature source into bone tracks or a widget source into widget property tracks in a playable `.action` asset.
 
 ## Create an Action
 
@@ -57,15 +57,15 @@ Use layers while exploring variations, then merge or save a baked `.action` when
 
 A new action has no tracks and can accept any supported target. After tracks exist, another target is accepted only when it provides every channel already stored in the action. This prevents an incompatible object or widget from silently replacing the animation structure.
 
-## Select the Object and Action
+## Select the Target and Action
 
-Like Blender's Action Editor, the EDGE Action Editor follows the selected scene object. The `Action` dropdown lists the project's `.action` and `.actionsrc` assets and changes the selected object's active editor Action.
+The EDGE Action Editor follows the selected scene object or GUI widget. The `Action` dropdown lists the project's `.action` and `.actionsrc` assets and changes the selected target's active editor Action.
 
-1. Select an object in the 3D View or Outliner.
+1. Select an object in the 3D View or Outliner, or a widget in the GUI Editor.
 2. Choose an animation from the `Action` dropdown.
-3. Selecting that object again automatically restores its associated animation in the timeline.
+3. Selecting that target again automatically restores its associated animation in the timeline.
 
-Choose `None` to clear the association. Associations are editor-only conveniences stored in `.edge-editor/action-bindings.json`; they are not added to the object, scene runtime data, or exported game. Selecting a GameObject that contains a skeleton exposes its bones as animation channels.
+Choose `None` to clear the association. Associations are editor-only conveniences stored in `.edge-editor/action-bindings.json`; they are not added to the object, widget, scene runtime data, or exported game. Selecting a GameObject that contains a skeleton exposes its bones as animation channels.
 
 ::: tip
 Keep the 3D View open while editing objects or armatures, and keep the GUI Editor open while editing widgets. Moving the playhead then updates the corresponding editor immediately.
@@ -353,7 +353,7 @@ The `File` menu provides:
 - `Reload`: discards unsaved edits and reloads it from disk.
 - `Revert`: restores the last saved state.
 
-When editing an armature `.actionsrc`, use **Save Action** to bake all layers and editor-evaluated bone motion into a separate bone-only `.action` file for runtime use.
+When editing an armature or widget `.actionsrc`, use **Save As Action** to bake its layers into a separate `.action` file for runtime use. Saving a baked widget Action also associates it with the selected widget in the editor.
 
 Reload and Revert use the engine confirmation dialog. Unsaved actions display an asterisk in the editor title and an `Unsaved changes` status.
 
@@ -370,6 +370,8 @@ If a target is incompatible, the editor keeps the previous target and reports th
 ## Runtime Playback
 
 The Action Editor edits the asset. Runtime playback is handled separately by animation nodes or the scripting API.
+
+For a widget Action saved as `actions/notification_in.action`, a script can start it with `gui.getWidget("notification").playAction("notification_in", 1, False)` in Python. The editor association selects the Action for authoring and preview; gameplay starts it explicitly.
 
 - [Animation System](/engine/animation)
 - [Animation Nodes](/nodes/animation)

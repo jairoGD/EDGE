@@ -1,5 +1,5 @@
 const ASSOCIATION_FORMAT = 'edge-action-editor-associations';
-const ASSOCIATION_VERSION = 2;
+const ASSOCIATION_VERSION = 3;
 const ASSOCIATION_RELATIVE_PATH = '.edge-editor/action-bindings.json';
 
 function normalizePath(value) {
@@ -16,14 +16,11 @@ export function normalizeActionEditorAssociations(data) {
     const timelineFps = Math.max(1, Math.min(240, Math.round(Number(source.timelineFps) || 60)));
     const previewStartFrame = Math.max(0, Math.round(Number(source.previewStartFrame === undefined ? 1 : source.previewStartFrame) || 0));
     const previewEndFrame = Math.max(previewStartFrame + 1, Math.round(Number(source.previewEndFrame) || 250));
-    const objectActions = {};
-    Object.entries(source.objectActions && typeof source.objectActions === 'object' ? source.objectActions : {})
-        .forEach(([objectId, actionPath]) => {
-            const id = String(objectId || '').trim();
-            const path = normalizePath(actionPath);
-            if (!id || !path || !/\.(?:action|actionsrc)$/i.test(path)) return;
-            objectActions[id] = path;
-        });
+    const normalizeBindings = (value) => Object.fromEntries(
+        Object.entries(value && typeof value === 'object' ? value : {})
+            .map(([targetId, actionPath]) => [String(targetId || '').trim(), normalizePath(actionPath)])
+            .filter(([id, path]) => id && /\.(?:action|actionsrc)$/i.test(path))
+    );
     return {
         format: ASSOCIATION_FORMAT,
         version: ASSOCIATION_VERSION,
@@ -31,7 +28,8 @@ export function normalizeActionEditorAssociations(data) {
         previewRangeEnabled: source.previewRangeEnabled === true,
         previewStartFrame,
         previewEndFrame,
-        objectActions
+        objectActions: normalizeBindings(source.objectActions),
+        widgetActions: normalizeBindings(source.widgetActions)
     };
 }
 
@@ -91,6 +89,11 @@ export class ActionEditorAssociationStore {
         return resolveProjectActionPath(this.getProjectRoot(), storedPath);
     }
 
+    getWidget(widgetKey) {
+        const storedPath = this.document.widgetActions[String(widgetKey || '')] || '';
+        return resolveProjectActionPath(this.getProjectRoot(), storedPath);
+    }
+
     getTimelineFps() {
         return Math.max(1, Math.min(240, Math.round(Number(this.document.timelineFps) || 60)));
     }
@@ -122,6 +125,16 @@ export class ActionEditorAssociationStore {
         if (!id) return false;
         if (path) this.document.objectActions[id] = toProjectRelativeActionPath(this.getProjectRoot(), path);
         else delete this.document.objectActions[id];
+        return this.save();
+    }
+
+    async setWidget(widgetKey, actionPath) {
+        await this.ensureLoaded();
+        const key = String(widgetKey || '').trim();
+        const path = normalizePath(actionPath);
+        if (!key) return false;
+        if (path) this.document.widgetActions[key] = toProjectRelativeActionPath(this.getProjectRoot(), path);
+        else delete this.document.widgetActions[key];
         return this.save();
     }
 

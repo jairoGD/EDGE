@@ -20,6 +20,12 @@ test('Action editor associations store project-relative action paths outside run
             invalid: 'scripts/player.js'
         }
     }).objectActions, { hero: 'actions/Walk.actionsrc' });
+    assert.deepEqual(normalizeActionEditorAssociations({
+        widgetActions: {
+            'widget:main:notice': 'actions/Notice.action',
+            invalid: 'scripts/notice.js'
+        }
+    }).widgetActions, { 'widget:main:notice': 'actions/Notice.action' });
 
     let savedPayload = null;
     const fetchMock = async (url, options = {}) => {
@@ -40,6 +46,11 @@ test('Action editor associations store project-relative action paths outside run
     assert.equal(await store.set('hero', actionPath), true);
     assert.equal(savedPayload.path, 'C:/Projects/Demo/.edge-editor/action-bindings.json');
     assert.equal(JSON.parse(savedPayload.content).objectActions.hero, 'actions/Walk.actionsrc');
+    assert.equal(await store.setWidget('widget:main:notice', actionPath), true);
+    assert.equal(store.getWidget('widget:main:notice'), actionPath);
+    assert.equal(JSON.parse(savedPayload.content).widgetActions['widget:main:notice'], 'actions/Walk.actionsrc');
+    assert.equal(await store.setWidget('widget:main:notice', ''), true);
+    assert.equal(store.getWidget('widget:main:notice'), '');
     assert.equal(store.getTimelineFps(), 60);
     assert.equal(await store.setTimelineFps(24), true);
     assert.equal(JSON.parse(savedPayload.content).timelineFps, 24);

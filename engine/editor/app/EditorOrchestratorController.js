@@ -3,11 +3,11 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createEditorModalController } from '../ui/EditorModalController.js?v=2';
 import { createEditorCoreBootstrapController } from './EditorCoreBootstrapController.js?v=4';
-import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=363';
+import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=364';
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=7';
 import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=236';
-import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=112';
-import { createAnimationRenderMenuController } from '../animation/AnimationRenderMenuController.js?v=4';
+import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=113';
+import { createAnimationRenderMenuController } from '../animation/AnimationRenderMenuController.js?v=5';
 
 function createStartupProgressReporter(windowRef, documentRef) {
     if (typeof windowRef.__setStartupLoadingProgress === 'function' && typeof windowRef.__finishStartupLoading === 'function') {
@@ -119,8 +119,6 @@ export function startEditorOrchestrator({ windowRef, documentRef, storage }) {
         startupProgress.finish();
     }
 }
-
-
 
 
 

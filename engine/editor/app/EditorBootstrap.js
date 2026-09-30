@@ -1,7 +1,7 @@
 import { Engine } from '../../core/Engine.js?v=578';
 import { ActionHistory } from '../history/ActionHistory.js';
 import { LayoutManager } from '../ui/PanelManager.js?v=43';
-import { createPanelContent } from '../ui/Panels.js?v=347';
+import { createPanelContent } from '../ui/Panels.js?v=348';
 import { setEditorContextValue } from './EditorContext.js?v=1';
 import { installEditorRuntimeProfiler } from '../profiling/EditorRuntimeProfiler.js?v=4';
 
@@ -149,7 +149,6 @@ export async function startEditorBootstrap(options = {}) {
 
     return windowRef.__editorBootstrapPromise;
 }
-
 
 
 

@@ -5,7 +5,7 @@ import {
     isActionSourceData,
     normalizeActionSourceData
 } from './ActionSourceModel.js?v=22';
-import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=3';
+import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=4';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import {
     buildActionTargetChannels,
@@ -19,6 +19,7 @@ import {
 } from './BoneConstraintPropertyRegistry.js?v=7';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
 
@@ -173,6 +174,8 @@ export function createActionEditorSceneAnimationService(options = {}) {
             }
             const engine = getEngine();
             const objects = collectSceneObjects(engine);
+            const guiEditor = getProjectGUIEditorSingleton();
+            if (getProjectRoot()) await guiEditor.ensureLoaded?.(getProjectRoot());
             const byId = new Map();
             objects.forEach((object) => {
                 [object?.uuid, object?.id, object?.mesh?.uuid]
@@ -220,6 +223,43 @@ export function createActionEditorSceneAnimationService(options = {}) {
                     console.warn(`[ActionAnimationService] Could not prepare ${actionPath}:`, error);
                 }
             }));
+            const widgetEntries = Object.entries(associations.document?.widgetActions || {});
+            await Promise.all(widgetEntries.map(async ([widgetKey]) => {
+                const match = /^widget:([^:]+):(.+)$/.exec(widgetKey);
+                if (!match) return;
+                const [, interfaceId, widgetId] = match;
+                const widget = guiEditor.getWidgetById?.(interfaceId, widgetId);
+                const actionPath = associations.getWidget(widgetKey);
+                if (!widget || !actionPath) return;
+                try {
+                    const loaded = await loadAction(actionPath, options.force === true);
+                    if (!loaded) return;
+                    const descriptor = {
+                        key: widgetKey,
+                        kind: 'widget',
+                        label: String(widget.name || widget.type || 'Widget'),
+                        interfaceId,
+                        widgetId,
+                        widget,
+                        guiEditor
+                    };
+                    const clip = loaded.sourceFile ? buildActionSourceBindingClip(loaded.data) : loaded.data;
+                    const channels = buildActionTargetChannels(descriptor, clip);
+                    const previous = bindings.get(widgetKey);
+                    nextBindings.set(widgetKey, {
+                        ...loaded,
+                        objectId: widgetKey,
+                        object: widget,
+                        descriptor,
+                        channels,
+                        snapshot: previous?.object === widget
+                            ? previous.snapshot
+                            : captureActionTargetState(channels)
+                    });
+                } catch (error) {
+                    console.warn(`[ActionAnimationService] Could not prepare ${actionPath}:`, error);
+                }
+            }));
             bindings.forEach((binding, objectId) => {
                 if (!nextBindings.has(objectId)) {
                     restoreBinding(binding);
@@ -244,6 +284,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
         const previewBindings = Array.from(bindings.values(), (binding) => ({
             object: binding.object,
             objectId: binding.objectId,
+            descriptor: binding.descriptor,
             sourceFile: binding.sourceFile,
             data: binding.data,
             channels: binding.channels,
@@ -256,7 +297,9 @@ export function createActionEditorSceneAnimationService(options = {}) {
         try {
             result = applyActionEditorScenePreview(previewBindings, Number(time) || 0, {
                 isGameplayPlaying: false,
-                applyPropertyStrips
+                applyPropertyStrips: (source, previewTime, binding) => (
+                    binding.descriptor?.kind === 'widget' ? 0 : applyPropertyStrips(source, previewTime, binding)
+                )
             });
             // Solve inside the authored-write window: outside it the values just
             // written by the timeline are mistaken for viewport edits and the
@@ -266,6 +309,20 @@ export function createActionEditorSceneAnimationService(options = {}) {
             if (canMarkAuthoredWrite) controller.endAuthoredWrite();
         }
         if (result.appliedChannels || result.appliedProperties) {
+            bindings.forEach((binding) => {
+                if (binding.descriptor?.kind !== 'widget') return;
+                const properties = binding.channels.map((channel) => channel.property).filter(Boolean);
+                Array.from(windowRef.layoutMgr?.panels || []).forEach((panel) => {
+                    const guiController = panel?.state?.guiEditorController;
+                    if (guiController?._panelActive !== false) {
+                        guiController?.previewActionTargetWidget?.(
+                            binding.descriptor.interfaceId,
+                            binding.object,
+                            properties
+                        );
+                    }
+                });
+            });
             engine?.render?.();
         }
         return result.appliedChannels > 0 || result.appliedProperties > 0;

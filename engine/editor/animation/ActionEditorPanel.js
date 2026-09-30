@@ -34,7 +34,7 @@ import {
     restoreActionTargetState,
     validateActionTargetCompatibility
 } from './ActionTargetBinding.js?v=21';
-import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=3';
+import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=4';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
 import { CameraMarkerCommand } from './CameraMarkerCommand.js?v=1';
 import { TimelineMarkerCommand } from './TimelineMarkerCommand.js?v=1';
@@ -48,6 +48,7 @@ import { collectBonePhysicsBakeTracks, withFreshBonePhysicsBakeRuntimes } from '
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';
+import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -381,6 +382,7 @@ export function createActionEditorPanelContent(panel) {
     let onlyShowSelectedChannels = false;
     let actionAssets = [];
     let selectionSyncSerial = 0;
+    let selectionScope = 'object';
     let scenePreviewRefreshSerial = 0;
     let startupComplete = false;
     let syncingGlobalTimeline = false;
@@ -626,7 +628,7 @@ export function createActionEditorPanelContent(panel) {
     const deleteButton = createMenuItem('Delete', 'Delete selected keyframes (Delete)');
     const frameButton = createMenuItem('Frame', 'Center selected keyframes (F)');
     const convertToSourceButton = createMenuItem('Convert to Action Source', 'Create an editable .actionsrc from the open .action');
-    const bakeActionButton = createMenuItem('Save As Action', 'Bake all layers and editor constraints into a bone-only .action');
+    const bakeActionButton = createMenuItem('Save As Action', 'Bake the Action Source into a playable .action');
     bakeActionButton.hidden = true;
     const cleanRepeatedButton = createMenuItem('Clear Repeated', 'Remove consecutive duplicate keyframes from selected channels');
     const bakeSelectionButton = createMenuItem('Bake Action', 'Bake selected objects or bones over a frame range');
@@ -674,8 +676,8 @@ export function createActionEditorPanelContent(panel) {
     actionLabel.append('Action');
     const actionSelect = document.createElement('select');
     actionSelect.className = 'action-editor-action-select';
-    actionSelect.setAttribute('aria-label', 'Active action for the selected object');
-    actionSelect.title = 'Choose the active .action or .actionsrc for the selected object';
+    actionSelect.setAttribute('aria-label', 'Active action for the selected object or widget');
+    actionSelect.title = 'Choose the active .action or .actionsrc for the selected target';
     const noActionOption = document.createElement('option');
     noActionOption.value = '';
     noActionOption.textContent = 'None';
@@ -814,7 +816,7 @@ export function createActionEditorPanelContent(panel) {
     emptyState.className = 'action-editor-empty';
     const emptyMessage = document.createElement('span');
     emptyMessage.className = 'action-editor-empty-message';
-    emptyMessage.textContent = 'Select an object or double-click an .action or .actionsrc asset to edit it.';
+    emptyMessage.textContent = 'Select an object or widget, or double-click an .action or .actionsrc asset to edit it.';
     const newActionForm = document.createElement('form');
     newActionForm.className = 'action-editor-new-form';
     newActionForm.hidden = true;
@@ -991,12 +993,37 @@ export function createActionEditorPanelContent(panel) {
         };
     }
 
+    function getSelectedTargetContext() {
+        if (selectionScope === 'widget') {
+            const refs = getProjectGUIEditorSingleton()?.getSelectedWidgetRefs?.() || [];
+            if (refs.length !== 1) return null;
+            collectTargetDescriptors();
+            const key = `widget:${refs[0].interfaceId}:${refs[0].widgetId}`;
+            const descriptor = targetDescriptors.get(key);
+            return descriptor ? { descriptor, targetId: key } : null;
+        }
+        const context = getSelectedObjectContext();
+        return context ? { descriptor: context.descriptor, targetId: context.objectId } : null;
+    }
+
+    function getAssociatedAction(context) {
+        return context?.descriptor?.kind === 'widget'
+            ? actionAssociations.getWidget(context.targetId)
+            : actionAssociations.get(context?.targetId);
+    }
+
+    function setAssociatedAction(context, path) {
+        return context?.descriptor?.kind === 'widget'
+            ? actionAssociations.setWidget(context.targetId, path)
+            : actionAssociations.set(context?.targetId, path);
+    }
+
     let creatingAction = false;
     let convertingAction = false;
     newActionForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (creatingAction) return;
-        const context = getSelectedObjectContext();
+        const context = getSelectedTargetContext();
         if (!context || model.document) return;
         const name = newActionName.value.trim().replace(/\.actionsrc$/i, '');
         if (!name || name === '.' || name === '..' || /[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name)) {
@@ -1023,10 +1050,10 @@ export function createActionEditorPanelContent(panel) {
                 body: JSON.stringify({ path, content: JSON.stringify(source, null, 2) })
             });
             if (!saved.ok) throw new Error(`Could not create Action (${saved.status}).`);
-            const associated = await actionAssociations.set(context.objectId, path);
-            if (!associated) throw new Error('Action created, but it could not be assigned to the selected object.');
-            const selectedContext = getSelectedObjectContext();
-            if (selectedContext?.objectId === context.objectId) {
+            const associated = await setAssociatedAction(context, path);
+            if (!associated) throw new Error('Action created, but it could not be assigned to the selected target.');
+            const selectedContext = getSelectedTargetContext();
+            if (selectedContext?.targetId === context.targetId) {
                 const loaded = await loadAction(path, { targetKey: selectedContext.descriptor.key });
                 if (!loaded) throw new Error('Action created and assigned, but it could not be opened.');
             } else {
@@ -1052,9 +1079,9 @@ export function createActionEditorPanelContent(panel) {
             normalizePath(option.value).toLowerCase() === normalizedCurrentPath
         ));
         actionSelect.value = matchingOption?.value || '';
-        actionSelect.title = boundTarget?.kind === 'object'
+        actionSelect.title = boundTarget
             ? `Active editor action for ${boundTarget.label}`
-            : 'Choose an action to inspect. Select an object to associate it in the editor.';
+            : 'Choose an action to inspect. Select an object or widget to associate it in the editor.';
     }
 
     async function refreshActionAssets() {
@@ -1108,13 +1135,13 @@ export function createActionEditorPanelContent(panel) {
         return true;
     }
 
-    async function syncActionFromSelectedObject() {
+    async function syncActionFromSelectedTarget() {
         const serial = ++selectionSyncSerial;
         await actionAssociations.ensureLoaded();
         await ensureEditorTargetsLoaded();
         await refreshScenePreviewBindings();
         if (serial !== selectionSyncSerial) return false;
-        const context = getSelectedObjectContext();
+        const context = getSelectedTargetContext();
         if (!context) {
             // Keep the current action and its evaluated pose while the object is
             // temporarily deselected (for example while changing selected bones).
@@ -1122,7 +1149,7 @@ export function createActionEditorPanelContent(panel) {
             return false;
         }
 
-        const associatedPath = actionAssociations.get(context.objectId);
+        const associatedPath = getAssociatedAction(context);
         if (!associatedPath) {
             if (context.descriptor?.object?.type === 'Camera' && model.document) {
                 // Keep the edited animation visible while a camera is selected
@@ -1155,8 +1182,8 @@ export function createActionEditorPanelContent(panel) {
         });
     }
 
-    async function chooseActionForSelectedObject(actionPath) {
-        const context = getSelectedObjectContext();
+    async function chooseActionForSelectedTarget(actionPath) {
+        const context = getSelectedTargetContext();
         const normalizedActionPath = normalizePath(actionPath);
         if (!normalizedActionPath) {
             if (!await clearLoadedAction()) {
@@ -1165,7 +1192,7 @@ export function createActionEditorPanelContent(panel) {
             }
             if (context) {
                 setBoundTarget(context.descriptor.key, { silent: true });
-                await actionAssociations.set(context.objectId, '');
+                await setAssociatedAction(context, '');
                 await refreshScenePreviewBindings();
                 await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true });
                 previewBoundTargetAtTime(globalTimelineState.time);
@@ -1187,14 +1214,14 @@ export function createActionEditorPanelContent(panel) {
                 const suffix = compatibility.missingTracks.length > 3 ? ', ...' : '';
                 const message = missing
                     ? `Action was not assigned. Target is missing channels: ${missing}${suffix}`
-                    : 'Action was not assigned to the selected object.';
+                    : 'Action was not assigned to the selected target.';
                 window.showToast?.(message, 'warning');
                 syncActionSelectValue();
                 return false;
             }
-            const saved = await actionAssociations.set(context.objectId, normalizedActionPath);
+            const saved = await setAssociatedAction(context, normalizedActionPath);
             if (!saved && typeof window.showToast === 'function') {
-                window.showToast('The animation opened, but its editor-only object association could not be saved.', 'warning');
+                window.showToast('The animation opened, but its editor association could not be saved.', 'warning');
             }
             await refreshScenePreviewBindings();
             await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true, force: true });
@@ -1692,9 +1719,37 @@ export function createActionEditorPanelContent(panel) {
                 return null;
             }
         }));
+        const widgetAssociations = actionAssociations.document?.widgetActions || {};
+        const widgetBindings = await Promise.all(Object.keys(widgetAssociations).map(async (widgetKey) => {
+            const descriptor = targetDescriptors.get(widgetKey);
+            const actionPath = actionAssociations.getWidget(widgetKey);
+            if (!descriptor || !actionPath) return null;
+            try {
+                const loaded = await loadSceneAction(actionPath, options.force === true);
+                const bindingClip = loaded.sourceFile ? buildActionSourceBindingClip(loaded.data) : loaded.data;
+                const channels = buildActionTargetChannels(descriptor, bindingClip);
+                const widget = descriptor.guiEditor.getWidgetById(descriptor.interfaceId, descriptor.widgetId);
+                const existing = scenePreviewBindings.get(widgetKey);
+                return {
+                    ...loaded,
+                    objectId: widgetKey,
+                    object: widget,
+                    descriptor,
+                    channels,
+                    snapshot: existing?.object === widget
+                        ? existing.snapshot
+                        : captureActionTargetState(channels)
+                };
+            } catch (error) {
+                console.warn(`[ActionEditor] Could not prepare ${actionPath}:`, error);
+                return null;
+            }
+        }));
         if (serial !== scenePreviewRefreshSerial) return false;
         scenePreviewBindings.clear();
-        loadedBindings.filter(Boolean).forEach((binding) => scenePreviewBindings.set(binding.objectId, binding));
+        [...loadedBindings, ...widgetBindings].filter(Boolean).forEach((binding) => (
+            scenePreviewBindings.set(binding.objectId, binding)
+        ));
         if (timelineView) {
             timelineView.timelineExtent = Math.max(
                 Number(timelineView.currentTime) || 0,
@@ -1723,6 +1778,7 @@ export function createActionEditorPanelContent(panel) {
         const evaluatedObjects = new Set();
         const previewBindings = [];
         scenePreviewBindings.forEach((binding) => {
+            if (binding.descriptor?.kind === 'widget' && binding.object === resolveBoundTargetWidget()) return;
             const usesOpenAction = currentPath
                 && normalizePath(binding.path).toLowerCase() === normalizePath(currentPath).toLowerCase();
             const sourceFile = usesOpenAction ? isSourceMode() : binding.sourceFile;
@@ -1741,6 +1797,7 @@ export function createActionEditorPanelContent(panel) {
             previewBindings.push({
                 object: binding.object,
                 objectId: binding.objectId,
+                descriptor: binding.descriptor,
                 sourceFile,
                 data,
                 channels,
@@ -1769,7 +1826,9 @@ export function createActionEditorPanelContent(panel) {
             result = applyActionEditorScenePreview(previewBindings, time, {
                 isGameplayPlaying: engine?.isPlaying === true,
                 applyPropertyStrips: (source, previewTime, binding) => (
-                    applySourcePropertyStrips(source, previewTime, binding.object)
+                    binding.descriptor?.kind === 'widget'
+                        ? 0
+                        : applySourcePropertyStrips(source, previewTime, binding.object)
                 )
             });
             applied = result.appliedChannels > 0 || result.appliedProperties > 0;
@@ -1781,6 +1840,17 @@ export function createActionEditorPanelContent(panel) {
             if (applied || constraintOptions?.forceUpdate === true) controller?.update?.(constraintOptions || undefined);
         } finally {
             if (canMarkAuthoredWrite) controller.endAuthoredWrite();
+        }
+        if (result.appliedChannels) {
+            const controllers = getVisibleGUIEditorControllers();
+            previewBindings.filter((binding) => binding.descriptor?.kind === 'widget').forEach((binding) => {
+                const properties = binding.channels.map((channel) => channel.property).filter(Boolean);
+                controllers.forEach((controller) => controller.previewActionTargetWidget?.(
+                    binding.descriptor.interfaceId,
+                    binding.object,
+                    properties
+                ));
+            });
         }
         if (applied) {
             scheduleObjectPreviewRender();
@@ -2799,7 +2869,7 @@ export function createActionEditorPanelContent(panel) {
     function updateUi() {
         const hasDocument = !!model.document;
         if (!hasDocument) {
-            const canCreateAction = !!getSelectedObjectContext();
+            const canCreateAction = !!getSelectedTargetContext();
             newActionForm.hidden = !canCreateAction;
             emptyMessage.hidden = canCreateAction;
         }
@@ -2989,7 +3059,7 @@ export function createActionEditorPanelContent(panel) {
             await ensureEditorTargetsLoaded();
             if (serial !== loadingSerial) return false;
             refreshTargetOptions();
-            const selectedContext = getSelectedObjectContext();
+            const selectedContext = getSelectedTargetContext();
             const requestedTargetKey = options.targetKey !== undefined
                 ? options.targetKey
                 : (selectedContext?.descriptor?.key || boundTargetKey);
@@ -3042,7 +3112,7 @@ export function createActionEditorPanelContent(panel) {
         const sourcePath = currentPath;
         const previousTime = timelineView?.currentTime || 0;
         const targetKey = boundTargetKey;
-        const selectedContext = getSelectedObjectContext();
+        const selectedContext = getSelectedTargetContext();
         convertingAction = true;
         convertToSourceButton.disabled = true;
         try {
@@ -3059,8 +3129,8 @@ export function createActionEditorPanelContent(panel) {
             });
             if (!response.ok) throw new Error(`Could not create Action Source (${response.status}).`);
             if (selectedContext?.descriptor?.key === targetKey) {
-                const assigned = await actionAssociations.set(selectedContext.objectId, outputPath);
-                if (!assigned) throw new Error('Action Source was created, but could not be assigned to the selected object.');
+                const assigned = await setAssociatedAction(selectedContext, outputPath);
+                if (!assigned) throw new Error('Action Source was created, but could not be assigned to the selected target.');
             }
             if (!await loadAction(outputPath, { targetKey })) {
                 throw new Error('Action Source was created, but could not be opened.');
@@ -3155,8 +3225,49 @@ export function createActionEditorPanelContent(panel) {
         });
     }
 
+    async function bakeAndSaveWidgetAction() {
+        const outputPath = await chooseBakedActionPath();
+        if (!outputPath) return false;
+        stopPlayback();
+        ensureBoundTargetPreviewSnapshot();
+        const baseValues = getBoundTargetBaseValues();
+        const bakedAction = bakeWidgetActionSource(model.sourceDocument, {
+            name: getFilename(outputPath).replace(/\.action$/i, ''),
+            fps: Number(fpsInput.value) || model.sourceDocument.fps,
+            channels: availableChannels,
+            baseValues
+        });
+        if (!bakedAction.tracks.length) {
+            window.showToast?.('The Action Source has no widget channels to bake.', 'warning');
+            return false;
+        }
+        try {
+            const response = await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: outputPath, content: `${JSON.stringify(bakedAction, null, 2)}\n` })
+            });
+            if (!response.ok) throw new Error(await response.text() || `Save failed (${response.status})`);
+            const context = { descriptor: boundTarget, targetId: boundTarget.key };
+            if (!await setAssociatedAction(context, outputPath)) {
+                throw new Error('The Action was saved, but could not be assigned to the widget.');
+            }
+            const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
+            preloader?.invalidateAsset?.(outputPath, { clearPending: true });
+            await refreshActionAssets();
+            await loadAction(outputPath, { targetKey: boundTarget.key });
+            window.showToast?.(`${getFilename(outputPath)} saved for ${boundTarget.label}.`, 'success');
+            return true;
+        } catch (error) {
+            console.error('[ActionEditor] Failed to bake widget action:', error);
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        }
+    }
+
     async function bakeAndSaveAction() {
         if (!isSourceMode() || !model.sourceDocument) return false;
+        if (boundTarget?.kind === 'widget') return bakeAndSaveWidgetAction();
         const bones = collectBoundArmatureBones();
         if (!bones.length) {
             window.showToast?.('Select or bind an armature before baking the Action Source.', 'warning');
@@ -3315,11 +3426,11 @@ export function createActionEditorPanelContent(panel) {
         }
     });
     actionSelect.addEventListener('change', () => {
-        chooseActionForSelectedObject(actionSelect.value).catch((error) => {
-            console.error('[ActionEditor] Failed to change selected object action:', error);
+        chooseActionForSelectedTarget(actionSelect.value).catch((error) => {
+            console.error('[ActionEditor] Failed to change selected target action:', error);
             syncActionSelectValue();
             if (typeof window.showToast === 'function') {
-                window.showToast(error?.message || 'Could not change the selected object action.', 'error');
+                window.showToast(error?.message || 'Could not change the selected target action.', 'error');
             }
         });
     });
@@ -3509,13 +3620,24 @@ export function createActionEditorPanelContent(panel) {
     };
     const onSelectedObjectChanged = () => {
         if (!startupComplete) return;
-        syncActionFromSelectedObject()
+        selectionScope = 'object';
+        syncActionFromSelectedTarget()
             .then(() => updateUi())
             .catch((error) => {
                 console.error('[ActionEditor] Failed to follow selected object:', error);
             });
     };
+    const onSelectedWidgetChanged = () => {
+        if (!startupComplete) return;
+        selectionScope = 'widget';
+        syncActionFromSelectedTarget()
+            .then(() => updateUi())
+            .catch((error) => {
+                console.error('[ActionEditor] Failed to follow selected widget:', error);
+            });
+    };
     window.addEventListener('edge-object-selection-changed', onSelectedObjectChanged);
+    window.addEventListener('edge-widget-selection-changed', onSelectedWidgetChanged);
     const markerEngine = getEditorEngine();
     const onCameraMarkersChanged = () => {
         syncCameraMarkers();
@@ -3607,7 +3729,10 @@ export function createActionEditorPanelContent(panel) {
                 await loadAction(requestedPath);
             }
         } else {
-            await syncActionFromSelectedObject();
+            if (getProjectGUIEditorSingleton()?.getSelectedWidgetRefs?.().length) {
+                selectionScope = 'widget';
+            }
+            await syncActionFromSelectedTarget();
         }
         startupComplete = true;
         updateUi();
@@ -3627,6 +3752,7 @@ export function createActionEditorPanelContent(panel) {
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);
+        window.removeEventListener('edge-widget-selection-changed', onSelectedWidgetChanged);
         markerEngine?.cameraMarkerListeners?.delete(onCameraMarkersChanged);
         markerEngine?.timelineMarkerListeners?.delete(onTimelineMarkersChanged);
         unsubscribeWorkingSet();

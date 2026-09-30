@@ -167,14 +167,14 @@ test('Double-clicking an action asset opens and loads the Action Editor', () => 
     assert.match(source, /openActionPath: filePath/);
     assert.match(source, /uiActionEditorLoad\(filePath\)/);
     assert.match(panel, /panel\?\.options\?\.openActionPath/);
-    assert.ok(panel.indexOf('if (startupRequestedPath)') < panel.indexOf('await syncActionFromSelectedObject();'));
+    assert.ok(panel.indexOf('if (startupRequestedPath)') < panel.indexOf('await syncActionFromSelectedTarget();'));
     assert.match(panel, /if \(!startupComplete\) \{\s*startupRequestedPath = normalizedPath;/);
 });
 
 test('Action Editor keeps the evaluated pose through deselection and empty source ranges', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const source = read('engine/editor/animation/ActionSourceModel.js');
-    const noSelectionBranchStart = panel.indexOf('if (!context) {', panel.indexOf('async function syncActionFromSelectedObject'));
+    const noSelectionBranchStart = panel.indexOf('if (!context) {', panel.indexOf('async function syncActionFromSelectedTarget'));
     const noSelectionBranchEnd = panel.indexOf('\n        }', noSelectionBranchStart);
     const noSelectionBranch = panel.slice(noSelectionBranchStart, noSelectionBranchEnd);
 
@@ -186,8 +186,8 @@ test('Action Editor keeps the evaluated pose through deselection and empty sourc
 
 test('Action Editor does not resample the timeline when only the selected bone changes', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    const syncStart = panel.indexOf('async function syncActionFromSelectedObject');
-    const syncEnd = panel.indexOf('async function chooseActionForSelectedObject', syncStart);
+    const syncStart = panel.indexOf('async function syncActionFromSelectedTarget');
+    const syncEnd = panel.indexOf('async function chooseActionForSelectedTarget', syncStart);
     const selectionSync = panel.slice(syncStart, syncEnd);
     const sameActionStart = selectionSync.indexOf("normalizePath(associatedPath).toLowerCase() === normalizePath(currentPath).toLowerCase()");
     const sameActionBranch = selectionSync.slice(sameActionStart);
@@ -200,8 +200,8 @@ test('Action Editor does not resample the timeline when only the selected bone c
 
 test('Action Editor preserves an unkeyed pose across object selection until timeline time changes', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    const syncStart = panel.indexOf('async function syncActionFromSelectedObject');
-    const syncEnd = panel.indexOf('async function chooseActionForSelectedObject', syncStart);
+    const syncStart = panel.indexOf('async function syncActionFromSelectedTarget');
+    const syncEnd = panel.indexOf('async function chooseActionForSelectedTarget', syncStart);
     const selectionSync = panel.slice(syncStart, syncEnd);
     const globalTimeStart = panel.indexOf('const onGlobalTimelineTime');
     const globalTimeEnd = panel.indexOf('globalTimelineState.listeners.add', globalTimeStart);
@@ -222,8 +222,8 @@ test('Action Editor preserves evaluated Child Of properties while changing objec
     const releaseStart = panel.indexOf('function releaseBoundTargetPreview');
     const releaseEnd = panel.indexOf('function ensureBoundTargetPreviewSnapshot', releaseStart);
     const release = panel.slice(releaseStart, releaseEnd);
-    const selectionStart = panel.indexOf('async function syncActionFromSelectedObject');
-    const selectionEnd = panel.indexOf('async function chooseActionForSelectedObject', selectionStart);
+    const selectionStart = panel.indexOf('async function syncActionFromSelectedTarget');
+    const selectionEnd = panel.indexOf('async function chooseActionForSelectedTarget', selectionStart);
     const selectionSync = panel.slice(selectionStart, selectionEnd);
 
     assert.match(release, /options\.preservePropertyState !== true/);
@@ -771,7 +771,7 @@ test('File menu exposes a bone-only Save As Action bake through the Actions expl
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const picker = read('engine/editor/ui/FilePickerController.js');
 
-    assert.match(panel, /createMenuItem\('Save As Action', 'Bake all layers and editor constraints into a bone-only \.action'\)/);
+    assert.match(panel, /createMenuItem\('Save As Action', 'Bake the Action Source into a playable \.action'\)/);
     assert.match(panel, /bakeActionButton\.hidden = !isSourceMode\(\)/);
     assert.match(panel, /\[saveButton, bakeActionButton, reloadButton, revertButton\]\.forEach\(\(item\) => fileMenu\.addItem\(item\)\)/);
     assert.match(panel, /bakeActionSourceBones\(\{/);
@@ -1413,12 +1413,12 @@ test('Action Editor derives its target from the selected object and exposes an A
     const selection = read('engine/editor/selection/SelectionController.js');
 
     assert.match(panel, /actionLabel\.append\('Action'\)/);
-    assert.match(panel, /actionSelect\.setAttribute\('aria-label', 'Active action for the selected object'\)/);
+    assert.match(panel, /actionSelect\.setAttribute\('aria-label', 'Active action for the selected object or widget'\)/);
     assert.match(panel, /getSelectedObjectContext\(\)/);
     assert.match(panel, /window\.getSelectedObjectUUIDs/);
     assert.match(panel, /ownerIds\.size !== 1/);
-    assert.match(panel, /syncActionFromSelectedObject\(\)/);
-    assert.match(panel, /chooseActionForSelectedObject\(actionSelect\.value\)/);
+    assert.match(panel, /syncActionFromSelectedTarget\(\)/);
+    assert.match(panel, /chooseActionForSelectedTarget\(actionSelect\.value\)/);
     assert.match(panel, /edge-object-selection-changed/);
     assert.match(selection, /new windowRef\.CustomEvent\('edge-object-selection-changed'/);
     assert.doesNotMatch(panel, /action-editor-target-eyedrop/);
@@ -1438,6 +1438,20 @@ test('Action Editor keeps animated widget values in the live widget state', () =
     assert.match(widgetBranch, /applyActionTargetPreview\(model\.document, availableChannels, time\)/);
     assert.match(widgetBranch, /previewActionTargetWidget/);
     assert.doesNotMatch(widgetBranch, /restoreActionTargetState/);
+});
+
+test('Action Editor follows GUI widget selection and previews associated widget Actions', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    const guiPanel = read('engine/editor/ui/GUIEditorPanel.js');
+    const service = read('engine/editor/animation/ActionEditorSceneAnimationService.js');
+
+    assert.match(guiPanel, /new CustomEvent\('edge-widget-selection-changed'/);
+    assert.match(panel, /window\.addEventListener\('edge-widget-selection-changed', onSelectedWidgetChanged\)/);
+    assert.match(panel, /getSelectedTargetContext\(\)/);
+    assert.match(panel, /actionAssociations\.getWidget\(widgetKey\)/);
+    assert.match(panel, /bakeWidgetActionSource\(model\.sourceDocument/);
+    assert.match(service, /associations\.document\?\.widgetActions/);
+    assert.match(service, /guiController\?\.previewActionTargetWidget\?/);
 });
 
 test('Action Editor uses one global time to preview every associated scene object without touching gameplay', () => {
@@ -1491,7 +1505,8 @@ test('Action Editor lists action assets and stores editor-only object associatio
 
     assert.match(panel, /\/fs\/search\?query=/);
     assert.match(panel, /action\|actionsrc/);
-    assert.match(panel, /actionAssociations\.set\(context\.objectId, normalizedActionPath\)/);
+    assert.match(panel, /setAssociatedAction\(context, normalizedActionPath\)/);
+    assert.match(panel, /actionAssociations\.setWidget\(context\.targetId, path\)/);
     assert.match(associations, /\.edge-editor\/action-bindings\.json/);
     assert.match(associations, /toProjectRelativeActionPath/);
     assert.doesNotMatch(panel, /eyedropper\.svg/);
