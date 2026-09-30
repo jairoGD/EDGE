@@ -4,7 +4,7 @@ import { AudioAPI } from './AudioAPI.js?v=5';
 import { CameraAPI } from './CameraAPI.js?v=9';
 import { SystemAPI } from './SystemAPI.js?v=7';
 import { CharacterAPI } from './CharacterAPI.js?v=18';
-import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=17';
+import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=18';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=13';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 
@@ -1105,6 +1105,12 @@ export class LogicAPI {
 
     getGridLayoutChildRect(ref, childRefOrIndex = 0, relativeToRef = null) {
         return this.engine.guiManager ? this.engine.guiManager.getGridLayoutChildRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
+    selectionIndicator(indicatorRef, selectedRef = null, reveal = false, scrollParent = null) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.selectionIndicator(indicatorRef, selectedRef, reveal, scrollParent)
+            : false;
     }
 
     getTabsPageRect(ref, childRefOrIndex = 0, relativeToRef = null) {

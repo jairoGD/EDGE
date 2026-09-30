@@ -40,6 +40,7 @@ import {
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 import { createGUI3DViewerService } from './GUI3DViewerService.js?v=6';
+import { selectionIndicator as positionSelectionIndicator } from './gui/SelectionIndicator.js?v=1';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -10074,6 +10075,10 @@ export class GUIManager {
 
     getGridLayoutChildRect(ref, childRefOrIndex = 0, relativeToRef = null) {
         return this.getWidgetChildRect(ref, childRefOrIndex, relativeToRef);
+    }
+
+    selectionIndicator(indicatorRef, selectedRef = null, reveal = false, scrollParent = null) {
+        return positionSelectionIndicator(this, indicatorRef, selectedRef, reveal, scrollParent);
     }
 
     getTabsPageRect(ref, childRefOrIndex = 0, relativeToRef = null) {

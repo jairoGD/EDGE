@@ -45,7 +45,7 @@ import { LightProbeGrid } from './LightProbeGrid.js?v=2';
 import { ParticleEmitter } from './ParticleEmitter.js?v=14';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=112';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=81';
+import { LogicAPI } from './api/LogicAPI.js?v=82';
 import { PrefabActor } from './PrefabActor.js?v=107';
 import { Empty } from './Empty.js?v=113';
 import { Speaker } from './Speaker.js?v=5';
@@ -56,7 +56,7 @@ import { LogicRunner } from './LogicRunner.js?v=272';
 import { AssetPreloader } from './AssetPreloader.js?v=7';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
-import { GUIManager } from './GUIManager.js?v=194';
+import { GUIManager } from './GUIManager.js?v=195';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -21531,7 +21531,6 @@ export class Engine {
         return (root.startsWith('//') || p.startsWith('//')) ? '/' + result : result;
     }
 }
-
 
 
 

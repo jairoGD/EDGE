@@ -7,6 +7,7 @@ export const GUI_API_METHODS = Object.freeze([
     'getWidgetParent', 'getWidgetChildCount', 'getWidgetChildByIndex', 'getWidgetChildByName', 'getWidgetChildList',
     'getWidgetVariable', 'setWidgetVariable', 'hasWidgetVariable', 'getWidgetVariableNames',
     'getWidgetRect', 'getWidgetScreenRect', 'getWidgetChildRect', 'getWidgetChildRects', 'getPanelChildRect', 'getGridLayoutChildRect',
+    'selectionIndicator',
     'getTabsPageRect', 'getDropdownOptionRect', 'guiScreenToLocalPoint', 'guiLocalToScreenPoint',
     'scrollWidgetToChild', 'scrollWidgetBy', 'getWidgetScroll', 'setWidgetScroll', 'getVisibleChildRange',
     'createWidget', 'createWidgetFromPrefab', 'cloneWidget', 'destroyWidget', 'clearWidgetChildren', 'setWidgetParent',

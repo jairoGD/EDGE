@@ -306,6 +306,33 @@ gui.animateWidget('pause_panel', {
 
 ## Scrolling Panels and Grid Layouts
 
+### Selection indicator
+
+`gui.selectionIndicator(indicator, selected)` centers a decorative widget over
+the selected widget, even when they have different parents, anchors, or pivots.
+Create the indicator in the GUI Editor and keep the selected item in your menu
+script. The function positions the visual only: it does not handle directional
+input, change GUI focus, or activate the selected item. It makes the indicator
+non-interactive so mouse clicks reach the item beneath it.
+
+```js
+const grid = gui.getWidget('inventory_grid');
+const indicator = gui.getWidget('inventory_item_cursor');
+const selected = gui.getGridLayoutWidgetChildByIndex(grid, selectedIndex);
+gui.selectionIndicator(indicator, selected, true, grid);
+
+// No current selection: hide the indicator.
+gui.selectionIndicator(indicator, null);
+```
+
+The optional third argument `reveal` defaults to `false`; when enabled, it
+scrolls the selected direct child into view before positioning. The optional
+fourth argument `scrollParent` defaults to the selected widget's immediate
+parent. Call again after a selection or layout/scroll change if the
+indicator needs to follow it. The function returns `true` when it positioned
+the indicator; invalid, hidden, or cross-interface selections hide it and
+return `false`.
+
 Use `scrollWidgetToChild()` when keyboard or controller navigation selects a
 child that may be outside the visible part of a Panel or Grid Layout:
 

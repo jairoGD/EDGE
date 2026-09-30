@@ -890,6 +890,8 @@ interface LogicAPIInternal {
   getWidgetChildRects(ref: EdgeWidgetRef, relativeToRef?: EdgeWidgetRef | null, options?: Record<string, any>): EdgeWidgetChildRect[];
   getPanelChildRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   getGridLayoutChildRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
+  /** Centers a decorative widget on the selected widget. Pass null to hide it. Does not change GUI focus or selection. */
+  selectionIndicator(indicatorRef: EdgeWidgetRef, selectedRef?: EdgeWidgetRef | null, reveal?: boolean, scrollParent?: EdgeWidgetRef | null): boolean;
   getTabsPageRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   getDropdownOptionRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   guiScreenToLocalPoint(x?: number, y?: number): EdgeVector2;
@@ -1099,7 +1101,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'getWidgetValue' | 'setWidgetValue'
   | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
-  | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
+  | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'selectionIndicator' | 'getTabsPageRect' | 'getDropdownOptionRect'
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
   | 'createWidget' | 'createWidgetFromPrefab' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
   | 'refreshWidgetLayout'

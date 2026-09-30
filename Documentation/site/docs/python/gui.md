@@ -175,6 +175,29 @@ Use a unique third argument (`idPrefix`) for every copy. Child lookups use the r
 
 ## Scrolling Panels and Grid Layouts
 
+### Selection indicator
+
+`gui.selectionIndicator(indicator, selected)` centers a decorative GUI widget
+on the selected widget. It handles their different parents, anchors, and pivots.
+Your menu script still owns the selected index, directional input, and confirm
+action. The indicator becomes non-interactive so it does not intercept clicks.
+
+```python
+grid = gui.getWidget("inventory_grid")
+indicator = gui.getWidget("inventory_item_cursor")
+selected_slot = gui.getGridLayoutWidgetChildByIndex(grid, selected_index)
+gui.selectionIndicator(indicator, selected_slot, reveal=True, scrollParent=grid)
+
+# Hide when no item is selected.
+gui.selectionIndicator(indicator, None)
+```
+
+`reveal` defaults to `False`; if enabled, the selected direct child is scrolled
+into view first. `scrollParent` defaults to the selected widget's immediate
+parent. Call the function again after selection or layout/scroll changes.
+It returns `True` when positioned, or `False` and hides the indicator when the
+selection is absent, hidden, invalid, or in another interface.
+
 Scrollable Panels and Grid Layouts share the same runtime scrolling API. The
 most useful method for keyboard or controller selection is
 `scrollWidgetToChild()`:
