@@ -43,6 +43,8 @@ export class CreateObjectCommand {
             obj = this.engine.createPointLight(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'SpotLight') {
             obj = this.engine.createSpotLight(this.objectName, this.createdObjectUUID, parent);
+        } else if (this.type === 'LightProbeGrid') {
+            obj = this.engine.createLightProbeGrid(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'ParticleEmitter') {
             obj = this.engine.createParticleEmitter(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'Terrain') {
@@ -244,6 +246,8 @@ export class DeleteObjectCommand {
                 obj = this.engine.createPointLight(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'SpotLight') {
                 obj = this.engine.createSpotLight(this.serializedObject.name, this.serializedObject.uuid);
+            } else if (this.serializedObject.type === 'LightProbeGrid') {
+                obj = this.engine.createLightProbeGrid(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'ParticleEmitter') {
                 obj = this.engine.createParticleEmitter(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'Terrain') {
@@ -256,7 +260,7 @@ export class DeleteObjectCommand {
                 obj = this.engine.createGameObject(this.serializedObject.name, this.serializedObject.uuid);
             }
 
-            if (obj && (this.serializedObject.type === 'Text3D' || this.serializedObject.type === 'Terrain') && typeof obj.fromJSON === 'function') {
+            if (obj && (this.serializedObject.type === 'Text3D' || this.serializedObject.type === 'Terrain' || this.serializedObject.type === 'LightProbeGrid') && typeof obj.fromJSON === 'function') {
                 obj.fromJSON(this.serializedObject);
             }
             if (obj && obj.type === 'Terrain' && this.terrainDensity && typeof obj.restoreDensity === 'function') {

@@ -11,10 +11,38 @@ export function createLightRenderInspectorController(options = {}) {
     const getEditorUI = () => (typeof options.getEditorUI === 'function' ? options.getEditorUI() : windowRef.editorUI);
 
     function buildLightRenderInspectorContent(obj) {
-        if (!obj || (obj.type !== 'DirectionalLight' && obj.type !== 'PointLight' && obj.type !== 'SpotLight')) return '';
+        if (!obj) return '';
 
         const createInspectorSection = getCreateInspectorSection();
         const ui = getEditorUI();
+        if (obj.type === 'LightProbeGrid') {
+            const probeCount = obj.resolutionX * obj.resolutionY * obj.resolutionZ;
+            const content = `
+                <div style="padding:0">
+                    ${ui.row('Enabled', ui.checkbox('inspector-probe-enabled', obj.enabled))}
+                    ${ui.row('Show Probes', ui.checkbox('inspector-probe-show', obj.showProbes))}
+                    ${ui.row('Intensity', ui.input('inspector-probe-intensity', obj.intensity.toFixed(2), 'number', 'step="0.05" min="0"'))}
+                    ${ui.header('Bleed')}
+                    ${ui.row('Bleed Amount', `<span id="inspector-probe-bleed-amount-value" style="font-size:10px;margin-right:6px">${obj.bleedAmount.toFixed(1)}×</span>` + ui.input('inspector-probe-bleed-amount', obj.bleedAmount, 'range', 'min="0" max="12" step="0.1" style="width:90px"'))}
+                    ${ui.row('Reach (probes)', `<span id="inspector-probe-bleed-reach-value" style="font-size:10px;margin-right:6px">${obj.bleedReach.toFixed(1)}</span>` + ui.input('inspector-probe-bleed-reach', obj.bleedReach, 'range', 'min="0" max="6" step="0.1" style="width:90px"'))}
+                    ${ui.header('Volume Size')}
+                    ${ui.row('Width X', ui.input('inspector-probe-width', obj.width.toFixed(2), 'number', 'step="0.1" min="0.1"'))}
+                    ${ui.row('Height Y', ui.input('inspector-probe-height', obj.height.toFixed(2), 'number', 'step="0.1" min="0.1"'))}
+                    ${ui.row('Depth Z', ui.input('inspector-probe-depth', obj.depth.toFixed(2), 'number', 'step="0.1" min="0.1"'))}
+                    ${ui.header('Probe Resolution')}
+                    ${ui.row('X', ui.input('inspector-probe-resolution-x', obj.resolutionX, 'number', 'step="1" min="2" max="12"'))}
+                    ${ui.row('Y', ui.input('inspector-probe-resolution-y', obj.resolutionY, 'number', 'step="1" min="2" max="12"'))}
+                    ${ui.row('Z', ui.input('inspector-probe-resolution-z', obj.resolutionZ, 'number', 'step="1" min="2" max="12"'))}
+                    ${ui.header('Bake Settings')}
+                    ${ui.row('Cube Face', ui.select('inspector-probe-cubemap-size', [8, 16, 32, 64, 128].map((size) => ({ value: String(size), label: String(size) })), obj.cubemapSize))}
+                    ${ui.row('Near', ui.input('inspector-probe-near', obj.captureNear.toFixed(3), 'number', 'step="0.01" min="0.001"'))}
+                    ${ui.row('Far', ui.input('inspector-probe-far', obj.captureFar.toFixed(1), 'number', 'step="1" min="0.1"'))}
+                    <button type="button" id="inspector-probe-bake" class="gc-btn-small" style="margin-top:10px;width:100%">Bake Lighting</button>
+                    <div id="inspector-probe-status" style="font-size:10px;opacity:.75;margin-top:6px">${obj.bakedCoefficients ? `Baked ${probeCount} probes` : `Not baked · ${probeCount} probes`}</div>
+                </div>`;
+            return createInspectorSection('Light Probe Grid', content, 'lightProbeGrid');
+        }
+        if (obj.type !== 'DirectionalLight' && obj.type !== 'PointLight' && obj.type !== 'SpotLight') return '';
 
         let lightSpecificContent = '';
 

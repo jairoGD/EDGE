@@ -2,6 +2,13 @@ export default /* glsl */`
 uniform bool receiveShadow;
 uniform vec3 ambientLightColor;
 
+uniform sampler3D edgeProbeGridMap;
+uniform mat4 edgeProbeGridWorldToLocal;
+uniform vec3 edgeProbeGridSize;
+uniform vec3 edgeProbeGridResolution;
+uniform float edgeProbeGridIntensity;
+uniform float edgeProbeGridEnabled;
+
 #if defined( USE_LIGHT_PROBES )
 
 	uniform vec3 lightProbe[ 9 ];
@@ -43,6 +50,24 @@ vec3 getLightProbeIrradiance( const in vec3 lightProbe[ 9 ], const in vec3 norma
 
 	return irradiance;
 
+}
+
+vec3 getEdgeProbeGridIrradiance( const in vec3 viewPosition, const in vec3 viewNormal ) {
+	if ( edgeProbeGridEnabled < 0.5 ) return vec3( 0.0 );
+	vec3 worldPosition = cameraPosition + transpose( mat3( viewMatrix ) ) * viewPosition;
+	vec3 localPosition = ( edgeProbeGridWorldToLocal * vec4( worldPosition, 1.0 ) ).xyz;
+	vec3 gridUVW = localPosition / edgeProbeGridSize + 0.5;
+	if ( any( lessThan( gridUVW, vec3( 0.0 ) ) ) || any( greaterThan( gridUVW, vec3( 1.0 ) ) ) ) return vec3( 0.0 );
+	vec2 xy = ( gridUVW.xy * ( edgeProbeGridResolution.xy - 1.0 ) + 0.5 ) / edgeProbeGridResolution.xy;
+	float stride = edgeProbeGridResolution.z + 2.0;
+	float atlasDepth = stride * 9.0;
+	vec3 coefficients[ 9 ];
+	for ( int i = 0; i < 9; i ++ ) {
+		float slice = float( i ) * stride + 1.5 + gridUVW.z * ( edgeProbeGridResolution.z - 1.0 );
+		coefficients[ i ] = texture( edgeProbeGridMap, vec3( xy, slice / atlasDepth ) ).rgb;
+	}
+	vec3 worldNormal = inverseTransformDirection( viewNormal, viewMatrix );
+	return max( shGetIrradianceAt( worldNormal, coefficients ), vec3( 0.0 ) ) * edgeProbeGridIntensity;
 }
 
 vec3 getAmbientLightIrradiance( const in vec3 ambientLightColor ) {

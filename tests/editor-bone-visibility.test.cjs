@@ -275,6 +275,10 @@ test('A toggles active armature bones and IK handles in the viewport while Alt+A
     keydown(createA());
     assert.deepEqual(selectedUUIDs, []);
 
+    selectedObjects = [];
+    keydown(createA());
+    assert.deepEqual(selectedUUIDs, armatureSelection);
+
     selectedObjects = [{
         uuid: 'editor-ik-handle:hero:hand:target',
         isVirtual: true,
@@ -285,8 +289,31 @@ test('A toggles active armature bones and IK handles in the viewport while Alt+A
     keydown(createCtrlA());
     assert.deepEqual(selectedUUIDs, armatureSelection);
 
-    selectedObjects = [];
+    engine.isPlaying = true;
+    selectedObjects = [{ isVirtual: true, type: 'Bone', parent: owner }];
     selectedUUIDs = null;
+    keydown(createA());
+    assert.equal(selectedUUIDs, null);
+    engine.isPlaying = false;
+
+    selectedObjects = [{ uuid: 'tree' }];
+    selectedUUIDs = null;
+    keydown(createA());
+    assert.deepEqual(selectedUUIDs, ['hero', 'tree']);
+
+    selectedObjects = [{ uuid: 'hero' }, { uuid: 'tree' }];
+    keydown(createA());
+    assert.deepEqual(selectedUUIDs, []);
+
+    selectedObjects = [];
+    keydown(createA());
+    assert.deepEqual(selectedUUIDs, ['hero', 'tree']);
+
+    selectedObjects = [{ isVirtual: true, type: 'Bone', parent: owner }];
+    keydown(createA());
+    selectedObjects = [{ uuid: 'tree' }];
+    listeners.find((entry) => entry.type === 'edge-object-selection-changed').listener();
+    selectedObjects = [];
     keydown(createA());
     assert.deepEqual(selectedUUIDs, ['hero', 'tree']);
 

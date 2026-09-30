@@ -1,4 +1,4 @@
-import { ambientOcclusionPostProcessEffect } from './effects/ambientOcclusionEffect.js';
+import { ambientOcclusionPostProcessEffect } from './effects/ambientOcclusionEffect.js?v=2';
 import { vignettePostProcessEffect } from './effects/vignetteEffect.js';
 import { bloomPostProcessEffect } from './effects/bloomEffect.js';
 import { outlinePostProcessEffect } from './effects/outlineEffect.js';

@@ -135,6 +135,7 @@ Inserting a key at a frame that already has one replaces that channel's value at
 - Press `Left Arrow` or `Right Arrow` to move one frame.
 - Enable `Snap` to quantize the playhead and moved keyframes. `Snap Step` controls the interval in frames independently from the playback `FPS`.
 - Enter an exact value in `Frame` to jump directly to it.
+- Press `Up Arrow` or `Down Arrow` to jump to the next or previous keyframe in the channels currently shown by the selected-channel filter.
 - Negative frames are available as editable pre-roll space for organizing keys. Playback still starts at frame `0`.
 - The playhead can move beyond the final keyframe, allowing new keys to extend the action.
 - Use the channel search field to filter bones and channels. Search results preserve the hierarchy's manual collapsed or expanded state.
@@ -145,6 +146,16 @@ Inserting a key at a frame that already has one replaces that channel's value at
 
 The playhead is also global in editor mode. Scrubbing from the Action Editor of one object updates every scene object that has an animation associated with the timeline, even when those objects are not selected. This keeps multi-character and multi-object scenes synchronized.
 
+### Selected-Channel Filter
+
+Click the cursor toggle beside **Keying** to show only the channels of the selected bones and IK Handlers. The filter follows the current selection. It affects keyframe selection, including `A`, box selection, and clicks, and the `Up Arrow` / `Down Arrow` keyframe jumps. Hidden channels are excluded from those operations; turning the filter off shows all channels again.
+
+The filter also controls which channels **Rec** captures. Recording takes a snapshot of the visible channels when playback starts, so a selection change during playback does not change that recording. The filter does not change which targets **Bake Action** processes; that command uses the selected object or bones.
+
+### Preview Range
+
+Enable the preview-range toggle and enter **Start** and **End** in frames to limit Action Editor playback to that interval. With the pointer over the timeline, press `P` and drag to set the range. The range also supplies the initial Start and End values in the **Bake Action** popup; you can change those values before baking.
+
 ## Playback
 
 Set `FPS`, choose a starting frame, and click `Play`.
@@ -153,8 +164,23 @@ Set `FPS`, choose a starting frame, and click `Play`.
 - Disable `Loop` to stop playback on the final keyframe.
 - Scrubbing or editing the action stops playback.
 - Playback previews every animation associated with the global editor timeline; it does not start the game runtime.
+- `Alt + A` starts or stops Action playback from any panel while the Action Editor is open.
 
 Global editor playback does not change gameplay animation behavior. Runtime animation players, state machines, and scripts continue to control gameplay independently.
+
+### Record Evaluated Motion (Rec)
+
+**Rec** captures the transform values observed during Action Editor playback, including the live result of Bone Physics. It is useful when a physics loop looks correct during Play but an offline bake starts from a different simulation state.
+
+1. Select an Action or Action Source and set the desired preview range and **Loop** setting.
+2. To record particular bones, select them and turn on the selected-channel filter. Leave the filter off to record all available transform channels.
+3. Click **Rec** to arm it, then click **Play** or press `Alt + A`.
+4. Let playback finish at least one complete pass through the range. Stop playback, or let a non-looping playback stop automatically.
+5. Review the captured keys and save the Action or Action Source.
+
+Rec writes the last complete pass into the current Action or active layer, replacing keys in the recorded time range on the captured channels. An unfinished pass is discarded. In an Action Source, unlock the active layer before recording. The captured channels are fixed when Play begins, even if the scene selection changes during playback. Rec edits the animation asset in memory; save it to keep the keys.
+
+Recording does not disable Bone Physics. If you want to inspect the baked keys without the live simulation contributing again, disable **Enable Simulation** on those constraints manually.
 
 ## Dope Sheet and Graph Editor
 
@@ -241,12 +267,12 @@ Common shortcuts are also supported:
 | Move selected keys in time | `G`, move the pointer, then click or press `Enter` |
 | Scale selected keys in time | `S`, move the pointer, then click or press `Enter` |
 | Duplicate selected keys | `Shift + D`, move the pointer, then click or press `Enter` |
-| Select/deselect every key in the current layer | `A` |
+| Select/deselect keys in the current layer (visible channels when filtered) | `A` |
+| Jump to next/previous visible keyframe | `Up Arrow` / `Down Arrow` |
 | Delete selected keys | `X`, `Delete`, or `Backspace` |
 | Play or pause (with Action Editor open, from any panel) | `Alt + A` |
 | Copy | `Ctrl/Cmd + C` |
 | Paste at playhead | `Ctrl/Cmd + V` |
-| Delete selected keys | `Delete` or `Backspace` |
 | Undo | `Ctrl/Cmd + Z` |
 | Redo | `Ctrl/Cmd + Y` or `Ctrl/Cmd + Shift + Z` |
 | Frame selection | `F` |
@@ -303,11 +329,17 @@ When **Smart Bake** is enabled, EDGE preserves meaningful extrema and changes wh
 
 Where **Bake Every** is available, increase it to sample at a coarser frame interval. Be careful with fast motion, contacts, and sharp direction changes: a large interval may skip important poses even when Smart Bake is enabled.
 
+### Action > Bake Action
+
+Select the object or bones in the 3D View, then choose **Action > Bake Action** in the Action Editor header. The popup samples the selected targets' evaluated **Location**, **Rotation**, and/or **Scale** over **Start** to **End** using **Frame Step**. These fields initially use the active preview range when one is enabled. **Global Transform** is on by default, as is **Overwrite Current Action**. Turn off overwrite to create a separate `.action` asset. When overwriting an Action Source, the active layer must be unlocked.
+
+Bake Action evaluates Bone Physics and constraints as it samples, so their motion can become editable keys. Its physics evaluation starts with a fresh simulation and advances by frame steps. A loop whose appearance depends on the live simulation's current state may therefore differ from what you saw while playing. Use **Rec** to capture that exact playback pass.
+
 ## Constraints and Rig Controls
 
 The current editor constraint workflow includes IK and Bone Physics. IK controls and handlers can be animated, baked, and included in hierarchy-aware editing operations.
 
-Enabled Bone Physics also runs in the editor viewport while editing. Its preview is restored to the authored pose when the constraint is disabled or Play starts.
+**Enable Simulation** turns a Bone Physics constraint on or off. When it is enabled, the inspector also shows **While run anim**, which is off by default. With this option on, the simulation advances only while animation is playing; when playback pauses, the bone holds its exact simulated pose until playback resumes. With it off, enabled Bone Physics can continue updating in the editor viewport while animation is paused. Disabling the constraint restores the authored pose.
 
 New Bone Physics constraints start enabled. The preset menu includes Hair, Cloth, Spring, Silk, Weightless, Jelly, and Rubber. Silk and Weightless use zero weight, so they react to movement without a downward pull. With several bones selected, the Logic inspector shows the constraints of the last selected bone. Click a bone without Shift to select only that bone. Changing a setting with several bones selected applies that property to matching constraints on the other selected bones; bones without that constraint are left alone. For multiple Child Of or Damped Track constraints, EDGE matches the same instance where possible, then its position in the stack.
 

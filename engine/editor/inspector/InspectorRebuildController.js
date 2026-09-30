@@ -467,7 +467,7 @@ export function createInspectorRebuildController(options = {}) {
                             html += buildCameraRenderInspectorContent(obj);
                         }
                         // 6. LIGHT SECTION
-                        if (obj.type === 'DirectionalLight' || obj.type === 'PointLight' || obj.type === 'SpotLight') {
+                        if (obj.type === 'DirectionalLight' || obj.type === 'PointLight' || obj.type === 'SpotLight' || obj.type === 'LightProbeGrid') {
                             html += buildLightRenderInspectorContent(obj);
                         }
                         // 7. PARTICLE EMITTER

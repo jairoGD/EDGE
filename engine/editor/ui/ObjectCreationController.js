@@ -51,7 +51,8 @@ export function createObjectCreationController(options = {}) {
     const CreateObjectCommandRef = options.CreateObjectCommand || windowRef.CreateObjectCommand;
     const OBJECT_TYPE_LABELS = Object.freeze({
         Text3D: '3D Text',
-        Terrain: 'Terrain'
+        Terrain: 'Terrain',
+        LightProbeGrid: 'Light Probe Grid'
     });
 
     async function uiAddGameObject(type = 'GameObject') {

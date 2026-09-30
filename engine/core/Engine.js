@@ -11,7 +11,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
+import { SAOPass } from './postprocess/passes/SAOPass.js?v=2';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
@@ -36,21 +36,22 @@ import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
-import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=13';
+import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=121';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
+import { LightProbeGrid } from './LightProbeGrid.js?v=2';
 import { ParticleEmitter } from './ParticleEmitter.js?v=14';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=112';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=80';
+import { LogicAPI } from './api/LogicAPI.js?v=81';
 import { PrefabActor } from './PrefabActor.js?v=107';
 import { Empty } from './Empty.js?v=113';
 import { Speaker } from './Speaker.js?v=5';
 import { Text3D } from './Text3D.js?v=17';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
-import { Terrain } from './Terrain.js?v=34';
+import { Terrain } from './Terrain.js?v=35';
 import { LogicRunner } from './LogicRunner.js?v=272';
 import { AssetPreloader } from './AssetPreloader.js?v=7';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
@@ -78,7 +79,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=12';
+} from './postprocess/PostProcessRegistry.js?v=14';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -97,7 +98,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=73';
+} from '../shared/MaterialShaderGraph.js?v=75';
 
 const GIZMO_LAYER = 1;
 // Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it
@@ -511,7 +512,7 @@ export class Engine {
         this.postProcessPassType = 'none';
         this.postProcessVignettePass = null;
         this.postProcessBloomPass = null;
-        this.postProcessGTAOPass = null;
+        this.postProcessSAOPass = null;
         this.postProcessGTAOPostPass = null;
         this.postProcessAODepthTarget = null;
         this.postProcessAODepthTargetsBySlot = new Map();
@@ -7461,18 +7462,12 @@ export class Engine {
             ? this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
             : null;
         this._postProcessChainFisheyeCameraObject = fisheyeCameraObject || null;
-        const hasN8AOInternalBeautyPass = !fisheyePass && effectPasses.some((pass) => pass instanceof N8AOPass);
-        const chain = [];
-
-        // N8AOPass already renders beauty internally; keep RenderPass for all other cases.
-        if (!hasN8AOInternalBeautyPass) {
-            chain.push(fisheyePass || this.postProcessRenderPass);
-        }
+        const chain = [fisheyePass || this.postProcessRenderPass];
 
         for (let i = 0; i < effectPasses.length; i++) {
             // Geometry-aware passes render the perspective scene internally.
             // Color-only filters can still run after the fisheye projection.
-            if (fisheyePass && (effectPasses[i] instanceof N8AOPass || effectPasses[i] instanceof OutlinePass)) continue;
+            if (fisheyePass && (effectPasses[i] instanceof SAOPass || effectPasses[i] instanceof OutlinePass)) continue;
             chain.push(effectPasses[i]);
         }
         if (this.postProcessOutputPass) chain.push(this.postProcessOutputPass);
@@ -7914,7 +7909,7 @@ export class Engine {
             THREE,
             ShaderPass,
             UnrealBloomPass,
-            N8AOPass,
+            SAOPass,
             OutlinePass,
             shaders: {
                 vignette: VIGNETTE_POST_SHADER,
@@ -7941,7 +7936,7 @@ export class Engine {
             THREE,
             ShaderPass,
             UnrealBloomPass,
-            N8AOPass,
+            SAOPass,
             OutlinePass,
             shaders: {
                 vignette: VIGNETTE_POST_SHADER,
@@ -8619,8 +8614,8 @@ export class Engine {
         if (this.editorSelectionOutlinePass && typeof this.editorSelectionOutlinePass.setSize === 'function') {
             this.editorSelectionOutlinePass.setSize(ppSize.width, ppSize.height);
         }
-        if (this.postProcessGTAOPass && typeof this.postProcessGTAOPass.setSize === 'function') {
-            this.postProcessGTAOPass.setSize(ppSize.width, ppSize.height);
+        if (this.postProcessSAOPass && typeof this.postProcessSAOPass.setSize === 'function') {
+            this.postProcessSAOPass.setSize(ppSize.width, ppSize.height);
         }
         if (this.postProcessGTAOPostPass && typeof this.postProcessGTAOPostPass.setSize === 'function') {
             this.postProcessGTAOPostPass.setSize(ppSize.width, ppSize.height);
@@ -9090,6 +9085,8 @@ export class Engine {
             go = new PointLight(name);
         } else if (prefabData.type === 'SpotLight') {
             go = new SpotLight(name);
+        } else if (prefabData.type === 'LightProbeGrid') {
+            go = new LightProbeGrid(name);
         } else if (prefabData.type === 'PrefabActor') {
             go = new PrefabActor(name);
         } else if (prefabData.type === 'Empty') {
@@ -10607,6 +10604,11 @@ export class Engine {
         return this._initGameObject(light, parent);
     }
 
+    createLightProbeGrid(name, uuid = null, parent = null) {
+        const uniqueName = this.getUniqueName(name, parent);
+        return this._initGameObject(new LightProbeGrid(uniqueName, uuid), parent);
+    }
+
     createParticleEmitter(name, uuid = null, parent = null) {
         const uniqueName = this.getUniqueName(name, parent);
         const emitter = new ParticleEmitter(uniqueName, uuid);
@@ -11718,6 +11720,8 @@ export class Engine {
                     go = new PointLight(data.name, data.uuid);
                 } else if (data.type === 'SpotLight') {
                     go = new SpotLight(data.name, data.uuid);
+                } else if (data.type === 'LightProbeGrid') {
+                    go = new LightProbeGrid(data.name, data.uuid);
                 } else if (data.type === 'PrefabActor') {
                     go = new PrefabActor(data.name, data.uuid);
                 } else if (data.type === 'Speaker') {
@@ -21527,12 +21531,6 @@ export class Engine {
         return (root.startsWith('//') || p.startsWith('//')) ? '/' + result : result;
     }
 }
-
-
-
-
-
-
 
 
 

@@ -155,6 +155,19 @@ Current built-in effects:
 - `Solid Color`
 - `Invert Color`
 
+### Ambient Occlusion
+
+Ambient Occlusion uses the local Three.js SAO pass at full viewport resolution. It darkens nearby creases and contacts, then applies a depth-aware blur so edges stay defined. The default settings are softer than the Three.js demo for scenes with floors and large flat surfaces.
+
+- **Output** switches between the combined image, SAO only, and surface normals to help tune the effect.
+- **Bias**, **Intensity**, **Scale**, **Kernel Radius**, and **Min Resolution** control the occlusion shape and strength.
+- **Blur**, **Blur Radius**, **Blur Std Dev**, and **Depth Cutoff** control smoothing without bleeding across depth edges.
+- EDGE normalizes **Scale** against the camera's far plane, so changing the far clipping distance does not change the apparent AO strength.
+- **Blend Mode** chooses Multiply, Overlay, Color Burn, Linear Burn, Darken, Soft Light, or Screen. **AO Color** tints the occlusion. Multiply with black keeps the original SAO look.
+- **Material Names** limits AO to visible surfaces using those materials. **Invert Materials** applies it to every other material instead. An empty list applies AO to the whole scene.
+
+SAO renders a normal/depth pass and two blur passes, so it costs more than the previous half-resolution AO. Reduce **Kernel Radius** or disable the effect on low-end hardware if needed.
+
 Key notes for users:
 
 - Keep stack small while building gameplay.
