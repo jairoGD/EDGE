@@ -31,4 +31,11 @@ test('editor uses only the bundled Python and Transcrypt runtime', async () => {
     assert.ok(server.indexOf('sys.path.insert(0, str(ENGINE_ROOT))') < server.indexOf('from engine.editor import python_compiler'));
     assert.doesNotMatch(gitignore, /edge-python-runtime-win-x64\.zip/);
     assert.ok(runtimeArchive.size > 0 && runtimeArchive.size < 100 * 1024 * 1024);
+    const preparer = await fs.promises.readFile(path.join(REPO_ROOT, 'scripts/prepare-python-runtime.ps1'), 'utf8');
+    assert.match(preparer, /edge-python-runtime-win-x64\.zip/);
+    assert.match(preparer, /BundledRuntimeArchiveSha256/);
+    assert.match(preparer, /Expand-Archive/);
+    assert.doesNotMatch(preparer, /Invoke-WebRequest|pip install/);
+    assert.match(launcher, /call :ensurePythonRuntime/);
+    assert.doesNotMatch(launcher, /if exist "%EDGE_PYTHON%" exit \/b 0/);
 });

@@ -4,10 +4,12 @@ cd /d "%~dp0"
 
 echo Starting EDGE (Easy Design Game Engine) in Electron...
 
+set "EDGE_PYTHON=%~dp0vendor\python\win-x64\python.exe"
 set "LOCAL_ELECTRON_ABS=%~dp0node_modules\electron\dist\electron.exe"
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\prepare-python-runtime.ps1"
 if errorlevel 1 goto :runtimeMissing
+if not exist "%EDGE_PYTHON%" goto :runtimeMissing
 
 if not exist "%LOCAL_ELECTRON_ABS%" (
     if not exist "%~dp0node_modules\electron\install.js" goto :dependenciesMissing
