@@ -137,8 +137,12 @@ export class SystemAPI {
         });
         if (index < 0) return false;
 
-        queue.splice(index, 1);
+        script._lastReceivedLogicMessage = queue.splice(index, 1)[0];
         return true;
+    }
+
+    _getReceivedMessageContent() {
+        return this._getActiveScriptRuntime()?._lastReceivedLogicMessage?.content;
     }
 
     _sendWidgetMessage(widgetReference, messageName, content, options = {}) {

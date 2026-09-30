@@ -87,6 +87,15 @@ function update() {
 }
 ```
 
+After a successful `receiveMessage()`, call `logic.getReceivedMessageContent()`
+to read that message's payload. The value belongs to the currently running
+script and changes when that script consumes another message.
+
+```python
+if logic.receiveMessage("notification"):
+    text = logic.getReceivedMessageContent()
+```
+
 Send Message and Receive Message Logic Nodes use this same bus. A message sent
 by either scripting language can activate a Logic Node, and a message sent by a
 Logic Node can be polled from Python or JavaScript.

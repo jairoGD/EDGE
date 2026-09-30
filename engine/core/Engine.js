@@ -45,7 +45,7 @@ import { LightProbeGrid } from './LightProbeGrid.js?v=2';
 import { ParticleEmitter } from './ParticleEmitter.js?v=14';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=112';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=82';
+import { LogicAPI } from './api/LogicAPI.js?v=83';
 import { PrefabActor } from './PrefabActor.js?v=107';
 import { Empty } from './Empty.js?v=113';
 import { Speaker } from './Speaker.js?v=5';
@@ -1926,6 +1926,7 @@ export class Engine {
         delete script._stateMachineApi;
         delete script._stateMachineOwner;
         delete script._activeExecutionContext;
+        delete script._lastReceivedLogicMessage;
         script._started = false;
         script._loading = false;
         script.state = {};
@@ -21531,8 +21532,6 @@ export class Engine {
         return (root.startsWith('//') || p.startsWith('//')) ? '/' + result : result;
     }
 }
-
-
 
 
 

@@ -672,6 +672,9 @@ interface LogicAPIInternal {
     sender?: EdgeTargetRef | null
   ): boolean;
 
+  /** Content of the last message consumed by receiveMessage() in this script. */
+  getReceivedMessageContent(): any;
+
   /** Returns whether an object reference is still valid. */
   isValid(target: EdgeTargetRef): boolean;
 

@@ -59,9 +59,12 @@ test('receiveMessage polls and consumes the current script queue', async () => {
     assert.equal(system._receiveMessage('damage', 10, player), false);
     assert.equal(script._pendingLogicMessages.length, 2);
     assert.equal(system._receiveMessage('DAMAGE', 10, npc), true);
+    assert.equal(system._getReceivedMessageContent(), 10);
     assert.equal(script._pendingLogicMessages.length, 1);
     assert.equal(system._receiveMessage('damage'), false);
+    assert.equal(system._getReceivedMessageContent(), 10);
     assert.equal(system._receiveMessage('endDialog'), true);
+    assert.equal(system._getReceivedMessageContent(), null);
     assert.equal(script._pendingLogicMessages.length, 0);
 });
 
@@ -89,8 +92,9 @@ test('runtime and stubs expose the positional polling contract', async () => {
 
     assert.match(logicSource, /sendMessage\(messageName, content = undefined, targetReference = undefined/);
     assert.match(logicSource, /receiveMessage\(messageName, content = undefined, senderReference = undefined/);
+    assert.match(logicSource, /getReceivedMessageContent\(\)/);
     assert.match(engineSource, /this\.logic\._activeScriptRuntime = script/);
     assert.match(typeScriptStub, /receiveMessage\(\s*messageName: string,\s*content\?: any,\s*sender\?: EdgeTargetRef \| null/s);
     assert.match(pythonStub, /def receiveMessage\(self, messageName: str, content: Any = \.\.\., sender: Optional\[EdgeTargetRef\] = \.\.\.\) -> bool/);
+    assert.match(pythonStub, /def getReceivedMessageContent\(self\) -> Any/);
 });
-

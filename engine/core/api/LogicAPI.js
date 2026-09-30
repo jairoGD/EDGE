@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ObjectAPI } from './ObjectAPI.js?v=33';
 import { AudioAPI } from './AudioAPI.js?v=5';
 import { CameraAPI } from './CameraAPI.js?v=9';
-import { SystemAPI } from './SystemAPI.js?v=7';
+import { SystemAPI } from './SystemAPI.js?v=8';
 import { CharacterAPI } from './CharacterAPI.js?v=18';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=18';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=13';
@@ -565,6 +565,10 @@ export class LogicAPI {
 
     receiveMessage(messageName, content = undefined, senderReference = undefined) {
         return this.System._receiveMessage(messageName, content, senderReference);
+    }
+
+    getReceivedMessageContent() {
+        return this.System._getReceivedMessageContent();
     }
 
     runLogic(targetOrScope = 'global', logicName = '', options = {}) {
