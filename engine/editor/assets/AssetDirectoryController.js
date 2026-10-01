@@ -2444,7 +2444,7 @@ export function createAssetDirectoryController(options = {}) {
                 if (!file.isDir) {
                     const customIcons = {
                         action: 'engine/editor/ui/icons/action.svg',
-                        actionsrc: 'engine/editor/ui/icons/action.svg',
+                        actionsrc: 'engine/editor/ui/icons/actionsrc.svg',
                         scene: 'engine/editor/ui/icons/scene.svg',
                         prefab: 'engine/editor/ui/icons/prefab.svg',
                         logic: 'engine/editor/ui/icons/node.svg',

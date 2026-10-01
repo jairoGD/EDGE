@@ -1,19 +1,17 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
-const DEFAULT_LAYOUT_STORAGE_KEY = 'EDGE_editor_layout';
-const LAYOUT_STORAGE_FORMAT_VERSION = 2;
-const AUTO_LAYOUT_PERSISTENCE_ENABLED = false;
+const PROJECT_LAYOUT_PATH = '.edge-editor/workspace-layout.json';
+const PROJECT_LAYOUT_VERSION = 1;
 
 export function createWorkspaceLayoutController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
-    const storageRef = options.storage || windowRef?.localStorage;
-
-    if (!windowRef || !storageRef) return null;
+    if (!windowRef) return null;
     if (windowRef.__workspaceLayoutController) return windowRef.__workspaceLayoutController;
 
     const getLayoutManager = () => (typeof options.getLayoutManager === 'function' ? options.getLayoutManager() : windowRef.layoutMgr);
     const getEditorModal = () => (typeof options.getEditorModal === 'function' ? options.getEditorModal() : windowRef.EditorModal);
-    const getStorageKey = () => options.storageKey || DEFAULT_LAYOUT_STORAGE_KEY;
+    const getProjectRoot = () => String(windowRef.projectRoot || '').replace(/\\/g, '/').replace(/\/$/, '');
+    const getLayoutPath = (projectRoot) => `${String(projectRoot).replace(/\\/g, '/').replace(/\/$/, '')}/${PROJECT_LAYOUT_PATH}`;
     const showToast = (...args) => {
         if (typeof options.showToast === 'function') {
             options.showToast(...args);
@@ -22,22 +20,57 @@ export function createWorkspaceLayoutController(options = {}) {
         if (typeof windowRef.showToast === 'function') windowRef.showToast(...args);
     };
 
-    function saveLayoutToStorage(options = {}) {
+    async function saveProjectLayout(projectRoot = getProjectRoot()) {
         const layoutMgr = getLayoutManager();
-        if (!layoutMgr) return;
+        if (!projectRoot || !layoutMgr) return false;
 
-        const layoutData = layoutMgr.serializeLayout();
-        const includeFloating = options.includeFloating === true;
-        if (!includeFloating && layoutData && Array.isArray(layoutData.floating)) {
-            layoutData.floating = [];
+        const layout = layoutMgr.serializeLayout();
+        // Floating windows are session-only; only the docked tree belongs to the project.
+        const content = JSON.stringify({
+            version: PROJECT_LAYOUT_VERSION,
+            layout: { docked: layout.docked, floating: [] }
+        }, null, 2);
+        const response = await windowRef.fetch('/api/save', {
+            method: 'POST',
+            body: JSON.stringify({ path: getLayoutPath(projectRoot), content })
+        });
+        if (!response.ok) throw new Error(`Could not save project layout (${response.status || 'unknown error'})`);
+        return true;
+    }
+
+    async function loadProjectLayout(projectRoot = getProjectRoot()) {
+        const layoutMgr = getLayoutManager();
+        if (!projectRoot || !layoutMgr) return false;
+
+        const response = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(getLayoutPath(projectRoot)), {
+            cache: 'no-store'
+        });
+        if (!response.ok) {
+            if (response.status !== 404) console.warn('[WorkspaceLayout] Could not load project layout:', response.status);
+            return false;
         }
-        storageRef.setItem(getStorageKey(), JSON.stringify({
-            version: LAYOUT_STORAGE_FORMAT_VERSION,
-            savedManually: options.manual !== false,
-            layout: layoutData
-        }));
-        if (!options || options.silent !== true) {
-            showToast('Layout saved to browser storage');
+        try {
+            const saved = JSON.parse(await response.text());
+            if (saved?.version !== PROJECT_LAYOUT_VERSION || !saved.layout?.docked) {
+                throw new Error('Invalid project layout file');
+            }
+            layoutMgr.applyLayout({ docked: saved.layout.docked, floating: [] });
+            return true;
+        } catch (error) {
+            console.warn('[WorkspaceLayout] Could not restore project layout:', error);
+            return false;
+        }
+    }
+
+    async function saveLayoutToStorage(options = {}) {
+        try {
+            const saved = await saveProjectLayout();
+            if (!options.silent) showToast(saved ? 'Project layout saved' : 'Open a project to save its layout', saved ? undefined : 'error');
+            return saved;
+        } catch (error) {
+            console.error('[WorkspaceLayout] Failed to save project layout:', error);
+            if (!options.silent) showToast('Error saving project layout', 'error');
+            return false;
         }
     }
 
@@ -49,43 +82,28 @@ export function createWorkspaceLayoutController(options = {}) {
 
         if (!confirmed) return;
 
-        storageRef.removeItem(getStorageKey());
         const layoutMgr = getLayoutManager();
         if (!layoutMgr) return;
 
         layoutMgr.resetToDefaultLayout();
-        showToast('Default layout restored');
-    }
-
-    function installGlobals() {
-        windowRef.saveLayoutToStorage = saveLayoutToStorage;
-        windowRef.restoreDefaultLayout = restoreDefaultLayout;
-    }
-
-    function installListeners() {
-        if (!AUTO_LAYOUT_PERSISTENCE_ENABLED) return;
-        if (windowRef.__workspaceLayoutPersistenceInstalled) return;
-        const persistNow = () => {
-            try {
-                saveLayoutToStorage({ silent: true, manual: false });
-            } catch (_error) {
-                // ignored
-            }
-        };
-        windowRef.addEventListener('beforeunload', persistNow);
-        windowRef.addEventListener('pagehide', persistNow);
-        windowRef.__workspaceLayoutPersistenceInstalled = true;
+        try {
+            await saveProjectLayout();
+            showToast('Default layout restored');
+        } catch (error) {
+            console.error('[WorkspaceLayout] Failed to save default project layout:', error);
+            showToast('Default layout restored, but could not be saved', 'error');
+        }
     }
 
     const controller = {
+        saveProjectLayout,
+        loadProjectLayout,
         saveLayoutToStorage,
-        restoreDefaultLayout,
-        installGlobals,
-        installListeners
+        restoreDefaultLayout
     };
 
-    installGlobals();
-    installListeners();
+    windowRef.saveLayoutToStorage = saveLayoutToStorage;
+    windowRef.restoreDefaultLayout = restoreDefaultLayout;
     windowRef.__workspaceLayoutController = controller;
     setEditorContextValue('workspaceLayoutController', controller);
     return controller;

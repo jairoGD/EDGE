@@ -534,16 +534,29 @@ test('IK and FK switching preserves the currently visible pose in both direction
         isPlaying: false,
         gameObjects: [owner]
     };
+    const windowRef = { __edgeActionEditorGlobalTimeline: { activePanels: 1 } };
     const controller = ik.createEditorIKController({
-        windowRef: {},
+        windowRef,
         documentRef: {},
         THREE,
         getEngine: () => engine,
         getSelectedObjects: () => []
     });
 
+    const initialPose = bones.map((bone) => bone.quaternion.clone());
     controller.update();
     const solvedPose = bones.map((bone) => bone.quaternion.clone());
+    assert.ok(bones.some((bone, index) => 1 - Math.abs(bone.quaternion.dot(initialPose[index])) > 1e-5));
+    windowRef.__edgeActionEditorGlobalTimeline.activePanels = 0;
+    controller.update();
+    bones.forEach((bone, index) => {
+        assert.ok(1 - Math.abs(bone.quaternion.dot(initialPose[index])) < 1e-7);
+    });
+    windowRef.__edgeActionEditorGlobalTimeline.activePanels = 1;
+    controller.update();
+    bones.forEach((bone, index) => {
+        assert.ok(1 - Math.abs(bone.quaternion.dot(solvedPose[index])) < 1e-5);
+    });
     controller.setConstraintEnabled(owner, 'Hand', false);
     assert.equal(owner.editorBoneIK[0].enabled, false);
     bones.forEach((bone, index) => {

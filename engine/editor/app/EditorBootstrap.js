@@ -1,34 +1,9 @@
 import { Engine } from '../../core/Engine.js?v=579';
 import { ActionHistory } from '../history/ActionHistory.js';
 import { LayoutManager } from '../ui/PanelManager.js?v=43';
-import { createPanelContent } from '../ui/Panels.js?v=348';
+import { createPanelContent } from '../ui/Panels.js?v=349';
 import { setEditorContextValue } from './EditorContext.js?v=1';
 import { installEditorRuntimeProfiler } from '../profiling/EditorRuntimeProfiler.js?v=4';
-
-const DEFAULT_LAYOUT_STORAGE_KEY = 'EDGE_editor_layout';
-const LAYOUT_STORAGE_FORMAT_VERSION = 2;
-
-function loadSavedLayout(storage, key) {
-    try {
-        const raw = storage && typeof storage.getItem === 'function' ? storage.getItem(key) : null;
-        if (!raw) return null;
-
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object') return null;
-
-        if (parsed.version === LAYOUT_STORAGE_FORMAT_VERSION && parsed.savedManually === true && parsed.layout && typeof parsed.layout === 'object') {
-            return parsed.layout;
-        }
-
-        if (parsed.savedManually === true && parsed.layout && typeof parsed.layout === 'object') {
-            return parsed.layout;
-        }
-
-        return null;
-    } catch (error) {
-        return null;
-    }
-}
 
 function runOptional(callback, fallback) {
     if (typeof callback === 'function') return callback();
@@ -123,11 +98,7 @@ export async function startEditorBootstrap(options = {}) {
             windowRef.layoutMgr = layoutMgr;
             setEditorContextValue('layoutMgr', layoutMgr);
 
-            const savedLayout = loadSavedLayout(options.storage || windowRef.localStorage, options.layoutStorageKey || DEFAULT_LAYOUT_STORAGE_KEY);
             layoutMgr.init();
-            if (savedLayout) {
-                layoutMgr.applyLayout(savedLayout);
-            }
             reportProgress(82);
 
             runOptional(options.onInitGizmos, () => windowRef.initGizmos && windowRef.initGizmos());
@@ -149,7 +120,6 @@ export async function startEditorBootstrap(options = {}) {
 
     return windowRef.__editorBootstrapPromise;
 }
-
 
 
 

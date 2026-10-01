@@ -59,8 +59,8 @@ import { createProjectImportController } from '../project/ProjectImportControlle
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=10';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=9';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
-import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=20';
-import { createProjectSaveController } from '../project/ProjectSaveController.js?v=8';
+import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=21';
+import { createProjectSaveController } from '../project/ProjectSaveController.js?v=9';
 import { createProjectPlayController } from '../project/ProjectPlayController.js?v=9';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
@@ -157,7 +157,6 @@ export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
         CompositeCommand
     };
 }
-
 
 
 

@@ -60,7 +60,7 @@ export function createAssetSidebarController(options = {}) {
             others: 'engine/editor/ui/icons/others.svg',
             prefabs: 'engine/editor/ui/icons/prefab.svg',
             scenes: 'engine/editor/ui/icons/scene.svg',
-            scripts: 'engine/editor/ui/icons/Javascript.svg',
+            scripts: 'engine/editor/ui/icons/code.svg',
             sounds: 'engine/editor/ui/icons/sound.svg',
             textures: 'engine/editor/ui/icons/texture.svg'
         };

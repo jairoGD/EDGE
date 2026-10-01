@@ -228,6 +228,15 @@ export function createProjectLifecycleController(options = {}) {
         await reloadProjectGUIEditors({ resetView: true });
         updateModelList();
 
+        const workspaceLayoutController = windowRef.__workspaceLayoutController;
+        if (workspaceLayoutController && typeof workspaceLayoutController.loadProjectLayout === 'function') {
+            try {
+                await workspaceLayoutController.loadProjectLayout(normalizedProjectPath);
+            } catch (error) {
+                console.warn('[ProjectLifecycle] Could not load project layout:', error);
+            }
+        }
+
         hideProjectManager();
         const engine = getEngine();
         if (engine && engine.guiManager && typeof engine.guiManager.loadProjectGUI === 'function') {

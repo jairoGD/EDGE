@@ -391,6 +391,7 @@ export function createActionEditorPanelContent(panel) {
     globalTimelineState.activePanels = Math.max(0, Number(globalTimelineState.activePanels) || 0) + 1;
     const actionWorkingSet = getActionEditorWorkingSet(window);
     window.__actionEditorSceneAnimationService?.setPanelActive?.(true);
+    window.editorIKController?.update?.();
     const scenePreviewBindings = new Map();
     const sceneActionCache = new Map();
     const propertyPreviewSnapshots = new Map();
@@ -3746,6 +3747,7 @@ export function createActionEditorPanelContent(panel) {
         }
         releaseBoundTargetPreview();
         globalTimelineState.activePanels = Math.max(0, (Number(globalTimelineState.activePanels) || 0) - 1);
+        window.editorIKController?.update?.();
         if (globalTimelineState.activePanels === 0) {
             window.__actionEditorSceneAnimationService?.setPanelActive?.(false);
         }

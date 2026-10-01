@@ -174,3 +174,32 @@ test('Project save writes every dirty Action kept in the editor working set', as
     assert.equal(savedPaths.includes('C:/project/actions/Edited.actionsrc'), true);
     assert.equal(windowRef.__edgeActionEditorWorkingSet.getDirtyEntries().length, 0);
 });
+
+test('Project save includes the current workspace layout before reporting success', async () => {
+    const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
+    const events = [];
+    const windowRef = {
+        projectRoot: 'C:/project',
+        currentScenePath: 'C:/project/scenes/main.scene',
+        engineRef: {
+            gameObjects: [],
+            materialCache: new Map(),
+            toJSON: () => ({ metadata: { type: 'EDGEScene', version: 1 }, objects: [] })
+        },
+        __workspaceLayoutController: {
+            async saveProjectLayout(root) { events.push(`layout:${root}`); }
+        },
+        fetch: async (url) => String(url).startsWith('/fs/read')
+            ? { ok: false, status: 404 }
+            : { ok: true },
+        markSceneClean: () => events.push('clean'),
+        showToast: (message) => events.push(message)
+    };
+    const controller = createProjectSaveController({
+        windowRef,
+        saveGameControllerData: async () => {},
+        saveProjectGUI: async () => {}
+    });
+    await controller.saveProject();
+    assert.deepEqual(events, ['layout:C:/project', 'clean', 'Project Saved']);
+});

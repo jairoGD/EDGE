@@ -1,8 +1,8 @@
 import { initializeEditorContext, getEditorContext, setEditorContextValue } from './EditorContext.js?v=1';
-import { startEditorBootstrap } from './EditorBootstrap.js?v=400';
+import { startEditorBootstrap } from './EditorBootstrap.js?v=402';
 import { createEditorFeedbackController } from '../ui/EditorFeedbackController.js?v=2';
 import { createDebugDisplayController } from '../ui/DebugDisplayController.js?v=59';
-import { createWorkspaceLayoutController } from '../ui/WorkspaceLayoutController.js?v=2';
+import { createWorkspaceLayoutController } from '../ui/WorkspaceLayoutController.js?v=3';
 import { createThemePreferencesBootstrapController } from '../theme/ThemePreferencesBootstrapController.js?v=1';
 import {
     getEditorThemeFields,
@@ -61,5 +61,4 @@ export function getEditorCoreBootstrapDependencies() {
         CompositeCommand
     };
 }
-
 

@@ -221,14 +221,17 @@ export function createProjectSaveController(options = {}) {
                 body: JSON.stringify({ path: savePath, content: JSON.stringify(sceneJson, null, 2) })
             });
 
-            if (success.ok) {
-                console.log('[SaveProject] SUCCESSFUL save to: ' + savePath);
-                markSceneClean();
-                showToast('Project Saved');
-            }
+            if (!success.ok) throw new Error(`Scene save failed (${success.status || 'unknown error'})`);
 
             await saveGameControllerData({ silentToast: true });
             await saveProjectGUI();
+            const workspaceLayoutController = windowRef.__workspaceLayoutController;
+            if (workspaceLayoutController && typeof workspaceLayoutController.saveProjectLayout === 'function') {
+                await workspaceLayoutController.saveProjectLayout(projectRoot);
+            }
+            console.log('[SaveProject] SUCCESSFUL save to: ' + savePath);
+            markSceneClean();
+            showToast('Project Saved');
         } catch (error) {
             console.error(error);
             showToast('Error saving: ' + error);

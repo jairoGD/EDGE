@@ -2035,6 +2035,7 @@ export function createEditorIKController(options = {}) {
 
     function update(options = {}) {
         const engine = getEngine();
+        const actionEditorOpen = (Number(windowRef.__edgeActionEditorGlobalTimeline?.activePanels) || 0) > 0;
         const animationPlaying = typeof options.bonePhysicsPlaying === 'boolean'
             ? options.bonePhysicsPlaying
             : (windowRef.__edgeActionEditorGlobalTimeline?.playingSources?.size || 0) > 0;
@@ -2058,16 +2059,18 @@ export function createEditorIKController(options = {}) {
 
         const activeKeys = new Set();
         const activeContexts = new Map();
-        previewOwners.forEach((owner) => {
-            const settingsList = normalizeEditorBoneIKSettingsList(owner.editorBoneIK);
-            settingsList.forEach((settings) => {
-                if (!settings.enabled) return;
-                const key = stateKey(owner, settings.boneName);
-                activeKeys.add(key);
-                const context = updateConstraint(owner, settings);
-                if (context) activeContexts.set(key, context);
+        if (actionEditorOpen) {
+            previewOwners.forEach((owner) => {
+                const settingsList = normalizeEditorBoneIKSettingsList(owner.editorBoneIK);
+                settingsList.forEach((settings) => {
+                    if (!settings.enabled) return;
+                    const key = stateKey(owner, settings.boneName);
+                    activeKeys.add(key);
+                    const context = updateConstraint(owner, settings);
+                    if (context) activeContexts.set(key, context);
+                });
             });
-        });
+        }
         [...states.keys()].forEach((key) => {
             if (!activeKeys.has(key)) clearState(key);
         });
