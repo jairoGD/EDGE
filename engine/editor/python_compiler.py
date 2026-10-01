@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import re
@@ -9,6 +8,8 @@ import tempfile
 import time
 import uuid
 from pathlib import Path, PurePosixPath
+
+from .python_source_dependencies import hash_complete_python_source_tree, hash_python_dependency_tree
 
 
 MANIFEST_RELATIVE_PATH = Path('.edge') / 'python-assets.json'
@@ -297,29 +298,11 @@ def stage_transcrypt_source_tree(source, temp_dir, pragmas=''):
 
 
 def hash_transcrypt_source_tree(source):
-    """Hash every local module that can become part of a compiled script bundle."""
+    """Hash only the local modules used by this Transcrypt entry script."""
     source = Path(source).resolve()
     project_root = find_project_root(source)
     scripts_root = (project_root / 'scripts') if project_root else source.parent
-    candidates = []
-    if scripts_root.is_dir():
-        for candidate in scripts_root.rglob('*'):
-            if not candidate.is_file() or candidate.suffix.lower() not in {'.py', '.js'}:
-                continue
-            relative = candidate.relative_to(scripts_root)
-            if any(part.startswith('.') or part == '__pycache__' for part in relative.parts[:-1]):
-                continue
-            candidates.append((relative.as_posix(), candidate))
-    if not candidates:
-        candidates.append((source.name, source))
-
-    digest = hashlib.sha256()
-    for relative_path, candidate in sorted(candidates, key=lambda item: item[0].lower()):
-        digest.update(relative_path.encode('utf-8'))
-        digest.update(b'\0')
-        digest.update(candidate.read_bytes())
-        digest.update(b'\0')
-    return digest.hexdigest()
+    return hash_python_dependency_tree(source, scripts_root)
 
 
 def _python_version(command):
@@ -643,7 +626,7 @@ def get_asset_status(source_path=None, asset_id=''):
     return _status_payload(entry, project_root)
 
 
-def compile_python_asset(source_path, force=True):
+def compile_python_asset(source_path, force=True, on_compile_start=None, ensure_support=True):
     source = Path(source_path).resolve()
     project_root = find_project_root(source)
     if not project_root:
@@ -653,7 +636,8 @@ def compile_python_asset(source_path, force=True):
     if not source.is_file():
         raise FileNotFoundError(f'Python asset not found: {source}')
 
-    ensure_python_editor_support(project_root)
+    if ensure_support:
+        ensure_python_editor_support(project_root)
 
     manifest = load_manifest(project_root)
     source_relative = project_relative_path(project_root, source)
@@ -669,26 +653,39 @@ def compile_python_asset(source_path, force=True):
             'compiledAt': '',
             'compiler': 'Transcrypt',
             'sourceHash': '',
+            'sourceHashKind': 'dependencies-v1',
             'bundleVersion': PYTHON_BUNDLE_FORMAT_VERSION
         }
         manifest['assets'][asset_id] = entry
 
     # A Transcrypt entry bundle contains its imported local modules. Hash the
-    # complete script tree so changing language.py (or any other helper) also
-    # invalidates mainLogic.py before Play and Build.
+    # entry and those dependencies so unrelated scripts stay cached.
     source_hash = hash_transcrypt_source_tree(source)
     output_path = project_root / entry['outputPath']
-    if (
-        not force
-        and entry.get('status') == 'compiled'
-        and entry.get('sourceHash') == source_hash
-        and entry.get('bundleVersion') == PYTHON_BUNDLE_FORMAT_VERSION
-        and _is_current_bundle_file(output_path)
-    ):
-        return _status_payload(entry, project_root)
+    if not force and entry.get('status') == 'compiled' and entry.get('bundleVersion') == PYTHON_BUNDLE_FORMAT_VERSION:
+        matches_current_hash = entry.get('sourceHash') == source_hash
+        matches_previous_hash = (
+            not matches_current_hash
+            and entry.get('sourceHashKind') != 'dependencies-v1'
+            and entry.get('sourceHash') == hash_complete_python_source_tree(project_root / 'scripts')
+        )
+        if (matches_current_hash or matches_previous_hash) and _is_current_bundle_file(output_path):
+            if entry.get('sourceHashKind') != 'dependencies-v1':
+                entry['sourceHash'] = source_hash
+                entry['sourceHashKind'] = 'dependencies-v1'
+                save_manifest(project_root, manifest)
+            payload = _status_payload(entry, project_root, {
+                'available': True,
+                'compiler': entry.get('compiler', 'Transcrypt')
+            })
+            payload['cached'] = True
+            return payload
 
+    if on_compile_start:
+        on_compile_start()
     availability = compiler_availability()
     entry['sourcePath'] = source_relative
+    entry['sourceHashKind'] = 'dependencies-v1'
     entry['bundleVersion'] = PYTHON_BUNDLE_FORMAT_VERSION
     entry['status'] = 'compiling'
     entry['error'] = ''
@@ -700,7 +697,7 @@ def compile_python_asset(source_path, force=True):
         entry['status'] = 'error'
         entry['error'] = availability['error']
         save_manifest(project_root, manifest)
-        return _status_payload(entry, project_root, availability)
+        return {**_status_payload(entry, project_root, availability), 'cached': False}
 
     try:
         with tempfile.TemporaryDirectory(prefix='edge-transcrypt-') as temp_dir_name:
@@ -752,23 +749,52 @@ def compile_python_asset(source_path, force=True):
         entry['sourceHash'] = source_hash
 
     save_manifest(project_root, manifest)
-    return _status_payload(entry, project_root, availability)
+    return {**_status_payload(entry, project_root, availability), 'cached': False}
 
 
-def compile_project_python_assets(project_root):
+def compile_project_python_assets(project_root, on_progress=None):
     root = Path(project_root).resolve()
     ensure_python_editor_support(root)
     scripts_root = root / 'scripts'
     results = []
+    sources = []
     if scripts_root.is_dir():
         for source in sorted(scripts_root.rglob('*.py')):
             if any(part.startswith('.') for part in source.relative_to(scripts_root).parts[:-1]):
                 continue
-            results.append(compile_python_asset(source, force=False))
+            sources.append(source)
+    total = len(sources)
+    cached = 0
+    compiled = 0
+    if on_progress:
+        on_progress({'completed': 0, 'total': total, 'current': '', 'phase': 'checking'})
+    for source in sources:
+        current = source.relative_to(root).as_posix()
+        if on_progress:
+            on_progress({'completed': len(results), 'total': total, 'current': current, 'phase': 'checking'})
+        result = compile_python_asset(
+            source,
+            force=False,
+            ensure_support=False,
+            on_compile_start=(lambda current=current: on_progress({
+                'completed': len(results), 'total': total, 'current': current, 'phase': 'compiling'
+            })) if on_progress else None
+        )
+        results.append(result)
+        if result.get('cached'):
+            cached += 1
+        elif result.get('status') == 'compiled':
+            compiled += 1
+        if on_progress:
+            on_progress({
+                'completed': len(results), 'total': total, 'current': current,
+                'phase': 'cached' if result.get('cached') else result.get('status', 'error')
+            })
     errors = [entry for entry in results if entry.get('status') != 'compiled']
     return {
         'status': 'error' if errors else 'compiled',
-        'compiled': len(results) - len(errors),
+        'compiled': compiled,
+        'cached': cached,
         'failed': len(errors),
         'assets': results,
         'errors': errors

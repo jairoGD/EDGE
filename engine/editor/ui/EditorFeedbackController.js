@@ -90,11 +90,57 @@ export function createEditorFeedbackController(options = {}) {
         }, duration);
     }
 
+    function showProgressToast(message = 'Compiling Python scripts...') {
+        const container = documentRef.getElementById('toast-container');
+        if (!container) return { setProgress() {}, close() {} };
+
+        const toast = documentRef.createElement('div');
+        toast.className = 'toast info toast-progress';
+        toast.setAttribute('role', 'status');
+
+        const iconElement = documentRef.createElement('span');
+        iconElement.className = 'toast-icon';
+        iconElement.setAttribute('aria-hidden', 'true');
+        iconElement.innerHTML = TOAST_ICONS.info;
+
+        const body = documentRef.createElement('div');
+        body.className = 'toast-progress-body';
+        const label = documentRef.createElement('span');
+        label.textContent = message;
+        const track = documentRef.createElement('div');
+        track.className = 'toast-progress-track';
+        track.setAttribute('role', 'progressbar');
+        track.setAttribute('aria-valuemin', '0');
+        track.setAttribute('aria-valuemax', '100');
+        track.setAttribute('aria-valuenow', '0');
+        const fill = documentRef.createElement('div');
+        fill.className = 'toast-progress-fill';
+        track.appendChild(fill);
+        body.appendChild(label);
+        body.appendChild(track);
+        toast.appendChild(iconElement);
+        toast.appendChild(body);
+        container.appendChild(toast);
+
+        return {
+            setProgress(percent, text = message) {
+                const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+                label.textContent = text;
+                fill.style.width = `${value}%`;
+                track.setAttribute('aria-valuenow', String(value));
+            },
+            close() {
+                if (toast.parentNode) toast.parentNode.removeChild(toast);
+            }
+        };
+    }
+
     function installGlobals() {
         windowRef.UI_ICONS = uiIcons;
         windowRef.uiIcon = uiIcon;
         windowRef.warnBrokenIconPlaceholders = warnBrokenIconPlaceholders;
         windowRef.showToast = showToast;
+        windowRef.showProgressToast = showProgressToast;
     }
 
     function installListeners() {
@@ -119,6 +165,7 @@ export function createEditorFeedbackController(options = {}) {
         uiIcon,
         warnBrokenIconPlaceholders,
         showToast,
+        showProgressToast,
         installGlobals,
         installListeners
     };

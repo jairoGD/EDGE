@@ -2716,6 +2716,38 @@
             border-left-color: var(--editor-accent);
         }
 
+        .toast-progress {
+            min-width: 280px;
+        }
+
+        .toast-progress-body {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            gap: 7px;
+            min-width: 0;
+        }
+
+        .toast-progress-body > span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .toast-progress-track {
+            height: 4px;
+            background: var(--editor-border-strong);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .toast-progress-fill {
+            width: 0;
+            height: 100%;
+            background: var(--editor-accent);
+            transition: width 0.2s ease;
+        }
+
         @keyframes slideIn {
             from {
                 transform: translateX(400px);
@@ -5716,7 +5748,7 @@
     </script>
 
     <script type="module">
-        import './editor-main.js?v=34';
+        import './editor-main.js?v=35';
     </script>
 </body>
 

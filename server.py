@@ -1798,6 +1798,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_python_compile()
         elif parsed_path == '/api/python/compile_project':
             self.handle_python_compile_project()
+        elif parsed_path == '/api/python/compile_project_stream':
+            self.handle_python_compile_project_stream()
         elif parsed_path == '/api/health':
             self.send_response(200)
             self.end_headers()
@@ -1855,6 +1857,40 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(result, 200 if result.get('status') == 'compiled' else 422)
         except Exception as error:
             self.send_json({'status': 'error', 'error': str(error)}, 500)
+
+    def handle_python_compile_project_stream(self):
+        try:
+            data = self.read_json_body()
+        except Exception as error:
+            self.send_json({'status': 'error', 'error': str(error)}, 400)
+            return
+        project_root = data.get('projectRoot') or data.get('path')
+        if not project_root:
+            self.send_json({'status': 'error', 'error': 'projectRoot is required'}, 400)
+            return
+
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+        self.end_headers()
+
+        def emit(event):
+            self.wfile.write((json.dumps(event) + '\n').encode('utf-8'))
+            self.wfile.flush()
+
+        try:
+            result = compile_project_python_assets(
+                project_root,
+                on_progress=lambda progress: emit({'event': 'progress', **progress})
+            )
+            emit({'event': 'done', 'result': result})
+        except (BrokenPipeError, ConnectionResetError):
+            # The editor stopped reading after the Play request was cancelled.
+            return
+        except Exception as error:
+            try:
+                emit({'event': 'error', 'error': str(error)})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def handle_open_asset(self):
         allowed_asset_extensions = {

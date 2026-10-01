@@ -89,7 +89,7 @@ if (typeof window.uiBuildForAndroid !== 'function') {
     }, 120);
 
     try {
-        const orchestratorImportUrl = `./engine/editor/app/EditorOrchestratorController.js?v=115&t=${Date.now()}`;
+        const orchestratorImportUrl = `./engine/editor/app/EditorOrchestratorController.js?v=116&t=${Date.now()}`;
         const { startEditorOrchestrator } = await import(orchestratorImportUrl);
         window.clearInterval(pseudoTicker);
         startupLoading.setProgress(36);

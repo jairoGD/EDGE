@@ -1,5 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { clearEditorConsoleOnPlay } from '../ui/EditorConsolePreferences.js?v=1';
+import { compilePythonProjectForPlay } from './PythonPlayCompilation.js?v=1';
 
 export function createProjectPlayController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -56,13 +57,23 @@ export function createProjectPlayController(options = {}) {
     }
 
     async function compilePythonScriptsBeforePlay(projectRoot) {
-        const response = await windowRef.fetch('/api/python/compile_project', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ projectRoot })
-        });
-        const result = await response.json().catch(() => ({}));
-        if (response.ok && result.status === 'compiled') return true;
+        const progressToast = windowRef.showProgressToast?.('Checking Python scripts... 0%');
+        let result;
+        try {
+            result = await compilePythonProjectForPlay(windowRef, projectRoot, (progress) => {
+                const total = Math.max(0, Number(progress.total) || 0);
+                const completed = Math.max(0, Math.min(total, Number(progress.completed) || 0));
+                const percent = total > 0 ? Math.round(completed / total * 100) : 100;
+                const current = String(progress.current || '').split('/').pop();
+                const count = total > 0 ? ` (${completed}/${total})` : '';
+                const filename = current && completed < total ? ` — ${current}` : '';
+                const action = progress.phase === 'compiling' ? 'Compiling' : 'Checking';
+                progressToast?.setProgress(percent, `${action} Python scripts... ${percent}%${count}${filename}`);
+            });
+        } finally {
+            progressToast?.close();
+        }
+        if (result.status === 'compiled') return true;
         const firstError = Array.isArray(result.errors) && result.errors.length > 0 ? result.errors[0] : null;
         showToast(firstError?.error || result.error || 'Python compilation failed.', 'error');
         return false;
