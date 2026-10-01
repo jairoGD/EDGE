@@ -6,7 +6,7 @@ import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.j
 import {
     addMaterialShaderGraphWaterRipple,
     clearMaterialShaderGraphWaterRipples
-} from '../../shared/MaterialShaderGraph.js?v=75';
+} from '../../shared/MaterialShaderGraph.js?v=77';
 
 function resolvePhysicsContactArguments(target, tag) {
     const targetIsPythonKeywords = (

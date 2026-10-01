@@ -88,6 +88,7 @@ import {
     getMaterialShaderGraphOpticsCaptureSettings,
     getMaterialShaderGraphNativeTexturePaths,
     updateMaterialShaderGraphCameraDataUniforms,
+    updateMaterialShaderGraphMeshDepthUniforms,
     updateMaterialShaderGraphObjectDataUniforms,
     updateMaterialShaderGraphObjectInfoUniforms,
     updateMaterialShaderGraphOpticsUniforms,
@@ -98,7 +99,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=75';
+} from '../shared/MaterialShaderGraph.js?v=77';
 
 const GIZMO_LAYER = 1;
 // Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it
@@ -13090,6 +13091,7 @@ export class Engine {
             });
             updateMaterialShaderGraphVideoTextures(material, node, camera, group, renderer, program, { THREE, engine: this, elapsedTime: this.time && this.time.elapsedTime, deltaTime: this.time && this.time.deltaTime });
             updateMaterialShaderGraphCameraDataUniforms(material, camera, renderer, program, { THREE });
+            updateMaterialShaderGraphMeshDepthUniforms(material, node, camera, renderer, program);
             updateMaterialShaderGraphObjectInfoUniforms(material, node, camera, group, renderer, program, { THREE });
             updateMaterialShaderGraphVectorTransformUniforms(material, node, camera, renderer, program, { THREE });
             updateMaterialShaderGraphZDepthUniforms(material, node, camera, group, renderer, program, { THREE, engine: this });
@@ -21532,9 +21534,6 @@ export class Engine {
         return (root.startsWith('//') || p.startsWith('//')) ? '/' + result : result;
     }
 }
-
-
-
 
 
 

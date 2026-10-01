@@ -21,14 +21,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=75';
+} from '../../shared/MaterialShaderGraph.js?v=77';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=30';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=33';
 import {
     createMaterialShaderColorRampStopId,
     ensureMaterialShaderColorRampStopIds,
@@ -4049,7 +4049,7 @@ function createShaderEditorPanelContent(container, panel) {
             || normalizedNodeType === 'bump'
             || normalizedNodeType === 'vertexColor'
             || normalizedNodeType === 'waterRipple'
-            || normalizedNodeType === 'colorRamp';
+            || normalizedNodeType === 'meshDepth';
         queueShaderGraphPreviewApply({
             autoSave: true,
             fullGraph: requiresFullGraphApply,
@@ -4170,6 +4170,14 @@ function createShaderEditorPanelContent(container, panel) {
                 return index >= 0 ? index : Math.max(0, Math.min(sourceRamp.selectedIndex || 0, sourceRamp.stops.length - 1));
             };
             const clampStopPosition = (position, fallback = 0) => clampShaderNumber(position, 0, 1, fallback);
+            const selectStop = (stopId) => {
+                const currentRamp = normalizeShaderColorRamp(node[control.key]);
+                const selectedIndex = getStopIndexById(currentRamp, stopId);
+                if (currentRamp.selectedStopId === stopId && currentRamp.selectedIndex === selectedIndex) return;
+                node[control.key] = { ...currentRamp, selectedIndex, selectedStopId: stopId };
+                // Selecting a handle only changes the editor UI, not the material.
+                renderGraph();
+            };
 
             const toolbarRow = document.createElement('div');
             Object.assign(toolbarRow.style, {
@@ -4305,6 +4313,8 @@ function createShaderEditorPanelContent(container, panel) {
                     const beforeGraph = snapshotGraph();
                     const rect = gradientBar.getBoundingClientRect();
                     const stopId = stop.id;
+                    const initialX = event.clientX;
+                    let dragged = false;
                     const moveStop = (clientX, commit = false) => {
                         const currentRamp = normalizeShaderColorRamp(node[control.key]);
                         const stopIndex = getStopIndexById(currentRamp, stopId);
@@ -4321,19 +4331,21 @@ function createShaderEditorPanelContent(container, panel) {
                             gradientBar.style.background = getShaderRampCssGradient(nextRamp);
                         }
                     };
-                    const onMove = (moveEvent) => moveStop(moveEvent.clientX, false);
+                    const onMove = (moveEvent) => {
+                        if (!dragged && Math.abs(moveEvent.clientX - initialX) <= 3) return;
+                        dragged = true;
+                        moveStop(moveEvent.clientX, false);
+                    };
                     const onUp = (upEvent) => {
                         document.removeEventListener('mousemove', onMove);
                         document.removeEventListener('mouseup', onUp);
-                        moveStop(upEvent.clientX, true);
+                        if (dragged) moveStop(upEvent.clientX, true);
+                        else selectStop(stopId);
                     };
                     document.addEventListener('mousemove', onMove);
                     document.addEventListener('mouseup', onUp);
                 });
-                pin.onclick = (event) => {
-                    event.stopPropagation();
-                    setShaderNodeControlValue(node, control, { ...ramp, selectedIndex: index, selectedStopId: stop.id }, null, { render: true });
-                };
+                pin.addEventListener('click', (event) => event.stopPropagation());
                 gradientWrap.appendChild(pin);
             });
 
@@ -4758,6 +4770,7 @@ function createShaderEditorPanelContent(container, panel) {
             });
             const checkboxEl = document.createElement('input');
             checkboxEl.type = 'checkbox';
+            if (control.description) checkboxEl.title = control.description;
             checkboxEl.checked = !!node[control.key];
             checkboxEl.disabled = disabled;
             checkboxEl.addEventListener('mousedown', (event) => event.stopPropagation());

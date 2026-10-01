@@ -3,6 +3,7 @@ import {
     getMaterialShaderColorRampStopSocket,
     isMaterialShaderColorRampStopSocket
 } from "./MaterialShaderColorRamp.js?v=1";
+import { getMeshDepthViewBounds } from './MaterialShaderMeshDepth.js?v=1';
 
 export const MATERIAL_OUTPUT_NODE_ID = 'material-output';
 export const PRINCIPLED_BSDF_NODE_ID = 'principled-bsdf';
@@ -2771,6 +2772,27 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             }
         }
 
+        if (!result && type === 'meshDepth' && (socket === 'Depth' || socket === 'Distance')) {
+            const runtimeContext = context.runtimeContext || null;
+            const objectMatrix = getShaderGraphRuntimeObjectMatrixElements(runtimeContext);
+            const viewMatrix = getShaderGraphRuntimeCameraViewMatrixElements(runtimeContext);
+            const worldOrigin = transformVectorByMatrix4(objectMatrix, [0, 0, 0], 1);
+            const viewOrigin = transformVectorByMatrix4(viewMatrix, worldOrigin, 1);
+            const distance = -viewOrigin[2];
+            if (socket === 'Distance') {
+                result = makeFloatResult(Math.max(0, distance), 0);
+            } else if (node.normalizeByObject === true) {
+                const bounds = getMeshDepthViewBounds(runtimeContext?.object, runtimeContext?.camera);
+                const near = bounds ? bounds.near : 0;
+                const far = bounds ? bounds.far : 1;
+                result = makeFloatResult(1 - Math.max(0, Math.min(1, (distance - near) / Math.max(far - near, 0.0001))), 1);
+            } else {
+                const start = getFloatResultValue(getLinkedInputValue(context, node, 'Start', makeFloatResult(node.start, 0)), 0);
+                const end = getFloatResultValue(getLinkedInputValue(context, node, 'End', makeFloatResult(node.end, 10)), 10);
+                result = makeFloatResult(Math.max(0, Math.min(1, (distance - start) / Math.max(end - start, 0.0001))), 0);
+            }
+        }
+
         if (!result && type === 'zDepth') {
             getLinkedInputState(context, node, 'Transition', makeFloatResult(node.transition, 0.25));
             getLinkedInputState(context, node, 'Hardness', makeFloatResult(node.hardness, 0.5));
@@ -3529,6 +3551,7 @@ function normalizeSignatureNode(node) {
     if (type === 'math') signature.operation = String(node.operation || 'Add');
     if (type === 'uvMap') signature.uvChannel = String(node.uvChannel || 'UV0').trim().toUpperCase();
     if (type === 'mixColor') signature.mode = String(node.mode || 'Mix');
+    if (type === 'meshDepth') signature.normalizeByObject = node.normalizeByObject === true;
     if (type === 'mixShader') signature.mode = String(node.mode || 'Mix');
     if (type === 'waterRipple') {
         signature.totalLimit = getMaterialShaderGraphWaterRippleTotalLimit(node);
@@ -6099,6 +6122,33 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     };
                 }
             }
+        } else if (type === 'meshDepth' && (socket === 'Depth' || socket === 'Distance')) {
+            const distanceCode = 'max( 0.0, -vShaderGraphViewPosition.z )';
+            if (socket === 'Distance') {
+                expression = createShaderGraphGeometryDataExpression('float', distanceCode);
+            } else if (node.normalizeByObject === true) {
+                const near = createShaderGraphSyntheticUniformExpression(node, 'objectNear', 'float', 'float', 0, { shaderGraphSource: 'meshDepth' });
+                const far = createShaderGraphSyntheticUniformExpression(node, 'objectFar', 'float', 'float', 1, { shaderGraphSource: 'meshDepth' });
+                expression = {
+                    glslType: 'float',
+                    code: `1.0 - clamp( ( -vShaderGraphViewPosition.z - ${near.code} ) / max( ${far.code} - ${near.code}, 0.0001 ), 0.0, 1.0 )`,
+                    uniforms: mergeShaderGraphGpuUniforms(near, far),
+                    helpers: ['geometryData']
+                };
+            } else {
+                const start = getShaderGraphGpuInputExpression(context, node, 'Start', 'start', 'float');
+                const end = getShaderGraphGpuInputExpression(context, node, 'End', 'end', 'float');
+                if (start && end) {
+                    expression = {
+                        glslType: 'float',
+                        code: `clamp( ( ${distanceCode} - ${start.code} ) / max( ${end.code} - ${start.code}, 0.0001 ), 0.0, 1.0 )`,
+                        uniforms: mergeShaderGraphGpuUniforms(start, end),
+                        helpers: mergeShaderGraphGpuHelpers(start, end, { helpers: ['geometryData'] }),
+                        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(start, end),
+                        usesUv: mergeShaderGraphGpuUsesUv(start, end)
+                    };
+                }
+            }
         } else if (type === 'cameraData') {
             if (socket === 'View Vector') {
                 expression = createShaderGraphGeometryDataExpression(
@@ -8409,6 +8459,23 @@ export function updateMaterialShaderGraphCameraDataUniforms(material, camera = n
     return true;
 }
 
+export function updateMaterialShaderGraphMeshDepthUniforms(material, object = null, camera = null, renderer = null, programHandle = null) {
+    const graphProgram = material?.userData?._shaderGraphGpuBackend?.program;
+    const uniforms = graphProgram?.uniforms?.filter((uniform) => uniform?.shaderGraphSource === 'meshDepth');
+    if (!uniforms?.length) return false;
+
+    const bounds = getMeshDepthViewBounds(object, camera);
+    const near = bounds?.near ?? 0;
+    const far = bounds?.far ?? 1;
+    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    for (const uniform of uniforms) {
+        const value = uniform.key === 'objectNear' ? near : uniform.key === 'objectFar' ? far : undefined;
+        if (value !== undefined) setShaderGraphProgramUniformValue(material, shader, uniform.name, value, renderer, programHandle, uniform.type);
+    }
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
 export function updateMaterialShaderGraphVectorTransformUniforms(material, object = null, camera = null, renderer = null, programHandle = null, options = {}) {
     if (!material || !material.userData) return false;
     const backend = material.userData._shaderGraphGpuBackend;
@@ -10364,6 +10431,12 @@ function getNodeUniformSpecs(node) {
             { key: 'colorB', type: 'color3', value: parseColorValue(node.colorB, '#000000') }
         ];
     }
+    if (type === 'meshDepth') {
+        return [
+            { key: 'start', type: 'float', value: Number.isFinite(Number(node.start)) ? Number(node.start) : 0 },
+            { key: 'end', type: 'float', value: Number.isFinite(Number(node.end)) ? Number(node.end) : 10 }
+        ];
+    }
     if (type === 'colorRamp') return createGpuColorRampUniformSpecs(node);
     if (type === 'math') {
         return [
@@ -10533,6 +10606,7 @@ function isMaterialShaderGraphStructuralNodeKey(key) {
         'dimensions',
         'heightChannel',
         'invert',
+        'normalizeByObject',
         'shadingModel',
         'specular',
         'shininess',

@@ -204,6 +204,15 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         text('attributeName', 'Attribute Name', 'color', { labelWidth: 108, uiWidget: 'geometryAttributeSelect' })
     ], { width: 250 }),
     node('cameraData', 'Input', 'Camera Data', 'Read data related to the active camera.', [], ['View Vector', 'View Z Depth', 'View Distance']),
+    node('meshDepth', 'Input', 'MeshDepth', 'Read each visible mesh fragment\'s camera depth. Normalize by Object maps the nearest part of this mesh to 1 and the farthest to 0.', ['Start', 'End'], ['Depth', 'Distance'], [
+        checkbox('normalizeByObject', 'Normalize', false, {
+            renderOnChange: true,
+            labelWidth: 80,
+            description: 'Normalize this mesh in View Space: the nearest part is 1 and the farthest is 0, regardless of camera distance.'
+        }),
+        number('start', 'Start', 0, { min: 0, step: 0.1, visibleWhen: { key: 'normalizeByObject', value: false } }),
+        number('end', 'End', 10, { min: 0, step: 0.1, visibleWhen: { key: 'normalizeByObject', value: false } })
+    ]),
 
     node('mixColor', 'Color', 'Mix Color', 'Blend two colors with common blend modes.', ['Factor', 'Color A', 'Color B'], ['Color'], [
         select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
