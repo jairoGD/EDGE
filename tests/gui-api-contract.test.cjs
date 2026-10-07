@@ -6,6 +6,55 @@ const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+test('cursor visibility is declared only on the public GUI API', async () => {
+    for (const base of ['Documentation/types', 'tests/fixtures/python/types']) {
+        const [javascriptStub, pythonStub] = await Promise.all([
+            fs.readFile(path.join(REPO_ROOT, base, 'edge.d.ts'), 'utf8'),
+            fs.readFile(path.join(REPO_ROOT, base, 'edge.pyi'), 'utf8')
+        ]);
+        const javascriptInternal = javascriptStub.split('interface LogicAPIInternal {')[1]?.split('type GuiAPI =')[0] || '';
+        const javascriptGui = javascriptStub.split('type GuiAPI =')[1]?.split('type LogicAPI =')[0] || '';
+        const pythonInternal = pythonStub.split('class _LogicAPIInternal(Protocol):')[1]?.split('class LogicAPI(Protocol):')[0] || '';
+        const pythonGui = pythonStub.split('class GuiAPI(Protocol):')[1]?.split('\n\nlogic: LogicAPI')[0] || '';
+
+        assert.doesNotMatch(javascriptInternal, /setCursorVisible/);
+        assert.match(javascriptGui, /setCursorVisible\(visible: boolean\)/);
+        assert.doesNotMatch(pythonInternal, /def setCursorVisible\(/);
+        assert.match(pythonGui, /def setCursorVisible\(self, visible: bool\)/);
+    }
+});
+
+test('public GUI stubs match the runtime namespace without leaking into logic', async () => {
+    const guiRuntime = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/GuiAPI.js'), 'utf8');
+    const list = guiRuntime.split('GUI_API_METHODS = Object.freeze([')[1]?.split(']);')[0] || '';
+    const runtimeMethods = [...list.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    assert.equal(new Set(runtimeMethods).size, runtimeMethods.length);
+
+    for (const base of ['Documentation/types', 'tests/fixtures/python/types']) {
+        const [javascriptStub, pythonStub] = await Promise.all([
+            fs.readFile(path.join(REPO_ROOT, base, 'edge.d.ts'), 'utf8'),
+            fs.readFile(path.join(REPO_ROOT, base, 'edge.pyi'), 'utf8')
+        ]);
+        const pick = javascriptStub.split('type GuiAPI = Pick<LogicAPIInternal,')[1]?.split('> & {')[0] || '';
+        const guiExtras = javascriptStub.split('> & {')[1]?.split('};')[0] || '';
+        const jsGuiMethods = [
+            ...[...pick.matchAll(/'([^']+)'/g)].map((match) => match[1]),
+            ...[...guiExtras.matchAll(/^\s+(\w+)\(/gm)].map((match) => match[1])
+        ];
+        const pythonLogic = pythonStub.split('class LogicAPI(Protocol):')[1]?.split('class GuiAPI(Protocol):')[0] || '';
+        const pythonGui = pythonStub.split('class GuiAPI(Protocol):')[1]?.split('\n\nlogic: LogicAPI')[0] || '';
+        const pyGuiMethods = [...pythonGui.matchAll(/^    def (\w+)\(/gm)].map((match) => match[1]);
+
+        assert.deepEqual([...new Set(jsGuiMethods)].sort(), [...runtimeMethods, 'sendWidgetMessage'].sort());
+        assert.deepEqual([...new Set(pyGuiMethods)].sort(), [...runtimeMethods, 'sendWidgetMessage'].sort());
+        assert.equal(new Set(jsGuiMethods).size, jsGuiMethods.length);
+        assert.equal(new Set(pyGuiMethods).size, pyGuiMethods.length);
+        for (const method of runtimeMethods) {
+            assert.doesNotMatch(pythonLogic, new RegExp(`^    def ${method}\\(`, 'm'));
+        }
+    }
+});
+
 test('GuiAPI delegates widget operations and widget-local messages', async () => {
     const { GuiAPI } = await loadEsmModuleFromRepo('engine/core/api/GuiAPI.js');
     const calls = [];

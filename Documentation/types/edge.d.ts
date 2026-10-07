@@ -1080,9 +1080,6 @@ interface LogicAPIInternal {
   /** Removes an interface from the GUI stack. */
   removeInterface(ref: EdgeInterfaceRef): any;
 
-  /** Shows or hides the mouse cursor. */
-  setCursorVisible(visible: boolean): any;
-
   /** Sets the cursor texture. */
   setCursor(texturePath: string): any;
 
@@ -1119,8 +1116,11 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'set3DViewerWidgetModel' | 'set3DViewerWidgetSceneObject' | 'set3DViewerWidgetAnimation' | 'set3DViewerWidgetAnimationSpeed' | 'set3DViewerWidgetLoop' | 'set3DViewerWidgetPlayback'
   | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetSimpleTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
   | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
-  | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
+  | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
 > & {
+  /** Shows or hides the mouse cursor. */
+  setCursorVisible(visible: boolean): any;
+
   /** Sends a message only to scripts attached to the target widget. */
   sendWidgetMessage(widget: EdgeWidgetRef, messageName: string, content?: any, options?: EdgeMessageOptions): EdgeWidgetMessageResult;
 };

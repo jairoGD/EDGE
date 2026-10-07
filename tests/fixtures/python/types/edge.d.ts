@@ -860,6 +860,7 @@ interface LogicAPIInternal {
   getWidgetChildRects(ref: EdgeWidgetRef, relativeToRef?: EdgeWidgetRef | null, options?: Record<string, any>): EdgeWidgetChildRect[];
   getPanelChildRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   getGridLayoutChildRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
+  selectionIndicator(indicatorRef: EdgeWidgetRef, selectedRef?: EdgeWidgetRef | null, reveal?: boolean, scrollParent?: EdgeWidgetRef | null): boolean;
   getTabsPageRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   getDropdownOptionRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   guiScreenToLocalPoint(x?: number, y?: number): EdgeVector2;
@@ -1014,6 +1015,7 @@ interface LogicAPIInternal {
   set3DViewerWidgetPlayback(ref: EdgeWidgetRef, isPlaying: boolean): boolean;
   setSpriteWidgetAnimation(ref: EdgeWidgetRef, animationName: string): any;
   setSpriteWidgetTexture(ref: EdgeWidgetRef, texturePath: string): any;
+  setSpriteWidgetSimpleTexture(ref: EdgeWidgetRef, texturePath: string): any;
   setSpriteWidgetFrameRange(ref: EdgeWidgetRef, animationName: string, startFrame: number, endFrame: number): any;
   setSpriteWidgetAnimationFps(ref: EdgeWidgetRef, animationName: string, fps: number): any;
   setSpriteWidgetLoop(ref: EdgeWidgetRef, animationName: string, loop: boolean): any;
@@ -1043,9 +1045,6 @@ interface LogicAPIInternal {
   /** Removes an interface from the GUI stack. */
   removeInterface(ref: EdgeInterfaceRef): any;
 
-  /** Shows or hides the mouse cursor. */
-  setCursorVisible(visible: boolean): any;
-
   /** Sets the cursor texture. */
   setCursor(texturePath: string): any;
 
@@ -1067,7 +1066,7 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'getWidgetValue' | 'setWidgetValue'
   | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
-  | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
+  | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'selectionIndicator' | 'getTabsPageRect' | 'getDropdownOptionRect'
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
   | 'createWidget' | 'createWidgetFromPrefab' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
   | 'refreshWidgetLayout'
@@ -1080,10 +1079,13 @@ type GuiAPI = Pick<LogicAPIInternal,
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
   | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getDirectionalPadState' | 'getDirectionalPadX' | 'getDirectionalPadY' | 'getGesturePadState' | 'getGesturePadDragX' | 'getGesturePadDragY' | 'getGesturePadPanX' | 'getGesturePadPanY' | 'getGesturePadZoom' | 'getGesturePadRotation' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
   | 'set3DViewerWidgetModel' | 'set3DViewerWidgetSceneObject' | 'set3DViewerWidgetAnimation' | 'set3DViewerWidgetAnimationSpeed' | 'set3DViewerWidgetLoop' | 'set3DViewerWidgetPlayback'
-  | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
+  | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetSimpleTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
   | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
-  | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
+  | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
 > & {
+  /** Shows or hides the mouse cursor. */
+  setCursorVisible(visible: boolean): any;
+
   /** Sends a message only to scripts attached to the target widget. */
   sendWidgetMessage(widget: EdgeWidgetRef, messageName: string, content?: any, options?: EdgeMessageOptions): EdgeWidgetMessageResult;
 };
