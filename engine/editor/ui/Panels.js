@@ -37,6 +37,7 @@ import {
     isMaterialShaderColorRampStopSocket
 } from '../../shared/MaterialShaderColorRamp.js?v=1';
 import { installScriptEditorAutocomplete } from '../script/ScriptEditorAutocomplete.js?v=5';
+import { createShaderGraphSearchSelect } from './ShaderGraphSearchSelect.js?v=1';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
@@ -2221,6 +2222,7 @@ function createShaderEditorPanelContent(container, panel) {
     let diagnosticsBar = null;
     let shaderCanvasContextMenu = null;
     let shaderCanvasContextCloseHandler = null;
+    let shaderControlDropdown = null;
     let shaderGraphAutoFocusHandle = null;
     const toolbarDropdownCleanups = [];
     const SHADER_NODE_WIDTH = 180;
@@ -4654,20 +4656,6 @@ function createShaderEditorPanelContent(container, panel) {
         );
 
         if (control.uiWidget === 'gameObjectSelect' || control.uiWidget === 'tagSelect' || control.uiWidget === 'objectBoneSelect') {
-            const selectEl = document.createElement('select');
-            Object.assign(selectEl.style, {
-                background: '#181818',
-                color: '#eee',
-                border: '1px solid #333',
-                fontSize: '11px',
-                borderRadius: '3px',
-                height: '24px',
-                outline: 'none',
-                width: '100%',
-                minWidth: '0',
-                boxSizing: 'border-box'
-            });
-            selectEl.disabled = disabled;
             const currentValue = String(node[control.key] ?? control.value ?? '');
             const availableOptions = [];
             if (control.uiWidget === 'objectBoneSelect') {
@@ -4687,10 +4675,53 @@ function createShaderEditorPanelContent(container, panel) {
                     availableOptions.push({ value: tag, label: tag });
                 });
             }
+            if (control.uiWidget === 'gameObjectSelect' || control.uiWidget === 'objectBoneSelect') {
+                const emptyLabel = control.uiWidget === 'gameObjectSelect' ? 'Select object' : 'Object (no bone)';
+                if (currentValue && !availableOptions.some((option) => option.value === currentValue)) {
+                    availableOptions.unshift({ value: currentValue, label: currentValue });
+                }
+                let picker;
+                picker = createShaderGraphSearchSelect({
+                    options: [{ value: '', label: emptyLabel }, ...availableOptions],
+                    value: currentValue,
+                    placeholder: emptyLabel,
+                    searchPlaceholder: control.uiWidget === 'gameObjectSelect' ? 'Search objects...' : 'Search bones...',
+                    disabled,
+                    onOpen: (close) => {
+                        if (shaderControlDropdown && shaderControlDropdown !== close) shaderControlDropdown();
+                        shaderControlDropdown = close;
+                        beforeEdit = snapshotGraph();
+                    },
+                    onClose: () => {
+                        if (shaderControlDropdown === picker.close) shaderControlDropdown = null;
+                    },
+                    onSelect: (value) => {
+                        const previousGraph = beforeEdit || snapshotGraph();
+                        if (control.uiWidget === 'gameObjectSelect' && node.type === 'getObjectData') node.bone = '';
+                        commit(value, previousGraph, { render: control.renderOnChange === true });
+                        beforeEdit = null;
+                    }
+                });
+                root.appendChild(picker.element);
+                return root;
+            }
+            const selectEl = document.createElement('select');
+            Object.assign(selectEl.style, {
+                background: '#181818',
+                color: '#eee',
+                border: '1px solid #333',
+                fontSize: '11px',
+                borderRadius: '3px',
+                height: '24px',
+                outline: 'none',
+                width: '100%',
+                minWidth: '0',
+                boxSizing: 'border-box'
+            });
+            selectEl.disabled = disabled;
             const emptyOption = document.createElement('option');
             emptyOption.value = '';
-            emptyOption.textContent = control.uiWidget === 'gameObjectSelect'
-                ? 'Select object' : (control.uiWidget === 'objectBoneSelect' ? 'Object (no bone)' : 'Select tag');
+            emptyOption.textContent = 'Select tag';
             selectEl.appendChild(emptyOption);
             if (currentValue && !availableOptions.some((option) => option.value === currentValue)) {
                 availableOptions.unshift({ value: currentValue, label: currentValue });
@@ -4706,7 +4737,6 @@ function createShaderEditorPanelContent(container, panel) {
             selectEl.onfocus = () => { beforeEdit = snapshotGraph(); };
             selectEl.onchange = () => {
                 const previousGraph = beforeEdit || snapshotGraph();
-                if (control.uiWidget === 'gameObjectSelect' && node.type === 'getObjectData') node.bone = '';
                 commit(selectEl.value, previousGraph, { render: control.renderOnChange === true });
                 beforeEdit = null;
             };
@@ -5242,6 +5272,7 @@ function createShaderEditorPanelContent(container, panel) {
     }
 
     function renderGraph() {
+        if (shaderControlDropdown) shaderControlDropdown();
         nodeLayer.innerHTML = '';
         if (!graph) graph = createDefaultGraph();
         graph.nodes.forEach((node) => normalizeMaterialShaderNode(node));
@@ -5620,6 +5651,11 @@ function createShaderEditorPanelContent(container, panel) {
             return;
         }
         if (event.key === 'Escape') {
+            if (shaderControlDropdown) {
+                consumeShaderEditorKeyEvent(event);
+                shaderControlDropdown();
+                return;
+            }
             consumeShaderEditorKeyEvent(event);
             closeShaderToolbarDropdowns();
             closeShaderCanvasContextMenu();
@@ -5663,6 +5699,7 @@ function createShaderEditorPanelContent(container, panel) {
         clearShaderGraphAutoSaveIdleHandle();
         clearPendingLink({ render: false });
         closeShaderCanvasContextMenu();
+        if (shaderControlDropdown) shaderControlDropdown();
         toolbarDropdownCleanups.forEach((entry) => {
             if (entry && typeof entry.cleanup === 'function') entry.cleanup();
         });
