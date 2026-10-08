@@ -33,12 +33,12 @@ import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=175';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=124';
-import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=1';
+import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=2';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
-import { DirectionalLight } from './DirectionalLight.js?v=121';
-import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
+import { DirectionalLight } from './DirectionalLight.js?v=123';
+import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=106';
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
 import { LightProbeGrid } from './LightProbeGrid.js?v=2';
@@ -5792,6 +5792,7 @@ export class Engine {
         sun.shadow.mapSize.width = 2048;
         sun.shadow.mapSize.height = 2048;
         sun.shadow.bias = -0.0001;
+        sun.shadow.normalBias = 0;
         sun.shadow.radius = 1;
         rig.add(sun);
         rig.add(sun.target);
@@ -5808,6 +5809,7 @@ export class Engine {
             shadowDistance: 120,
             shadowResolution: 2048,
             shadowBias: -0.0001,
+            shadowNormalBias: 0,
             shadowRadius: 1,
             shadowStaticCache: true,
             shadowCasterCulling: true
@@ -5823,6 +5825,7 @@ export class Engine {
         sun.sunComponent.visible = sun.enabled !== false;
         sun.sunComponent.castShadow = sun.castShadow === true;
         sun.sunComponent.shadow.bias = sun.shadowBias !== undefined ? sun.shadowBias : -0.0001;
+        sun.sunComponent.shadow.normalBias = sun.shadowNormalBias !== undefined ? sun.shadowNormalBias : 0;
         sun.sunComponent.shadow.radius = sun.shadowRadius !== undefined ? sun.shadowRadius : 1;
 
         const resolution = Math.max(256, Math.floor(Number(sun.shadowResolution) || 2048));
@@ -5851,6 +5854,7 @@ export class Engine {
         if (settings.shadowDistance !== undefined) sun.shadowDistance = Math.max(1, Number(settings.shadowDistance) || 1);
         if (settings.shadowResolution !== undefined) sun.shadowResolution = Math.max(256, Math.floor(Number(settings.shadowResolution) || 256));
         if (settings.shadowBias !== undefined) sun.shadowBias = Number(settings.shadowBias) || 0;
+        if (settings.shadowNormalBias !== undefined) sun.shadowNormalBias = Math.max(0, Number(settings.shadowNormalBias) || 0);
         if (settings.shadowRadius !== undefined) sun.shadowRadius = Math.max(0, Number(settings.shadowRadius) || 0);
         if (settings.shadowStaticCache !== undefined) sun.shadowStaticCache = !!settings.shadowStaticCache;
         if (settings.shadowCasterCulling !== undefined) sun.shadowCasterCulling = !!settings.shadowCasterCulling;
@@ -5879,6 +5883,7 @@ export class Engine {
             shadowDistance: data.shadowDistance !== undefined ? data.shadowDistance : (data.shadowFar !== undefined ? data.shadowFar : 120),
             shadowResolution: data.shadowResolution !== undefined ? data.shadowResolution : 2048,
             shadowBias: data.shadowBias !== undefined ? data.shadowBias : -0.0001,
+            shadowNormalBias: data.shadowNormalBias !== undefined ? data.shadowNormalBias : 0,
             shadowRadius: data.shadowRadius !== undefined ? data.shadowRadius : 1,
             shadowStaticCache: data.shadowStaticCache !== undefined ? data.shadowStaticCache : true,
             shadowCasterCulling: data.shadowCasterCulling !== undefined ? data.shadowCasterCulling : true,
@@ -11243,10 +11248,11 @@ export class Engine {
                         light.shadow.camera.updateProjectionMatrix();
                         group.add(light);
                     } else if (data.type === 'DirectionalLight' || data.type === 'GlobalLight') {
-                        const light = new THREE.DirectionalLight(data.color || 0xffffff, data.intensity || 1.0);
+                        const light = new THREE.DirectionalLight(data.color || 0xffffff, data.intensity !== undefined ? data.intensity : 3.0);
                         light.castShadow = data.castShadow !== undefined ? data.castShadow : false;
-                        light.shadow.bias = data.shadowBias !== undefined ? data.shadowBias : -0.0001;
-                        light.shadow.radius = data.shadowRadius !== undefined ? data.shadowRadius : 4;
+                        light.shadow.bias = data.shadowBias !== undefined ? data.shadowBias : 0.0001;
+                        light.shadow.normalBias = data.shadowNormalBias !== undefined ? data.shadowNormalBias : 0.02;
+                        light.shadow.radius = data.shadowRadius !== undefined ? data.shadowRadius : 0;
                         const res = data.shadowResolution || 2048;
                         light.shadow.mapSize.set(res, res);
                         const sSize = data.shadowSize !== undefined ? data.shadowSize : 50;
@@ -11839,6 +11845,7 @@ export class Engine {
                 shadowDistance: legacySunData.shadowDistance !== undefined ? legacySunData.shadowDistance : 120,
                 shadowResolution: legacySunData.shadowResolution !== undefined ? legacySunData.shadowResolution : 2048,
                 shadowBias: legacySunData.shadowBias !== undefined ? legacySunData.shadowBias : -0.0001,
+                shadowNormalBias: legacySunData.shadowNormalBias !== undefined ? legacySunData.shadowNormalBias : 0,
                 shadowRadius: legacySunData.shadowRadius !== undefined ? legacySunData.shadowRadius : 1,
                 shadowStaticCache: legacySunData.shadowStaticCache !== undefined ? legacySunData.shadowStaticCache : true,
                 shadowCasterCulling: legacySunData.shadowCasterCulling !== undefined ? legacySunData.shadowCasterCulling : true,
@@ -21562,13 +21569,6 @@ export class Engine {
         return (root.startsWith('//') || p.startsWith('//')) ? '/' + result : result;
     }
 }
-
-
-
-
-
-
-
 
 
 

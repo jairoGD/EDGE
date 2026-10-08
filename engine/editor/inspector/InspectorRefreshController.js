@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { FisheyeCameraRenderer } from '../../core/camera/FisheyeCameraRenderer.js?v=1';
+import { FisheyeCameraRenderer } from '../../core/camera/FisheyeCameraRenderer.js?v=2';
 
 export function createInspectorRefreshController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

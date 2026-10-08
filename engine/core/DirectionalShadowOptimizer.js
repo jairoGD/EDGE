@@ -160,6 +160,7 @@ export class DirectionalShadowOptimizer {
             light.visible = go.enabled !== false;
             light.castShadow = true;
             light.shadow.bias = go.shadowBias;
+            light.shadow.normalBias = go.shadowNormalBias;
             light.shadow.radius = go.shadowRadius;
             const cascadeResolution = Math.max(256, Math.floor(Number(go.shadowResolution || 2048) / Math.pow(2, index)));
             if (light.shadow.mapSize.x !== cascadeResolution || light.shadow.mapSize.y !== cascadeResolution) {
@@ -289,7 +290,7 @@ export class DirectionalShadowOptimizer {
         const corners = this._frustumCorners;
 
         if (perspective) {
-            const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov || 60) * 0.5);
+            const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov || 60) * 0.5) / Math.max(0.0001, camera.zoom || 1);
             const nearHeight = tan * near;
             const nearWidth = nearHeight * aspect;
             const farHeight = tan * far;
@@ -299,22 +300,22 @@ export class DirectionalShadowOptimizer {
                 [-farWidth,   farHeight,  -far ], [ farWidth,   farHeight,  -far ], [ farWidth,  -farHeight,  -far ], [-farWidth,  -farHeight,  -far ]
             ];
             for (let i = 0; i < 8; i++) {
-                corners[i].set(values[i][0], values[i][1], values[i][2]).unproject(camera);
+                // These coordinates are already in camera space. unproject()
+                // expects normalized device coordinates and collapses the fit.
+                corners[i].set(values[i][0], values[i][1], values[i][2]).applyMatrix4(camera.matrixWorld);
             }
         } else {
-            const nearScale = near / Math.max(0.0001, camera.near);
-            const farScale = far / Math.max(0.0001, camera.near);
-            const nearLeft = camera.left * nearScale;
-            const nearRight = camera.right * nearScale;
-            const nearTop = camera.top * nearScale;
-            const nearBottom = camera.bottom * nearScale;
-            const farLeft = camera.left * farScale;
-            const farRight = camera.right * farScale;
-            const farTop = camera.top * farScale;
-            const farBottom = camera.bottom * farScale;
+            // Orthographic extents stay constant along the view direction.
+            const centerX = (camera.left + camera.right) * 0.5;
+            const centerY = (camera.top + camera.bottom) * 0.5;
+            const zoom = Math.max(0.0001, camera.zoom || 1);
+            const nearLeft = centerX + (camera.left - centerX) / zoom;
+            const nearRight = centerX + (camera.right - centerX) / zoom;
+            const nearTop = centerY + (camera.top - centerY) / zoom;
+            const nearBottom = centerY + (camera.bottom - centerY) / zoom;
             const values = [
                 [nearLeft,  nearTop,    -near], [nearRight, nearTop,    -near], [nearRight, nearBottom, -near], [nearLeft,  nearBottom, -near],
-                [farLeft,   farTop,     -far ], [farRight,  farTop,     -far ], [farRight,  farBottom,  -far ], [farLeft,   farBottom,  -far ]
+                [nearLeft,  nearTop,    -far ], [nearRight, nearTop,    -far ], [nearRight, nearBottom, -far ], [nearLeft,  nearBottom, -far ]
             ];
             for (let i = 0; i < 8; i++) {
                 corners[i].set(values[i][0], values[i][1], values[i][2]).applyMatrix4(camera.matrixWorld);
@@ -408,7 +409,15 @@ export class DirectionalShadowOptimizer {
 
             if (!receiverRelevant && !casterRelevant) return;
 
-            this._expandBoundsWithSphere(bounds, sphere, this._fitCamera.matrixWorldInverse, receiverRelevant ? 1.5 : 0.75);
+            // Large receivers such as terrain must not enlarge the shadow map
+            // to their entire world bounds. The view-frustum corners already
+            // cover their visible area; cap extra caster coverage to the focus.
+            this._tempSphere.copy(sphere);
+            if (this._tempSphere.radius > focus.casterRadius) {
+                this._tempSphere.center.copy(focus.center);
+                this._tempSphere.radius = focus.casterRadius;
+            }
+            this._expandBoundsWithSphere(bounds, this._tempSphere, this._fitCamera.matrixWorldInverse, receiverRelevant ? 1.5 : 0.75);
             if (receiverRelevant) bounds.receiverCount++;
             if (casterRelevant) bounds.casterCount++;
         });
@@ -712,6 +721,7 @@ export class DirectionalShadowOptimizer {
             go.uuid,
             shadowDistance.toFixed(3),
             Number(go.shadowBias || 0).toFixed(6),
+            Number(go.shadowNormalBias || 0).toFixed(4),
             Number(go.shadowRadius || 0).toFixed(3),
             Math.max(1, Math.floor(Number(go.shadowResolution) || 2048)),
             runtimeSignature

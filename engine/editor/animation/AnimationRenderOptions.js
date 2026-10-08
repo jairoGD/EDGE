@@ -13,10 +13,18 @@ export function resolveAnimationRenderPath(value, projectRoot, format = 'webm') 
     if (!path) path = 'others/renders/Animation';
     if (path.endsWith('/')) path += 'Animation';
     if (!/^(?:[a-z]:\/|\/)/i.test(path)) path = root ? `${root}/${path.replace(/^\.\//, '')}` : path;
-    return path.replace(/\.(?:webm|mp4)$/i, '') + (format === 'mp4' ? '.mp4' : '.webm');
+    const extension = format === 'png-sequence' ? '.png' : format === 'mp4' ? '.mp4' : '.webm';
+    return path.replace(/\.(?:webm|mp4|png)$/i, '') + extension;
+}
+
+export function resolveAnimationImagePath(value, projectRoot, frame) {
+    const videoPath = resolveAnimationRenderPath(value, projectRoot, 'webm');
+    const frameLabel = String(Math.max(0, Math.round(Number(frame) || 0))).padStart(4, '0');
+    return videoPath.replace(/\.webm$/i, `_frame${frameLabel}.png`);
 }
 
 export function getAnimationRecorderMime(format, MediaRecorderRef) {
+    if (format === 'png-sequence') return '';
     if (!MediaRecorderRef || typeof MediaRecorderRef.isTypeSupported !== 'function') return '';
     const candidates = format === 'mp4'
         ? ['video/mp4;codecs=avc1.42E01E', 'video/mp4']

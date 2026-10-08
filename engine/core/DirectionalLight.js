@@ -21,9 +21,9 @@ export class DirectionalLight extends SceneObject {
         this.mesh = new THREE.Group();
         this.mesh.userData.gameObject = this;
 
-        this._baseIntensity = 1.0;
+        this._baseIntensity = 3.0;
         this._atmosphericIntensityMultiplier = 1.0;
-        this.sunComponent = new THREE.DirectionalLight(0xffffff, 1.0);
+        this.sunComponent = new THREE.DirectionalLight(0xffffff, 3.0);
         this.sunComponent.position.set(0, 0, 0);
         this.sunComponent.castShadow = false;
 
@@ -35,11 +35,12 @@ export class DirectionalLight extends SceneObject {
         this.sunComponent.shadow.camera.far = 500;
         this.sunComponent.shadow.mapSize.width = 2048;
         this.sunComponent.shadow.mapSize.height = 2048;
-        this.sunComponent.shadow.bias = -0.0001;
-        this.sunComponent.shadow.radius = 4;
+        this.sunComponent.shadow.bias = 0.0001;
+        this.sunComponent.shadow.normalBias = 0.02;
+        this.sunComponent.shadow.radius = 0;
         this._castShadowEnabled = false;
         this.useCSM = false;
-        this.shadowDistance = 120;
+        this.shadowDistance = 25;
         this.shadowCascades = 3;
         this.shadowStaticCache = true;
         this.shadowCasterCulling = true;
@@ -157,6 +158,8 @@ export class DirectionalLight extends SceneObject {
     }
     get shadowBias() { return this.sunComponent.shadow.bias; }
     set shadowBias(v) { this.sunComponent.shadow.bias = v; }
+    get shadowNormalBias() { return this.sunComponent.shadow.normalBias; }
+    set shadowNormalBias(v) { this.sunComponent.shadow.normalBias = Math.max(0, Number(v) || 0); }
     get shadowRadius() { return this.sunComponent.shadow.radius; }
     set shadowRadius(v) { this.sunComponent.shadow.radius = v; }
     get shadowResolution() { return this.sunComponent.shadow.mapSize.width; }
@@ -202,6 +205,7 @@ export class DirectionalLight extends SceneObject {
             enabled: this.enabled,
             castShadow: this.castShadow,
             shadowBias: this.shadowBias,
+            shadowNormalBias: this.shadowNormalBias,
             shadowRadius: this.shadowRadius,
             shadowResolution: this.shadowResolution,
             shadowSize: this.shadowSize,
@@ -274,6 +278,7 @@ export class DirectionalLight extends SceneObject {
         if (data.enabled !== undefined) this.enabled = data.enabled;
         if (data.castShadow !== undefined) this.castShadow = data.castShadow;
         if (data.shadowBias !== undefined) this.shadowBias = data.shadowBias;
+        if (data.shadowNormalBias !== undefined) this.shadowNormalBias = data.shadowNormalBias;
         if (data.shadowRadius !== undefined) this.shadowRadius = data.shadowRadius;
         if (data.shadowResolution !== undefined) this.shadowResolution = data.shadowResolution;
         if (data.shadowSize !== undefined) this.shadowSize = data.shadowSize;

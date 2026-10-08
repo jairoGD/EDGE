@@ -22,10 +22,10 @@ import { createSceneInspectorController } from '../inspector/SceneInspectorContr
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=11';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=9';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=2';
-import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=6';
+import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=7';
 import { createParticleEmitterRenderInspectorController } from '../inspector/ParticleEmitterRenderInspectorController.js?v=5';
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
-import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=19';
+import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=20';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=7';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
@@ -36,7 +36,7 @@ import { createModelHierarchyRendererController } from '../inspector/ModelHierar
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
 import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=40';
-import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=3';
+import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=4';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=3';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
@@ -157,6 +157,4 @@ export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
         CompositeCommand
     };
 }
-
-
 

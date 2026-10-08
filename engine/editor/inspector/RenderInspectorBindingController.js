@@ -405,6 +405,16 @@ export function createRenderInspectorBindingController(options = {}) {
             });
         }
 
+        const shadowNormalBiasInput = document.getElementById('inspector-light-shadow-normal-bias');
+        if (shadowNormalBiasInput) {
+            shadowNormalBiasInput.addEventListener('input', (event) => {
+                const value = parseFloat(event.target.value);
+                if (!Number.isFinite(value)) return;
+                obj.shadowNormalBias = Math.max(0, value);
+                markSceneDirty();
+            });
+        }
+
         const shadowRadiusInput = document.getElementById('inspector-light-shadow-radius');
         if (shadowRadiusInput) {
             shadowRadiusInput.addEventListener('input', (event) => {

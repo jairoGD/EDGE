@@ -45,6 +45,7 @@ export class FisheyeCameraRenderer {
                 uZoom: { value: 1 },
                 uEdgeFeather: { value: 0.015 },
                 uApplyOutputColorSpace: { value: 1 },
+                uTransparentBackground: { value: 0 },
                 uBackground: { value: new THREE.Color(0x000000) }
             },
             vertexShader: `
@@ -61,6 +62,7 @@ export class FisheyeCameraRenderer {
                 uniform float uZoom;
                 uniform float uEdgeFeather;
                 uniform float uApplyOutputColorSpace;
+                uniform float uTransparentBackground;
                 uniform vec3 uBackground;
                 varying vec2 vUv;
 
@@ -71,7 +73,7 @@ export class FisheyeCameraRenderer {
                     float radius = length(lens);
 
                     if (radius >= 1.0) {
-                        gl_FragColor = vec4(uBackground, 1.0);
+                        gl_FragColor = vec4(uBackground, uTransparentBackground > 0.5 ? 0.0 : 1.0);
                         return;
                     }
 
@@ -83,10 +85,11 @@ export class FisheyeCameraRenderer {
                         radial.y * sinTheta,
                         -cos(theta)
                     ));
-                    vec3 color = textureCube(tCube, direction).rgb;
+                    vec4 sampleColor = textureCube(tCube, direction);
                     float feather = max(uEdgeFeather, 0.00001);
                     float lensWeight = 1.0 - smoothstep(1.0 - feather, 1.0, radius);
-                    gl_FragColor = vec4(mix(uBackground, color, lensWeight), 1.0);
+                    gl_FragColor = vec4(mix(uBackground, sampleColor.rgb, lensWeight),
+                        uTransparentBackground > 0.5 ? sampleColor.a * lensWeight : 1.0);
                     if (uApplyOutputColorSpace > 0.5) {
                         gl_FragColor = linearToOutputTexel(gl_FragColor);
                     }
@@ -158,7 +161,7 @@ export class FisheyeCameraRenderer {
         );
     }
 
-    renderScene(renderer, scene, camera, cameraObject, target = null, viewport = null) {
+    renderScene(renderer, scene, camera, cameraObject, target = null, viewport = null, transparentBackground = false) {
         if (!renderer || !scene || !camera) return false;
         this._applySettings(renderer, camera, cameraObject, target, viewport);
         camera.updateMatrixWorld(true);
@@ -179,6 +182,7 @@ export class FisheyeCameraRenderer {
             this._cubeCamera.update(renderer, scene);
             this._projectionMaterial.uniforms.tCube.value = this._cubeTarget.texture;
             this._projectionMaterial.uniforms.uApplyOutputColorSpace.value = target ? 0 : 1;
+            this._projectionMaterial.uniforms.uTransparentBackground.value = transparentBackground ? 1 : 0;
             renderer.setRenderTarget(target);
             if (viewport) {
                 renderer.setViewport(viewport.x, viewport.y, viewport.width, viewport.height);

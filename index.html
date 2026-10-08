@@ -323,6 +323,7 @@
         .animation-render-menu .animation-render-title { color: var(--editor-text); font-size: 11px; font-weight: 700; margin: 2px 2px 8px; }
         .animation-render-row { display: grid; grid-template-columns: 73px minmax(0, 1fr); align-items: center; gap: 6px; margin: 6px 0; color: var(--editor-text-muted); font-size: 11px; }
         .animation-render-row select, .animation-render-row input { min-width: 0; width: 100%; height: 24px; box-sizing: border-box; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); color: var(--editor-text); padding: 2px 5px; font-size: 11px; }
+        .animation-render-row input[type="checkbox"] { width: 14px; height: 14px; padding: 0; justify-self: start; }
         .animation-render-path { display: flex; gap: 4px; min-width: 0; }
         .animation-render-path button, .animation-render-submit { border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-button-bg); color: var(--editor-button-text); cursor: pointer; font-size: 11px; }
         .animation-render-path button { flex: 0 0 26px; height: 24px; }
@@ -5389,7 +5390,7 @@
             <div class="dropdown" id="menu-animation" onmouseenter="window.refreshAnimationRenderMenu?.()">
                 <button class="tool-btn">Animation &#x25BE;</button>
                 <div class="dropdown-content animation-render-menu">
-                    <div class="animation-render-title">Render Animation</div>
+                    <div class="animation-render-title">Render Settings</div>
                     <label class="animation-render-row"><span>Camera</span><select id="animation-render-camera" aria-label="Render camera"></select></label>
                     <label class="animation-render-row"><span>Resolution</span><select id="animation-render-scale" aria-label="Render resolution scale">
                         <option value="25">25%</option><option value="50">50%</option><option value="75">75%</option>
@@ -5397,11 +5398,13 @@
                     </select></label>
                     <label class="animation-render-row"><span>Format</span><select id="animation-render-format" aria-label="Video format"></select></label>
                     <label class="animation-render-row"><span>Output</span><span class="animation-render-path">
-                        <input id="animation-render-output" type="text" aria-label="Video output path" placeholder="Project/others/renders/Animation.webm">
+                        <input id="animation-render-output" type="text" aria-label="Render output path" placeholder="Project/others/renders/Animation.webm">
                         <button id="animation-render-browse" type="button" title="Choose output path">…</button>
                     </span></label>
+                    <label class="animation-render-row"><span>Alpha</span><input id="animation-render-alpha" type="checkbox" title="Transparent background for Render Image and Image Sequence" aria-label="Transparent background for rendered images"></label>
                     <div id="animation-render-summary" class="animation-render-summary"></div>
-                    <button id="animation-render-submit" class="animation-render-submit" type="button">Render</button>
+                    <button id="animation-render-submit" class="animation-render-submit" type="button" title="Render animation as video (F10)" aria-keyshortcuts="F10">Render Animation</button>
+                    <button id="animation-render-image" class="animation-render-submit" type="button" title="Render current frame as PNG beside the video output (F9)" aria-keyshortcuts="F9">Render Image</button>
                     <div id="animation-render-status" class="animation-render-status" role="status"></div>
                 </div>
             </div>
