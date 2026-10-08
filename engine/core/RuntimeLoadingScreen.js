@@ -1,3 +1,5 @@
+import { normalizeLoadingScreenSettings } from '../shared/LoadingScreenSettings.js?v=1';
+
 export class RuntimeLoadingScreen {
     constructor(engine) {
         this.engine = engine;
@@ -6,18 +8,38 @@ export class RuntimeLoadingScreen {
         this.boundSyncBounds = this.syncBounds.bind(this);
         this.pendingBoundsFrame = null;
         this.resizeObserver = null;
+        this.settings = normalizeLoadingScreenSettings();
+        this.progress = 0;
+        this.projectRoot = '';
+        this.backgroundUrl = '';
+        this.backgroundRequest = 0;
+        this.ownsElement = true;
+        this.backgroundElement = null;
+        this.contentElement = null;
+        this.trackElement = null;
+        this.fillElement = null;
+        this.percentElement = null;
+        this.errorElement = null;
+    }
+
+    adoptElement(element) {
+        if (!element) return false;
+        this.element = element;
+        this.ownsElement = false;
+        this.visible = true;
+        this.ensureElement();
+        return true;
     }
 
     ensureElement() {
         if (typeof document === 'undefined' || !document.body) return null;
-        if (this.element && this.element.isConnected !== false) return this.element;
-
-        let element = document.getElementById('EDGE-runtime-loading-screen');
+        let element = this.element && this.element.isConnected !== false
+            ? this.element : document.getElementById('EDGE-runtime-loading-screen');
         if (!element) {
             element = document.createElement('div');
             element.id = 'EDGE-runtime-loading-screen';
-            element.setAttribute('aria-hidden', 'true');
             document.body.appendChild(element);
+            this.ownsElement = true;
         }
 
         Object.assign(element.style, {
@@ -30,13 +52,146 @@ export class RuntimeLoadingScreen {
             padding: '0',
             border: '0',
             boxSizing: 'border-box',
-            background: '#000',
+            background: this.settings.backgroundColor,
             zIndex: '10050',
             pointerEvents: 'auto',
-            display: 'none'
+            overflow: 'hidden',
+            display: this.visible ? 'block' : 'none'
         });
         this.element = element;
+        if (!this.backgroundElement || this.backgroundElement.parentNode !== element) {
+            element.replaceChildren();
+            const background = document.createElement('div');
+            const content = document.createElement('div');
+            const track = document.createElement('div');
+            const fill = document.createElement('div');
+            const percent = document.createElement('div');
+            const error = document.createElement('div');
+            background.id = 'EDGE-loading-background';
+            content.id = 'EDGE-loading-content';
+            track.id = 'EDGE-loading-track';
+            fill.id = 'EDGE-loading-fill';
+            percent.id = 'EDGE-loading-percent';
+            error.id = 'EDGE-loading-error';
+            track.appendChild(fill);
+            content.appendChild(track);
+            content.appendChild(percent);
+            element.appendChild(background);
+            element.appendChild(content);
+            element.appendChild(error);
+            this.backgroundElement = background;
+            this.contentElement = content;
+            this.trackElement = track;
+            this.fillElement = fill;
+            this.percentElement = percent;
+            this.errorElement = error;
+        }
+        element.setAttribute('role', 'progressbar');
+        element.setAttribute('aria-label', 'Loading game');
+        this.applyAppearance();
+        this.setProgress(this.progress);
         return element;
+    }
+
+    configure(settings, projectRoot = '') {
+        this.settings = normalizeLoadingScreenSettings(settings);
+        this.projectRoot = String(projectRoot || '').replace(/\\/g, '/').replace(/\/$/, '');
+        if (this.element) this.applyAppearance();
+        return this.loadBackgroundImage();
+    }
+
+    async loadBackgroundImage() {
+        const request = ++this.backgroundRequest;
+        const image = this.settings.backgroundImage;
+        if (!image || !this.projectRoot || typeof fetch !== 'function') {
+            this.setBackgroundUrl('');
+            return;
+        }
+        const path = `${this.projectRoot}/${image}`;
+        try {
+            const response = await fetch(`/fs/read?path=${encodeURIComponent(path)}`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            if (request !== this.backgroundRequest) {
+                URL.revokeObjectURL(url);
+                return;
+            }
+            this.setBackgroundUrl(url);
+        } catch (error) {
+            if (request !== this.backgroundRequest) return;
+            console.warn('[Loading Screen] Background image could not be loaded:', error);
+            this.setBackgroundUrl('');
+        }
+    }
+
+    setBackgroundUrl(url) {
+        const previous = this.backgroundUrl;
+        this.backgroundUrl = url;
+        if (this.backgroundElement) {
+            this.backgroundElement.style.backgroundImage = url ? `url("${url}")` : 'none';
+        }
+        if (previous && previous !== url) URL.revokeObjectURL(previous);
+    }
+
+    applyAppearance() {
+        if (!this.element || !this.backgroundElement) return;
+        const settings = this.settings;
+        this.element.style.background = settings.backgroundColor;
+        Object.assign(this.backgroundElement.style, {
+            position: 'absolute', inset: '0', pointerEvents: 'none',
+            backgroundImage: this.backgroundUrl ? `url("${this.backgroundUrl}")` : 'none',
+            backgroundRepeat: 'no-repeat',
+            backgroundPosition: `${settings.backgroundX}% ${settings.backgroundY}%`,
+            backgroundSize: settings.backgroundFit === 'stretch' ? '100% 100%'
+                : settings.backgroundFit === 'custom' ? `${settings.backgroundWidth}px ${settings.backgroundHeight}px`
+                    : settings.backgroundFit
+        });
+        Object.assign(this.contentElement.style, {
+            position: 'absolute', left: `${settings.barX}%`, top: `${settings.barY}%`,
+            width: `${settings.barWidth}%`, transform: 'translate(-50%, -50%)',
+            display: settings.barType === 'none' ? 'none' : 'block',
+            textAlign: 'center', pointerEvents: 'none'
+        });
+        Object.assign(this.trackElement.style, {
+            position: 'relative', left: 'auto', top: 'auto',
+            width: '100%', height: `${settings.barHeight}px`,
+            background: settings.barTrackColor,
+            display: settings.barType === 'percent' ? 'none' : 'block'
+        });
+        Object.assign(this.fillElement.style, {
+            height: '100%', background: settings.barFillColor,
+            transition: 'width 120ms linear'
+        });
+        Object.assign(this.percentElement.style, {
+            display: settings.barType === 'bar-percent' || settings.barType === 'percent' ? 'block' : 'none',
+            marginTop: settings.barType === 'bar-percent' ? '8px' : '0',
+            color: settings.textColor, fontSize: `${settings.textSize}px`,
+            fontFamily: 'Arial, sans-serif', lineHeight: '1.2'
+        });
+        Object.assign(this.errorElement.style, {
+            display: 'none', position: 'absolute', inset: '0',
+            alignItems: 'center', justifyContent: 'center',
+            padding: '24px', boxSizing: 'border-box', textAlign: 'center',
+            color: '#ffffff', font: '16px Arial, sans-serif'
+        });
+    }
+
+    setProgress(percent) {
+        this.progress = Math.max(0, Math.min(100, Number(percent) || 0));
+        if (this.fillElement) this.fillElement.style.width = `${this.progress}%`;
+        if (this.percentElement) this.percentElement.textContent = `${Math.round(this.progress)}%`;
+        this.element?.setAttribute?.('aria-valuenow', String(Math.round(this.progress)));
+    }
+
+    setError(message) {
+        this.show();
+        if (this.contentElement) this.contentElement.style.display = 'none';
+        if (this.errorElement) {
+            this.errorElement.textContent = String(message || 'Loading failed');
+            this.errorElement.style.display = 'flex';
+        }
+        this.element?.removeAttribute?.('role');
     }
 
     syncBounds() {
@@ -152,7 +307,9 @@ export class RuntimeLoadingScreen {
 
     destroy() {
         this.hide();
-        if (this.element?.parentNode) this.element.parentNode.removeChild(this.element);
+        ++this.backgroundRequest;
+        this.setBackgroundUrl('');
+        if (this.ownsElement && this.element?.parentNode) this.element.parentNode.removeChild(this.element);
         this.element = null;
     }
 }

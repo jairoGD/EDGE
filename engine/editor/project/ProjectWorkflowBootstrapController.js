@@ -2575,13 +2575,32 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         #loading {
             position: fixed;
             inset: 0;
+            overflow: hidden;
+            background: #000;
+            z-index: 10050;
+        }
+        #loading #EDGE-loading-track {
+            position: absolute;
+            left: 3%;
+            top: 90%;
+            width: 94%;
+            height: 4px;
+            background: #505050;
+        }
+        #loading #EDGE-loading-fill {
+            height: 100%;
+            width: 0%;
+            background: #fff;
+        }
+        #loading.is-error {
             display: flex;
             align-items: center;
             justify-content: center;
-            color: #f2f2f2;
-            background: radial-gradient(circle at 20% 20%, #272727 0%, #101010 45%, #000 100%);
-            letter-spacing: 0.06em;
-            z-index: 9999;
+            color: #fff;
+            font: 16px Arial, sans-serif;
+            text-align: center;
+            padding: 24px;
+            box-sizing: border-box;
         }
         #fps-counter {
             position: fixed;
@@ -2613,7 +2632,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
     </style>
 </head>
 <body>
-    <div id="loading">Loading ${gameName}...</div>
+    <div id="loading" role="progressbar" aria-label="Loading game" aria-valuenow="0"><div id="EDGE-loading-track"><div id="EDGE-loading-fill"></div></div></div>
     <div id="fps-counter">0 FPS</div>
     <canvas id="game-canvas"></canvas>
 
@@ -2635,6 +2654,20 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 
         const buildConfig = JSON.parse(document.getElementById('EDGE-build-config').textContent || '{}');
         document.title = buildConfig.gameName || 'EDGE Web Game';
+        const loadingElement = document.getElementById('loading');
+        const setInitialProgress = (percent) => {
+            const fill = loadingElement.querySelector('#EDGE-loading-fill');
+            if (fill) fill.style.width = String(percent) + '%';
+            loadingElement.setAttribute('aria-valuenow', String(percent));
+        };
+        const showLoadingError = (message) => {
+            if (window.engineRef && window.engineRef.runtimeLoadingScreen) {
+                window.engineRef.runtimeLoadingScreen.setError(message);
+            } else {
+                loadingElement.textContent = message;
+                loadingElement.classList.add('is-error');
+            }
+        };
 
         if (window.EdgeAndroid && !window.edgeHost) {
             const parseNativeResult = (rawValue) => {
@@ -2668,6 +2701,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         await installWebBuildFsBridge(buildConfig);
 
         const { Engine, getRuntimeConsoleBridge } = await import('./engine/core/Engine.js?v=' + buildAssetCacheKey);
+        setInitialProgress(5);
         getRuntimeConsoleBridge({
             windowRef: window,
             isEditorMode: false,
@@ -2678,6 +2712,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             window.RAPIER = RAPIER;
             return RAPIER.init();
         }).then(async () => {
+            setInitialProgress(10);
             const canvas = document.getElementById('game-canvas');
             const renderSettings = buildConfig.render || {};
             const useAA = renderSettings.antialias !== false;
@@ -2691,6 +2726,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 useInterfaceMipmaps: useInterfaceMip
             });
             window.engineRef = engine;
+            engine.runtimeLoadingScreen.adoptElement(loadingElement);
+            engine.runtimeLoadingScreen.setProgress(10);
             if (engine.loop) engine.loop.vsync = useVsync;
 
             if (renderSettings.showFPS === true) {
@@ -2719,8 +2756,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             await loadGameScene(engine);
         }).catch((error) => {
             console.error('Initialization error:', error);
-            const loadingEl = document.getElementById('loading');
-            if (loadingEl) loadingEl.textContent = 'Error: ' + (error && error.message ? error.message : String(error));
+            showLoadingError('Error: ' + (error && error.message ? error.message : String(error)));
         });
 
         async function loadGameScene(engine) {
@@ -2730,7 +2766,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 const fallbackGCData = {
                     initialScene: initialScene,
                     globalLogicPath: String(buildConfig.globalLogicPath || '').replace(/\\\\/g, '/').replace(/^\\/+/g, ''),
-                    globalScripts: Array.isArray(buildConfig.globalScripts) ? buildConfig.globalScripts : []
+                    globalScripts: Array.isArray(buildConfig.globalScripts) ? buildConfig.globalScripts : [],
+                    loadingScreen: buildConfig.loadingScreen || null
                 };
                 if (gcResponse.ok) {
                     const gcData = await gcResponse.json();
@@ -2745,6 +2782,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 if (engine.applyInterfaceMipmapSetting) {
                     engine.applyInterfaceMipmapSetting(window.gcData?.useInterfaceMipmaps !== false);
                 }
+                await engine.runtimeLoadingScreen.configure(window.gcData?.loadingScreen, projectRoot);
+                engine.runtimeLoadingScreen.setProgress(15);
 
                 const scenePath = projectRoot + '/' + initialScene;
                 const response = await fetch('/fs/read?path=' + encodeURIComponent(scenePath));
@@ -2754,7 +2793,10 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 
                 const sceneText = await response.text();
                 const sceneData = JSON.parse(sceneText);
-                await engine.fromJSON(sceneData);
+                engine.runtimeLoadingScreen.setProgress(25);
+                await engine.fromJSON(sceneData, {
+                    onProgress: (fraction) => engine.runtimeLoadingScreen.setProgress(25 + 55 * fraction)
+                });
 
                 if (typeof engine.activateSceneCamera === 'function') {
                     engine.activateSceneCamera(sceneData.initialCamera || '', {
@@ -2765,12 +2807,10 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 
                 await engine.start();
 
-                const loadingEl = document.getElementById('loading');
-                if (loadingEl) loadingEl.style.display = 'none';
+                loadingElement.style.display = 'none';
             } catch (error) {
                 console.error('Error loading game scene:', error);
-                const loadingEl = document.getElementById('loading');
-                if (loadingEl) loadingEl.textContent = 'Error loading scene: ' + (error && error.message ? error.message : String(error));
+                showLoadingError('Error loading scene: ' + (error && error.message ? error.message : String(error)));
             }
         }
 
@@ -2969,6 +3009,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 initialScene,
                 globalLogicPath,
                 globalScripts,
+                loadingScreen: gcData.loadingScreen || null,
                 render: renderInfo
             };
 
@@ -3131,6 +3172,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 initialScene,
                 globalLogicPath,
                 globalScripts,
+                loadingScreen: gcData.loadingScreen || null,
                 fullscreen: !!dialogData.fullscreen,
                 appId: `com.edge.game.${sanitizeFolderName(dialogData.gameName, 'edge-game').toLowerCase()}`,
                 platform: 'windows',
@@ -3447,6 +3489,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 initialScene,
                 globalLogicPath,
                 globalScripts,
+                loadingScreen: gcData.loadingScreen || null,
                 fullscreen: true,
                 appId: dialogData.applicationId,
                 applicationId: dialogData.applicationId,

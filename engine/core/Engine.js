@@ -55,7 +55,7 @@ import { Terrain } from './Terrain.js?v=35';
 import { LogicRunner } from './LogicRunner.js?v=272';
 import { AssetPreloader } from './AssetPreloader.js?v=7';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
-import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=2';
+import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=3';
 import { GUIManager } from './GUIManager.js?v=195';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
@@ -1311,7 +1311,20 @@ export class Engine {
         const showRuntimeLoadingScreen = !this.isPlaying;
         if (showRuntimeLoadingScreen && this.runtimeLoadingScreen) {
             this.runtimeLoadingScreen.show();
+            if (this.isEditorMode) {
+                this.runtimeLoadingScreen.setProgress(0);
+                await this.runtimeLoadingScreen.configure(
+                    typeof window !== 'undefined' ? window.gcData?.loadingScreen : null,
+                    this.projectRoot || (typeof window !== 'undefined' ? window.projectRoot : '')
+                );
+            }
         }
+        const loadingProgressStart = Number(this.runtimeLoadingScreen?.progress) || 0;
+        const advanceLoading = (fraction) => {
+            if (showRuntimeLoadingScreen) {
+                this.runtimeLoadingScreen?.setProgress(loadingProgressStart + (100 - loadingProgressStart) * fraction);
+            }
+        };
         try {
         if (this.runtimeConsoleBridge) this.runtimeConsoleBridge.activate();
         if (!this.isPlaying) {
@@ -1326,6 +1339,7 @@ export class Engine {
             }
             this._clearWidgetLogicRuntime();
             await this.expandPrefabs();
+            advanceLoading(0.15);
             this._resetSceneLogicRuntimeStateForPlay();
             this.activateSceneCamera(this.currentSceneInitialCamera || '', {
                 fallbackToFirst: true,
@@ -1333,13 +1347,17 @@ export class Engine {
             });
             this.syncInputConfigs(); // Sync once before playing
             await this._ensureRuntimeGUIReadyForPlay();
+            advanceLoading(0.35);
             await this._prepareGlobalLogicForPlay(true);
             await this._prepareGlobalScriptsForPlay(true);
+            advanceLoading(0.5);
             await this.preloadRuntimeScriptsBeforeLoop();
+            advanceLoading(0.65);
             if (this.guiManager && typeof this.guiManager.applyAllPropertyBindings === 'function') {
                 this.guiManager.applyAllPropertyBindings();
             }
             await this._warmupSpawnPrefabPoolBeforePlay();
+            advanceLoading(0.8);
             this._syncRuntimePhysicsStateBeforePlay();
 
 
@@ -1396,9 +1414,12 @@ export class Engine {
         this.updateLighting(); // Apply visibility changes
         this._syncEditorPointerLockState();
         this.loop.start();
+        advanceLoading(0.9);
         if (showRuntimeLoadingScreen) {
             await this._waitForRuntimeStartupReady();
+            advanceLoading(0.98);
             await this.runtimeLoadingScreen?.waitForPaintFrames(2);
+            advanceLoading(1);
             this.runtimeLoadingScreen?.hide();
         }
         } catch (error) {
@@ -11645,10 +11666,10 @@ export class Engine {
         };
     }
 
-    async fromJSON(json) {
+    async fromJSON(json, options = {}) {
         this._physicsMutationSuspendDepth = Math.max(0, Number(this._physicsMutationSuspendDepth) || 0) + 1;
         try {
-            return await this._fromJSONWithSuspendedPhysics(json);
+            return await this._fromJSONWithSuspendedPhysics(json, options);
         } finally {
             this._physicsMutationSuspendDepth = Math.max(0, this._physicsMutationSuspendDepth - 1);
             if (this._physicsMutationSuspendDepth === 0) {
@@ -11657,7 +11678,12 @@ export class Engine {
         }
     }
 
-    async _fromJSONWithSuspendedPhysics(json) {
+    async _fromJSONWithSuspendedPhysics(json, options = {}) {
+        const reportProgress = (value) => {
+            if (typeof options.onProgress !== 'function') return;
+            try { options.onProgress(value); } catch (error) { console.warn('[Scene] Loading progress callback failed:', error); }
+        };
+        reportProgress(0);
         // Clear existing correctly to trigger cleanup hooks (e.g., removing editor helpers)
         this.clearScene();
         this.cameraMarkers = normalizeCameraMarkers(json?.cameraMarkers);
@@ -11770,10 +11796,16 @@ export class Engine {
 
             this.ensureUniqueGameObjectNames();
             this._rebuildGameObjectLookupMaps();
+            reportProgress(0.2);
 
             if (meshLoadPromises.length > 0) {
-                await Promise.all(meshLoadPromises);
+                let loadedAssets = 0;
+                await Promise.all(meshLoadPromises.map((promise) => Promise.resolve(promise).finally(() => {
+                    loadedAssets += 1;
+                    reportProgress(0.2 + 0.65 * loadedAssets / meshLoadPromises.length);
+                })));
             }
+            reportProgress(0.85);
 
             this.updateLighting();
 
@@ -11790,6 +11822,7 @@ export class Engine {
                 }
             });
         }
+        reportProgress(0.9);
 
         const hasDirectionalAfterLoad = this.gameObjects.some((go) => go && go.type === 'DirectionalLight');
         if (json.sceneDirectionalLight && !hasDirectionalAfterLoad) {
@@ -11839,6 +11872,7 @@ export class Engine {
         this.updateLighting();
         this.cameraMarkerListeners?.forEach((listener) => listener());
         this.timelineMarkerListeners?.forEach((listener) => listener());
+        reportProgress(1);
     }
 
     _createMeshLoadToken(gameObject) {

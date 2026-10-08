@@ -1,3 +1,5 @@
+import { normalizeLoadingScreenSettings } from '../../shared/LoadingScreenSettings.js?v=1';
+
 export const DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS = Object.freeze({
     antialias: false,
     useMipmaps: false,
@@ -60,6 +62,7 @@ export function createDefaultGameControllerData(overrides = {}) {
         initialScene: 'scenes/mainScene.scene',
         globalLogicPath: '',
         globalScripts: [],
+        loadingScreen: normalizeLoadingScreenSettings(),
         ...DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS,
         projectTags: ['Untagged', 'Player', 'Enemy', 'Projectile', 'Obstacle'],
         sceneAppearanceProfiles: [],

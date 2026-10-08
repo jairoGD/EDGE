@@ -3,9 +3,10 @@
 import {
     createDefaultGameControllerData,
     DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS
-} from './GameControllerDefaults.js?v=2';
+} from './GameControllerDefaults.js?v=3';
 import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
 import { normalizeSceneAppearanceProfiles } from './SceneAppearanceProfiles.js?v=1';
+import { normalizeLoadingScreenSettings } from '../../shared/LoadingScreenSettings.js?v=1';
 
 function buildDefaultGCData() {
     return createDefaultGameControllerData();
@@ -191,6 +192,7 @@ export function createGameControllerDataController(options = {}) {
             projectTags: normalizeProjectTags(data && data.projectTags),
             sceneAppearanceProfiles: normalizeSceneAppearanceProfiles(data && data.sceneAppearanceProfiles),
             globalScripts: normalizeGlobalScripts(data && data.globalScripts),
+            loadingScreen: normalizeLoadingScreenSettings(data && data.loadingScreen),
             globalVars: normalizedGlobalVars
         };
     }

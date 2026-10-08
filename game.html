@@ -21,13 +21,36 @@
 
         #loading {
             position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            color: white;
-            font-family: sans-serif;
-            font-size: 24px;
+            inset: 0;
+            z-index: 10050;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #loading #EDGE-loading-track {
+            position: absolute;
+            left: 3%;
+            top: 90%;
+            width: 94%;
+            height: 4px;
+            background: #505050;
+        }
+
+        #loading #EDGE-loading-fill {
+            height: 100%;
+            width: 0%;
+            background: #fff;
+        }
+
+        #loading.is-error {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font: 16px Arial, sans-serif;
             text-align: center;
+            padding: 24px;
+            box-sizing: border-box;
         }
 
         #fps-counter {
@@ -61,7 +84,7 @@
 </head>
 
 <body>
-    <div id="loading"></div>
+    <div id="loading" role="progressbar" aria-label="Loading game" aria-valuenow="0"><div id="EDGE-loading-track"><div id="EDGE-loading-fill"></div></div></div>
     <div id="fps-counter">0 FPS</div>
     <canvas id="game-canvas"></canvas>
 
@@ -84,6 +107,19 @@
         // Parse URL parameters
         const params = new URLSearchParams(window.location.search);
         const cacheVersion = params.get('cv') || String(Date.now());
+        const loadingElement = document.getElementById('loading');
+        const setInitialProgress = (percent) => {
+            loadingElement.querySelector('#EDGE-loading-fill')?.style.setProperty('width', `${percent}%`);
+            loadingElement.setAttribute('aria-valuenow', String(percent));
+        };
+        const showLoadingError = (message) => {
+            if (window.engineRef?.runtimeLoadingScreen) {
+                window.engineRef.runtimeLoadingScreen.setError(message);
+            } else {
+                loadingElement.textContent = message;
+                loadingElement.classList.add('is-error');
+            }
+        };
 
         // Runtime cache-busting for local file bridge:
         // ensure every /fs/read request in this game session is fresh.
@@ -122,13 +158,14 @@
         })();
 
         // Dynamic import of Engine after THREE is available
-        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=360&cv=${encodeURIComponent(cacheVersion)}`);
+        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=361&cv=${encodeURIComponent(cacheVersion)}`);
+        setInitialProgress(5);
 
         const scenePath = params.get('scene');
         const projectRoot = params.get('project');
 
         if (!scenePath || !projectRoot) {
-            document.getElementById('loading').textContent = 'Error: No scene specified!';
+            showLoadingError('Error: No scene specified!');
             throw new Error('Scene path not provided');
         }
 
@@ -156,6 +193,7 @@
             window.RAPIER = RAPIER;
             return RAPIER.init();
         }).then(() => {
+            setInitialProgress(10);
             const canvas = document.getElementById('game-canvas');
             const useAA = params.get('aa') !== 'false';
             const useMip = params.get('mip') !== 'false';
@@ -168,6 +206,8 @@
                 useInterfaceMipmaps: useInterfaceMip
             });
             window.engineRef = engine;
+            engine.runtimeLoadingScreen.adoptElement(loadingElement);
+            engine.runtimeLoadingScreen.setProgress(10);
             // Apply VSync setting (rAF vs setTimeout)
             if (engine.loop) engine.loop.vsync = useVsync;
 
@@ -204,7 +244,7 @@
             return loadGameScene(engine);
         }).catch(err => {
             console.error('Initialization error:', err);
-            document.getElementById('loading').textContent = 'Error: ' + err.message;
+            showLoadingError('Error: ' + err.message);
         });
 
         // Load the scene and game controller data
@@ -221,6 +261,8 @@
                         engine.applyInterfaceMipmapSetting(gcData?.useInterfaceMipmaps !== false);
                     }
                 }
+                await engine.runtimeLoadingScreen.configure(window.gcData?.loadingScreen, projectRoot);
+                engine.runtimeLoadingScreen.setProgress(15);
 
                 // 2. Load Scene data
                 const sceneUrl = '/fs/read?path=' + encodeURIComponent(scenePath) + '&cv=' + encodeURIComponent(cacheVersion);
@@ -231,9 +273,12 @@
 
                 const content = await res.text();
                 const sceneData = JSON.parse(content);
+                engine.runtimeLoadingScreen.setProgress(25);
 
                 // Load scene into engine (wait for meshes to load)
-                await engine.fromJSON(sceneData);
+                await engine.fromJSON(sceneData, {
+                    onProgress: (fraction) => engine.runtimeLoadingScreen.setProgress(25 + 55 * fraction)
+                });
 
                 // Activate initial camera if specified
                 if (sceneData.initialCamera) {
@@ -254,11 +299,11 @@
                 await engine.start();
 
                 // Hide loading
-                document.getElementById('loading').style.display = 'none';
+                loadingElement.style.display = 'none';
 
             } catch (e) {
                 console.error('Error loading game scene:', e);
-                document.getElementById('loading').textContent = 'Error loading scene: ' + e.message;
+                showLoadingError('Error loading scene: ' + e.message);
             }
         }
     </script>

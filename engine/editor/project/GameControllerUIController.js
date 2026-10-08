@@ -1,6 +1,11 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=2';
+import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=3';
 import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
+import {
+    readGameControllerLoadingScreen,
+    applyGameControllerLoadingScreen,
+    installGameControllerLoadingScreenUI
+} from './GameControllerLoadingScreenUI.js?v=1';
 
 export function createGameControllerUIController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -1042,6 +1047,7 @@ export function createGameControllerUIController(options = {}) {
             useMipmaps,
             useInterfaceMipmaps,
             vsync,
+            loadingScreen: readGameControllerLoadingScreen(panel),
             globalVars: vars,
             actions,
             axes,
@@ -1076,6 +1082,7 @@ export function createGameControllerUIController(options = {}) {
             if (panel.querySelector('#gc-mipmaps')) panel.querySelector('#gc-mipmaps').checked = data.useMipmaps !== undefined ? data.useMipmaps : DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.useMipmaps;
             if (panel.querySelector('#gc-interface-mipmaps')) panel.querySelector('#gc-interface-mipmaps').checked = data.useInterfaceMipmaps !== undefined ? data.useInterfaceMipmaps : DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.useInterfaceMipmaps;
             if (panel.querySelector('#gc-vsync')) panel.querySelector('#gc-vsync').checked = data.vsync !== undefined ? data.vsync : true;
+            applyGameControllerLoadingScreen(panel, data.loadingScreen);
 
             const varsList = panel.querySelector('#gc-vars-list');
             if (varsList) {
@@ -1384,6 +1391,7 @@ export function createGameControllerUIController(options = {}) {
         documentRef.addEventListener('click', handleGlobalScriptPanelClick);
         documentRef.addEventListener('change', handleGlobalVarPanelChange);
         documentRef.addEventListener('input', handleGlobalVarPanelInput);
+        installGameControllerLoadingScreenUI(documentRef, { getProjectRoot, showPicker, normalizePath, relativizePath });
         windowRef.__gameControllerUIChangeListenerInstalled = true;
     }
 

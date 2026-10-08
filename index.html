@@ -1963,6 +1963,39 @@
             outline: none;
         }
 
+        .gc-loading-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .gc-loading-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+            font-size: 11px;
+            color: var(--editor-text-muted);
+        }
+
+        .gc-loading-image-row {
+            display: flex;
+            gap: 6px;
+        }
+
+        .gc-loading-image-row .gc-input {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .gc-loading-grid[hidden],
+        #gc-loading-bar-fields[hidden],
+        #gc-loading-track-fields[hidden],
+        #gc-loading-text-fields[hidden] {
+            display: none;
+        }
+
         .gc-btn-primary {
             background: var(--editor-gradient-button);
             color: var(--editor-button-active-text);
@@ -5528,6 +5561,61 @@
                                             </span>
                                             <div id="gc-global-scripts-list" class="gc-full-width"></div>
                                             <button type="button" id="gc-add-global-script" class="gc-btn-small ui-btn-block">+ Add Global Script</button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="gc-section ui-card">
+                                    <h3 class="ui-card-title">Loading Screen</h3>
+                                    <div class="gc-loading-grid">
+                                        <label class="gc-loading-field">Background color<input id="gc-loading-background-color" class="gc-input" type="color" value="#000000"></label>
+                                        <label class="gc-loading-field">Image fit
+                                            <select id="gc-loading-background-fit" class="gc-input">
+                                                <option value="cover">Fill window (cover)</option>
+                                                <option value="contain">Fit inside window</option>
+                                                <option value="stretch">Stretch to window</option>
+                                                <option value="custom">Custom size</option>
+                                            </select>
+                                        </label>
+                                    </div>
+                                    <label class="gc-loading-field" style="margin-top:8px">Background image (textures)
+                                        <span class="gc-loading-image-row">
+                                            <input id="gc-loading-background-image" class="gc-input" type="text" placeholder="textures/loading.png">
+                                            <button type="button" id="gc-loading-browse-background" class="gc-btn-small">...</button>
+                                        </span>
+                                    </label>
+                                    <div class="gc-loading-grid">
+                                        <label class="gc-loading-field">Image X (%)<input id="gc-loading-background-x" class="gc-input" type="number" min="0" max="100" value="50"></label>
+                                        <label class="gc-loading-field">Image Y (%)<input id="gc-loading-background-y" class="gc-input" type="number" min="0" max="100" value="50"></label>
+                                    </div>
+                                    <div id="gc-loading-custom-size" class="gc-loading-grid" hidden>
+                                        <label class="gc-loading-field">Image width (px)<input id="gc-loading-background-width" class="gc-input" type="number" min="1" value="1280"></label>
+                                        <label class="gc-loading-field">Image height (px)<input id="gc-loading-background-height" class="gc-input" type="number" min="1" value="720"></label>
+                                    </div>
+                                    <div class="gc-loading-grid">
+                                        <label class="gc-loading-field">Indicator
+                                            <select id="gc-loading-bar-type" class="gc-input">
+                                                <option value="bar">Simple bar</option>
+                                                <option value="bar-percent">Bar + percentage</option>
+                                                <option value="percent">Percentage only</option>
+                                                <option value="none">None</option>
+                                            </select>
+                                        </label>
+                                    </div>
+                                    <div id="gc-loading-bar-fields">
+                                        <div class="gc-loading-grid">
+                                            <label class="gc-loading-field">Width (% of window)<input id="gc-loading-bar-width" class="gc-input" type="number" min="1" max="100" value="94"></label>
+                                            <label class="gc-loading-field">Thickness (px)<input id="gc-loading-bar-height" class="gc-input" type="number" min="1" max="80" value="4"></label>
+                                            <label class="gc-loading-field">Position X (%)<input id="gc-loading-bar-x" class="gc-input" type="number" min="0" max="100" value="50"></label>
+                                            <label class="gc-loading-field">Position Y (%)<input id="gc-loading-bar-y" class="gc-input" type="number" min="0" max="100" value="90"></label>
+                                        </div>
+                                        <div id="gc-loading-track-fields" class="gc-loading-grid">
+                                            <label class="gc-loading-field">Track color<input id="gc-loading-track-color" class="gc-input" type="color" value="#505050"></label>
+                                            <label class="gc-loading-field">Fill color<input id="gc-loading-fill-color" class="gc-input" type="color" value="#ffffff"></label>
+                                        </div>
+                                        <div id="gc-loading-text-fields" class="gc-loading-grid" hidden>
+                                            <label class="gc-loading-field">Text color<input id="gc-loading-text-color" class="gc-input" type="color" value="#ffffff"></label>
+                                            <label class="gc-loading-field">Text size (px)<input id="gc-loading-text-size" class="gc-input" type="number" min="8" max="96" value="16"></label>
                                         </div>
                                     </div>
                                 </div>
