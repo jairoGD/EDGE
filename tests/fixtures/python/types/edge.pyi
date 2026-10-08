@@ -1093,32 +1093,6 @@ class EdgeSpawnPrefabOptions(TypedDict, total=False):
     name: str
 
 
-class EdgeCarOptions(TypedDict, total=False):
-    frontLeft: EdgeTargetRef
-    frontRight: EdgeTargetRef
-    rearLeft: EdgeTargetRef
-    rearRight: EdgeTargetRef
-    horizontal: Union[str, float]
-    vertical: Union[str, float]
-    handbrake: Union[str, bool, float]
-    shiftUp: Union[str, bool, float]
-    shiftDown: Union[str, bool, float]
-    automatic: bool
-    forwardAxis: Literal['+Z', '-Z']
-    wheelRadius: float
-    suspensionLength: float
-    suspensionStiffness: float
-    suspensionDamping: float
-    rollStrength: float
-    grip: float
-    maxSpeed: float
-    acceleration: float
-    brakeForce: float
-    handbrakeForce: float
-    maxSteering: float
-    steerSpeed: float
-
-
 class EdgeCharacterControllerOptions(TypedDict, total=False):
     input: str
     moveSpeed: float
@@ -1507,7 +1481,19 @@ class EdgeCameraAPI(Protocol):
 
 
 class EdgeCarAPI(Protocol):
-    def drive(self, chassis: EdgeTargetRef, options: Optional[EdgeCarOptions] = ...) -> bool: ...
+    def drive(
+        self, chassis: EdgeTargetRef,
+        frontLeft: Optional[EdgeTargetRef] = ..., frontRight: Optional[EdgeTargetRef] = ...,
+        rearLeft: Optional[EdgeTargetRef] = ..., rearRight: Optional[EdgeTargetRef] = ...,
+        horizontal: Union[str, float] = ..., vertical: Union[str, float] = ...,
+        handbrake: Union[str, bool, float] = ..., automatic: bool = ...,
+        shiftUp: Union[str, bool, float] = ..., shiftDown: Union[str, bool, float] = ...,
+        forwardAxis: Literal['+Z', '-Z'] = ..., wheelRadius: float = ...,
+        suspensionLength: float = ..., suspensionStiffness: float = ...,
+        suspensionDamping: float = ..., rollStrength: float = ..., grip: float = ...,
+        maxSpeed: float = ..., acceleration: float = ..., brakeForce: float = ...,
+        handbrakeForce: float = ..., maxSteering: float = ..., steerSpeed: float = ...
+    ) -> bool: ...
 
 
 class EdgeCharacterAPI(Protocol):

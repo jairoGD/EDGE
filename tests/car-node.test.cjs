@@ -33,16 +33,19 @@ test('Car node exposes four wheel markers, driving controls, and automatic gears
             fs.readFile(path.join(ROOT, base, 'edge.pyi'), 'utf8')
         ]);
         assert.match(javascriptStub, /Car: EdgeCarAPI/);
-        assert.match(javascriptStub, /drive\(chassis: EdgeTargetRef, options\?: EdgeCarOptions\): boolean/);
-        assert.match(javascriptStub, /rollStrength\?: number/);
+        assert.match(javascriptStub, /drive\(\s*chassis: EdgeTargetRef,[\s\S]*?frontLeft\?: EdgeTargetRef[\s\S]*?rollStrength\?: number[\s\S]*?steerSpeed\?: number/);
+        assert.doesNotMatch(javascriptStub, /EdgeCarOptions/);
         assert.match(pythonStub, /Car: EdgeCarAPI/);
-        assert.match(pythonStub, /def drive\(self, chassis: EdgeTargetRef, options: Optional\[EdgeCarOptions\] = \.\.\.\) -> bool/);
-        assert.match(pythonStub, /rollStrength: float/);
+        assert.match(pythonStub, /def drive\(\s*self, chassis: EdgeTargetRef,[\s\S]*?frontLeft: Optional\[EdgeTargetRef\][\s\S]*?rollStrength: float[\s\S]*?steerSpeed: float/);
+        assert.doesNotMatch(pythonStub, /EdgeCarOptions/);
     }
 
     const { CarNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/CarNodeExecutionService.js');
     let call;
-    const service = new CarNodeExecutionService({ logic: { Car: { drive: (...args) => { call = args; args[2].speed = 12; } } } });
+    const service = new CarNodeExecutionService({ logic: { Car: {
+        drive: (...args) => { call = args; return true; },
+        bindTelemetry: (_chassis, data) => { data.speed = 12; }
+    } } });
     const values = { chassis: 'CarBody', frontLeft: 'FL', horizontal: 'horizontal', automatic: true, rollStrength: 4 };
     let followed = false;
     const node = { type: 'EDGE-car' };
@@ -52,10 +55,9 @@ test('Car node exposes four wheel markers, driving controls, and automatic gears
         followExec: () => { followed = true; }
     });
     assert.equal(call[0], 'CarBody');
-    assert.equal(call[1].frontLeft, 'FL');
-    assert.equal(call[1].automatic, true);
-    assert.equal(call[1].rollStrength, 4);
-    assert.equal(call[2], node.data);
+    assert.equal(call[1], 'FL');
+    assert.equal(call[8], true);
+    assert.equal(call[16], 4);
     assert.equal(node.data.speed, 12);
     assert.equal(followed, true);
 });
@@ -101,7 +103,8 @@ test('Car API creates one Rapier vehicle and applies steering, acceleration, and
         }
     };
     const api = new CarAPI(engine);
-    assert.equal(api.drive(chassis, { horizontal: 'horizontal', vertical: 'vertical', automatic: true, grip: 3 }), true);
+    assert.equal(api.drive(chassis, null, null, null, null, 'horizontal', 'vertical', '', true,
+        '', '', '-Z', 0.4, 0.3, 80, 8, 3, 3), true);
     assert.equal(chassis.physicsType, 'DYNAMIC');
     assert.equal(calls.wheels.length, 4);
     assert.deepEqual(calls.grip, [3, 3, 3, 3]);
@@ -123,7 +126,7 @@ test('Car API creates one Rapier vehicle and applies steering, acceleration, and
     api.beforePhysics(1 / 60);
     assert.equal(calls.engine[2], 0);
     assert.ok(calls.brake[2] > calls.brake[0]);
-    assert.equal(api.drive(chassis, { automatic: false }), true);
+    assert.equal(api.drive(chassis, null, null, null, null, 'horizontal', 'vertical', '', false), true);
     assert.equal(created, 1);
     brakePressed = false;
     shiftPressed = true;
@@ -133,7 +136,8 @@ test('Car API creates one Rapier vehicle and applies steering, acceleration, and
     assert.equal(api.cars.get(chassis).gear, 2, 'holding shift must not repeat');
 
     const telemetry = {};
-    assert.equal(api.drive(chassis, { automatic: false }, telemetry), true);
+    assert.equal(api.drive(chassis, null, null, null, null, 'horizontal', 'vertical', '', false), true);
+    assert.equal(api.bindTelemetry(chassis, telemetry), true);
     bodyVelocity = { x: 0, y: 0, z: -12 };
     const record = api.cars.get(chassis);
     record.lastThrottle = 1;
@@ -144,7 +148,7 @@ test('Car API creates one Rapier vehicle and applies steering, acceleration, and
     for (let frame = 0; frame < 12; frame++) api.afterPhysics();
     assert.ok(telemetry.engineRPM > 4000, 'manual engine RPM should stay coupled without a clutch input');
 
-    assert.equal(api.drive(chassis, { automatic: true }, telemetry), true);
+    assert.equal(api.drive(chassis), true);
     record.engineRPM = 4000;
     bodyVelocity = { x: 0, y: 0, z: -24 };
     api.beforePhysics(1 / 60);
@@ -193,7 +197,9 @@ test('Car drives toward the configured forward axis with the bundled Rapier runt
             const engine = { physicsWorld: world, input: { axis: (name) => name === 'vertical' ? throttle : steering, down: () => false, keyboardDown: () => false } };
             const api = new CarAPI(engine);
             const telemetry = {};
-            assert.equal(api.drive(chassis, { forwardAxis }, telemetry), true);
+            assert.equal(api.drive(chassis, null, null, null, null, 'horizontal', 'vertical', '', true,
+                '', '', forwardAxis), true);
+            assert.equal(api.bindTelemetry(chassis, telemetry), true);
             let previousGear = 1;
             let previousRPM = telemetry.engineRPM;
             let shiftFrame = -1;
@@ -319,7 +325,7 @@ test('Car moves a visual wheel with suspension travel', async () => {
     };
     const chassis = { mesh: {}, body, physicsType: 'DYNAMIC' };
     const api = new CarAPI({ physicsWorld: { createVehicleController: () => controller } });
-    assert.equal(api.drive(chassis, { frontLeft: { mesh: wheelMesh } }), true);
+    assert.equal(api.drive(chassis, { mesh: wheelMesh }), true);
     api.afterPhysics();
     assert.ok(Math.abs(wheelMesh.position.y - 0.6) < 1e-6);
     assert.equal(wheelMesh.position.x, -1);

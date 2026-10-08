@@ -11,6 +11,26 @@
 
 The chassis faces local **-Z** by default. Change **Forward** to `+Z` if the model points the other way. Front and rear wheel inputs are named relative to that direction. The wheel radius and suspension values use scene units; max speed uses meters per second.
 
+## Script API
+
+JavaScript and Python scripts can configure the same controller with positional arguments. Call `logic.Car.drive(chassis)` once from `start()` for the defaults, or call it again when settings change. The car keeps reading its input mappings each physics frame.
+
+```js
+logic.Car.drive(self, frontLeft, frontRight, rearLeft, rearRight);
+```
+
+The complete argument order is:
+
+```text
+drive(chassis, frontLeft, frontRight, rearLeft, rearRight,
+      horizontal, vertical, handbrake, automatic, shiftUp, shiftDown,
+      forwardAxis, wheelRadius, suspensionLength, suspensionStiffness,
+      suspensionDamping, rollStrength, grip, maxSpeed, acceleration,
+      brakeForce, handbrakeForce, maxSteering, steerSpeed)
+```
+
+The four wheel references are optional; use `null` in JavaScript or `None` in Python to estimate their positions from the chassis. Defaults match the node: `horizontal`, `vertical`, Space for handbrake, automatic gears enabled, E/Q for manual shifts, `-Z` forward, wheel radius `0.4`, suspension `0.3`, spring `80`, damping `8`, body roll `3`, wheel grip `10`, max speed `30`, acceleration `8`, brake force `1200`, handbrake force `2500`, steer angle `0.55`, and steer speed `4`. The function returns `true` when the vehicle is configured.
+
 ## Controls and tuning
 
 - **Automatic** starts enabled. Disable it for five manually selected forward gears. **Shift Up** and **Shift Down** accept actions or Boolean links; when empty, E and Q shift gears. Negative Vertical reverses in either mode.

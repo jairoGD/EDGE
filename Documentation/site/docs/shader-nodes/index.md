@@ -57,6 +57,12 @@ speed = sqrt(x² + y² + z²)
 
 `Get Object Data > Speed` exposes that magnitude directly and is normally clearer to read in a graph.
 
+## Get Object Data transforms
+
+`Position` and `Rotation` use world coordinates by default. Check **Local** to read both values relative to their parent instead. Rotation components are in radians.
+
+When **Find By** is **Object**, select an object in **Object**. If it has bones, an optional **Bone** dropdown appears. With a bone selected, `Position` and `Rotation` describe that bone. **Local** then uses the bone's parent coordinates; with Local unchecked, the values use world coordinates. The other outputs continue to describe the selected scene object.
+
 ## Guides
 
 - [Flipbook](/shader-nodes/flipbook): animate a spritesheet by time or object rotation and blend frames.

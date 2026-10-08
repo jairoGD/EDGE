@@ -98,6 +98,8 @@ class WebGLRenderer {
 		 * @default true
 		 */
 		this.isWebGLRenderer = true;
+		// EDGE invokes this hook after binding the material's active WebGL program.
+		this.supportsOnBeforeMaterialDraw = true;
 
 		let _alpha;
 

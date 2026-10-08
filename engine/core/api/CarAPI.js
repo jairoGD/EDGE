@@ -149,7 +149,37 @@ export class CarAPI {
     }
 
     /** Configure a four-wheel car. Call once or every logic frame; the controller is reused. */
-    drive(chassis, options = {}, telemetryTarget = null) {
+    drive(
+        chassis,
+        frontLeft = null, frontRight = null, rearLeft = null, rearRight = null,
+        horizontal = 'horizontal', vertical = 'vertical', handbrake = '', automatic = true,
+        shiftUp = '', shiftDown = '', forwardAxis = '-Z',
+        wheelRadius = 0.4, suspensionLength = 0.3,
+        suspensionStiffness = 80, suspensionDamping = 8, rollStrength = 3, grip = 10,
+        maxSpeed = 30, acceleration = 8, brakeForce = 1200, handbrakeForce = 2500,
+        maxSteering = 0.55, steerSpeed = 4
+    ) {
+        return this._configure(chassis, {
+            frontLeft, frontRight, rearLeft, rearRight,
+            horizontal, vertical, handbrake, automatic, shiftUp, shiftDown, forwardAxis,
+            wheelRadius, suspensionLength, suspensionStiffness, suspensionDamping,
+            rollStrength, grip, maxSpeed, acceleration, brakeForce, handbrakeForce,
+            maxSteering, steerSpeed
+        });
+    }
+
+    /** Used by the visual node to keep its output values current after each physics step. */
+    bindTelemetry(chassis, target) {
+        chassis = this._resolveObject(chassis);
+        const record = this.cars.get(chassis);
+        if (!record || !target || typeof target !== 'object') return false;
+        record.telemetryTargets.add(target);
+        if (!record.telemetry) this._updateTelemetry(record, 0);
+        else Object.assign(target, record.telemetry);
+        return true;
+    }
+
+    _configure(chassis, options) {
         const world = this._syncWorld();
         chassis = this._resolveObject(chassis);
         if (!world || !chassis?.mesh || typeof world.createVehicleController !== 'function') return false;
@@ -191,11 +221,6 @@ export class CarAPI {
             controller.setWheelFrictionSlip(index, numberOr(options.grip, 10, 0));
             // Keep the non-steering rear axle from sliding sideways around the chassis center.
             controller.setWheelSideFrictionStiffness(index, index >= 2 ? 3 : 1);
-        }
-        if (telemetryTarget && typeof telemetryTarget === 'object') {
-            record.telemetryTargets.add(telemetryTarget);
-            if (!record.telemetry) this._updateTelemetry(record, 0);
-            else Object.assign(telemetryTarget, record.telemetry);
         }
         return true;
     }

@@ -13108,26 +13108,17 @@ export class Engine {
             }
             prepareShaderGraphOutline(node, this);
 
-            // This is the standard Three.js hook and therefore also works in
-            // exported players or alternate renderers that do not implement
-            // EDGE's post-program onBeforeMaterialDraw extension.
-            const hadCompiledShader = !!(material && material.userData && material.userData._compiledShaderGraphGpuShader);
-            updateShaderGraphRuntimeUniforms(renderer, camera, material, group, null);
-            node.userData._shaderGraphObjectInfoPreRenderMaterial = material || null;
-            node.userData._shaderGraphObjectInfoPreRenderReady = hadCompiledShader;
+            // Standard Three.js renderers do not have the post-program hook.
+            if (!renderer?.supportsOnBeforeMaterialDraw) {
+                updateShaderGraphRuntimeUniforms(renderer, camera, material, group, null);
+            }
         };
 
         node.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
-            // On the first frame the shader may only be compiled after
-            // onBeforeRender. In that case, upload once more with the concrete
-            // program. Normal frames avoid doing all runtime work twice.
-            const updatedBeforeProgram = node.userData._shaderGraphObjectInfoPreRenderMaterial === material
-                && node.userData._shaderGraphObjectInfoPreRenderReady === true;
-            if (!updatedBeforeProgram) {
-                updateShaderGraphRuntimeUniforms(renderer, camera, material, group, program);
-            }
-            node.userData._shaderGraphObjectInfoPreRenderMaterial = null;
-            node.userData._shaderGraphObjectInfoPreRenderReady = false;
+            // Runtime uniforms must be uploaded to the active program on every
+            // draw. Updating the JS uniform objects alone does not reach the GPU
+            // after Three.js stops refreshing a stable material program.
+            updateShaderGraphRuntimeUniforms(renderer, camera, material, group, program);
             if (previousOnBeforeMaterialDraw) {
                 previousOnBeforeMaterialDraw.call(node, renderer, scene, camera, geometry, material, group, program);
             }

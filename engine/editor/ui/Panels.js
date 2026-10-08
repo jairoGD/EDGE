@@ -3248,7 +3248,28 @@ function createShaderEditorPanelContent(container, panel) {
         };
     }
 
+    function getShaderObjectDataBoneNames(node) {
+        if (String(node?.source || '').toLowerCase() !== 'object') return [];
+        const reference = String(node?.object || '').trim();
+        const objects = Array.isArray(window.engineRef?.gameObjects) ? window.engineRef.gameObjects : [];
+        const owner = objects.find((entry) => entry && (
+            String(entry.uuid || '') === reference || String(entry.name || '') === reference
+        ));
+        if (!owner?.mesh) return [];
+        const names = new Set();
+        const collect = (entry) => {
+            if (entry?.isBone && entry.name) names.add(String(entry.name));
+            if (entry?.skeleton?.bones) entry.skeleton.bones.forEach((bone) => {
+                if (bone?.name) names.add(String(bone.name));
+            });
+        };
+        if (typeof owner.mesh.traverse === 'function') owner.mesh.traverse(collect);
+        else collect(owner.mesh);
+        return [...names].sort((a, b) => a.localeCompare(b));
+    }
+
     function isShaderNodeControlVisible(node, control) {
+        if (control?.uiWidget === 'objectBoneSelect' && getShaderObjectDataBoneNames(node).length === 0) return false;
         if (!control || !control.visibleWhen) return true;
         const condition = control.visibleWhen;
         const key = String(condition.key || '').trim();
@@ -4048,6 +4069,7 @@ function createShaderEditorPanelContent(container, panel) {
             || normalizedNodeType === 'normalMap'
             || normalizedNodeType === 'bump'
             || normalizedNodeType === 'vertexColor'
+            || normalizedNodeType === 'getObjectData'
             || normalizedNodeType === 'waterRipple'
             || normalizedNodeType === 'meshDepth';
         queueShaderGraphPreviewApply({
@@ -4631,7 +4653,7 @@ function createShaderEditorPanelContent(container, panel) {
             )
         );
 
-        if (control.uiWidget === 'gameObjectSelect' || control.uiWidget === 'tagSelect') {
+        if (control.uiWidget === 'gameObjectSelect' || control.uiWidget === 'tagSelect' || control.uiWidget === 'objectBoneSelect') {
             const selectEl = document.createElement('select');
             Object.assign(selectEl.style, {
                 background: '#181818',
@@ -4648,7 +4670,9 @@ function createShaderEditorPanelContent(container, panel) {
             selectEl.disabled = disabled;
             const currentValue = String(node[control.key] ?? control.value ?? '');
             const availableOptions = [];
-            if (control.uiWidget === 'gameObjectSelect') {
+            if (control.uiWidget === 'objectBoneSelect') {
+                getShaderObjectDataBoneNames(node).forEach((name) => availableOptions.push({ value: name, label: name }));
+            } else if (control.uiWidget === 'gameObjectSelect') {
                 (Array.isArray(window.engineRef && window.engineRef.gameObjects) ? window.engineRef.gameObjects : [])
                     .filter((entry) => entry && entry.uuid)
                     .forEach((entry) => availableOptions.push({
@@ -4665,7 +4689,8 @@ function createShaderEditorPanelContent(container, panel) {
             }
             const emptyOption = document.createElement('option');
             emptyOption.value = '';
-            emptyOption.textContent = control.uiWidget === 'gameObjectSelect' ? 'Select object' : 'Select tag';
+            emptyOption.textContent = control.uiWidget === 'gameObjectSelect'
+                ? 'Select object' : (control.uiWidget === 'objectBoneSelect' ? 'Object (no bone)' : 'Select tag');
             selectEl.appendChild(emptyOption);
             if (currentValue && !availableOptions.some((option) => option.value === currentValue)) {
                 availableOptions.unshift({ value: currentValue, label: currentValue });
@@ -4680,7 +4705,9 @@ function createShaderEditorPanelContent(container, panel) {
             selectEl.addEventListener('mousedown', (event) => event.stopPropagation());
             selectEl.onfocus = () => { beforeEdit = snapshotGraph(); };
             selectEl.onchange = () => {
-                commit(selectEl.value, beforeEdit || snapshotGraph());
+                const previousGraph = beforeEdit || snapshotGraph();
+                if (control.uiWidget === 'gameObjectSelect' && node.type === 'getObjectData') node.bone = '';
+                commit(selectEl.value, previousGraph, { render: control.renderOnChange === true });
                 beforeEdit = null;
             };
             root.appendChild(selectEl);

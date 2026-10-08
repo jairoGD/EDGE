@@ -1231,7 +1231,18 @@ interface EdgeCameraAPI {
 }
 
 interface EdgeCarAPI {
-  drive(chassis: EdgeTargetRef, options?: EdgeCarOptions): boolean;
+  drive(
+    chassis: EdgeTargetRef,
+    frontLeft?: EdgeTargetRef | null, frontRight?: EdgeTargetRef | null,
+    rearLeft?: EdgeTargetRef | null, rearRight?: EdgeTargetRef | null,
+    horizontal?: string | number, vertical?: string | number,
+    handbrake?: string | boolean | number, automatic?: boolean,
+    shiftUp?: string | boolean | number, shiftDown?: string | boolean | number,
+    forwardAxis?: '+Z' | '-Z', wheelRadius?: number, suspensionLength?: number,
+    suspensionStiffness?: number, suspensionDamping?: number,
+    rollStrength?: number, grip?: number, maxSpeed?: number, acceleration?: number,
+    brakeForce?: number, handbrakeForce?: number, maxSteering?: number, steerSpeed?: number
+  ): boolean;
 }
 
 interface EdgeCharacterAPI {
@@ -2159,32 +2170,6 @@ interface EdgeSpawnPrefabOptions {
   parent?: EdgeTargetRef | null;
   name?: string;
   [key: string]: any;
-}
-
-interface EdgeCarOptions {
-  frontLeft?: EdgeTargetRef;
-  frontRight?: EdgeTargetRef;
-  rearLeft?: EdgeTargetRef;
-  rearRight?: EdgeTargetRef;
-  horizontal?: string | number;
-  vertical?: string | number;
-  handbrake?: string | boolean | number;
-  shiftUp?: string | boolean | number;
-  shiftDown?: string | boolean | number;
-  automatic?: boolean;
-  forwardAxis?: '+Z' | '-Z';
-  wheelRadius?: number;
-  suspensionLength?: number;
-  suspensionStiffness?: number;
-  suspensionDamping?: number;
-  rollStrength?: number;
-  grip?: number;
-  maxSpeed?: number;
-  acceleration?: number;
-  brakeForce?: number;
-  handbrakeForce?: number;
-  maxSteering?: number;
-  steerSpeed?: number;
 }
 
 interface EdgeCharacterControllerOptions {

@@ -9,31 +9,18 @@ export class CarNodeExecutionService {
         const target = (id, fallback = false) => runtime.resolveTargetFromInput(node, id, resolve(id), fallback);
         const chassis = target('chassis', true);
         if (chassis && this.engine?.logic?.Car) {
-            this.engine.logic.Car.drive(chassis, {
-                frontLeft: target('frontLeft'),
-                frontRight: target('frontRight'),
-                rearLeft: target('rearLeft'),
-                rearRight: target('rearRight'),
-                horizontal: resolve('horizontal'),
-                vertical: resolve('vertical'),
-                handbrake: resolve('handbrake'),
-                shiftUp: resolve('shiftUp'),
-                shiftDown: resolve('shiftDown'),
-                automatic: resolve('automatic'),
-                forwardAxis: resolve('forwardAxis'),
-                wheelRadius: resolve('wheelRadius'),
-                suspensionLength: resolve('suspensionLength'),
-                suspensionStiffness: resolve('suspensionStiffness'),
-                suspensionDamping: resolve('suspensionDamping'),
-                rollStrength: resolve('rollStrength'),
-                grip: resolve('grip'),
-                maxSpeed: resolve('maxSpeed'),
-                acceleration: resolve('acceleration'),
-                brakeForce: resolve('brakeForce'),
-                handbrakeForce: resolve('handbrakeForce'),
-                maxSteering: resolve('maxSteering'),
-                steerSpeed: resolve('steerSpeed')
-            }, node.data || (node.data = {}));
+            const car = this.engine.logic.Car;
+            if (car.drive(
+                chassis,
+                target('frontLeft'), target('frontRight'), target('rearLeft'), target('rearRight'),
+                resolve('horizontal'), resolve('vertical'), resolve('handbrake'), resolve('automatic'),
+                resolve('shiftUp'), resolve('shiftDown'), resolve('forwardAxis'),
+                resolve('wheelRadius'), resolve('suspensionLength'),
+                resolve('suspensionStiffness'), resolve('suspensionDamping'),
+                resolve('rollStrength'), resolve('grip'), resolve('maxSpeed'),
+                resolve('acceleration'), resolve('brakeForce'), resolve('handbrakeForce'),
+                resolve('maxSteering'), resolve('steerSpeed')
+            )) car.bindTelemetry(chassis, node.data || (node.data = {}));
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };

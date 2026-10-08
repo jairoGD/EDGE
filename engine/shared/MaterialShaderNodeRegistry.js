@@ -353,8 +353,10 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     ], { width: 280 }),
     node('getObjectData', 'Game Nodes', 'Get Object Data', 'Find one object by name/UUID or a small list by tag. Objects can drive Water Ripple automatically; the other outputs expose the first match.', [], ['Objects', 'Position', 'Rotation', 'Velocity', 'Speed', 'Scale', 'Radius', 'Count'], [
         select('source', 'Find By', 'Tag', ['Object', 'Tag'], { renderOnChange: true }),
-        text('object', 'Object', '', { uiWidget: 'gameObjectSelect', visibleWhen: { key: 'source', value: 'Object' } }),
+        text('object', 'Object', '', { uiWidget: 'gameObjectSelect', renderOnChange: true, visibleWhen: { key: 'source', value: 'Object' } }),
+        text('bone', 'Bone', '', { uiWidget: 'objectBoneSelect', visibleWhen: { key: 'source', value: 'Object' } }),
         text('tag', 'Tag', '', { uiWidget: 'tagSelect', visibleWhen: { key: 'source', value: 'Tag' } }),
+        checkbox('local', 'Local', false, { description: 'Position and Rotation relative to the object or bone parent.' }),
         select('maxObjects', 'Max Objects', '4', ['1', '4', '8']),
         select('radiusMode', 'Radius Mode', 'Bounds', ['Bounds', 'Object Scale', 'Fixed']),
         number('radius', 'Base Radius', 0.5, { min: 0, max: 100, step: 0.05 })

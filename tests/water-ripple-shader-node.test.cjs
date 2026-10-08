@@ -68,8 +68,11 @@ test('Water Ripple shader node exposes normal composition and impact defaults', 
     assert.ok(objectDataDefinition);
     assert.deepEqual(objectDataDefinition.outputs, ['Objects', 'Position', 'Rotation', 'Velocity', 'Speed', 'Scale', 'Radius', 'Count']);
     assert.deepEqual(objectDataDefinition.controls.map((control) => control.key), [
-        'source', 'object', 'tag', 'maxObjects', 'radiusMode', 'radius'
+        'source', 'object', 'bone', 'tag', 'local', 'maxObjects', 'radiusMode', 'radius'
     ]);
+    assert.equal(objectDataDefinition.controls.find((control) => control.key === 'local').kind, 'checkbox');
+    assert.equal(objectDataDefinition.controls.find((control) => control.key === 'local').value, false);
+    assert.equal(objectDataDefinition.controls.find((control) => control.key === 'bone').uiWidget, 'objectBoneSelect');
 });
 
 test('Get Object Data exposes first-match transform data as GPU uniforms', async () => {
@@ -147,6 +150,114 @@ test('Get Object Data updates world rotation for an angle driven shader', async 
         THREE, engine: { gameObjects: [camera] }, elapsedTime: 1
     });
     assert.ok(Math.abs(shader.uniforms[uniform.name].value.y - Math.PI / 2) < 0.000001);
+});
+
+test('Get Object Data reads local and world position and rotation from objects and bones', async () => {
+    const graphModule = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const THREE = await import(pathToFileURL(path.resolve('engine/Runtime.js')).href);
+    const parent = new THREE.Group();
+    parent.position.set(5, 1, -2);
+    parent.rotation.y = Math.PI / 4;
+    const mesh = new THREE.Group();
+    mesh.position.set(1, 2, 3);
+    mesh.rotation.y = Math.PI / 6;
+    parent.add(mesh);
+    const bone = new THREE.Bone();
+    bone.name = 'Hand';
+    bone.position.set(0.5, 1.5, 0.25);
+    bone.rotation.z = Math.PI / 5;
+    mesh.add(bone);
+    parent.updateMatrixWorld(true);
+    const actor = { uuid: 'rigged-actor', name: 'Actor', mesh, enabled: true };
+
+    const readValues = (boneName, local) => {
+        const graph = createWaterRippleGraph(graphModule);
+        graph.nodes.push({
+            id: 'object', type: 'getObjectData', source: 'Object', object: actor.uuid,
+            bone: boneName, local, inputs: [], outputs: ['Position', 'Rotation']
+        });
+        graph.links.push(
+            { from: 'object', fromSocket: 'Position', to: 'surface', toSocket: 'Base Color' },
+            { from: 'object', fromSocket: 'Rotation', to: 'surface', toSocket: 'Emission' }
+        );
+        const program = graphModule.compileMaterialShaderGraphGpuProgram(graphModule.compileMaterialShaderGraph(graph));
+        const material = new THREE.MeshStandardMaterial();
+        material.userData.shaderGraph = graph;
+        graphModule.applyMaterialShaderGraphToMaterial(material, { THREE });
+        const shader = {
+            uniforms: {},
+            vertexShader: '#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',
+            fragmentShader: '#include <common>\nvoid main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <normal_fragment_maps>\n}'
+        };
+        material.onBeforeCompile(shader, null);
+        graphModule.updateMaterialShaderGraphObjectDataUniforms(material, null, null, null, null, {
+            THREE, engine: { gameObjects: [actor] }, elapsedTime: 1
+        });
+        const value = (socket) => {
+            const uniform = program.uniforms.find((entry) => entry.shaderGraphSocket === socket);
+            assert.ok(uniform, socket);
+            return shader.uniforms[uniform.name].value.toArray();
+        };
+        return { position: value('Position'), rotation: value('Rotation') };
+    };
+    const assertVector = (actual, expected) => {
+        for (let index = 0; index < 3; index++) {
+            assert.ok(Math.abs(actual[index] - expected[index]) < 0.000001,
+                `component ${index}: ${actual[index]} != ${expected[index]}`);
+        }
+    };
+    for (const [name, target] of [['', mesh], ['Hand', bone]]) {
+        const local = readValues(name, true);
+        assertVector(local.position, target.position.toArray());
+        assertVector(local.rotation, [target.rotation.x, target.rotation.y, target.rotation.z]);
+        const world = readValues(name, false);
+        assertVector(world.position, target.getWorldPosition(new THREE.Vector3()).toArray());
+        assertVector(world.rotation,
+            new THREE.Euler().setFromQuaternion(target.getWorldQuaternion(new THREE.Quaternion()), 'XYZ').toArray().slice(0, 3));
+    }
+    assertVector(readValues('MissingBone', false).position, [0, 0, 0]);
+});
+
+test('Get Object Data uploads changing bone values to the same GPU program each frame', async () => {
+    const graphModule = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const THREE = await import(pathToFileURL(path.resolve('engine/Runtime.js')).href);
+    const graph = createWaterRippleGraph(graphModule);
+    graph.nodes.push({
+        id: 'object', type: 'getObjectData', source: 'Object', object: 'actor', bone: 'Hand', local: true,
+        inputs: [], outputs: ['Position']
+    });
+    graph.links.push({ from: 'object', fromSocket: 'Position', to: 'surface', toSocket: 'Base Color' });
+    const compiled = graphModule.compileMaterialShaderGraphGpuProgram(graphModule.compileMaterialShaderGraph(graph));
+    const uniform = compiled.uniforms.find((entry) => entry.shaderGraphSocket === 'Position');
+    assert.ok(uniform);
+    const material = new THREE.MeshStandardMaterial();
+    material.userData.shaderGraph = graph;
+    graphModule.applyMaterialShaderGraphToMaterial(material, { THREE });
+    const shader = {
+        uniforms: {},
+        vertexShader: '#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',
+        fragmentShader: '#include <common>\nvoid main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <normal_fragment_maps>\n}'
+    };
+    material.onBeforeCompile(shader, null);
+    const mesh = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'Hand';
+    mesh.add(bone);
+    const actor = { uuid: 'actor', mesh, enabled: true };
+    const uploads = [];
+    const renderer = { getContext: () => ({}) };
+    const program = { getUniforms: () => ({
+        setValue(_gl, name, value) {
+            if (name === uniform.name) uploads.push(value.toArray());
+        }
+    }) };
+    for (const x of [0.25, 0.75, 1.25]) {
+        bone.position.x = x;
+        graphModule.updateMaterialShaderGraphObjectDataUniforms(material, null, null, renderer, program, {
+            THREE, engine: { gameObjects: [actor] }, elapsedTime: x
+        });
+    }
+    assert.deepEqual(uploads, [[0.25, 0, 0], [0.75, 0, 0], [1.25, 0, 0]]);
 });
 
 test('Water Ripple compiles a configurable data-texture-backed procedural ripple pool', async () => {

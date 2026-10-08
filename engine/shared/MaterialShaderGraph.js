@@ -8699,11 +8699,11 @@ function resolveMaterialShaderGraphRuntimeObjectDataValues(node, runtimeContext 
 
     const targets = resolveMaterialShaderGraphObjectDataTargets(context.engine, node, context.elapsedTime);
     const target = targets[0] || null;
-    const position = target ? getMaterialShaderGraphWorldPositionArray(target) : [0, 0, 0];
+    const transform = getMaterialShaderGraphObjectDataTransformValues(target, node, context.THREE || null);
     const velocity = target ? (getMaterialShaderGraphPhysicsVelocityArray(target) || [0, 0, 0]) : [0, 0, 0];
     return {
-        Position: position,
-        Rotation: target ? getMaterialShaderGraphWorldRotationArray(target, context.THREE || null) : [0, 0, 0],
+        Position: transform.position,
+        Rotation: transform.rotation,
         Velocity: velocity,
         Speed: Math.hypot(velocity[0], velocity[1], velocity[2]),
         Scale: target ? getMaterialShaderGraphWorldScaleArray(target) : [1, 1, 1],
@@ -8715,6 +8715,38 @@ function resolveMaterialShaderGraphRuntimeObjectDataValues(node, runtimeContext 
 
 function getMaterialShaderGraphObjectRoot(object) {
     return object && object.mesh ? object.mesh : object;
+}
+
+function getMaterialShaderGraphObjectDataTransformValues(object, node, THREERef = null) {
+    let root = getMaterialShaderGraphObjectRoot(object);
+    const boneName = String(node?.source || '').trim().toLowerCase() === 'object'
+        ? String(node?.bone || '').trim() : '';
+    if (root && boneName) {
+        let bone = null;
+        const collect = (entry) => {
+            if (!bone && entry?.isBone && entry.name === boneName) bone = entry;
+            if (!bone && Array.isArray(entry?.skeleton?.bones)) {
+                bone = entry.skeleton.bones.find((candidate) => candidate?.isBone && candidate.name === boneName) || null;
+            }
+        };
+        if (typeof root.traverse === 'function') root.traverse(collect);
+        else collect(root);
+        root = bone;
+    }
+    if (!root) return { position: [0, 0, 0], rotation: [0, 0, 0] };
+    if (node?.local === true) {
+        const position = root.position;
+        const rotation = root.rotation;
+        return {
+            position: [Number(position?.x) || 0, Number(position?.y) || 0, Number(position?.z) || 0],
+            rotation: [Number(rotation?.x) || 0, Number(rotation?.y) || 0, Number(rotation?.z) || 0]
+        };
+    }
+    root.updateWorldMatrix?.(true, false);
+    return {
+        position: getMaterialShaderGraphWorldPositionArray(root),
+        rotation: getMaterialShaderGraphWorldRotationArray(root, THREERef)
+    };
 }
 
 function getMaterialShaderGraphWorldPositionArray(object) {
@@ -8730,10 +8762,13 @@ function getMaterialShaderGraphWorldPositionArray(object) {
 function getMaterialShaderGraphWorldRotationArray(object, THREERef = null) {
     const root = getMaterialShaderGraphObjectRoot(object);
     if (!root) return [0, 0, 0];
-    if (THREERef && typeof THREERef.Quaternion === 'function' && typeof THREERef.Euler === 'function'
+    const QuaternionType = THREERef?.Quaternion || root.quaternion?.constructor;
+    const EulerType = THREERef?.Euler || root.rotation?.constructor;
+    if (typeof QuaternionType === 'function' && typeof EulerType === 'function'
+        && typeof EulerType.prototype?.setFromQuaternion === 'function'
         && typeof root.getWorldQuaternion === 'function') {
-        const quaternion = root.getWorldQuaternion(new THREERef.Quaternion());
-        const euler = new THREERef.Euler().setFromQuaternion(quaternion, 'XYZ');
+        const quaternion = root.getWorldQuaternion(new QuaternionType());
+        const euler = new EulerType().setFromQuaternion(quaternion, 'XYZ');
         return [euler.x, euler.y, euler.z];
     }
     const rotation = root.rotation;
@@ -8845,10 +8880,11 @@ export function updateMaterialShaderGraphObjectDataUniforms(material, object = n
             const target = targets[0] || null;
             const nodeState = state.nodes[nodeId] || { trackers: {} };
             const position = target ? getMaterialShaderGraphWorldPositionArray(target) : [0, 0, 0];
+            const transform = getMaterialShaderGraphObjectDataTransformValues(target, sourceNode, options.THREE || null);
             const velocity = target ? getMaterialShaderGraphTrackedVelocity(target, position, elapsedTime, nodeState.trackers) : [0, 0, 0];
             valuesBySocket = {
-                Position: position,
-                Rotation: target ? getMaterialShaderGraphWorldRotationArray(target, options.THREE || null) : [0, 0, 0],
+                Position: transform.position,
+                Rotation: transform.rotation,
                 Velocity: velocity,
                 Speed: Math.hypot(velocity[0], velocity[1], velocity[2]),
                 Scale: target ? getMaterialShaderGraphWorldScaleArray(target) : [1, 1, 1],
@@ -9169,12 +9205,14 @@ function updateMaterialShaderGraphAutomaticWaterRipples(material, renderObject, 
             }
             targetVelocity = targetVelocity || [0, 0, 0];
             const targetSpeed = Math.hypot(targetVelocity[0], targetVelocity[1], targetVelocity[2]);
+            const targetTransform = getMaterialShaderGraphObjectDataTransformValues(target, sourceNode, options.THREE || null);
             const objectDataValuesByNodeId = new Map([[
                 String(sourceNode.id || ''),
                 {
                     Objects: targets.length,
                     Count: targets.length,
-                    Position: targetPosition,
+                    Position: targetTransform.position,
+                    Rotation: targetTransform.rotation,
                     Velocity: targetVelocity,
                     Speed: targetSpeed,
                     Scale: getMaterialShaderGraphWorldScaleArray(target),
