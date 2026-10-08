@@ -153,6 +153,30 @@ test('Dynamic mode replaces W/E/R modes with Blender-style G/R/S modal transform
     assert.equal(legacyRotate.defaultPrevented, true);
 });
 
+test('Dynamic modal transforms accept numeric keypad values before viewport shortcuts', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const numericKeys = [];
+    let modalActive = false;
+    const harness = createHotkeyHarness({
+        windowRef: {
+            isDynamicTransformMode: true,
+            startViewportModalTransform() { modalActive = true; return true; },
+            isViewportModalTransformActive() { return modalActive; },
+            inputViewportModalTransformNumber(key) { numericKeys.push(key); return true; }
+        }
+    });
+    createEditorHotkeysController({ windowRef: harness.windowRef, documentRef: harness.documentRef, THREE: {} });
+    const keydown = harness.getKeydown();
+    keydown(createKeyEvent('KeyR', 100));
+    const keys = ['Numpad9', 'Numpad0', 'NumpadDecimal', 'Numpad5', 'Backspace', 'NumpadSubtract'];
+    keys.forEach((code, index) => {
+        const event = createKeyEvent(code, 110 + index);
+        keydown(event);
+        assert.equal(event.defaultPrevented, true, `${code} should be used by the active transform`);
+    });
+    assert.deepEqual(numericKeys, ['9', '0', '.', '5', 'Backspace', '-']);
+});
+
 test('viewport numpad shortcuts switch axis views, orbit by 15 degrees, and toggle projection', async () => {
     const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
     const axisViews = [];
@@ -398,6 +422,9 @@ test('cursor-bound modal transforms keep using viewport drag math with standard 
     assert.match(source, /moveVector\.multiplyScalar\(precisionFactor\)/);
     assert.match(source, /sort\(\(a, b\) => a\.hierarchyDepth - b\.hierarchyDepth\)/);
     assert.match(source, /parentWorldQuat\.clone\(\)\.invert\(\)\.multiply\(nextWorldQuat\)/);
+    assert.match(source, /if \(window\.isDynamicTransformMode === true\) confirmModalTransform\(\);/);
+    assert.match(source, /numericStartEntries = captureWorldTransformEntries\(\)/);
+    assert.match(source, /THREE\.MathUtils\.degToRad\(amount\)/);
 });
 
 test('viewport orbital rotation follows clockwise cursor motion and crosses the angle seam continuously', async () => {

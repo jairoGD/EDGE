@@ -376,6 +376,15 @@ export function createEditorHotkeysController(options = {}) {
             return consume();
         }
 
+        if (modalActive && typeof windowRef.inputViewportModalTransformNumber === 'function') {
+            let numericKey = null;
+            if (/^(Digit|Numpad)[0-9]$/.test(code)) numericKey = code.slice(-1);
+            else if (code === 'Period' || code === 'NumpadDecimal') numericKey = '.';
+            else if (code === 'Minus' || code === 'NumpadSubtract') numericKey = '-';
+            else if (code === 'Backspace') numericKey = 'Backspace';
+            if (numericKey !== null && windowRef.inputViewportModalTransformNumber(numericKey)) return consume();
+        }
+
         if (modalActive && (code === 'KeyX' || code === 'KeyY' || code === 'KeyZ')) {
             // EDGE/Three.js is Y-up while Blender 2.7x is Z-up. Keep the
             // Blender keys spatially familiar: Z is vertical and Y is depth.
@@ -1449,8 +1458,8 @@ export function createEditorHotkeysController(options = {}) {
             return;
         }
         if (shouldBlockForViewportNavigation(event)) return;
-        if (handleNumpadViewHotkeys(event)) return;
         if (handleDynamicTransformHotkeys(event)) return;
+        if (handleNumpadViewHotkeys(event)) return;
         if (handleModalTransformHotkeys(event)) return;
         if (handleViewportContextMenuHotkey(event)) return;
 

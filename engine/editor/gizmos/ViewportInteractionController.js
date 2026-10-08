@@ -285,6 +285,9 @@ export function createViewportInteractionController(options = {}) {
         mode: null,
         axis: null,
         axisSpace: 'global',
+        numericText: '',
+        numericStartEntries: [],
+        numericStartProxy: null,
         lastViewportPointerEvent: null,
         axisGuide: null,
         axisGuideSecondary: null,
@@ -1797,6 +1800,123 @@ export function createViewportInteractionController(options = {}) {
             else if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
         }
 
+        function restoreModalNumericStart() {
+            modalTransformState.numericStartEntries.forEach((entry) => {
+                entry.target.position.copy(entry.localPosition);
+                entry.target.quaternion.copy(entry.localQuaternion);
+                entry.target.scale.copy(entry.localScale);
+                entry.target.updateMatrixWorld(true);
+            });
+            const proxy = modalTransformState.numericStartProxy;
+            const target = window.activeGizmo?.target;
+            if (proxy && target) {
+                target.position.copy(proxy.position);
+                target.quaternion.copy(proxy.quaternion);
+                target.scale.copy(proxy.scale);
+                target.updateMatrixWorld(true);
+            }
+        }
+
+        function syncModalNumericPreview() {
+            modalTransformState.numericStartEntries.forEach(({ object }) => {
+                if (typeof object?.syncEditorTransform === 'function') object.syncEditorTransform();
+                else if (typeof object?.syncPhysicsToMesh === 'function') object.syncPhysicsToMesh();
+            });
+            window.activeGizmo?.updatePosition?.(window.isLocal);
+            updateModalAxisGuide();
+            window.updateInspectorValues?.();
+        }
+
+        function applyModalNumericValue() {
+            if (!modalTransformState.active || !modalTransformState.numericStartProxy) return false;
+            restoreModalNumericStart();
+            const numericText = modalTransformState.numericText;
+            if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(numericText)) {
+                syncModalNumericPreview();
+                return true;
+            }
+
+            const amount = Number(numericText);
+            const target = window.activeGizmo.target;
+            const axis = modalTransformState.axis;
+            const selectedAxes = ['X', 'Y', 'Z'].filter((name) => axis?.includes(name));
+            const useLocalAxis = window.isLocal === true || modalTransformState.axisSpace === 'local';
+            const direction = selectedAxes.length === 1
+                ? createActiveAxisDirection(selectedAxes[0], useLocalAxis)
+                : null;
+
+            if (modalTransformState.mode === 'translate') {
+                // A free numeric move follows screen right. Plane constraints
+                // use the diagonal of their two axes; a single axis is exact.
+                let moveDirection = direction;
+                if (!moveDirection && selectedAxes.length > 1) {
+                    moveDirection = selectedAxes.reduce((sum, name) =>
+                        sum.add(createActiveAxisDirection(name, useLocalAxis)), new THREE.Vector3()).normalize();
+                }
+                if (!moveDirection) {
+                    moveDirection = new THREE.Vector3(1, 0, 0)
+                        .applyQuaternion(window.engineRef.camera.getWorldQuaternion(new THREE.Quaternion()))
+                        .normalize();
+                }
+                const delta = moveDirection.multiplyScalar(amount);
+                modalTransformState.numericStartEntries.forEach((entry) => {
+                    setTargetWorldPosition(entry.target, entry.worldPosition.clone().add(delta));
+                });
+                if (target.name === 'MultiSelectionProxy') translateTargetInWorld(target, delta);
+            } else if (modalTransformState.mode === 'rotate') {
+                const rotationAxis = direction || window.engineRef.camera.getWorldDirection(new THREE.Vector3()).normalize();
+                applyWorldRotationToSelection(rotationAxis, THREE.MathUtils.degToRad(amount));
+            } else if (modalTransformState.mode === 'scale') {
+                const factors = new THREE.Vector3(1, 1, 1);
+                const scaleAxes = selectedAxes.length ? selectedAxes : ['X', 'Y', 'Z'];
+                scaleAxes.forEach((name) => { factors[name.toLowerCase()] = amount; });
+                const isMulti = target.name === 'MultiSelectionProxy'
+                    && modalTransformState.numericStartEntries.length > 1;
+                if (isMulti) {
+                    const pivot = target.getWorldPosition(new THREE.Vector3());
+                    const pivotQuaternion = target.getWorldQuaternion(new THREE.Quaternion());
+                    const inversePivotQuaternion = pivotQuaternion.clone().invert();
+                    const individual = window.transformPivotMode === 'individual';
+                    modalTransformState.numericStartEntries.forEach((entry) => {
+                        if (isScaleRestrictedType(entry.object?.type)) return;
+                        const position = individual
+                            ? entry.worldPosition.clone()
+                            : entry.worldPosition.clone().sub(pivot)
+                                .applyQuaternion(inversePivotQuaternion).multiply(factors)
+                                .applyQuaternion(pivotQuaternion).add(pivot);
+                        setTargetWorldTransform(entry.target, position, entry.worldQuaternion,
+                            entry.worldScale.clone().multiply(factors));
+                    });
+                } else {
+                    target.scale.copy(modalTransformState.numericStartProxy.scale).multiply(factors);
+                }
+                if (target.name === 'MultiSelectionProxy') {
+                    target.scale.copy(modalTransformState.numericStartProxy.scale).multiply(factors);
+                }
+            }
+            syncModalNumericPreview();
+            return true;
+        }
+
+        function inputModalNumericKey(key) {
+            if (!modalTransformState.active) return false;
+            const current = modalTransformState.numericText;
+            if (key === 'Backspace') modalTransformState.numericText = current.slice(0, -1);
+            else if (key === '-') modalTransformState.numericText = current.startsWith('-') ? current.slice(1) : `-${current}`;
+            else if (key === '.' && !current.includes('.')) modalTransformState.numericText = `${current || '0'}.`;
+            else if (/^[0-9]$/.test(key) && current.length < 24) modalTransformState.numericText += key;
+            else return true;
+            const applied = applyModalNumericValue();
+            if (!modalTransformState.numericText) {
+                const seed = resolveViewportSeedEvent();
+                if (seed && getMouseRay(seed) !== false) {
+                    configureActiveDragPlane();
+                    raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+                }
+            }
+            return applied;
+        }
+
         function findGameObjectFromHit(hitObject) {
             if (!hitObject) return null;
             let foundGO = null;
@@ -2143,6 +2263,7 @@ export function createViewportInteractionController(options = {}) {
                 }
             }
             updateModalAxisGuide();
+            if (modalTransformState.numericText) applyModalNumericValue();
             return true;
         }
 
@@ -2181,6 +2302,9 @@ export function createViewportInteractionController(options = {}) {
             modalTransformState.mode = null;
             modalTransformState.axis = null;
             modalTransformState.axisSpace = 'global';
+            modalTransformState.numericText = '';
+            modalTransformState.numericStartEntries = [];
+            modalTransformState.numericStartProxy = null;
             hideModalAxisGuide();
             restoreTransformGizmosAfterModal();
             return true;
@@ -2188,11 +2312,15 @@ export function createViewportInteractionController(options = {}) {
 
         function cancelModalTransform() {
             if (!modalTransformState.active) return false;
+            if (modalTransformState.numericStartProxy) restoreModalNumericStart();
             finishActiveDrag(false);
             modalTransformState.active = false;
             modalTransformState.mode = null;
             modalTransformState.axis = null;
             modalTransformState.axisSpace = 'global';
+            modalTransformState.numericText = '';
+            modalTransformState.numericStartEntries = [];
+            modalTransformState.numericStartProxy = null;
             hideModalAxisGuide();
             restoreTransformGizmosAfterModal();
             return true;
@@ -2229,6 +2357,13 @@ export function createViewportInteractionController(options = {}) {
             modalTransformState.mode = normalizedMode;
             modalTransformState.axis = axis;
             modalTransformState.axisSpace = 'global';
+            modalTransformState.numericText = '';
+            modalTransformState.numericStartEntries = captureWorldTransformEntries();
+            modalTransformState.numericStartProxy = {
+                position: window.activeGizmo.target.position.clone(),
+                quaternion: window.activeGizmo.target.quaternion.clone(),
+                scale: window.activeGizmo.target.scale.clone()
+            };
             hideTransformGizmosForModal();
             updateModalAxisGuide();
             return true;
@@ -2483,7 +2618,9 @@ export function createViewportInteractionController(options = {}) {
                 if (event.button === 2) {
                     event.preventDefault();
                     event.stopPropagation();
-                    cancelModalTransform();
+                    clearRightClickContextTracking();
+                    if (window.isDynamicTransformMode === true) confirmModalTransform();
+                    else cancelModalTransform();
                     return;
                 }
             }
@@ -2684,6 +2821,7 @@ export function createViewportInteractionController(options = {}) {
             }
 
             if (!window.isDragging || !window.selectedAxis || !window.activeGizmo.target) return;
+            if (modalTransformState.active && modalTransformState.numericText) return;
 
             // ... Existing Drag Logic ...
             if (!raycaster.ray.intersectPlane(window.dragPlane, window.intersectionPoint)) return;
@@ -3054,6 +3192,7 @@ export function createViewportInteractionController(options = {}) {
         startModalTransform: (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent),
         confirmModalTransform: () => confirmModalTransform(),
         cancelModalTransform: () => cancelModalTransform(),
+        inputModalNumericKey: (key) => inputModalNumericKey(key),
         startBoneCircleSelect: () => startBoneCircleSelect(),
         stopBoneCircleSelect: () => stopBoneCircleSelect(),
         isBoneCircleSelectActive: () => boneCircleSelectState.active,
@@ -3068,6 +3207,7 @@ export function createViewportInteractionController(options = {}) {
             windowRef.startViewportModalTransform = (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent);
             windowRef.confirmViewportModalTransform = () => confirmModalTransform();
             windowRef.cancelViewportModalTransform = () => cancelModalTransform();
+            windowRef.inputViewportModalTransformNumber = (key) => inputModalNumericKey(key);
             windowRef.setViewportModalTransformAxisRaw = (axisToken) => setModalAxis(axisToken);
             windowRef.setViewportModalTransformAxis = (axisToken) => setModalAxisConstraint(axisToken);
             windowRef.setViewportModalTransformAxisExclusion = (axisToken) => setModalAxisExclusion(axisToken);
