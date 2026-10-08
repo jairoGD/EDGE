@@ -21,6 +21,10 @@ export class TargetResolverService {
             if (field === 'target') return 'character';
             if (field === 'relativeBy') return 'transform';
         }
+        if (type === 'EDGE-car') {
+            if (field === 'chassis') return 'mesh';
+            if (['frontLeft', 'frontRight', 'rearLeft', 'rearRight'].includes(field)) return 'mesh';
+        }
         if (type === 'EDGE-mouse-look') {
             if (field === 'target') return 'transform';
             if (field === 'camera') return 'camera';

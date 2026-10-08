@@ -1790,6 +1790,7 @@ export class Engine {
 
     stop() {
         this._cancelSpawnPrefabWarmupTask();
+        this.logic?._car?.clear();
         this.runtimeLoadingScreen?.hide();
         this._editorGamePointerCaptureActive = false;
         this.isPlaying = false;
@@ -3451,6 +3452,7 @@ export class Engine {
             // Always step without EventQueue.
             // We don't consume Rapier events anywhere in the engine right now, and
             // avoiding stepWithEvents prevents wasm aliasing/re-entrancy crashes.
+            this.logic?._car?.beforePhysics(deltaTime);
             this.physicsWorld.step();
 
             // Check for collisions to trigger logic events
@@ -3464,6 +3466,7 @@ export class Engine {
                     go.updatePhysicsTransform();
                 }
             }
+            this.logic?._car?.afterPhysics();
             this.stats.physics = performance.now() - pStart;
             } finally {
                 this._physicsStepActive = false;
@@ -21534,11 +21537,6 @@ export class Engine {
         return (root.startsWith('//') || p.startsWith('//')) ? '/' + result : result;
     }
 }
-
-
-
-
-
 
 
 

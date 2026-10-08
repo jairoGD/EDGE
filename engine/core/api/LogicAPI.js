@@ -5,6 +5,7 @@ import { CameraAPI } from './CameraAPI.js?v=9';
 import { SystemAPI } from './SystemAPI.js?v=8';
 import { CharacterAPI } from './CharacterAPI.js?v=18';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=18';
+import { CarAPI } from './CarAPI.js?v=1';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=13';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 
@@ -47,6 +48,7 @@ export class LogicAPI {
         this._objects = new ObjectAPI(engine);
         this.Audio = new AudioAPI(engine);
         this.Camera = new CameraAPI(engine);
+        this._car = null;
         this.System = new SystemAPI(engine);
         this._character = new CharacterAPI(engine);
         this._inputNodeExecution = new InputNodeExecutionService(engine);
@@ -73,6 +75,11 @@ export class LogicAPI {
         this._tmpThreeVec = new THREE.Vector3();
         this._tmpThreeQuat = new THREE.Quaternion();
         this._tmpOffsetVec = new THREE.Vector3();
+    }
+
+    get Car() {
+        if (!this._car) this._car = new CarAPI(this.engine);
+        return this._car;
     }
 
     get TimeOfDay() {

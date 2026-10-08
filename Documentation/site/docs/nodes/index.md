@@ -1,6 +1,6 @@
 # Logic Nodes Overview
 
-This section is generated from the editor real node catalog (`NodeRegistry`) and covers **205 Logic Nodes**.
+This section documents the built-in Logic Nodes from the editor node catalog (`NodeRegistry`).
 
 Material graphs use a separate node system. See [Shader Nodes](/shader-nodes/index) for nodes such as Map Range and Water Ripple.
 
@@ -10,6 +10,7 @@ Material graphs use a separate node system. See [Shader Nodes](/shader-nodes/ind
 - [Transform and Movement Nodes](/nodes/transform)
 - [Animation Nodes](/nodes/animation)
 - [Physics and Collision Nodes](/nodes/physics)
+- [Vehicle Node](/nodes/vehicle)
 - [Sensing and Conditions Nodes](/nodes/sensing-conditions)
 - [Audio, VFX, and Spawn Nodes](/nodes/audio-vfx)
 

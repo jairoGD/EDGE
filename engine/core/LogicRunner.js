@@ -17,6 +17,7 @@ import { ActionNodeExecutionService } from './services/ActionNodeExecutionServic
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=10';
+import { CarNodeExecutionService } from './services/CarNodeExecutionService.js?v=1';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
@@ -157,6 +158,7 @@ const TARGET_CONTEXT_NODE_TYPES = new Set([
     'EDGE-play-action',
     'EDGE-raycast',
     'EDGE-character-controller',
+    'EDGE-car',
     'EDGE-3rd-person-camera',
     'EDGE-motion-sensor',
     'EDGE-is-moving',
@@ -224,6 +226,7 @@ export class LogicRunner {
         this.audioNodeExecution = new AudioNodeExecutionService(engine);
         this.systemControlNodeExecution = new SystemControlNodeExecutionService(engine);
         this.controllerCameraNodeExecution = new ControllerCameraNodeExecutionService(engine);
+        this.carNodeExecution = null;
         this.transform2DNodeExecution = new Transform2DNodeExecutionService(engine);
         this.spawnStateNodeExecution = new SpawnStateNodeExecutionService(engine);
         this.raycastNodeExecution = new RaycastNodeExecutionService(engine);
@@ -2494,6 +2497,7 @@ export class LogicRunner {
             // Keep movement/physics mutators on interpreter path to avoid
             // runtime-only divergence when editor wire-trace is inactive.
             'EDGE-apply-movement',
+            'EDGE-car',
             'EDGE-set-velocity',
             'EDGE-set-angular-velocity',
             'EDGE-apply-impulse',
@@ -5149,6 +5153,18 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
             ),
             getTargetObject3D: (target) => this._getTargetObject3D(target),
+            followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
+        });
+    }
+
+    _executeCarNode(node, logicData, index) {
+        if (node?.type !== 'EDGE-car') return { handled: false, stop: false };
+        if (!this.carNodeExecution) this.carNodeExecution = new CarNodeExecutionService(this.engine);
+        return this.carNodeExecution.handleNode(node, {
+            resolveData: (sourceNode, fieldId) => this.resolveData(sourceNode, fieldId, logicData, null, index),
+            resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = false) => (
+                this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
+            ),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
@@ -8332,6 +8348,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (movementExecutionResult && movementExecutionResult.stop) return;
         const controllerCameraExecutionResult = this._executeControllerCameraNode(node, logicData, index);
         if (controllerCameraExecutionResult && controllerCameraExecutionResult.stop) return;
+        const carExecutionResult = this._executeCarNode(node, logicData, index);
+        if (carExecutionResult && carExecutionResult.stop) return;
         const actionExecutionResult = this._executeActionNode(node, logicData, index, skipFollow);
         if (actionExecutionResult && actionExecutionResult.stop) return;
         const audioExecutionResult = this._executeAudioNode(node, logicData, index);

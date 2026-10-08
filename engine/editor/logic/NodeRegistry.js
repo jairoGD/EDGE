@@ -30,6 +30,7 @@ const SELF_FALLBACK_INPUTS = Object.freeze({
     'EDGE-get-current-action': ['targetName'],
     'EDGE-play-sound': ['origin'],
     'EDGE-character-controller': ['target'],
+    'EDGE-car': ['chassis'],
     'EDGE-3rd-person-camera': ['target', 'player'],
     'EDGE-get-parent': ['child'],
     'EDGE-get-axis-vector': ['target'],
@@ -4669,6 +4670,52 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-car': {
+                type: 'EDGE-car',
+                title: 'CAR',
+                description: 'Drive a four-wheel car. Chassis becomes Dynamic; wheel objects mark wheel centers and act as visual wheels. Connect once from Start or every frame from Update.',
+                category: 'Vehicle',
+                color: '#d9822b',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'chassis', label: 'Chassis', type: 'object', description: 'Car body/lataria. The node creates a Dynamic rigid body if needed.' },
+                    { id: 'frontLeft', label: 'Front Left', type: 'object', description: 'Visual wheel object at the front-left wheel center. Optional: position is estimated from chassis.' },
+                    { id: 'frontRight', label: 'Front Right', type: 'object', description: 'Visual wheel object at the front-right wheel center.' },
+                    { id: 'rearLeft', label: 'Rear Left', type: 'object', description: 'Visual wheel object at the rear-left wheel center.' },
+                    { id: 'rearRight', label: 'Rear Right', type: 'object', description: 'Visual wheel object at the rear-right wheel center.' },
+                    { id: 'horizontal', label: 'Horizontal', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', defaultValue: 'horizontal', description: 'Steering axis, -1 to 1. Defaults to the project horizontal mapping.' },
+                    { id: 'vertical', label: 'Vertical', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', defaultValue: 'vertical', description: 'Throttle/reverse axis, -1 to 1. Defaults to the project vertical mapping.' },
+                    { id: 'handbrake', label: 'Handbrake', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Action', defaultValue: '', description: 'Action or Boolean. When empty, Space is used.' },
+                    { id: 'automatic', label: 'Automatic', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'shiftUp', label: 'Shift Up', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Action', defaultValue: '', description: 'Manual shift up. When empty, E is used.' },
+                    { id: 'shiftDown', label: 'Shift Down', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Action', defaultValue: '', description: 'Manual shift down. When empty, Q is used.' },
+                    { id: 'forwardAxis', label: 'Forward', type: 'select', inline: true, options: ['-Z', '+Z'], defaultValue: '-Z', description: 'Chassis local forward direction. Front wheels should be on this side.' },
+                    { id: 'wheelRadius', label: 'Wheel Radius', type: 'float', inline: true, defaultValue: 0.4, min: 0.01 },
+                    { id: 'suspensionLength', label: 'Suspension', type: 'float', inline: true, defaultValue: 0.3, min: 0.01 },
+                    { id: 'suspensionStiffness', label: 'Spring', type: 'float', inline: true, defaultValue: 80, min: 0 },
+                    { id: 'suspensionDamping', label: 'Damping', type: 'float', inline: true, defaultValue: 8, min: 0 },
+                    { id: 'rollStrength', label: 'Body Roll', type: 'float', inline: true, defaultValue: 3, min: 0, description: 'How much the chassis leans sideways in a turn. Zero disables the extra roll moment.' },
+                    { id: 'grip', label: 'Wheel Grip', type: 'float', inline: true, defaultValue: 10, min: 0, description: 'Traction of all four wheels against the ground. Higher values grip more; lower values allow more sliding.' },
+                    { id: 'maxSpeed', label: 'Max Speed', type: 'float', inline: true, defaultValue: 30, min: 0.1, description: 'Maximum forward/reverse speed in meters per second.' },
+                    { id: 'acceleration', label: 'Acceleration', type: 'float', inline: true, defaultValue: 8, min: 0, description: 'Approximate acceleration in meters per second squared.' },
+                    { id: 'brakeForce', label: 'Brake Force', type: 'float', inline: true, defaultValue: 1200, min: 0 },
+                    { id: 'handbrakeForce', label: 'Handbrake Force', type: 'float', inline: true, defaultValue: 2500, min: 0 },
+                    { id: 'maxSteering', label: 'Steer Angle', type: 'float', inline: true, defaultValue: 0.55, min: 0, description: 'Maximum front-wheel steering angle in radians.' },
+                    { id: 'steerSpeed', label: 'Steer Speed', type: 'float', inline: true, defaultValue: 4, min: 0, description: 'How quickly steering reaches the target angle.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'speed', label: 'Speed (m/s)', type: 'float', description: 'Horizontal chassis speed in meters per second.' },
+                    { id: 'speedKmh', label: 'Speed (km/h)', type: 'float', description: 'Horizontal chassis speed in kilometers per hour.' },
+                    { id: 'actualAcceleration', label: 'Actual Acceleration', type: 'float', description: 'Measured signed forward acceleration in meters per second squared.' },
+                    { id: 'throttle', label: 'Throttle', type: 'float', description: 'Current accelerator/reverse input, from -1 to 1.' },
+                    { id: 'engineRPM', label: 'Engine RPM', type: 'float', description: 'Estimated engine revolutions per minute, including gear changes and throttle.' },
+                    { id: 'gear', label: 'Gear', type: 'int', description: 'Current forward gear, or -1 while reversing.' },
+                    { id: 'slipAngle', label: 'Slip Angle', type: 'float', description: 'Signed sideways motion angle in degrees, from -90 to 90. Near zero for straight forward or reverse movement.' },
+                    { id: 'grounded', label: 'Grounded', type: 'boolean', description: 'True when at least one wheel touches the ground.' },
+                    { id: 'wheelContacts', label: 'Wheel Contacts', type: 'int', description: 'Number of wheels touching the ground, from 0 to 4.' }
                 ]
             },
             'EDGE-set-velocity': {

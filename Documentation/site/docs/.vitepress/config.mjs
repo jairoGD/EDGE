@@ -62,6 +62,7 @@ export default {
           { text: 'Transform and Movement Nodes', link: '/nodes/transform' },
           { text: 'Animation Nodes', link: '/nodes/animation' },
           { text: 'Physics and Collision Nodes', link: '/nodes/physics' },
+          { text: 'Vehicle Node', link: '/nodes/vehicle' },
           { text: 'Sensing and Conditions Nodes', link: '/nodes/sensing-conditions' },
           { text: 'Audio, VFX, and Spawn Nodes', link: '/nodes/audio-vfx' }
         ]

@@ -531,6 +531,9 @@ interface LogicAPIInternal {
   /** Camera API. */
   Camera: EdgeCameraAPI;
 
+  /** Four-wheel vehicle API used by the Car logic node. */
+  Car: EdgeCarAPI;
+
   /** System API, including scenes, display, time scale, and messages. */
   System: EdgeSystemAPI;
 
@@ -1260,6 +1263,11 @@ interface EdgeCameraAPI {
   resolutionWidth: number;
   resolutionHeight: number;
   showFOV: boolean;
+}
+
+interface EdgeCarAPI {
+  /** Configure and drive a four-wheel car; wheel references may be omitted for automatic placement. */
+  drive(chassis: EdgeTargetRef, options?: EdgeCarOptions): boolean;
 }
 
 interface EdgeCharacterAPI {
@@ -2202,6 +2210,32 @@ interface EdgeSpawnPrefabOptions {
   parent?: EdgeTargetRef | null;
   name?: string;
   [key: string]: any;
+}
+
+interface EdgeCarOptions {
+  frontLeft?: EdgeTargetRef;
+  frontRight?: EdgeTargetRef;
+  rearLeft?: EdgeTargetRef;
+  rearRight?: EdgeTargetRef;
+  horizontal?: string | number;
+  vertical?: string | number;
+  handbrake?: string | boolean | number;
+  shiftUp?: string | boolean | number;
+  shiftDown?: string | boolean | number;
+  automatic?: boolean;
+  forwardAxis?: '+Z' | '-Z';
+  wheelRadius?: number;
+  suspensionLength?: number;
+  suspensionStiffness?: number;
+  suspensionDamping?: number;
+  rollStrength?: number;
+  grip?: number;
+  maxSpeed?: number;
+  acceleration?: number;
+  brakeForce?: number;
+  handbrakeForce?: number;
+  maxSteering?: number;
+  steerSpeed?: number;
 }
 
 interface EdgeCharacterControllerOptions {

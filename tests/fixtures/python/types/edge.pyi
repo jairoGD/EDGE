@@ -1093,6 +1093,32 @@ class EdgeSpawnPrefabOptions(TypedDict, total=False):
     name: str
 
 
+class EdgeCarOptions(TypedDict, total=False):
+    frontLeft: EdgeTargetRef
+    frontRight: EdgeTargetRef
+    rearLeft: EdgeTargetRef
+    rearRight: EdgeTargetRef
+    horizontal: Union[str, float]
+    vertical: Union[str, float]
+    handbrake: Union[str, bool, float]
+    shiftUp: Union[str, bool, float]
+    shiftDown: Union[str, bool, float]
+    automatic: bool
+    forwardAxis: Literal['+Z', '-Z']
+    wheelRadius: float
+    suspensionLength: float
+    suspensionStiffness: float
+    suspensionDamping: float
+    rollStrength: float
+    grip: float
+    maxSpeed: float
+    acceleration: float
+    brakeForce: float
+    handbrakeForce: float
+    maxSteering: float
+    steerSpeed: float
+
+
 class EdgeCharacterControllerOptions(TypedDict, total=False):
     input: str
     moveSpeed: float
@@ -1480,6 +1506,10 @@ class EdgeCameraAPI(Protocol):
     showFOV: bool
 
 
+class EdgeCarAPI(Protocol):
+    def drive(self, chassis: EdgeTargetRef, options: Optional[EdgeCarOptions] = ...) -> bool: ...
+
+
 class EdgeCharacterAPI(Protocol):
     def isGround(self, target: EdgeTargetRef, distance: float = ...) -> bool: ...
     def jump(self, target: EdgeTargetRef, jumpForce: float = ..., maxJumps: int = ...) -> Any: ...
@@ -1497,6 +1527,7 @@ class _LogicAPIInternal(Protocol):
     globalvar: EdgeGlobalVariableMap
     Audio: EdgeAudioAPI
     Camera: EdgeCameraAPI
+    Car: EdgeCarAPI
     System: EdgeSystemAPI
 
     def getPosition(self, obj: Union[EdgeGameObject, str]) -> EdgeVector3: ...
@@ -1870,6 +1901,7 @@ class LogicAPI(Protocol):
     globalvar: EdgeGlobalVariableMap
     Audio: EdgeAudioAPI
     Camera: EdgeCameraAPI
+    Car: EdgeCarAPI
     System: EdgeSystemAPI
 
     def getActiveCamera(self) -> Optional[EdgeCamera]: ...
