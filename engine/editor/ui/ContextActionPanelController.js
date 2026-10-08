@@ -356,6 +356,14 @@ export function createContextActionPanelController(options = {}) {
         showAction(action, detail);
     };
     const onHideEvent = () => hide();
+    const onSelectionChanged = () => hide();
+    const onOutsideViewportPointerDown = (event) => {
+        if (!state.visible) return;
+        const target = event?.target;
+        const viewportHost = getViewportHost();
+        if (target && (panel.contains(target) || viewportHost?.contains(target))) return;
+        hide();
+    };
     const onModeChanged = (event) => {
         if (!state.visible || state.action !== 'snap') return;
         const mode = event && event.detail ? event.detail.mode : null;
@@ -370,8 +378,10 @@ export function createContextActionPanelController(options = {}) {
 
     windowRef.addEventListener(CONTEXT_ACTION_SHOW_EVENT, onShowEvent);
     windowRef.addEventListener(CONTEXT_ACTION_HIDE_EVENT, onHideEvent);
+    windowRef.addEventListener('edge-object-selection-changed', onSelectionChanged);
     windowRef.addEventListener('editor-transform-mode-changed', onModeChanged);
     windowRef.addEventListener('resize', onResize);
+    documentRef.addEventListener?.('pointerdown', onOutsideViewportPointerDown, true);
 
     const controller = {
         showAction,

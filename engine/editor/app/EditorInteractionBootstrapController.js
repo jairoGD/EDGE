@@ -14,6 +14,7 @@ export function createEditorInteractionBootstrapController(options = {}) {
     const createEditorIKControllerRef = options.createEditorIKController || null;
     const createActionEditorSceneAnimationServiceRef = options.createActionEditorSceneAnimationService || null;
     const createContextActionPanelControllerRef = options.createContextActionPanelController || null;
+    const createViewportNavigationGizmoControllerRef = options.createViewportNavigationGizmoController || null;
 
     if (!createPilotCameraControllerRef
         || !createRaycastControllerRef
@@ -150,12 +151,22 @@ export function createEditorInteractionBootstrapController(options = {}) {
         })
         : null;
 
+    const viewportNavigationGizmoController = createViewportNavigationGizmoControllerRef
+        ? createViewportNavigationGizmoControllerRef({
+            windowRef,
+            documentRef,
+            getEngine: () => getEngine(),
+            getViewportHost: () => documentRef.getElementById('panel-viewport-container')
+        })
+        : null;
+
     if (typeof windowRef.initMarquee === 'function') {
         windowRef.initMarquee();
     }
 
     const controller = {
         contextActionPanelController,
+        viewportNavigationGizmoController,
         editorIKController,
         raycastController,
         raycaster,

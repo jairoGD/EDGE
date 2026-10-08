@@ -4,14 +4,15 @@ import { createPrefabEditModeController } from '../prefabs/PrefabEditModeControl
 import { createAssetPanelsBootstrapController } from '../assets/AssetPanelsBootstrapController.js?v=3';
 import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=33';
 import { createAssetSidebarController } from '../assets/AssetSidebarController.js?v=13';
-import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=7';
+import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=8';
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=4';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
 import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=31';
 import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=76';
 import { createEditorIKController } from '../constraints/EditorIKController.js?v=40';
 import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=13';
-import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=3';
+import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=4';
+import { createViewportNavigationGizmoController } from '../camera/ViewportNavigationGizmoController.js?v=1';
 import {
     DeleteObjectCommand,
     CompositeCommand,
@@ -35,6 +36,7 @@ export function getEditorStartupInteractionBootstrapDependencies() {
         createEditorIKController,
         createActionEditorSceneAnimationService,
         createContextActionPanelController,
+        createViewportNavigationGizmoController,
         DeleteObjectCommand,
         CompositeCommand,
         DuplicateObjectCommand,

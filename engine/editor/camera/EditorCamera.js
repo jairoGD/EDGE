@@ -505,6 +505,7 @@ export class EditorCamera {
         this.spherical.copy(this.sphericalEnd);
         this.target.copy(this.targetEnd);
         this.update(0);
+        if (!this.camera.isOrthographicCamera) return this.toggleProjection();
         return true;
     }
 

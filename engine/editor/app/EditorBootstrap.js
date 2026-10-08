@@ -1,4 +1,4 @@
-import { Engine } from '../../core/Engine.js?v=581';
+import { Engine } from '../../core/Engine.js?v=582';
 import { ActionHistory } from '../history/ActionHistory.js';
 import { LayoutManager } from '../ui/PanelManager.js?v=43';
 import { createPanelContent } from '../ui/Panels.js?v=354';
@@ -120,7 +120,6 @@ export async function startEditorBootstrap(options = {}) {
 
     return windowRef.__editorBootstrapPromise;
 }
-
 
 
 

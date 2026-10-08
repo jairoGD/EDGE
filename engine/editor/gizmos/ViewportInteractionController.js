@@ -2229,6 +2229,9 @@ export function createViewportInteractionController(options = {}) {
             hideTransformGizmosForModal();
             const axis = String(axisToken || '').trim().toUpperCase();
             if (!['X', 'Y', 'Z', 'XY', 'XZ', 'YZ', 'XYZ', 'SCREEN', 'ROTATE_CENTER', 'ROTATE_TRACKBALL'].includes(axis)) return false;
+            // Changing the constraint replaces the current preview. Keep the
+            // original modal baseline so undo and numeric input remain exact.
+            restoreModalNumericStart();
             modalTransformState.axis = axis;
             window.selectedAxis = axis;
 
@@ -2241,11 +2244,13 @@ export function createViewportInteractionController(options = {}) {
                 const started = beginActiveDragOnAxis(axis, seedEvent);
                 window.startTransform = originalStartTransform;
                 if (!started) return false;
-                updateModalAxisGuide();
+                if (modalTransformState.numericText) applyModalNumericValue();
+                else syncModalNumericPreview();
                 return true;
             }
 
             if (window.isDragging) {
+                resetActiveDragSnapState();
                 const seedEvent = resolveViewportSeedEvent();
                 if (seedEvent) {
                     getMouseRay(seedEvent);
@@ -2262,8 +2267,8 @@ export function createViewportInteractionController(options = {}) {
                     }
                 }
             }
-            updateModalAxisGuide();
             if (modalTransformState.numericText) applyModalNumericValue();
+            else syncModalNumericPreview();
             return true;
         }
 

@@ -43,7 +43,7 @@ import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
 import { LightProbeGrid } from './LightProbeGrid.js?v=2';
 import { ParticleEmitter } from './ParticleEmitter.js?v=14';
-import { EditorCamera } from '../editor/camera/EditorCamera.js?v=112';
+import { EditorCamera } from '../editor/camera/EditorCamera.js?v=113';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
 import { LogicAPI } from './api/LogicAPI.js?v=83';
 import { PrefabActor } from './PrefabActor.js?v=107';
@@ -21562,7 +21562,6 @@ export class Engine {
         return (root.startsWith('//') || p.startsWith('//')) ? '/' + result : result;
     }
 }
-
 
 
 

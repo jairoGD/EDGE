@@ -81,3 +81,24 @@ test('switching to orthographic projection cancels an active right-mouse look dr
     assert.equal(controller.isRightMouseNavigationButtonDown, false);
     assert.equal(controller._lookNavigationMouseButton, null);
 });
+
+test('axis views enter orthographic projection and retain the selected orientation', async () => {
+    const { EditorCamera } = await loadEditorCamera();
+    const controller = Object.create(EditorCamera.prototype);
+    controller.camera = { isOrthographicCamera: false, up: { set() {} } };
+    controller.sphericalEnd = { phi: 0, theta: 0 };
+    controller.spherical = { copy(source) { this.phi = source.phi; this.theta = source.theta; } };
+    controller.targetEnd = {};
+    controller.target = { copy() {} };
+    controller._cancelSmoothing = () => {};
+    controller.update = () => {};
+    let projectionSwitches = 0;
+    controller.toggleProjection = () => { projectionSwitches += 1; controller.camera.isOrthographicCamera = true; return true; };
+
+    assert.equal(controller.setAxisView('top'), true);
+    assert.equal(projectionSwitches, 1);
+    assert.ok(controller.sphericalEnd.phi < 0.001);
+    assert.equal(controller.setAxisView('bottom'), true);
+    assert.equal(projectionSwitches, 1);
+    assert.ok(controller.sphericalEnd.phi > 3);
+});
