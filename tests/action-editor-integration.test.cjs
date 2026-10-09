@@ -773,7 +773,16 @@ test('File menu exposes a bone-only Save As Action bake through the Actions expl
 
     assert.match(panel, /createMenuItem\('Save As Action', 'Bake the Action Source into a playable \.action'\)/);
     assert.match(panel, /bakeActionButton\.hidden = !isSourceMode\(\)/);
-    assert.match(panel, /\[saveButton, bakeActionButton, reloadButton, revertButton\]\.forEach\(\(item\) => fileMenu\.addItem\(item\)\)/);
+    assert.match(panel, /createMenuItem\('Save As FBX'/);
+    assert.match(panel, /saveFbxButton\.hidden = !isSourceMode\(\)/);
+    assert.match(panel, /saveFbxButton\.addEventListener\('click', saveAsFbx\)/);
+    assert.match(panel, /const armatureObject = resolveFbxArmatureObject\(bones\)/);
+    assert.match(panel, /armatureName,\s*armatureObject,\s*bones,/);
+    assert.match(panel, /fetch\(`\/api\/save_binary\?path=\$\{encodeURIComponent\(outputPath\)\}`/);
+    const fbxPicker = panel.match(/'Save As FBX \(\.fbx\)'[\s\S]*?\);\s*if \(!outputPath\)/)?.[0] || '';
+    assert.match(fbxPicker, /'Save As FBX \(\.fbx\)', actionsRoot/);
+    assert.doesNotMatch(fbxPicker, /rootPath:|rootLabel:/);
+    assert.match(panel, /\[saveButton, bakeActionButton, saveFbxButton, reloadButton, revertButton\]\.forEach\(\(item\) => fileMenu\.addItem\(item\)\)/);
     assert.match(panel, /bakeActionSourceBones\(\{/);
     assert.match(panel, /restoreActionTargetState\(baseSnapshot\);\s*\n\s*applyActionSourceTargetPreview\(/);
     assert.match(panel, /rootPath: actionsRoot/);
@@ -1381,7 +1390,7 @@ test('Action Editor groups toolbar commands into File, Edit, and Action menus', 
     assert.match(panel, /createToolbarMenu\('File'\)/);
     assert.match(panel, /createToolbarMenu\('Edit'\)/);
     assert.match(panel, /createToolbarMenu\('Action'\)/);
-    assert.match(panel, /\[saveButton, bakeActionButton, reloadButton, revertButton\]/);
+    assert.match(panel, /\[saveButton, bakeActionButton, saveFbxButton, reloadButton, revertButton\]/);
     assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton\]\.forEach\(\(item\) => editMenu\.addItem\(item\)\)/);
     assert.match(panel, /\[convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton\]\.forEach\(\(item\) => actionMenu\.addItem\(item\)\)/);
     assert.match(panel, /fileMenu\.wrap,\s*editMenu\.wrap,\s*actionMenu\.wrap/);

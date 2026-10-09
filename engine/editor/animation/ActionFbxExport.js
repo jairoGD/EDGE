@@ -1,0 +1,210 @@
+// FBX 7.4 armature and one baked animation take (no mesh).
+import { encodeFbx7400 } from './FbxBinaryWriter.js?v=2';
+const FBX_TICKS_PER_SECOND = 46186158000;
+const DEG = 180 / Math.PI;
+
+function quote(value) {
+    return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, ' ')}"`;
+}
+
+function number(value) {
+    const result = Number(value);
+    if (!Number.isFinite(result)) throw new Error('FBX export encountered a non-finite transform.');
+    return Object.is(result, -0) ? 0 : result;
+}
+
+// FBX RotationOrder 0 is extrinsic XYZ (Rz * Ry * Rx). Three.js represents
+// that matrix with its intrinsic ZYX order; Blender's FBX importer reads it
+// as mathutils.Euler(..., 'XYZ').
+function fbxEulerDegrees(quaternion) {
+    const x = number(quaternion.x), y = number(quaternion.y);
+    const z = number(quaternion.z), w = number(quaternion.w);
+    const length = Math.hypot(x, y, z, w) || 1;
+    const a = x / length, b = y / length, c = z / length, d = w / length;
+    const m11 = 1 - 2 * (b * b + c * c);
+    const m12 = 2 * (a * b - c * d);
+    const m21 = 2 * (a * b + c * d);
+    const m31 = 2 * (a * c - b * d);
+    const m33 = 1 - 2 * (a * a + b * b);
+    const m32 = 2 * (b * c + a * d);
+    const m22 = 1 - 2 * (a * a + c * c);
+    const yAngle = Math.asin(Math.max(-1, Math.min(1, -m31)));
+    return [
+        (Math.abs(m31) < 0.9999999 ? Math.atan2(m32, m33) : 0) * DEG,
+        yAngle * DEG,
+        (Math.abs(m31) < 0.9999999 ? Math.atan2(m21, m11) : Math.atan2(-m12, m22)) * DEG
+    ].map(number);
+}
+
+function unwrapRotation(current, previous) {
+    if (!previous) return current;
+    if (Math.abs(Math.abs(current[1]) - 90) < 1e-5) {
+        // At the pole X and Z collapse into one degree of freedom. Keep the
+        // preceding X and transfer its difference to Z to preserve the pose.
+        const sign = Math.sign(current[1]);
+        const z = current[2] + sign * previous[0];
+        return [previous[0], current[1], z + 360 * Math.round((previous[2] - z) / 360)];
+    }
+    // XYZ Euler angles have two equivalent branches. Pick the one nearest the
+    // preceding key to avoid a full turn when crossing the middle-axis pole.
+    const candidates = [current, [current[0] + 180, 180 - current[1], current[2] + 180]];
+    const nearest = (angles) => angles.map((value, axis) => value + 360 * Math.round((previous[axis] - value) / 360));
+    return candidates.map(nearest).sort((a, b) =>
+        a.reduce((sum, value, axis) => sum + (value - previous[axis]) ** 2, 0)
+        - b.reduce((sum, value, axis) => sum + (value - previous[axis]) ** 2, 0))[0];
+}
+
+function localTransform(object) {
+    return {
+        position: [number(object?.position?.x ?? 0), number(object?.position?.y ?? 0), number(object?.position?.z ?? 0)],
+        rotation: fbxEulerDegrees(object?.quaternion || { x: 0, y: 0, z: 0, w: 1 }),
+        scale: [number(object?.scale?.x ?? 1), number(object?.scale?.y ?? 1), number(object?.scale?.z ?? 1)],
+        matrix: object?.matrixWorld?.elements ? Array.from(object.matrixWorld.elements, number) : null
+    };
+}
+
+export function captureActionFbxRestPose(root, bones, armatureObject) {
+    const boneSet = new Set(bones);
+    const skeletons = new Set();
+    root?.traverse?.((node) => {
+        const skeleton = node?.isSkinnedMesh ? node.skeleton : null;
+        if (typeof skeleton?.pose === 'function' && skeleton.bones?.some((bone) => boneSet.has(bone))) {
+            skeletons.add(skeleton);
+        }
+    });
+    const covered = new Set([...skeletons].flatMap((skeleton) => skeleton.bones || []));
+    if (bones.some((bone) => !covered.has(bone))) {
+        throw new Error('FBX export needs a skinned skeleton with a bind pose for every bone.');
+    }
+    const originals = [...covered].map((bone) => ({
+        bone, position: bone.position.clone(), quaternion: bone.quaternion.clone(), scale: bone.scale.clone()
+    }));
+    try {
+        skeletons.forEach((skeleton) => skeleton.pose());
+        root.updateMatrixWorld?.(true);
+        return {
+            armature: localTransform(armatureObject),
+            bones: new Map(bones.map((bone) => [bone, localTransform(bone)]))
+        };
+    } finally {
+        originals.forEach(({ bone, position, quaternion, scale }) => {
+            bone.position.copy(position);
+            bone.quaternion.copy(quaternion);
+            bone.scale.copy(scale);
+        });
+        root.updateMatrixWorld?.(true);
+    }
+}
+
+function array(values) {
+    return `*${values.length} {\n      a: ${values.join(',')}\n    }`;
+}
+
+export function resolveFbxPath(selection, fallback = 'Action') {
+    if (!selection || typeof selection !== 'object') return '';
+    const selected = String(selection.path || '').replace(/\\/g, '/').replace(/\/+$/g, '');
+    const directory = /\.fbx$/i.test(selected) ? selected.slice(0, selected.lastIndexOf('/')) : selected;
+    if (!directory) return '';
+    const rawName = String(selection.fileName || (/\.fbx$/i.test(selected) ? selected.split('/').pop() : fallback));
+    const stem = rawName.replace(/\.fbx$/i, '').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/[. ]+$/g, '') || 'Action';
+    return `${directory}/${stem}.fbx`;
+}
+
+export function buildActionFbxAscii({ name = 'Action', armatureName = 'Armature', armatureObject = null, bones, restPose = null, duration = 0, fps = 60, sampleAtTime }) {
+    if (!Array.isArray(bones) || !bones.length) throw new Error('FBX export requires an armature.');
+    if (typeof sampleAtTime !== 'function') throw new Error('FBX export requires a pose sampler.');
+    const named = bones.filter((bone) => bone?.isBone && String(bone.name || '').trim());
+    if (named.length !== bones.length || new Set(named.map((bone) => bone.name)).size !== bones.length) {
+        throw new Error('FBX export requires unique, named bones.');
+    }
+    const skeletonName = String(armatureName || '').trim() || 'Armature';
+    if (named.some((bone) => bone.name === skeletonName)) {
+        throw new Error('The armature object and a bone cannot share the same FBX name.');
+    }
+    const rate = Math.max(1, Math.min(240, Math.round(number(fps))));
+    const length = Math.max(0, number(duration));
+    const times = Array.from({ length: Math.floor(length * rate + 1e-8) + 1 }, (_, index) => index / rate);
+    if (length - times[times.length - 1] > 1e-8) times.push(length);
+    else times[times.length - 1] = length;
+    const ticks = times.map((time) => Math.round(time * FBX_TICKS_PER_SECOND));
+    const data = named.map((bone) => ({ bone, channels: [[], [], []] }));
+    let armaturePose = restPose?.armature || null;
+    times.forEach((time, index) => {
+        sampleAtTime(time);
+        if (index === 0 && !armaturePose) armaturePose = {
+            position: [number(armatureObject?.position?.x || 0), number(armatureObject?.position?.y || 0), number(armatureObject?.position?.z || 0)],
+            rotation: fbxEulerDegrees(armatureObject?.quaternion || { x: 0, y: 0, z: 0, w: 1 }),
+            scale: [number(armatureObject?.scale?.x ?? 1), number(armatureObject?.scale?.y ?? 1), number(armatureObject?.scale?.z ?? 1)]
+        };
+        data.forEach(({ bone, channels }) => {
+            channels[0].push([number(bone.position.x), number(bone.position.y), number(bone.position.z)]);
+            channels[1].push(unwrapRotation(fbxEulerDegrees(bone.quaternion), channels[1].at(-1)));
+            channels[2].push([number(bone.scale.x), number(bone.scale.y), number(bone.scale.z)]);
+        });
+    });
+
+    let nextId = 1000000;
+    const id = () => nextId++;
+    const armatureId = id();
+    const modelIds = new Map(named.map((bone) => [bone, id()]));
+    const stackId = id(), layerId = id();
+    const objects = [], connections = [];
+    const armaturePosition = armaturePose.position;
+    const armatureRotation = armaturePose.rotation;
+    const armatureScale = armaturePose.scale;
+    objects.push(`  Model: ${armatureId}, ${quote(`Model::${skeletonName}`)}, "Null" {\n    Version: 232\n    Properties70: {\n      P: "Lcl Translation", "Lcl Translation", "", "A",${armaturePosition.join(',')}\n      P: "Lcl Rotation", "Lcl Rotation", "", "A",${armatureRotation.join(',')}\n      P: "Lcl Scaling", "Lcl Scaling", "", "A",${armatureScale.join(',')}\n    }\n    Shading: T\n    Culling: "CullingOff"\n  }`);
+    connections.push(`  C: "OO",${armatureId},0`);
+    const armatureAttributeId = id();
+    objects.push(`  NodeAttribute: ${armatureAttributeId}, ${quote(`NodeAttribute::${skeletonName}`)}, "Null" {\n    TypeFlags: "Null"\n  }`);
+    connections.push(`  C: "OO",${armatureAttributeId},${armatureId}`);
+    data.forEach(({ bone, channels }) => {
+        const modelId = modelIds.get(bone);
+        const parentId = modelIds.get(bone.parent) || armatureId;
+        const type = 'LimbNode';
+        const rest = restPose?.bones?.get(bone);
+        const [translation, rotation, scale] = rest
+            ? [rest.position, rest.rotation, rest.scale]
+            : channels.map((channel) => channel[0]);
+        objects.push(`  Model: ${modelId}, ${quote(`Model::${bone.name}`)}, ${quote(type)} {\n    Version: 232\n    Properties70: {\n      P: "Lcl Translation", "Lcl Translation", "", "A",${translation.join(',')}\n      P: "Lcl Rotation", "Lcl Rotation", "", "A",${rotation.join(',')}\n      P: "Lcl Scaling", "Lcl Scaling", "", "A",${scale.join(',')}\n    }\n    Shading: T\n    Culling: "CullingOff"\n  }`);
+        connections.push(`  C: "OO",${modelId},${parentId}`);
+        const attributeId = id();
+        objects.push(`  NodeAttribute: ${attributeId}, ${quote(`NodeAttribute::${bone.name}`)}, "Skeleton" {\n    TypeFlags: "Skeleton"\n    Properties70: {\n      P: "Size", "double", "Number", "",1\n    }\n  }`);
+        connections.push(`  C: "OO",${attributeId},${modelId}`);
+        ['T', 'R', 'S'].forEach((kind, channelIndex) => {
+            const nodeId = id();
+            const property = ['Lcl Translation', 'Lcl Rotation', 'Lcl Scaling'][channelIndex];
+            const defaultValues = [translation, rotation, scale][channelIndex];
+            objects.push(`  AnimationCurveNode: ${nodeId}, ${quote(`AnimCurveNode::${kind}`)}, "" {\n    Properties70: {\n      P: "d|X", "Number", "", "A",${defaultValues[0]}\n      P: "d|Y", "Number", "", "A",${defaultValues[1]}\n      P: "d|Z", "Number", "", "A",${defaultValues[2]}\n    }\n  }`);
+            connections.push(`  C: "OO",${nodeId},${layerId}`);
+            connections.push(`  C: "OP",${nodeId},${modelId},${quote(property)}`);
+            for (let axis = 0; axis < 3; axis += 1) {
+                const curveId = id();
+                const values = channels[channelIndex].map((sample) => sample[axis]);
+                objects.push(`  AnimationCurve: ${curveId}, ${quote('AnimCurve::')}, "" {\n    Default: ${defaultValues[axis]}\n    KeyVer: 4008\n    KeyTime: ${array(ticks)}\n    KeyValueFloat: ${array(values)}\n    KeyAttrFlags: ${array(values.map(() => 4))}\n    KeyAttrDataFloat: ${array(values.flatMap(() => [0, 0, 0, 0]))}\n    KeyAttrRefCount: ${array(values.map(() => 1))}\n  }`);
+                connections.push(`  C: "OP",${curveId},${nodeId},${quote(`d|${'XYZ'[axis]}`)}`);
+            }
+        });
+    });
+    if (restPose?.armature?.matrix?.length === 16
+        && named.every((bone) => restPose.bones.get(bone)?.matrix?.length === 16)) {
+        const poseId = id();
+        const poseNodes = [[armatureId, restPose.armature.matrix],
+            ...named.map((bone) => [modelIds.get(bone), restPose.bones.get(bone).matrix])];
+        objects.push(`  Pose: ${poseId}, ${quote(`Pose::${skeletonName}`)}, "BindPose" {\n    Type: "BindPose"\n    Version: 100\n    NbPoseNodes: ${poseNodes.length}\n${poseNodes.map(([nodeId, matrix]) => `    PoseNode: {\n      Node: ${nodeId}\n      Matrix: ${array(matrix.map(number))}\n    }`).join('\n')}\n  }`);
+    }
+    objects.push(`  AnimationStack: ${stackId}, ${quote(`AnimStack::${name}`)}, "" {\n    Properties70: {\n      P: "LocalStart", "KTime", "Time", "",0\n      P: "LocalStop", "KTime", "Time", "",${ticks.at(-1)}\n      P: "ReferenceStart", "KTime", "Time", "",0\n      P: "ReferenceStop", "KTime", "Time", "",${ticks.at(-1)}\n    }\n  }`);
+    objects.push(`  AnimationLayer: ${layerId}, "AnimLayer::BaseLayer", "" {\n    Properties70: {\n      P: "Weight", "Number", "", "A",100\n    }\n  }`);
+    connections.push(`  C: "OO",${layerId},${stackId}`);
+    connections.push(`  C: "OO",${stackId},0`);
+    const counts = new Map();
+    objects.forEach((object) => {
+        const kind = object.match(/^  (\w+):/)?.[1];
+        counts.set(kind, (counts.get(kind) || 0) + 1);
+    });
+    const definitions = [...counts].map(([kind, count]) => `  ObjectType: ${quote(kind)} {\n    Count: ${count}\n  }`).join('\n');
+    return `; FBX 7.4.0 project file\n; Animation and skeleton only; generated by EDGE\nFBXHeaderExtension: {\n  FBXHeaderVersion: 1003\n  FBXVersion: 7400\n  Creator: "EDGE"\n}\nGlobalSettings: {\n  Version: 1000\n  Properties70: {\n    P: "UpAxis", "int", "Integer", "",1\n    P: "UpAxisSign", "int", "Integer", "",1\n    P: "FrontAxis", "int", "Integer", "",2\n    P: "FrontAxisSign", "int", "Integer", "",1\n    P: "CoordAxis", "int", "Integer", "",0\n    P: "CoordAxisSign", "int", "Integer", "",1\n    P: "UnitScaleFactor", "double", "Number", "",100\n    P: "TimeMode", "enum", "", "",14\n    P: "CustomFrameRate", "double", "Number", "",${rate}\n  }\n}\nDefinitions: {\n  Version: 100\n  Count: ${objects.length}\n${definitions}\n}\nObjects: {\n${objects.join('\n')}\n}\nConnections: {\n${connections.join('\n')}\n}\nTakes: {\n  Current: ${quote(name)}\n}\n`.replace(/^( +)/gm, (spaces) => '\t'.repeat(spaces.length / 2));
+}
+
+export function exportActionFbx(options) {
+    return encodeFbx7400(buildActionFbxAscii(options));
+}
