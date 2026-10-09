@@ -32,8 +32,8 @@ test('FBX export writes an animation take and parented skeleton without geometry
     assert.match(fbx, /NodeAttribute: \d+, "NodeAttribute::Spine", "Skeleton"/);
     const stackId = fbx.match(/AnimationStack: (\d+), "AnimStack::Walk"/)?.[1];
     assert.ok(stackId);
-    assert.match(fbx, /KeyTime: \*3 \{\n\t\t\ta: 0,23093079000,46186158000/);
-    assert.match(fbx, /KeyValueFloat: \*3 \{\n\t\t\ta: 0,1,2/);
+    assert.match(fbx, /KeyTime: \*2 \{\n\t\t\ta: 0,46186158000/);
+    assert.match(fbx, /KeyValueFloat: \*2 \{\n\t\t\ta: 0,2/);
     assert.doesNotMatch(fbx, /Geometry:|Material:/);
     assert.equal(resolveFbxPath({ path: 'C:/Project/actions', fileName: 'Walk.fbx' }), 'C:/Project/actions/Walk.fbx');
     assert.equal(resolveFbxPath({ path: 'D:/Exports/Animations', fileName: 'Walk' }), 'D:/Exports/Animations/Walk.fbx');
@@ -69,15 +69,46 @@ test('FBX export writes an animation take and parented skeleton without geometry
     assert.equal(binaryTree.Objects.AnimationStack[stackId].attrName, 'Walk');
     assert.equal(Object.keys(binaryTree.Objects.AnimationCurve).length, 18);
     const positionCurve = Object.values(binaryTree.Objects.AnimationCurve)
-        .find((curve) => curve.KeyValueFloat?.a?.join(',') === '0,1,2');
+        .find((curve) => curve.KeyValueFloat?.a?.join(',') === '0,2');
     assert.ok(positionCurve);
-    assert.deepEqual(Array.from(positionCurve.KeyTime.a), [0, 23093079000, 46186158000]);
+    assert.deepEqual(Array.from(positionCurve.KeyTime.a), [0, 46186158000]);
 });
 
 test('FBX export rejects ambiguous bone names', async () => {
     const { exportActionFbx } = await loadEsmModuleFromRepo('engine/editor/animation/ActionFbxExport.js');
     const bone = () => ({ isBone: true, name: 'Bone' });
     assert.throws(() => exportActionFbx({ bones: [bone(), bone()], sampleAtTime() {} }), /unique/);
+});
+
+test('FBX export ends at the final effective key instead of the timeline block limit', async () => {
+    const { calculateActionFbxContentEnd } = await loadEsmModuleFromRepo('engine/editor/animation/ActionFbxExport.js');
+    const source = { fps: 60, layers: [{ clip: { tracks: [
+        { name: 'root.position', times: [0, 1.666666667] },
+        { name: 'root.quaternion', times: [0] }
+    ] }, blocks: [{ type: 'keyframes', start: 0, end: 3, sourceStart: 0, timeScale: 1, enabled: true }] }] };
+    assert.equal(calculateActionFbxContentEnd(source), 1.666666667);
+    source.layers[0].blocks[0] = { type: 'keyframes', start: 2, end: 5, sourceStart: 0, timeScale: 2 };
+    assert.equal(calculateActionFbxContentEnd(source), 2 + 1.666666667 / 2);
+    source.layers[0].blocks[0].end = 2.5;
+    assert.equal(calculateActionFbxContentEnd(source), 2.5);
+    source.layers[0].muted = true;
+    assert.equal(calculateActionFbxContentEnd(source), 0);
+    source.constraints = [{ type: 'property-strip', strips: [{ start: 0, end: 4, enabled: true }] }];
+    assert.equal(calculateActionFbxContentEnd(source), 4);
+});
+
+test('FBX export removes constant and linear frame samples but retains nonlinear motion', async () => {
+    const { buildActionFbxAscii } = await loadEsmModuleFromRepo('engine/editor/animation/ActionFbxExport.js');
+    const bone = { isBone: true, name: 'Root', position: { x: 0, y: 0, z: 0 },
+        quaternion: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
+    const ascii = buildActionFbxAscii({ bones: [bone], duration: 1, fps: 4,
+        sampleAtTime(time) { bone.position.x = time; bone.position.y = time === 0.5 ? 1 : 0; } });
+    const curves = [...ascii.matchAll(/AnimationCurve: \d+, "AnimCurve::", "" \{([\s\S]*?)\n\t\}/g)]
+        .map((match) => match[1].match(/KeyValueFloat: \*(\d+) \{/)[1]).map(Number);
+    assert.equal(curves[0], 2, 'linear X needs only endpoint keys');
+    assert.ok(curves[1] >= 3, 'nonlinear Y keeps the middle peak');
+    assert.equal(curves[2], 1, 'constant Z needs only its first key');
+    assert.ok(curves.slice(3).every((count) => count === 1));
 });
 
 test('FBX export uses skeleton bind pose instead of the first animation frame', async () => {
@@ -140,9 +171,24 @@ test('FBX rotation keys use the Blender/FBX XYZ convention and stay continuous a
     const source = [[30, 89, 20], [30, 90, 20], [30, 91, 20]];
     const ascii = buildActionFbxAscii({ bones: [bone], duration: 2, fps: 1,
         sampleAtTime(time) { bone.quaternion = fromFbxEuler(...source[Math.round(time)]); } });
-    const keys = [...ascii.matchAll(/KeyValueFloat: \*3 \{\n\t\t\ta: ([^\n]+)/g)]
-        .map((match) => match[1].split(',').map(Number));
-    const rotations = source.map((_, index) => [keys[3][index], keys[4][index], keys[5][index]]);
+    const curveBlocks = [...ascii.matchAll(/AnimationCurve: \d+, "AnimCurve::", "" \{([\s\S]*?)\n\t\}/g)]
+        .map((match) => {
+            const read = (field) => match[1].match(new RegExp(`${field}: \\*\\d+ \\{\\n\\t\\t\\ta: ([^\\n]+)`))?.[1]
+                .split(',').map(Number);
+            return { times: read('KeyTime'), values: read('KeyValueFloat') };
+        });
+    const sampleCurve = (curve, tick) => {
+        if (tick <= curve.times[0]) return curve.values[0];
+        for (let index = 1; index < curve.times.length; index++) {
+            if (tick <= curve.times[index]) {
+                const alpha = (tick - curve.times[index - 1]) / (curve.times[index] - curve.times[index - 1]);
+                return curve.values[index - 1] + (curve.values[index] - curve.values[index - 1]) * alpha;
+            }
+        }
+        return curve.values.at(-1);
+    };
+    const rotations = source.map((_, index) =>
+        [3, 4, 5].map((axis) => sampleCurve(curveBlocks[axis], index * 46186158000)));
     rotations.forEach((angles, index) => {
         const actual = fromFbxEuler(...angles);
         const expected = fromFbxEuler(...source[index]);

@@ -100,6 +100,71 @@ function array(values) {
     return `*${values.length} {\n      a: ${values.join(',')}\n    }`;
 }
 
+export function calculateActionFbxContentEnd(source) {
+    const layers = Array.isArray(source?.layers) ? source.layers : [];
+    const hasSolo = layers.some((layer) => layer?.solo === true && layer?.muted !== true);
+    let end = 0;
+    layers.forEach((layer) => {
+        if (layer?.muted === true || (hasSolo && layer?.solo !== true)) return;
+        const trackRanges = (layer?.clip?.tracks || []).map((track) => {
+            let first = Infinity, last = -Infinity;
+            (track?.times || []).forEach((time) => {
+                const value = Number(time);
+                if (Number.isFinite(value)) { first = Math.min(first, value); last = Math.max(last, value); }
+            });
+            return { first, last };
+        }).filter(({ last }) => Number.isFinite(last));
+        (layer.blocks || []).forEach((block) => {
+            if (block?.enabled === false || block?.type !== 'keyframes') return;
+            const start = Math.max(0, number(block.start || 0));
+            const sourceStart = Math.max(0, number(block.sourceStart || 0));
+            const scale = Math.max(0.0001, number(block.timeScale ?? 1));
+            const blockEnd = block.end === null || block.end === undefined
+                ? Infinity : Math.max(start, number(block.end));
+            const sourceEnd = sourceStart + (blockEnd - start) * scale;
+            trackRanges.forEach(({ first, last }) => {
+                const finalSourceTime = first > sourceEnd || last <= sourceStart
+                    ? sourceStart : Math.min(last, sourceEnd);
+                end = Math.max(end, start + (finalSourceTime - sourceStart) / scale);
+            });
+        });
+    });
+    (source?.constraints || []).forEach((constraint) => {
+        if (constraint?.type !== 'property-strip') return;
+        (constraint.strips || []).forEach((strip) => {
+            if (strip?.enabled !== false) end = Math.max(end, Math.max(0, number(strip?.end || 0)));
+        });
+    });
+    return end;
+}
+
+function reduceCurveKeys(ticks, values) {
+    if (values.length <= 1) return [0];
+    const magnitude = values.reduce((maximum, value) => Math.max(maximum, Math.abs(value)), 1);
+    // One float32 unit at typical FBX curve magnitudes. Never discard a
+    // sampled shape change larger than the precision of the stored curve.
+    const tolerance = Math.max(1e-7, magnitude * 1e-7);
+    if (values.every((value) => Math.abs(value - values[0]) <= tolerance)) return [0];
+    const kept = new Set([0, values.length - 1]);
+    const visit = (first, last) => {
+        if (last - first <= 1) return;
+        let worst = -1, worstError = tolerance;
+        const span = ticks[last] - ticks[first];
+        for (let index = first + 1; index < last; index += 1) {
+            const alpha = span ? (ticks[index] - ticks[first]) / span : 0;
+            const predicted = values[first] + (values[last] - values[first]) * alpha;
+            const error = Math.abs(values[index] - predicted);
+            if (error > worstError) { worst = index; worstError = error; }
+        }
+        if (worst < 0) return;
+        kept.add(worst);
+        visit(first, worst);
+        visit(worst, last);
+    };
+    visit(0, values.length - 1);
+    return [...kept].sort((a, b) => a - b);
+}
+
 export function resolveFbxPath(selection, fallback = 'Action') {
     if (!selection || typeof selection !== 'object') return '';
     const selected = String(selection.path || '').replace(/\\/g, '/').replace(/\/+$/g, '');
@@ -180,7 +245,10 @@ export function buildActionFbxAscii({ name = 'Action', armatureName = 'Armature'
             for (let axis = 0; axis < 3; axis += 1) {
                 const curveId = id();
                 const values = channels[channelIndex].map((sample) => sample[axis]);
-                objects.push(`  AnimationCurve: ${curveId}, ${quote('AnimCurve::')}, "" {\n    Default: ${defaultValues[axis]}\n    KeyVer: 4008\n    KeyTime: ${array(ticks)}\n    KeyValueFloat: ${array(values)}\n    KeyAttrFlags: ${array(values.map(() => 4))}\n    KeyAttrDataFloat: ${array(values.flatMap(() => [0, 0, 0, 0]))}\n    KeyAttrRefCount: ${array(values.map(() => 1))}\n  }`);
+                const keyIndices = reduceCurveKeys(ticks, values);
+                const keyTimes = keyIndices.map((index) => ticks[index]);
+                const keyValues = keyIndices.map((index) => values[index]);
+                objects.push(`  AnimationCurve: ${curveId}, ${quote('AnimCurve::')}, "" {\n    Default: ${defaultValues[axis]}\n    KeyVer: 4008\n    KeyTime: ${array(keyTimes)}\n    KeyValueFloat: ${array(keyValues)}\n    KeyAttrFlags: ${array(keyValues.map(() => 4))}\n    KeyAttrDataFloat: ${array(keyValues.flatMap(() => [0, 0, 0, 0]))}\n    KeyAttrRefCount: ${array(keyValues.map(() => 1))}\n  }`);
                 connections.push(`  C: "OP",${curveId},${nodeId},${quote(`d|${'XYZ'[axis]}`)}`);
             }
         });

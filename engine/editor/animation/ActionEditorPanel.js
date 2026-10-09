@@ -49,7 +49,7 @@ import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';
 import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=1';
-import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=3';
+import { calculateActionFbxContentEnd, captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=4';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -3409,7 +3409,7 @@ export function createActionEditorPanelContent(panel) {
                 armatureObject,
                 bones,
                 restPose,
-                duration: model.duration,
+                duration: calculateActionFbxContentEnd(model.sourceDocument),
                 fps: Number(fpsInput.value) || Number(model.sourceDocument.fps) || 60,
                 sampleAtTime: (time) => {
                     restoreActionTargetState(baseSnapshot);
