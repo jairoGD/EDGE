@@ -260,6 +260,15 @@ export function createViewportInteractionController(options = {}) {
         initialSelection: [],
         boneOwner: null,
         additive: false,
+        subtractive: false,
+        boxSelect: false,
+        armed: false,
+        button: -1,
+        spaceHeld: false,
+        lastX: 0,
+        lastY: 0,
+        cursorHost: null,
+        previousCursor: '',
         selectOnQuickClick: false,
         overlay: null
     };
@@ -545,9 +554,13 @@ export function createViewportInteractionController(options = {}) {
                 'position:fixed',
                 'pointer-events:none',
                 'z-index:2147483000',
-                'border:1px solid rgba(92,174,255,.95)',
-                'background:rgba(52,132,219,.16)',
-                'box-shadow:inset 0 0 0 1px rgba(255,255,255,.10)',
+                marqueeSelectionState.boxSelect
+                    ? 'border:1px dashed rgba(255,255,255,.95)'
+                    : 'border:1px solid rgba(92,174,255,.95)',
+                marqueeSelectionState.boxSelect
+                    ? 'background:rgba(255,255,255,.07)'
+                    : 'background:rgba(52,132,219,.16)',
+                'box-shadow:0 0 0 1px rgba(0,0,0,.35)',
                 'box-sizing:border-box'
             ].join(';');
             document.body.appendChild(overlay);
@@ -578,15 +591,37 @@ export function createViewportInteractionController(options = {}) {
 
         function resetMarqueeSelectionState() {
             removeMarqueeOverlay();
+            if (marqueeSelectionState.cursorHost) {
+                marqueeSelectionState.cursorHost.style.cursor = marqueeSelectionState.previousCursor;
+            }
             marqueeSelectionState.pending = false;
             marqueeSelectionState.active = false;
+            marqueeSelectionState.armed = false;
+            marqueeSelectionState.boxSelect = false;
+            marqueeSelectionState.subtractive = false;
+            marqueeSelectionState.button = -1;
+            marqueeSelectionState.spaceHeld = false;
+            marqueeSelectionState.cursorHost = null;
+            marqueeSelectionState.previousCursor = '';
             marqueeSelectionState.initialSelection = [];
             marqueeSelectionState.boneOwner = null;
             marqueeSelectionState.additive = false;
             marqueeSelectionState.selectOnQuickClick = false;
         }
 
-        function beginMarqueeSelection(event) {
+        function startBoxSelect() {
+            if (modalTransformState.active || window.engineRef?.isPlaying === true) return false;
+            resetMarqueeSelectionState();
+            const host = getViewportHostElement();
+            if (!host) return false;
+            marqueeSelectionState.armed = true;
+            marqueeSelectionState.cursorHost = host;
+            marqueeSelectionState.previousCursor = host.style.cursor;
+            host.style.cursor = 'crosshair';
+            return true;
+        }
+
+        function beginMarqueeSelection(event, boxSelect = false) {
             const point = clampPointToViewport(event?.clientX, event?.clientY);
             const selectedObjects = getSelectedObjects();
             const boneOwner = getActiveBoneOwner();
@@ -605,15 +640,36 @@ export function createViewportInteractionController(options = {}) {
                 .map((object) => object.uuid)
                 .filter((uuid) => typeof uuid === 'string' && uuid.length > 0);
             marqueeSelectionState.boneOwner = boneOwner;
-            marqueeSelectionState.additive = !!event?.shiftKey;
-            marqueeSelectionState.selectOnQuickClick = isViewportActionTriggered(event, 'select_object', 'press');
+            marqueeSelectionState.boxSelect = boxSelect;
+            marqueeSelectionState.button = event?.button ?? 0;
+            marqueeSelectionState.subtractive = boxSelect && (event?.shiftKey === true || event?.button === 1);
+            marqueeSelectionState.additive = boxSelect || !!event?.shiftKey;
+            marqueeSelectionState.selectOnQuickClick = !boxSelect && isViewportActionTriggered(event, 'select_object', 'press');
+            marqueeSelectionState.lastX = point.x;
+            marqueeSelectionState.lastY = point.y;
+            if (boxSelect) {
+                marqueeSelectionState.active = true;
+                createMarqueeOverlay();
+                updateMarqueeOverlay();
+            }
         }
 
         function updateMarqueeSelection(event) {
             if (!marqueeSelectionState.pending) return false;
             const point = clampPointToViewport(event?.clientX, event?.clientY);
-            marqueeSelectionState.endX = point.x;
-            marqueeSelectionState.endY = point.y;
+            if (marqueeSelectionState.boxSelect && marqueeSelectionState.spaceHeld) {
+                const dx = point.x - marqueeSelectionState.lastX;
+                const dy = point.y - marqueeSelectionState.lastY;
+                marqueeSelectionState.startX += dx;
+                marqueeSelectionState.startY += dy;
+                marqueeSelectionState.endX += dx;
+                marqueeSelectionState.endY += dy;
+            } else {
+                marqueeSelectionState.endX = point.x;
+                marqueeSelectionState.endY = point.y;
+            }
+            marqueeSelectionState.lastX = point.x;
+            marqueeSelectionState.lastY = point.y;
             const deltaX = point.x - marqueeSelectionState.startX;
             const deltaY = point.y - marqueeSelectionState.startY;
             if (!marqueeSelectionState.active
@@ -866,8 +922,10 @@ export function createViewportInteractionController(options = {}) {
             }
 
             const point = clampPointToViewport(event?.clientX, event?.clientY);
-            marqueeSelectionState.endX = point.x;
-            marqueeSelectionState.endY = point.y;
+            if (!marqueeSelectionState.boxSelect || !marqueeSelectionState.spaceHeld) {
+                marqueeSelectionState.endX = point.x;
+                marqueeSelectionState.endY = point.y;
+            }
             const selectionRect = normalizeViewportMarqueeRect(
                 marqueeSelectionState.startX,
                 marqueeSelectionState.startY,
@@ -885,9 +943,11 @@ export function createViewportInteractionController(options = {}) {
                     : collectMarqueeGameObjectUUIDs(selectionRect, camera, viewportRect);
             }
 
-            const nextSelection = marqueeSelectionState.additive
-                ? [...new Set([...marqueeSelectionState.initialSelection, ...matches])]
-                : matches;
+            const nextSelection = marqueeSelectionState.subtractive
+                ? marqueeSelectionState.initialSelection.filter((uuid) => !matches.includes(uuid))
+                : marqueeSelectionState.additive
+                    ? [...new Set([...marqueeSelectionState.initialSelection, ...matches])]
+                    : matches;
             resetMarqueeSelectionState();
             emitContextActionHide({ reason: 'viewport-marquee-selection' });
             if (typeof window.selectGameObjects === 'function') window.selectGameObjects(nextSelection, true);
@@ -2488,6 +2548,26 @@ export function createViewportInteractionController(options = {}) {
         }, true);
 
         const handleCtrlLeftMouseMarqueeStart = (event) => {
+            if (marqueeSelectionState.armed) {
+                if (!isEventInsideViewport(event)) {
+                    resetMarqueeSelectionState();
+                    return;
+                }
+                if (event?.button === 2) {
+                    resetMarqueeSelectionState();
+                    event.preventDefault();
+                    event.stopImmediatePropagation?.();
+                    event.stopPropagation();
+                    return;
+                }
+                if (event?.button !== 0 && event?.button !== 1) return;
+                rememberViewportPointerEvent(event);
+                beginMarqueeSelection(event, true);
+                event.preventDefault();
+                event.stopImmediatePropagation?.();
+                event.stopPropagation();
+                return;
+            }
             if (event?.button !== 0 || !event.ctrlKey || !isEventInsideViewport(event) || modalTransformState.active) return;
 
             rememberViewportPointerEvent(event);
@@ -3154,7 +3234,7 @@ export function createViewportInteractionController(options = {}) {
             // Reset Highlight on mouse up (just in case)
             if (window.activeGizmo) setGizmoHighlight(window.activeGizmo, null);
 
-            if (e && e.button === 0 && finishMarqueeSelection(e)) return;
+            if (e && e.button === marqueeSelectionState.button && finishMarqueeSelection(e)) return;
 
             if (e && e.button === 2) {
                 maybeOpenViewportObjectContextMenu(e);
@@ -3201,6 +3281,10 @@ export function createViewportInteractionController(options = {}) {
         startBoneCircleSelect: () => startBoneCircleSelect(),
         stopBoneCircleSelect: () => stopBoneCircleSelect(),
         isBoneCircleSelectActive: () => boneCircleSelectState.active,
+        startBoxSelect: () => startBoxSelect(),
+        stopBoxSelect: () => resetMarqueeSelectionState(),
+        isBoxSelectActive: () => marqueeSelectionState.armed,
+        setBoxSelectSpaceHeld: (held) => { marqueeSelectionState.spaceHeld = held === true; },
         setModalAxis: (axisToken) => setModalAxis(axisToken),
         setModalAxisConstraint: (axisToken) => setModalAxisConstraint(axisToken),
         setModalAxisExclusion: (axisToken) => setModalAxisExclusion(axisToken),
@@ -3222,6 +3306,10 @@ export function createViewportInteractionController(options = {}) {
             windowRef.startViewportBoneCircleSelect = () => startBoneCircleSelect();
             windowRef.stopViewportBoneCircleSelect = () => stopBoneCircleSelect();
             windowRef.isViewportBoneCircleSelectActive = () => boneCircleSelectState.active;
+            windowRef.startViewportBoxSelect = () => startBoxSelect();
+            windowRef.stopViewportBoxSelect = () => resetMarqueeSelectionState();
+            windowRef.isViewportBoxSelectActive = () => marqueeSelectionState.armed;
+            windowRef.setViewportBoxSelectSpaceHeld = (held) => { marqueeSelectionState.spaceHeld = held === true; };
             return controller;
         }
     };

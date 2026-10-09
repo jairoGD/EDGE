@@ -1442,6 +1442,18 @@ export function createEditorHotkeysController(options = {}) {
         if (handleSaveProjectHotkey(event)) return;
         if (handleStopEmbeddedGameHotkey(event)) return;
         if (isTypingInInput()) return;
+        if (windowRef.isViewportBoxSelectActive?.() === true) {
+            if (event.key === 'Escape') {
+                windowRef.stopViewportBoxSelect?.();
+            } else if (event.code === 'Space') {
+                windowRef.setViewportBoxSelectSpaceHeld?.(true);
+            } else {
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
         if (windowRef.isViewportBoneCircleSelectActive?.() === true) {
             if (event.key === 'Escape' || event.code === 'KeyC') {
                 windowRef.stopViewportBoneCircleSelect?.();
@@ -1453,6 +1465,13 @@ export function createEditorHotkeysController(options = {}) {
         if (event.code === 'KeyC' && !event.repeat && !event.ctrlKey && !event.altKey
             && !event.metaKey && !event.shiftKey && isViewportPanelHovered()
             && windowRef.startViewportBoneCircleSelect?.() === true) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (event.code === 'KeyB' && !event.repeat && !event.ctrlKey && !event.altKey
+            && !event.metaKey && !event.shiftKey && isViewportPanelHovered()
+            && windowRef.startViewportBoxSelect?.() === true) {
             event.preventDefault();
             event.stopPropagation();
             return;
@@ -1504,6 +1523,13 @@ export function createEditorHotkeysController(options = {}) {
 
     windowRef.addEventListener('keydown', handleKeyDownCapture, true);
     windowRef.addEventListener('keydown', handleKeyDown);
+    const handleKeyUp = (event) => {
+        if (event?.code === 'Space' && windowRef.isViewportBoxSelectActive?.() === true) {
+            windowRef.setViewportBoxSelectSpaceHeld?.(false);
+            event.preventDefault();
+        }
+    };
+    windowRef.addEventListener('keyup', handleKeyUp);
     windowRef.addEventListener('edge-object-selection-changed', rememberSelectionScope);
 
     const controller = {
@@ -1511,6 +1537,7 @@ export function createEditorHotkeysController(options = {}) {
         dispose() {
             windowRef.removeEventListener('keydown', handleKeyDownCapture, true);
             windowRef.removeEventListener('keydown', handleKeyDown);
+            windowRef.removeEventListener('keyup', handleKeyUp);
             windowRef.removeEventListener('edge-object-selection-changed', rememberSelectionScope);
         }
     };

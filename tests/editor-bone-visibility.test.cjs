@@ -194,6 +194,46 @@ test('C enters bone circle mode only over the viewport and Escape exits it', asy
     assert.equal(stops, 1);
 });
 
+test('B arms one-shot viewport box selection without taking the Action Editor shortcut', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const listeners = [];
+    let active = false;
+    let starts = 0;
+    let stops = 0;
+    let spaceHeld = false;
+    const windowRef = {
+        THREE: {},
+        addEventListener(type, listener, capture) { listeners.push({ type, listener, capture }); },
+        removeEventListener() {},
+        startViewportBoxSelect() { starts += 1; active = true; return true; },
+        stopViewportBoxSelect() { stops += 1; active = false; },
+        isViewportBoxSelectActive() { return active; },
+        setViewportBoxSelectSpaceHeld(value) { spaceHeld = value; }
+    };
+    const hoveredPanel = { type: 'actioneditor' };
+    createEditorHotkeysController({
+        windowRef, documentRef: { activeElement: null, getElementById() { return null; } },
+        THREE: {}, getLayoutManager: () => ({ hoveredPanel })
+    });
+    const keydown = listeners.find((entry) => entry.type === 'keydown' && !entry.capture).listener;
+    const keyup = listeners.find((entry) => entry.type === 'keyup').listener;
+    const keyEvent = (code, key) => ({
+        code, key, repeat: false, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false,
+        preventDefault() {}, stopPropagation() {}
+    });
+    keydown(keyEvent('KeyB', 'b'));
+    assert.equal(starts, 0);
+    hoveredPanel.type = 'viewport';
+    keydown(keyEvent('KeyB', 'b'));
+    assert.equal(starts, 1);
+    keydown(keyEvent('Space', ' '));
+    assert.equal(spaceHeld, true);
+    keyup(keyEvent('Space', ' '));
+    assert.equal(spaceHeld, false);
+    keydown(keyEvent('Escape', 'Escape'));
+    assert.equal(stops, 1);
+});
+
 test('A toggles active armature bones and IK handles in the viewport while Alt+A leaves selection alone', async () => {
     const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
     const listeners = [];
