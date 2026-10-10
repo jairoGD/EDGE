@@ -484,6 +484,116 @@ test('Child Of drives the IK handle when the constrained bone owns an enabled IK
     scene.controller.dispose();
 });
 
+test('Child Of targets the IK handle when a hip bone in the same armature drives the hand', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-same-rig-ik`);
+    const scene = await createRigScene(THREE, ik, {
+        bones: [
+            { name: 'Hip', position: [0, 1, 0] },
+            { name: 'Arm', position: [0, 1, 0] },
+            { name: 'Hand', position: [0, 1, 0] }
+        ],
+        targets: [],
+        constraints: [{
+            id: 'hip-drives-hand-handle', boneName: 'Hand', enabled: true,
+            direction: 'ownerFollowsTarget', affect: 'auto',
+            targetObjectId: 'rig-under-test', targetBoneName: 'Hip', influence: 1
+        }]
+    });
+    scene.rig.editorBoneIK = [{
+        boneName: 'Hand', enabled: true, parentDepth: 2, referenceBoneName: 'Root'
+    }];
+    scene.rig.editorShowBones = true;
+    const hand = scene.bonesByName.get('Hand');
+    const hip = scene.bonesByName.get('Hip');
+    const handlePosition = () => {
+        const helpers = scene.engine.gizmoScene.getObjectByName('EditorIKHelpers');
+        const group = helpers?.children?.find((child) => String(child.name).startsWith('EditorIKConstraint_'));
+        const handle = group?.getObjectByName('EditorIKTargetHandle');
+        return handle ? position(handle, THREE) : null;
+    };
+
+    scene.controller.update();
+    expectPosition(handlePosition(), [0, 3, 0]);
+    assert.notEqual(hand.parent?.userData?.isEditorConstraintProxy, true);
+    hip.position.x = 2;
+    hip.updateMatrix();
+    scene.controller.update();
+    expectPosition(handlePosition(), [2, 3, 0]);
+    assert.notEqual(hand.parent?.userData?.isEditorConstraintProxy, true);
+    scene.controller.dispose();
+});
+
+test('reverse Child Of drives the target bone IK handle instead of moving its solved bone', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?reverse-child-of-ik-target`);
+    const scene = await createRigScene(THREE, ik, {
+        bones: [
+            { name: 'Control', position: [0, 0, 0], nestChildren: false },
+            { name: 'Arm', position: [0, 1, 0] },
+            { name: 'Hand', position: [0, 1, 0] }
+        ],
+        targets: [],
+        constraints: [{
+            id: 'control-drives-hand', boneName: 'Control', enabled: true,
+            direction: 'targetFollowsOwner', affect: 'auto',
+            targetObjectId: 'rig-under-test', targetBoneName: 'Hand', influence: 1
+        }]
+    });
+    scene.rig.editorBoneIK = [{ boneName: 'Hand', enabled: true, parentDepth: 2, referenceBoneName: 'Root' }];
+    scene.rig.editorShowBones = true;
+    const control = scene.bonesByName.get('Control');
+    const hand = scene.bonesByName.get('Hand');
+    const handlePosition = () => {
+        const helpers = scene.engine.gizmoScene.getObjectByName('EditorIKHelpers');
+        const group = helpers?.children?.find((child) => String(child.name).startsWith('EditorIKConstraint_'));
+        const handle = group?.getObjectByName('EditorIKTargetHandle');
+        return handle ? position(handle, THREE).map((value) => Object.is(value, -0) ? 0 : value) : null;
+    };
+
+    scene.controller.update();
+    expectPosition(handlePosition(), [0, 2, 0]);
+    const initialInverse = scene.rig.editorBoneChildOf[0].inverseMatrix.slice();
+    control.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+    control.updateMatrix();
+    scene.controller.update();
+    expectPosition(handlePosition(), [-2, 0, 0]);
+    control.quaternion.identity();
+    control.updateMatrix();
+    scene.controller.update();
+    control.position.x = 1;
+    control.updateMatrix();
+    scene.controller.update();
+    expectPosition(handlePosition(), [1, 2, 0]);
+    assert.ok(position(hand, THREE)[0] > 0.1);
+    assert.deepEqual(scene.rig.editorBoneChildOf[0].inverseMatrix, initialInverse);
+    assert.notEqual(hand.parent?.userData?.isEditorConstraintProxy, true);
+
+    assert.equal(scene.controller.setChildOfInverse(scene.rig, 'control-drives-hand'), true);
+    expectPosition(handlePosition(), [0, 2, 0]);
+    control.position.x = 2;
+    control.updateMatrix();
+    scene.controller.update();
+    expectPosition(handlePosition(), [1, 2, 0]);
+    scene.rig.editorBoneIK[0].enabled = false;
+    scene.controller.update();
+    const boneBefore = position(hand, THREE)[0];
+    control.position.x = 3;
+    control.updateMatrix();
+    scene.controller.update();
+    assert.ok(position(hand, THREE)[0] > boneBefore + 0.5,
+        'with IK disabled, reverse Child Of must control the target bone directly');
+    scene.rig.editorBoneIK[0].enabled = true;
+    scene.controller.update();
+    const handleBefore = handlePosition()[0];
+    control.position.x = 4;
+    control.updateMatrix();
+    scene.controller.update();
+    assert.ok(handlePosition()[0] > handleBefore + 0.5,
+        're-enabling IK must redirect the Child Of back to the helper');
+    scene.controller.dispose();
+});
+
 test('a constrained element always displays the solved pose, re-applied after an external write', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-key-recording`);

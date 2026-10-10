@@ -57,6 +57,7 @@ export class GameObject extends SceneObject {
         this.editorBoneIK = [];
         this.editorBoneChildOf = [];
         this.editorBoneDampedTrack = [];
+        this.editorBoneConstraintOrder = {};
         this.bonePhysics = [];
         this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
         this.activeMaterialSlotIndex = 0; // For UI selection
@@ -1494,6 +1495,7 @@ export class GameObject extends SceneObject {
             editorBoneIK: normalizeEditorBoneIKSettingsList(this.editorBoneIK),
             editorBoneChildOf: normalizeEditorBoneChildOfSettingsList(this.editorBoneChildOf),
             editorBoneDampedTrack: normalizeEditorBoneDampedTrackSettingsList(this.editorBoneDampedTrack),
+            editorBoneConstraintOrder: this.editorBoneConstraintOrder,
             bonePhysics: normalizeBonePhysicsSettingsList(this.bonePhysics),
             gpuInstancer: this.gpuInstancer ? this.gpuInstancer.toJSON() : null,
             activeMaterialSlotIndex: this.activeMaterialSlotIndex,
@@ -1625,6 +1627,11 @@ export class GameObject extends SceneObject {
         this.editorBoneIK = normalizeEditorBoneIKSettingsList(data.editorBoneIK);
         this.editorBoneChildOf = normalizeEditorBoneChildOfSettingsList(data.editorBoneChildOf);
         this.editorBoneDampedTrack = normalizeEditorBoneDampedTrackSettingsList(data.editorBoneDampedTrack);
+        this.editorBoneConstraintOrder = data.editorBoneConstraintOrder && typeof data.editorBoneConstraintOrder === 'object'
+            ? Object.fromEntries(Object.entries(data.editorBoneConstraintOrder)
+                .filter(([name, order]) => name && Array.isArray(order))
+                .map(([name, order]) => [name, order.map(String)]))
+            : {};
         this.bonePhysics = normalizeBonePhysicsSettingsList(data.bonePhysics);
         this.resetBonePhysicsRuntime(false);
         if (this.gpuInstancer) this.gpuInstancer.fromJSON(data.gpuInstancer || {});
@@ -1734,5 +1741,4 @@ if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeyw
         setParent: [['parent', 'newParent'], 'options']
     }
 });
-
 

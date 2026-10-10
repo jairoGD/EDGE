@@ -633,6 +633,43 @@ test('bone Logic inspector only renders constraints that were explicitly added',
     assert.doesNotMatch(withChildOf, /bone-child-of-target-self/);
 });
 
+test('bone constraint arrows persist the card order and change Child Of evaluation rank', async () => {
+    const { getOrderedBoneConstraints, moveBoneConstraint, boneConstraintRank, getBoneConstraintPassOrder } = await loadEsmModuleFromRepo(
+        'engine/shared/BoneConstraintOrder.js'
+    );
+    const { createLogicInspectorController } = await loadEsmModuleFromRepo('engine/editor/inspector/LogicInspectorController.js');
+    const owner = {
+        editorBoneIK: [{ boneName: 'Hand', enabled: true }],
+        editorBoneChildOf: [
+            { id: 'first', boneName: 'Hand' },
+            { id: 'second', boneName: 'Hand' }
+        ],
+        editorBoneDampedTrack: [],
+        bonePhysics: [],
+        mesh: { traverse() {} }
+    };
+    const bone = { isVirtual: true, type: 'Bone', name: 'Hand', parent: owner };
+    assert.deepEqual(getOrderedBoneConstraints(owner, 'Hand').map((entry) => entry.id), [
+        'inverseKinematics:Hand', 'first', 'second'
+    ]);
+    assert.equal(moveBoneConstraint(owner, 'Hand', 'childOf', 'second', -1), true);
+    assert.deepEqual(owner.editorBoneConstraintOrder.Hand, ['inverseKinematics:Hand', 'second', 'first']);
+    assert.ok(boneConstraintRank(owner, 'Hand', 'childOf', 'second')
+        < boneConstraintRank(owner, 'Hand', 'childOf', 'first'));
+    assert.equal(moveBoneConstraint(owner, 'Hand', 'childOf', 'second', -1), true);
+    assert.equal(moveBoneConstraint(owner, 'Hand', 'childOf', 'first', -1), true);
+    assert.deepEqual(getBoneConstraintPassOrder([owner]).slice(0, 2), ['childOf', 'inverseKinematics']);
+    const inspector = createLogicInspectorController({ windowRef: { inspectorSectionState: {} } });
+    const html = inspector.buildLogicInspectorContent(bone);
+    assert.ok(html.indexOf('data-constraint-instance-id="second"')
+        < html.indexOf('data-constraint-instance-id="first"'));
+    assert.match(html, /data-bone-constraint-move="-1"/);
+    assert.match(html, /data-bone-constraint-move="1"/);
+    const gameObjectSource = await fs.readFile(path.join(REPO_ROOT, 'engine/core/GameObject.js'), 'utf8');
+    assert.match(gameObjectSource, /editorBoneConstraintOrder: this\.editorBoneConstraintOrder/);
+    assert.match(gameObjectSource, /this\.editorBoneConstraintOrder = data\.editorBoneConstraintOrder/);
+});
+
 test('Child Of viewport picker resolves the closest selectable scene object through its mesh', async () => {
     const { resolveChildOfViewportTarget } = await loadEsmModuleFromRepo(
         'engine/editor/inspector/LogicInspectorBindingController.js'
@@ -1148,10 +1185,9 @@ test('IK is available in the bone constraint stack, serialized as editor data, a
     ]);
     assert.match(inspector, /id="bone-constraint-add-button"/);
     assert.match(inspector, /data-add-bone-constraint="\$\{escapeHtml\(definition\.type\)\}"/);
-    assert.match(inspector, /hasIK \? \[buildBoneIKInspectorContent\(obj\)\] : \[\]/);
-    assert.match(inspector, /hasBonePhysics \? \[buildBonePhysicsInspectorContent\(obj\)\] : \[\]/);
-    assert.ok(inspector.indexOf("...(hasIK ? [buildBoneIKInspectorContent(obj)] : [])")
-        < inspector.indexOf("...(hasBonePhysics ? [buildBonePhysicsInspectorContent(obj)] : [])"));
+    assert.match(inspector, /getOrderedBoneConstraints\(owner, boneName\)/);
+    assert.match(inspector, /buildBoneIKInspectorContent\(obj, orderIndex, ordered\.length\)/);
+    assert.match(inspector, /buildBonePhysicsInspectorContent\(obj, orderIndex, ordered\.length\)/);
     assert.match(inspector, /data-constraint-instance-id=/);
     assert.match(inspector, /allowMultiple: false/);
     assert.match(inspector, /id="bone-ik-parent-depth"/);

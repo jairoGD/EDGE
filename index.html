@@ -4310,6 +4310,7 @@
             min-width: 0;
         }
 
+        #panel-inspector-container .bone-constraint-move,
         #panel-inspector-container .bone-constraint-remove {
             width: 31px;
             flex: none;
@@ -4321,6 +4322,21 @@
             font-size: 16px;
             line-height: 1;
             cursor: pointer;
+        }
+
+        #panel-inspector-container .bone-constraint-move {
+            width: 23px;
+            font-size: 9px;
+        }
+
+        #panel-inspector-container .bone-constraint-move:hover:not(:disabled) {
+            color: var(--editor-text);
+            background: var(--editor-surface-3);
+        }
+
+        #panel-inspector-container .bone-constraint-move:disabled {
+            opacity: 0.35;
+            cursor: default;
         }
 
         #panel-inspector-container .bone-constraint-remove:hover {

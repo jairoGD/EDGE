@@ -16,6 +16,7 @@ import {
     updateEditorBoneChildOfSettings
 } from '../../shared/EditorBoneChildOf.js?v=5';
 import { normalizeEditorBoneDampedTrackSettingsList } from '../../shared/EditorBoneDampedTrack.js?v=1';
+import { boneConstraintRank, getBoneConstraintPassOrder } from '../../shared/BoneConstraintOrder.js?v=1';
 import { solveDampedTrackWorldQuaternion } from '../../shared/DampedTrackSolver.js?v=1';
 import {
     buildChildOfInverseKey,
@@ -768,24 +769,36 @@ export function createEditorIKController(options = {}) {
             .find((entry) => entry.boneName === String(boneName || '') && entry.enabled) || null;
     }
 
+    function ikHandleIdentity(owner, settings) {
+        const ownerId = owner.uuid || owner.id;
+        return {
+            stableId: `ik-handle:${ownerId}:${settings.boneName}`,
+            stableSpaceParentId: `ik-reference:${ownerId}:${settings.referenceBoneName || 'armature'}`
+        };
+    }
+
+    function resolveIKHandleEndpoint(owner, settings, activeContexts, stableIdentity = false) {
+        const context = activeContexts.get(stateKey(owner, settings.boneName));
+        if (!context) return null;
+        return {
+            kind: 'matrix',
+            // The authored handle transform belongs to the IK reference space.
+            spaceParentObject: resolveHandleReference(owner, settings),
+            matrixWorld: new THREE.Matrix4().compose(
+                context.targetWorld.clone(),
+                context.targetWorldRotation.clone(),
+                new THREE.Vector3(1, 1, 1)
+            ),
+            localMatrix: context.resolveTargetLocalMatrix().clone(),
+            ...(stableIdentity ? ikHandleIdentity(owner, settings) : {})
+        };
+    }
+
     function resolveChildOfOwnerElement(owner, settings, activeContexts = lastActiveContexts) {
         const ikSettings = findEnabledEditorIKSettings(owner, settings.boneName);
         const affect = resolveChildOfAffect(settings.affect, !!ikSettings);
         if (affect === 'ikTarget') {
-            const context = activeContexts.get(stateKey(owner, settings.boneName));
-            if (!context) return null;
-            return {
-                kind: 'matrix',
-                // The IK handle is authored inside the IK reference space, so that
-                // object is the space parent the child-of math must solve in.
-                spaceParentObject: resolveHandleReference(owner, ikSettings),
-                matrixWorld: new THREE.Matrix4().compose(
-                    context.targetWorld.clone(),
-                    context.targetWorldRotation.clone(),
-                    new THREE.Vector3(1, 1, 1)
-                ),
-                localMatrix: context.resolveTargetLocalMatrix().clone()
-            };
+            return resolveIKHandleEndpoint(owner, ikSettings, activeContexts);
         }
         const bone = resolveBoneByName(owner, settings.boneName);
         return bone ? { kind: 'object', object: bone, wrapper: null, owner } : null;
@@ -1030,6 +1043,7 @@ export function createEditorIKController(options = {}) {
                 !!findEnabledEditorIKSettings(owner, constraint.boneName)
             ),
             controlledId: boneId(controlled?.object)
+                || controlled?.stableId
                 || controlled?.wrapper?.uuid
                 || controlled?.object?.userData?.gameObject?.uuid
                 || controlled?.object?.uuid
@@ -1039,6 +1053,7 @@ export function createEditorIKController(options = {}) {
             driverId: constraint.targetObjectId,
             driverBoneName: constraint.targetBoneName,
             spaceParentId: boneId(parentObject)
+                || controlled?.stableSpaceParentId
                 || (controlled?.object?.isBone === true && parentObject
                     ? `owner:${boneOwnerId}` : '')
                 || controlled?.spaceParentObject?.userData?.gameObject?.uuid
@@ -1116,8 +1131,33 @@ export function createEditorIKController(options = {}) {
      * handle matrix is converted back to world space afterwards.
      */
     function applyChildOfConstraints(state, targetWorld, targetWorldRotation, resolveTargetLocalMatrix) {
-        const constraints = getEditorBoneChildOfSettings(state.owner, state.settings.boneName);
-        if (!constraints.length) return { targetWorld, targetWorldRotation };
+        const ownConstraints = getEditorBoneChildOfSettings(state.owner, state.settings.boneName)
+            .sort((a, b) => boneConstraintRank(state.owner, a.boneName, 'childOf', a.id)
+                - boneConstraintRank(state.owner, b.boneName, 'childOf', b.id));
+        const entries = ownConstraints
+            .filter((constraint) => normalizeChildOfDirection(constraint.direction) === 'ownerFollowsTarget')
+            .map((constraint) => ({
+                owner: state.owner,
+                constraint,
+                driverObject: resolveChildOfTargetObject(constraint),
+                stableIdentity: false
+            }));
+        // A reverse Child Of on bone A can target bone B's IK handle. Evaluate
+        // it here, before B's IK chain is solved, instead of moving B afterwards.
+        collectOwners(getEngine()).forEach((owner) => {
+            normalizeEditorBoneChildOfSettingsList(owner.editorBoneChildOf).forEach((constraint) => {
+                if (normalizeChildOfDirection(constraint.direction) !== 'targetFollowsOwner'
+                    || constraint.targetBoneName !== state.settings.boneName
+                    || resolveChildOfTarget(constraint) !== state.owner) return;
+                entries.push({
+                    owner,
+                    constraint,
+                    driverObject: resolveBoneByName(owner, constraint.boneName),
+                    stableIdentity: true
+                });
+            });
+        });
+        if (!entries.length) return { targetWorld, targetWorldRotation };
 
         const reference = resolveHandleReference(state.owner, state.settings);
         reference?.updateWorldMatrix?.(true, false);
@@ -1126,26 +1166,29 @@ export function createEditorIKController(options = {}) {
 
         let localMatrix = null;
         let changed = false;
-        constraints.forEach((constraint) => {
-            if (normalizeChildOfDirection(constraint.direction) !== 'ownerFollowsTarget') return;
-            const affect = resolveChildOfAffect(
-                constraint.affect,
-                !!findEnabledEditorIKSettings(state.owner, state.settings.boneName)
-            );
-            if (affect !== 'ikTarget') return;
-
-            const targetOwner = resolveChildOfTarget(constraint);
-            const driverObject = resolveChildOfTargetObject(constraint);
-            if (!driverObject || (targetOwner === state.owner && !constraint.targetBoneName)) return;
+        entries.forEach(({ owner, constraint, driverObject, stableIdentity }) => {
+            if (!stableIdentity) {
+                const affect = resolveChildOfAffect(
+                    constraint.affect,
+                    !!findEnabledEditorIKSettings(state.owner, state.settings.boneName)
+                );
+                if (affect !== 'ikTarget') return;
+                if (resolveChildOfTarget(constraint) === state.owner && !constraint.targetBoneName) return;
+            }
+            if (!driverObject || driverObject === state.chain[state.chain.length - 1]) return;
             driverObject.updateWorldMatrix?.(true, false);
             const driverWorld = driverObject.matrixWorld;
             if (!driverWorld) return;
 
-            const controlled = { kind: 'matrix', spaceParentObject: reference };
-            const spaceKey = buildChildOfEntrySpaceKey(state.owner, constraint, controlled);
+            const controlled = {
+                kind: 'matrix',
+                spaceParentObject: reference,
+                ...(stableIdentity ? ikHandleIdentity(state.owner, state.settings) : {})
+            };
+            const spaceKey = buildChildOfEntrySpaceKey(owner, constraint, controlled);
             const driverLocalMatrix = toSpaceLocalMatrix(THREE, driverWorld, spaceParentWorld);
             const inverseMatrix = ensureChildOfInverse(
-                state.owner,
+                owner,
                 constraint,
                 spaceKey,
                 driverLocalMatrix
@@ -1177,10 +1220,20 @@ export function createEditorIKController(options = {}) {
         return { targetWorld: position, targetWorldRotation: rotation.normalize() };
     }
 
-    function resolveChildOfTargetEndpoint(settings) {
+    function resolveChildOfTargetEndpoint(settings, options = {}) {
         const targetOwner = resolveChildOfTarget(settings);
         const object = resolveChildOfTargetObject(settings);
         if (!targetOwner || !object) return null;
+        if (options.redirectIK === true && settings.targetBoneName) {
+            const ikSettings = findEnabledEditorIKSettings(targetOwner, settings.targetBoneName);
+            if (ikSettings) {
+                return resolveIKHandleEndpoint(
+                    targetOwner, ikSettings,
+                    options.activeContexts || lastActiveContexts,
+                    true
+                );
+            }
+        }
         return {
             kind: 'object',
             object,
@@ -1202,7 +1255,10 @@ export function createEditorIKController(options = {}) {
 
     function applyDampedTrackConstraints(engine) {
         collectOwners(engine).forEach((owner) => {
-            normalizeEditorBoneDampedTrackSettingsList(owner.editorBoneDampedTrack).forEach((constraint) => {
+            normalizeEditorBoneDampedTrackSettingsList(owner.editorBoneDampedTrack)
+                .sort((a, b) => boneConstraintRank(owner, a.boneName, 'dampedTrack', a.id)
+                    - boneConstraintRank(owner, b.boneName, 'dampedTrack', b.id))
+                .forEach((constraint) => {
                 if (!constraint.enabled || constraint.influence <= 0 || !constraint.targetObjectId) return;
                 const ownerObject = resolveBoneByName(owner, constraint.boneName);
                 const targetEndpoint = resolveChildOfTargetEndpoint(constraint);
@@ -1244,7 +1300,10 @@ export function createEditorIKController(options = {}) {
     function collectExternalChildOfEntries(owners, activeContexts) {
         const entries = [];
         owners.forEach((owner) => {
-            normalizeEditorBoneChildOfSettingsList(owner.editorBoneChildOf).forEach((constraint) => {
+            normalizeEditorBoneChildOfSettingsList(owner.editorBoneChildOf)
+                .sort((a, b) => boneConstraintRank(owner, a.boneName, 'childOf', a.id)
+                    - boneConstraintRank(owner, b.boneName, 'childOf', b.id))
+                .forEach((constraint) => {
                 if (!constraint.targetObjectId) return;
 
                 const direction = normalizeChildOfDirection(constraint.direction);
@@ -1256,7 +1315,10 @@ export function createEditorIKController(options = {}) {
                 if (direction === 'ownerFollowsTarget' && affect === 'ikTarget') return;
 
                 const ownerEndpoint = resolveChildOfOwnerElement(owner, constraint, activeContexts);
-                const targetEndpoint = resolveChildOfTargetEndpoint(constraint);
+                const targetEndpoint = resolveChildOfTargetEndpoint(constraint, {
+                    redirectIK: direction === 'targetFollowsOwner',
+                    activeContexts
+                });
                 if (!ownerEndpoint || !targetEndpoint) return;
 
                 const controlled = direction === 'targetFollowsOwner' ? targetEndpoint : ownerEndpoint;
@@ -2059,28 +2121,63 @@ export function createEditorIKController(options = {}) {
 
         const activeKeys = new Set();
         const activeContexts = new Map();
-        if (actionEditorOpen) {
+        const reverseDrivenIKHandles = new Set();
+        previewOwners.forEach((owner) => {
+            normalizeEditorBoneChildOfSettingsList(owner.editorBoneChildOf).forEach((constraint) => {
+                if (!constraint.enabled || !constraint.targetObjectId || !constraint.targetBoneName
+                    || clampChildOfInfluence(constraint.influence) <= 0
+                    || normalizeChildOfDirection(constraint.direction) !== 'targetFollowsOwner') return;
+                const targetOwner = resolveChildOfTarget(constraint);
+                if (targetOwner && findEnabledEditorIKSettings(targetOwner, constraint.targetBoneName)) {
+                    reverseDrivenIKHandles.add(stateKey(targetOwner, constraint.targetBoneName));
+                    // If IK was just enabled, release any earlier Child Of solve
+                    // that was writing directly into this bone before IK reads it.
+                    const targetBone = resolveBoneByName(targetOwner, constraint.targetBoneName);
+                    const oldState = externalChildOfStates.get(targetBone);
+                    if (oldState) {
+                        detachChildOfProxy(oldState);
+                        restoreExternalChildOfState(oldState);
+                        externalChildOfStates.delete(targetBone);
+                    }
+                }
+            });
+        });
+        const applyIK = () => {
             previewOwners.forEach((owner) => {
                 const settingsList = normalizeEditorBoneIKSettingsList(owner.editorBoneIK);
+                const childOfConstraints = normalizeEditorBoneChildOfSettingsList(owner.editorBoneChildOf);
                 settingsList.forEach((settings) => {
                     if (!settings.enabled) return;
+                    const drivesIKHandle = childOfConstraints.some((constraint) => (
+                        constraint.boneName === settings.boneName
+                        && constraint.enabled
+                        && !!constraint.targetObjectId
+                        && clampChildOfInfluence(constraint.influence) > 0
+                        && resolveChildOfAffect(constraint.affect, true) === 'ikTarget'
+                    ));
                     const key = stateKey(owner, settings.boneName);
+                    if (!actionEditorOpen && !drivesIKHandle && !reverseDrivenIKHandles.has(key)) return;
                     activeKeys.add(key);
                     const context = updateConstraint(owner, settings);
                     if (context) activeContexts.set(key, context);
                 });
             });
-        }
-        [...states.keys()].forEach((key) => {
-            if (!activeKeys.has(key)) clearState(key);
+            [...states.keys()].forEach((key) => {
+                if (!activeKeys.has(key)) clearState(key);
+            });
+            lastActiveContexts = activeContexts;
+        };
+        getBoneConstraintPassOrder(previewOwners).forEach((type) => {
+            if (type === 'inverseKinematics') applyIK();
+            else if (type === 'childOf') applyExternalChildOfConstraints(activeContexts);
+            else if (type === 'dampedTrack') applyDampedTrackConstraints(engine);
+            else if (type === 'bonePhysics' && options.skipBonePhysics !== true) {
+                updateEditorBonePhysicsPreview(
+                    physicsOwners, options.bonePhysicsDeltaTime ?? engine.time?.deltaTime,
+                    animationPlaying
+                );
+            }
         });
-        lastActiveContexts = activeContexts;
-        applyExternalChildOfConstraints(activeContexts);
-        applyDampedTrackConstraints(engine);
-        if (options.skipBonePhysics !== true) updateEditorBonePhysicsPreview(
-            physicsOwners, options.bonePhysicsDeltaTime ?? engine.time?.deltaTime,
-            animationPlaying
-        );
         updateHelpers(activeContexts);
         return activeContexts.size > 0;
     }
@@ -2126,10 +2223,14 @@ export function createEditorIKController(options = {}) {
         update();
         const constraint = findEditorBoneChildOfSettings(owner, constraintId);
         if (!constraint) return false;
-        const ownerEndpoint = resolveChildOfOwnerElement(owner, constraint, lastActiveContexts);
-        const targetEndpoint = resolveChildOfTargetEndpoint(constraint);
-        if (!ownerEndpoint || !targetEndpoint) return false;
         const direction = normalizeChildOfDirection(constraint.direction);
+        const targetEndpoint = resolveChildOfTargetEndpoint(constraint, {
+            redirectIK: direction === 'targetFollowsOwner'
+        });
+        const ownerEndpoint = direction === 'targetFollowsOwner' && targetEndpoint?.kind === 'matrix'
+            ? { kind: 'object', object: resolveBoneByName(owner, constraint.boneName), owner }
+            : resolveChildOfOwnerElement(owner, constraint, lastActiveContexts);
+        if (!ownerEndpoint || !targetEndpoint) return false;
         const controlled = direction === 'targetFollowsOwner' ? targetEndpoint : ownerEndpoint;
         const driver = direction === 'targetFollowsOwner' ? ownerEndpoint : targetEndpoint;
         const driverWorld = endpointWorldMatrix(driver);

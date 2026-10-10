@@ -11,6 +11,7 @@ import {
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { getEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
+import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=1';
 
 const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
     Object.freeze({
@@ -66,7 +67,7 @@ export function createLogicInspectorController(options = {}) {
             .replace(/'/g, '&#39;');
     }
 
-    function buildBoneConstraintSection(definition, content, instanceId, sectionKey = definition.sectionKey) {
+    function buildBoneConstraintSection(definition, content, instanceId, sectionKey = definition.sectionKey, orderIndex = 0, orderCount = 1) {
         const sectionState = windowRef.inspectorSectionState || {};
         const isOpen = sectionState[sectionKey] !== false;
         const arrow = isOpen ? '&#x25BE;' : '&#x25B8;';
@@ -84,6 +85,16 @@ export function createLogicInspectorController(options = {}) {
                         <span class="ins-section-arrow">${arrow}</span>
                         <span class="ins-section-title">${escapeHtml(definition.title)}</span>
                     </button>
+                    <button type="button" class="bone-constraint-move" data-bone-constraint-move="-1"
+                            data-bone-constraint-type="${escapeHtml(definition.type)}"
+                            data-constraint-instance-id="${escapeHtml(instanceId)}"
+                            title="Move constraint up" aria-label="Move ${escapeHtml(definition.title)} up"
+                            ${orderIndex === 0 ? 'disabled' : ''}>&#x25B2;</button>
+                    <button type="button" class="bone-constraint-move" data-bone-constraint-move="1"
+                            data-bone-constraint-type="${escapeHtml(definition.type)}"
+                            data-constraint-instance-id="${escapeHtml(instanceId)}"
+                            title="Move constraint down" aria-label="Move ${escapeHtml(definition.title)} down"
+                            ${orderIndex >= orderCount - 1 ? 'disabled' : ''}>&#x25BC;</button>
                     <button type="button"
                             class="bone-constraint-remove"
                             data-bone-constraint-remove="${escapeHtml(definition.type)}"
@@ -133,7 +144,7 @@ export function createLogicInspectorController(options = {}) {
             </div>`;
     }
 
-    function buildBonePhysicsInspectorContent(obj) {
+    function buildBonePhysicsInspectorContent(obj, orderIndex = 0, orderCount = 1) {
         const owner = obj && obj.parent;
         const boneName = String(obj && obj.name || '').trim();
         if (!owner || !boneName) return '';
@@ -181,10 +192,10 @@ export function createLogicInspectorController(options = {}) {
                 ${numberField('Max Angle', 'maxAngle', settings.maxAngle, 0, 180, 1, 'Maximum angular deviation from the animated pose.')}
             </div>`;
         const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'bonePhysics');
-        return buildBoneConstraintSection(definition, content, `bonePhysics:${boneName}`);
+        return buildBoneConstraintSection(definition, content, `bonePhysics:${boneName}`, definition.sectionKey, orderIndex, orderCount);
     }
 
-    function buildBoneIKInspectorContent(obj) {
+    function buildBoneIKInspectorContent(obj, orderIndex = 0, orderCount = 1) {
         const owner = obj && obj.parent;
         const boneName = String(obj && obj.name || '').trim();
         if (!owner || !boneName) return '';
@@ -260,10 +271,10 @@ export function createLogicInspectorController(options = {}) {
                 </label>
             </div>`;
         const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'inverseKinematics');
-        return buildBoneConstraintSection(definition, content, `inverseKinematics:${boneName}`);
+        return buildBoneConstraintSection(definition, content, `inverseKinematics:${boneName}`, definition.sectionKey, orderIndex, orderCount);
     }
 
-    function buildBoneChildOfInspectorContent(obj, settings, index) {
+    function buildBoneChildOfInspectorContent(obj, settings, index, orderIndex = 0, orderCount = 1) {
         const boneName = String(obj?.name || '').trim();
         const isSelfTarget = String(settings.targetObjectId || '') === String(obj?.parent?.uuid || '');
         const targetLabel = isSelfTarget
@@ -339,11 +350,13 @@ export function createLogicInspectorController(options = {}) {
             definition,
             content,
             settings.id,
-            `${definition.sectionKey}:${settings.id}:${index}`
+            `${definition.sectionKey}:${settings.id}:${index}`,
+            orderIndex,
+            orderCount
         );
     }
 
-    function buildBoneDampedTrackInspectorContent(obj, settings, index) {
+    function buildBoneDampedTrackInspectorContent(obj, settings, index, orderIndex = 0, orderCount = 1) {
         const boneName = String(obj?.name || '').trim();
         const isSelfTarget = String(settings.targetObjectId || '') === String(obj?.parent?.uuid || '');
         const targetLabel = isSelfTarget
@@ -407,7 +420,7 @@ export function createLogicInspectorController(options = {}) {
                 </label>
             </div>`;
         const definition = BONE_CONSTRAINT_DEFINITIONS.find((entry) => entry.type === 'dampedTrack');
-        return buildBoneConstraintSection(definition, content, settings.id, `${definition.sectionKey}:${settings.id}:${index}`);
+        return buildBoneConstraintSection(definition, content, settings.id, `${definition.sectionKey}:${settings.id}:${index}`, orderIndex, orderCount);
     }
 
     function buildLogicInspectorContent(obj) {
@@ -425,12 +438,17 @@ export function createLogicInspectorController(options = {}) {
                 ...(dampedTrackSettings.length ? ['dampedTrack'] : []),
                 ...(hasBonePhysics ? ['bonePhysics'] : [])
             ]);
-            const constraints = [
-                ...(hasIK ? [buildBoneIKInspectorContent(obj)] : []),
-                ...childOfSettings.map((settings, index) => buildBoneChildOfInspectorContent(obj, settings, index)),
-                ...dampedTrackSettings.map((settings, index) => buildBoneDampedTrackInspectorContent(obj, settings, index)),
-                ...(hasBonePhysics ? [buildBonePhysicsInspectorContent(obj)] : [])
-            ].join('');
+            const ordered = getOrderedBoneConstraints(owner, boneName);
+            const constraints = ordered.map((entry, orderIndex) => {
+                if (entry.type === 'inverseKinematics') return buildBoneIKInspectorContent(obj, orderIndex, ordered.length);
+                if (entry.type === 'bonePhysics') return buildBonePhysicsInspectorContent(obj, orderIndex, ordered.length);
+                if (entry.type === 'childOf') {
+                    const index = childOfSettings.findIndex((item) => item.id === entry.id);
+                    return buildBoneChildOfInspectorContent(obj, childOfSettings[index], index, orderIndex, ordered.length);
+                }
+                const index = dampedTrackSettings.findIndex((item) => item.id === entry.id);
+                return buildBoneDampedTrackInspectorContent(obj, dampedTrackSettings[index], index, orderIndex, ordered.length);
+            }).join('');
             const emptyState = activeTypes.size === 0
                 ? '<div class="bone-constraint-empty">No constraints added to this bone.</div>'
                 : '';

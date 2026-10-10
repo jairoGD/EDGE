@@ -6,7 +6,7 @@ import { createEditorCoreBootstrapController } from './EditorCoreBootstrapContro
 import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=374';
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=7';
 import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=242';
-import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=116';
+import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=117';
 import { createAnimationRenderMenuController } from '../animation/AnimationRenderMenuController.js?v=8';
 
 function createStartupProgressReporter(windowRef, documentRef) {

@@ -1,5 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { enhanceInspectorSearchableSelect } from './InspectorSearchableSelect.js?v=2';
+import { moveBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=1';
 import { applySelectedBoneConstraintPatch } from './SelectedBoneConstraintEnabled.js?v=2';
 import {
     createBonePhysicsPresetSettings,
@@ -521,6 +522,18 @@ export function createLogicInspectorBindingController(options = {}) {
                 const sectionKey = String(button.dataset.boneConstraintSection || '');
                 if (!sectionKey || typeof windowRef.toggleInspectorSection !== 'function') return;
                 windowRef.toggleInspectorSection(sectionKey);
+            });
+        });
+
+        constraintRoot.querySelectorAll('[data-bone-constraint-move]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const direction = Number(button.dataset.boneConstraintMove);
+                const type = String(button.dataset.boneConstraintType || '');
+                const id = String(button.dataset.constraintInstanceId || '');
+                if (!moveBoneConstraint(owner, boneName, type, id, direction)) return;
+                markSceneDirty();
+                windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
+                refreshInspector();
             });
         });
 
