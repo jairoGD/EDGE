@@ -321,10 +321,10 @@ export function createLogicInspectorController(options = {}) {
                         <button type="button" class="bone-child-of-target-clear ins-button" title="Clear target" style="flex:0 0 auto;">&times;</button>
                     </span>
                 </div>
-                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                <div style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Target Bone</span>
                     <select class="bone-child-of-target-bone ins-input" ${targetObject ? '' : 'disabled'} style="width:100%; min-width:0; box-sizing:border-box;">${targetBoneOptions}</select>
-                </label>
+                </div>
                 <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Influence</span>
                     <input type="number" class="bone-child-of-influence ins-input" value="${Number(settings.influence)}" min="0" max="1" step="0.01" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">

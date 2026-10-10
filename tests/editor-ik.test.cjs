@@ -671,6 +671,75 @@ test('Child Of inspector offers the current armature and its bones as a target',
     assert.match(html, /<option value="Head"/);
 });
 
+test('Child Of target bone search filters names without losing Object Transform', async () => {
+    const { filterInspectorSelectOptions } = await loadEsmModuleFromRepo(
+        'engine/editor/inspector/InspectorSearchableSelect.js'
+    );
+    const options = [
+        { value: '', label: 'Object Transform' },
+        { value: 'UpperArm.L', label: 'UpperArm.L' },
+        { value: 'forearm.L', label: 'forearm.L' }
+    ];
+    assert.deepEqual(filterInspectorSelectOptions(options, '').map((option) => option.value), ['', 'UpperArm.L', 'forearm.L']);
+    assert.deepEqual(filterInspectorSelectOptions(options, 'ARM.L').map((option) => option.value), ['UpperArm.L', 'forearm.L']);
+    assert.deepEqual(filterInspectorSelectOptions(options, 'object').map((option) => option.value), ['']);
+});
+
+test('Child Of target bone search updates the visible menu while typing', async () => {
+    const { enhanceInspectorSearchableSelect } = await loadEsmModuleFromRepo(
+        'engine/editor/inspector/InspectorSearchableSelect.js'
+    );
+    const documentRef = { activeElement: null, getElementById: () => null };
+    const createElement = (tag) => {
+        const node = {
+            tagName: tag.toUpperCase(), ownerDocument: documentRef, children: [], dataset: {},
+            style: {}, hidden: false, value: '', listeners: new Map(),
+            append(...children) { children.forEach((child) => { child.parentNode = this; this.children.push(child); }); },
+            appendChild(child) { this.append(child); },
+            insertBefore(child) { this.append(child); },
+            replaceChildren(...children) { this.children = []; this.append(...children); },
+            setAttribute() {},
+            addEventListener(type, handler) { this.listeners.set(type, handler); },
+            dispatchEvent(event) { this.listeners.get(event.type)?.({ ...event, currentTarget: this }); },
+            getBoundingClientRect() { return { left: 10, top: 10, bottom: 34, height: 24 }; },
+            focus() { documentRef.activeElement = this; },
+            contains(target) { return this === target || this.children.some((child) => child.contains?.(target)); },
+            querySelectorAll(selector) {
+                const className = selector.slice(1);
+                return this.children.flatMap((child) => [
+                    ...(String(child.className || '').split(' ').includes(className) ? [child] : []),
+                    ...child.querySelectorAll(selector)
+                ]);
+            },
+            querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+        };
+        node.style.setProperty = () => {};
+        return node;
+    };
+    documentRef.createElement = createElement;
+    documentRef.head = createElement('head');
+    const parent = createElement('div');
+    const select = createElement('select');
+    select.options = [
+        { value: '', textContent: 'Object Transform' },
+        { value: 'Hand.L', textContent: 'Hand.L' },
+        { value: 'Head', textContent: 'Head' }
+    ];
+    parent.append(select);
+    const windowRef = { innerWidth: 800, innerHeight: 600, Event: class { constructor(type) { this.type = type; } },
+        addEventListener() {}, removeEventListener() {} };
+    const picker = enhanceInspectorSearchableSelect(select, { windowRef });
+    const trigger = picker.element.querySelector('.ins-search-select-trigger');
+    trigger.listeners.get('click')();
+    const search = picker.element.querySelector('.ins-search-select-search');
+    search.value = 'hand';
+    search.dispatchEvent({ type: 'input' });
+    const options = picker.element.querySelectorAll('.ins-search-select-option');
+    assert.deepEqual(options.map((option) => option.textContent), ['Hand.L']);
+    options[0].listeners.get('click')();
+    assert.equal(select.value, 'Hand.L');
+});
+
 test('Child Of eyedropper writes the object clicked in the viewport without changing selection', async () => {
     const { createLogicInspectorBindingController } = await loadEsmModuleFromRepo(
         'engine/editor/inspector/LogicInspectorBindingController.js'

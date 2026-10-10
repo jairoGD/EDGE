@@ -43,11 +43,21 @@ test('Action editor associations store project-relative action paths outside run
     const store = new ActionEditorAssociationStore({ fetch: fetchMock, getProjectRoot: () => root });
     await store.load();
     assert.equal(store.get('hero'), 'C:/Projects/Demo/actions/Idle.action');
+    assert.deepEqual(store.getTargetsForAction('C:/Projects/Demo/actions/IDLE.action'), {
+        objectIds: ['hero'], widgetKeys: []
+    });
     assert.equal(await store.set('hero', actionPath), true);
+    assert.deepEqual(store.getTargetsForAction(actionPath), { objectIds: ['hero'], widgetKeys: [] });
+    assert.deepEqual(store.getTargetsForAction('C:/Projects/Demo/actions/Idle.action'), {
+        objectIds: [], widgetKeys: []
+    });
     assert.equal(savedPayload.path, 'C:/Projects/Demo/.edge-editor/action-bindings.json');
     assert.equal(JSON.parse(savedPayload.content).objectActions.hero, 'actions/Walk.actionsrc');
     assert.equal(await store.setWidget('widget:main:notice', actionPath), true);
     assert.equal(store.getWidget('widget:main:notice'), actionPath);
+    assert.deepEqual(store.getTargetsForAction(actionPath), {
+        objectIds: ['hero'], widgetKeys: ['widget:main:notice']
+    });
     assert.equal(JSON.parse(savedPayload.content).widgetActions['widget:main:notice'], 'actions/Walk.actionsrc');
     assert.equal(await store.setWidget('widget:main:notice', ''), true);
     assert.equal(store.getWidget('widget:main:notice'), '');

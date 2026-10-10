@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { enhanceInspectorSearchableSelect } from './InspectorSearchableSelect.js?v=2';
 import { applySelectedBoneConstraintPatch } from './SelectedBoneConstraintEnabled.js?v=2';
 import {
     createBonePhysicsPresetSettings,
@@ -360,9 +361,11 @@ export function createLogicInspectorBindingController(options = {}) {
                 `Child Of Influence: ${targetDisplayName}`,
                 constraintId
             );
-            panel.querySelector('.bone-child-of-target-bone')?.addEventListener('change', (event) => {
+            const targetBoneSelect = panel.querySelector('.bone-child-of-target-bone');
+            targetBoneSelect?.addEventListener('change', (event) => {
                 commit({ targetBoneName: String(event.currentTarget.value || ''), inverseMatrix: null });
             });
+            enhanceInspectorSearchableSelect(targetBoneSelect, { windowRef });
             panel.querySelector('.bone-child-of-target-pick')?.addEventListener('click', () => {
                 ensureAssetPickerHelper();
                 windowRef.uiShowAssetPicker?.((target) => {

@@ -34,7 +34,8 @@ import {
     restoreActionTargetState,
     validateActionTargetCompatibility
 } from './ActionTargetBinding.js?v=21';
-import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=4';
+import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
+import { createActionEditorActionPicker } from './ActionEditorActionPicker.js?v=3';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
 import { CameraMarkerCommand } from './CameraMarkerCommand.js?v=1';
 import { TimelineMarkerCommand } from './TimelineMarkerCommand.js?v=1';
@@ -200,7 +201,28 @@ function ensureStyles() {
         .action-editor-preview-field input[type="number"] { width:57px; }
         .action-editor-field select { height:24px; min-width:96px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; }
         .action-editor-keying select { width:96px; max-width:22vw; font-size:11px; }
-        .action-editor-action-select { width:115px; max-width:30vw; height:24px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; font-size:11px; }
+        .action-editor-picker { display:inline-flex; align-items:center; }
+        .action-editor-picker-trigger { width:115px; max-width:30vw; height:24px; display:flex; align-items:center; gap:4px; padding:0 5px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; font-size:11px; text-align:left; cursor:pointer; }
+        .action-editor-picker-trigger:disabled { opacity:.55; cursor:default; }
+        .action-editor-picker-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .action-editor-picker-chevron { flex:none; color:var(--editor-text-muted, #999); }
+        .action-editor-picker-icon { width:14px; height:14px; flex:none; display:inline-block; background:var(--editor-text-soft); -webkit-mask:var(--action-icon) center / contain no-repeat; mask:var(--action-icon) center / contain no-repeat; }
+        .action-editor-picker-icon[hidden] { display:none; }
+        .action-editor-picker-menu { position:fixed; z-index:10004; width:250px; max-width:calc(100vw - 8px); padding:6px; box-sizing:border-box; background:var(--editor-surface-1, #202226); border:1px solid var(--editor-border-strong, #4a4d54); border-radius:5px; box-shadow:0 8px 24px rgba(0,0,0,.4); }
+        .action-editor-picker-menu[hidden] { display:none; }
+        .action-editor-picker-search { width:100%; height:27px; box-sizing:border-box; padding:3px 7px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; font-size:11px; }
+        .action-editor-picker-list { max-height:min(300px, 55vh); overflow-y:auto; margin-top:5px; }
+        .action-editor-picker-option { width:100%; min-height:25px; display:flex; align-items:center; gap:7px; padding:3px 6px; border:0; border-radius:3px; background:transparent; color:var(--editor-text, #ddd); font-size:11px; text-align:left; cursor:pointer; }
+        .action-editor-picker-option:hover, .action-editor-picker-option:focus-visible, .action-editor-picker-option[aria-selected="true"] { background:var(--editor-accent-bg, #2d3b53); outline:none; }
+        .action-editor-picker-option-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .action-editor-picker-empty { color:var(--editor-text-muted, #999); font-size:10px; }
+        .action-editor-picker-empty { padding:8px 6px; }
+        .action-editor-create-wrap { position:relative; display:inline-flex; align-items:center; }
+        .action-editor-create-button { width:24px; min-width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:17px; line-height:1; font-weight:400; }
+        .action-editor-create-popover { position:absolute; z-index:10003; top:calc(100% + 5px); left:0; display:flex; align-items:center; gap:5px; padding:7px; background:var(--editor-surface-1, #202226); border:1px solid var(--editor-border-strong, #4a4d54); border-radius:5px; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+        .action-editor-create-popover[hidden] { display:none; }
+        .action-editor-create-popover input { width:180px; height:25px; box-sizing:border-box; padding:2px 6px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; }
+        .action-editor-create-popover button { height:25px; padding:0 8px; white-space:nowrap; }
         .action-editor-tabs { display:flex; align-items:flex-end; gap:2px; min-height:33px; padding:4px 7px 0; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-bottom:1px solid var(--editor-border, #3a3d43); }
         .action-editor-tab { min-width:110px; height:28px; border:1px solid transparent; border-bottom:0; border-radius:4px 4px 0 0; color:var(--editor-text-muted, #aaa); background:transparent; cursor:pointer; font-weight:700; }
         .action-editor-tab:hover { background:rgba(255,255,255,.05); color:var(--editor-text, #ddd); }
@@ -675,18 +697,44 @@ export function createActionEditorPanelContent(panel) {
     loopInput.type = 'checkbox';
     loopInput.checked = true;
     loopLabel.append(loopInput, 'Loop');
-    const actionLabel = document.createElement('label');
+    const actionLabel = document.createElement('div');
     actionLabel.className = 'action-editor-field action-editor-action';
     actionLabel.append('Action');
-    const actionSelect = document.createElement('select');
-    actionSelect.className = 'action-editor-action-select';
-    actionSelect.setAttribute('aria-label', 'Active action for the selected object or widget');
-    actionSelect.title = 'Choose the active .action or .actionsrc for the selected target';
-    const noActionOption = document.createElement('option');
-    noActionOption.value = '';
-    noActionOption.textContent = 'None';
-    actionSelect.appendChild(noActionOption);
-    actionLabel.appendChild(actionSelect);
+    const actionPicker = createActionEditorActionPicker({
+        documentRef: document,
+        windowRef: window,
+        onSelect: (path) => {
+            chooseActionForSelectedTarget(path).catch((error) => {
+                console.error('[ActionEditor] Failed to change selected target action:', error);
+                syncActionSelectValue();
+                window.showToast?.(error?.message || 'Could not change the selected target action.', 'error');
+            });
+        },
+        onOpen: () => {
+            refreshActionAssets().catch((error) => {
+                console.warn('[ActionEditor] Could not refresh action list:', error);
+            });
+        }
+    });
+    actionLabel.appendChild(actionPicker.element);
+    const createActionWrap = document.createElement('div');
+    createActionWrap.className = 'action-editor-create-wrap';
+    const createActionButton = createButton('+', 'Create a new .actionsrc');
+    createActionButton.classList.add('action-editor-create-button');
+    createActionButton.setAttribute('aria-label', 'Create a new Action Source');
+    createActionButton.setAttribute('aria-expanded', 'false');
+    const createActionPopover = document.createElement('form');
+    createActionPopover.className = 'action-editor-create-popover';
+    createActionPopover.hidden = true;
+    const createActionName = document.createElement('input');
+    createActionName.type = 'text';
+    createActionName.placeholder = 'Action name';
+    createActionName.setAttribute('aria-label', 'New Action Source name');
+    createActionName.autocomplete = 'off';
+    const createActionSubmit = createButton('Create', 'Create and open this .actionsrc');
+    createActionSubmit.type = 'submit';
+    createActionPopover.append(createActionName, createActionSubmit);
+    createActionWrap.append(createActionButton, createActionPopover);
     toolbar.append(
         fileMenu.wrap,
         editMenu.wrap,
@@ -697,12 +745,29 @@ export function createActionEditorPanelContent(panel) {
         keyingLabel,
         createSeparator(),
         actionLabel,
+        createActionWrap,
         createSeparator()
     );
     const onToolbarMenuKeyDown = (event) => {
-        if (String(event.key || '').toLowerCase() === 'escape') closeToolbarMenus();
+        if (String(event.key || '').toLowerCase() === 'escape') {
+            closeToolbarMenus();
+            createActionPopover.hidden = true;
+            createActionButton.setAttribute('aria-expanded', 'false');
+        }
     };
     window.addEventListener('keydown', onToolbarMenuKeyDown, true);
+    const onCreateActionOutsidePointer = (event) => {
+        if (!createActionWrap.contains(event.target)) {
+            createActionPopover.hidden = true;
+            createActionButton.setAttribute('aria-expanded', 'false');
+        }
+    };
+    window.addEventListener('pointerdown', onCreateActionOutsidePointer, true);
+    createActionButton.addEventListener('click', () => {
+        createActionPopover.hidden = !createActionPopover.hidden;
+        createActionButton.setAttribute('aria-expanded', String(!createActionPopover.hidden));
+        if (!createActionPopover.hidden) createActionName.focus();
+    });
 
     const fpsLabel = document.createElement('label');
     fpsLabel.className = 'action-editor-field';
@@ -1010,6 +1075,39 @@ export function createActionEditorPanelContent(panel) {
         return context ? { descriptor: context.descriptor, targetId: context.objectId } : null;
     }
 
+    function getActiveActionTargetContext() {
+        collectTargetDescriptors();
+        const activeDescriptor = model.document && boundTargetKey
+            ? targetDescriptors.get(boundTargetKey) || (boundTarget?.key === boundTargetKey ? boundTarget : null)
+            : null;
+        if (activeDescriptor?.key) {
+            const targetId = activeDescriptor.kind === 'widget'
+                ? activeDescriptor.key
+                : String(activeDescriptor.object?.uuid || activeDescriptor.object?.id || '');
+            if (targetId) return { descriptor: activeDescriptor, targetId };
+        }
+        const activePath = normalizePath(currentPath).toLowerCase();
+        if (!model.document || !activePath) return getSelectedTargetContext();
+        const associatedTargets = actionAssociations.getTargetsForAction(activePath);
+        const objectMatches = associatedTargets.objectIds
+            .map((targetId) => {
+                const descriptor = Array.from(targetDescriptors.values()).find((entry) => (
+                    entry.kind === 'object'
+                    && [entry.object?.uuid, entry.object?.id]
+                        .filter((value) => value !== undefined && value !== null)
+                        .map(String).includes(targetId)
+                ));
+                return descriptor ? { descriptor, targetId } : null;
+            }).filter(Boolean);
+        const widgetMatches = associatedTargets.widgetKeys
+            .map((targetId) => {
+                const descriptor = targetDescriptors.get(targetId);
+                return descriptor ? { descriptor, targetId } : null;
+            }).filter(Boolean);
+        const matches = [...objectMatches, ...widgetMatches];
+        return matches.length === 1 ? matches[0] : getSelectedTargetContext();
+    }
+
     function getAssociatedAction(context) {
         return context?.descriptor?.kind === 'widget'
             ? actionAssociations.getWidget(context.targetId)
@@ -1024,25 +1122,31 @@ export function createActionEditorPanelContent(panel) {
 
     let creatingAction = false;
     let convertingAction = false;
-    newActionForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        if (creatingAction) return;
-        const context = getSelectedTargetContext();
-        if (!context || model.document) return;
-        const name = newActionName.value.trim().replace(/\.actionsrc$/i, '');
+    async function createNewAction(rawName, nameInput) {
+        if (creatingAction) return false;
+        await actionAssociations.ensureLoaded();
+        await ensureEditorTargetsLoaded();
+        const context = getActiveActionTargetContext();
+        if (model.document && currentPath && !context) {
+            window.showToast?.('Select the object or skeleton for this Action before creating a new one.', 'warning');
+            return false;
+        }
+        const name = rawName.trim().replace(/\.actionsrc$/i, '');
         if (!name || name === '.' || name === '..' || /[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name)) {
             window.showToast?.('Enter a valid action name.', 'warning');
-            newActionName.focus();
-            return;
+            nameInput.focus();
+            return false;
         }
         const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '').replace(/\/$/, '');
         if (!projectRoot) {
             window.showToast?.('Open a project before creating an Action.', 'warning');
-            return;
+            return false;
         }
         const path = `${projectRoot}/actions/${name}.actionsrc`;
         creatingAction = true;
         newActionButton.disabled = true;
+        createActionButton.disabled = true;
+        createActionSubmit.disabled = true;
         try {
             const existing = await fetch(`/fs/read?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
             if (existing.ok) throw new Error('An Action with this name already exists.');
@@ -1054,45 +1158,50 @@ export function createActionEditorPanelContent(panel) {
                 body: JSON.stringify({ path, content: JSON.stringify(source, null, 2) })
             });
             if (!saved.ok) throw new Error(`Could not create Action (${saved.status}).`);
-            const associated = await setAssociatedAction(context, path);
-            if (!associated) throw new Error('Action created, but it could not be assigned to the selected target.');
-            const selectedContext = getSelectedTargetContext();
-            if (selectedContext?.targetId === context.targetId) {
-                const loaded = await loadAction(path, { targetKey: selectedContext.descriptor.key });
-                if (!loaded) throw new Error('Action created and assigned, but it could not be opened.');
-            } else {
-                await refreshActionAssets();
+            if (context) {
+                const associated = await setAssociatedAction(context, path);
+                if (!associated) throw new Error('Action created, but it could not be assigned to the active target.');
             }
+            const loaded = await loadAction(path, { targetKey: context?.descriptor?.key });
+            if (!loaded) throw new Error('Action created, but it could not be opened.');
             await refreshScenePreviewBindings();
             await window.__actionEditorSceneAnimationService?.refresh?.({ reloadAssociations: true, force: true });
             Promise.resolve(window.loadDirectory?.(`${projectRoot}/actions`)).catch((error) => {
                 console.warn('[ActionEditor] Could not refresh Action assets:', error);
             });
+            return true;
         } catch (error) {
             console.error('[ActionEditor] Could not create Action:', error);
             window.showToast?.(error.message || String(error), 'error');
+            return false;
         } finally {
             creatingAction = false;
             newActionButton.disabled = false;
+            createActionButton.disabled = false;
+            createActionSubmit.disabled = false;
         }
+    }
+    newActionForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (await createNewAction(newActionName.value, newActionName)) newActionName.value = '';
+    });
+    createActionPopover.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!await createNewAction(createActionName.value, createActionName)) return;
+        createActionName.value = '';
+        createActionPopover.hidden = true;
+        createActionButton.setAttribute('aria-expanded', 'false');
     });
 
     function syncActionSelectValue() {
-        const normalizedCurrentPath = normalizePath(currentPath).toLowerCase();
-        const matchingOption = Array.from(actionSelect.options).find((option) => (
-            normalizePath(option.value).toLowerCase() === normalizedCurrentPath
-        ));
-        actionSelect.value = matchingOption?.value || '';
-        actionSelect.title = boundTarget
-            ? `Active editor action for ${boundTarget.label}`
-            : 'Choose an action to inspect. Select an object or widget to associate it in the editor.';
+        actionPicker.setValue(currentPath);
     }
 
     async function refreshActionAssets() {
         const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '');
         if (!projectRoot) {
             actionAssets = [];
-            actionSelect.replaceChildren(noActionOption);
+            actionPicker.setItems([]);
             syncActionSelectValue();
             return actionAssets;
         }
@@ -1110,15 +1219,7 @@ export function createActionEditorPanelContent(panel) {
             actionAssets = currentPath ? [normalizePath(currentPath)] : [];
         }
 
-        const options = [noActionOption];
-        actionAssets.forEach((path) => {
-            const option = document.createElement('option');
-            option.value = path;
-            option.textContent = getFilename(path).replace(/\.(?:actionsrc|action)$/i, '');
-            option.title = path;
-            options.push(option);
-        });
-        actionSelect.replaceChildren(...options);
+        actionPicker.setItems(actionAssets);
         syncActionSelectValue();
         return actionAssets;
     }
@@ -2902,7 +3003,7 @@ export function createActionEditorPanelContent(panel) {
         selectionFilterButton.disabled = !hasDocument || !boundTarget;
         selectionFilterButton.classList.toggle('is-active', onlyShowSelectedChannels);
         selectionFilterButton.setAttribute('aria-pressed', String(onlyShowSelectedChannels));
-        actionSelect.disabled = actionAssets.length === 0 && !currentPath;
+        actionPicker.setDisabled(actionAssets.length === 0 && !currentPath);
         keyingSelect.disabled = !hasDocument || !boundTarget || layerLocked;
         insertKeyButton.disabled = !hasDocument || !boundTarget || layerLocked;
         const bounds = getPlaybackBounds();
@@ -3521,20 +3622,6 @@ export function createActionEditorPanelContent(panel) {
             window.showToast('No consecutive repeated keyframes found in the selected channels.', 'info');
         }
     });
-    actionSelect.addEventListener('change', () => {
-        chooseActionForSelectedTarget(actionSelect.value).catch((error) => {
-            console.error('[ActionEditor] Failed to change selected target action:', error);
-            syncActionSelectValue();
-            if (typeof window.showToast === 'function') {
-                window.showToast(error?.message || 'Could not change the selected target action.', 'error');
-            }
-        });
-    });
-    actionSelect.addEventListener('focus', () => {
-        refreshActionAssets().catch((error) => {
-            console.warn('[ActionEditor] Could not refresh action list:', error);
-        });
-    });
     insertKeyButton.addEventListener('click', insertTargetKeyframes);
     selectionFilterButton.addEventListener('click', () => {
         onlyShowSelectedChannels = !onlyShowSelectedChannels;
@@ -3848,6 +3935,7 @@ export function createActionEditorPanelContent(panel) {
         }
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
+        window.removeEventListener('pointerdown', onCreateActionOutsidePointer, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);
         window.removeEventListener('edge-widget-selection-changed', onSelectedWidgetChanged);
         markerEngine?.cameraMarkerListeners?.delete(onCameraMarkersChanged);
@@ -3855,6 +3943,7 @@ export function createActionEditorPanelContent(panel) {
         unsubscribeWorkingSet();
         globalTimelineState.listeners.delete(onGlobalTimelineTime);
         globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);
+        actionPicker.destroy();
         toolbarMenus.forEach((entry) => entry.destroy());
         closeBakeMotionPopup();
         closeBakeSelectionPopup();

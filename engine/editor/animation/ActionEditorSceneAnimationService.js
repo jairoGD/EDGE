@@ -5,7 +5,7 @@ import {
     isActionSourceData,
     normalizeActionSourceData
 } from './ActionSourceModel.js?v=22';
-import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=4';
+import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import {
     buildActionTargetChannels,

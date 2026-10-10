@@ -1,4 +1,4 @@
-import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=4';
+import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
 import {
     getAnimationRecorderMime,

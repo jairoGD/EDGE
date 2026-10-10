@@ -94,6 +94,17 @@ export class ActionEditorAssociationStore {
         return resolveProjectActionPath(this.getProjectRoot(), storedPath);
     }
 
+    getTargetsForAction(actionPath) {
+        const path = normalizePath(actionPath).toLowerCase();
+        if (!path) return { objectIds: [], widgetKeys: [] };
+        return {
+            objectIds: Object.keys(this.document.objectActions)
+                .filter((id) => this.get(id).toLowerCase() === path),
+            widgetKeys: Object.keys(this.document.widgetActions)
+                .filter((key) => this.getWidget(key).toLowerCase() === path)
+        };
+    }
+
     getTimelineFps() {
         return Math.max(1, Math.min(240, Math.round(Number(this.document.timelineFps) || 60)));
     }

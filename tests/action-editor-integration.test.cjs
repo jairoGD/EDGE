@@ -14,6 +14,20 @@ async function loadActionTimelineModule() {
     return loadEsmModuleFromRepo('engine/editor/animation/ActionTimelineView.js');
 }
 
+test('Action picker search preserves file types when names match', async () => {
+    const { getActionPickerEntries } = await loadEsmModuleFromRepo('engine/editor/animation/ActionEditorActionPicker.js');
+    const paths = [
+        'C:/Project/actions/chrono_idle.action',
+        'C:/Project/actions/chrono_idle.actionsrc',
+        'C:/Project/actions/hero_walk.actionsrc'
+    ];
+    assert.deepEqual(getActionPickerEntries(paths, 'CHRONO').map(({ name, extension }) => ({ name, extension })), [
+        { name: 'chrono_idle', extension: 'action' },
+        { name: 'chrono_idle', extension: 'actionsrc' }
+    ]);
+    assert.deepEqual(getActionPickerEntries(paths, 'walk').map(({ name }) => name), ['hero_walk']);
+});
+
 test('Action Editor is registered as a panel with a dedicated factory', () => {
     const manager = read('engine/editor/ui/PanelManager.js');
     const panels = read('engine/editor/ui/Panels.js');
@@ -1422,12 +1436,12 @@ test('Action Editor derives its target from the selected object and exposes an A
     const selection = read('engine/editor/selection/SelectionController.js');
 
     assert.match(panel, /actionLabel\.append\('Action'\)/);
-    assert.match(panel, /actionSelect\.setAttribute\('aria-label', 'Active action for the selected object or widget'\)/);
+    assert.match(panel, /createActionEditorActionPicker/);
     assert.match(panel, /getSelectedObjectContext\(\)/);
     assert.match(panel, /window\.getSelectedObjectUUIDs/);
     assert.match(panel, /ownerIds\.size !== 1/);
     assert.match(panel, /syncActionFromSelectedTarget\(\)/);
-    assert.match(panel, /chooseActionForSelectedTarget\(actionSelect\.value\)/);
+    assert.match(panel, /chooseActionForSelectedTarget\(path\)/);
     assert.match(panel, /edge-object-selection-changed/);
     assert.match(selection, /new windowRef\.CustomEvent\('edge-object-selection-changed'/);
     assert.doesNotMatch(panel, /action-editor-target-eyedrop/);

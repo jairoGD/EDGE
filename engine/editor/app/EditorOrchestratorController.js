@@ -5,7 +5,7 @@ import { createEditorModalController } from '../ui/EditorModalController.js?v=2'
 import { createEditorCoreBootstrapController } from './EditorCoreBootstrapController.js?v=4';
 import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=374';
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=7';
-import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=240';
+import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=242';
 import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=116';
 import { createAnimationRenderMenuController } from '../animation/AnimationRenderMenuController.js?v=8';
 
