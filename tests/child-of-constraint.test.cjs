@@ -484,6 +484,92 @@ test('Child Of drives the IK handle when the constrained bone owns an enabled IK
     scene.controller.dispose();
 });
 
+test('dragging an IK handle under a rotated Child Of driver follows the gizmo direction', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-ik-drag-space`);
+    const scene = await createRigScene(THREE, ik, {
+        bones: [
+            { name: 'Arm', position: [0, 1, 0] },
+            { name: 'Hand', position: [0, 1, 0] }
+        ],
+        targets: [{ id: 'driver', position: [0, 0, 0] }],
+        constraints: [{
+            id: 'hand-follows-driver', boneName: 'Hand', enabled: true,
+            direction: 'ownerFollowsTarget', affect: 'auto',
+            targetObjectId: 'driver', influence: 1
+        }]
+    });
+    scene.rig.editorBoneIK = [{
+        boneName: 'Hand', enabled: true, parentDepth: 2, referenceBoneName: 'Root'
+    }];
+    scene.rig.editorShowBones = true;
+    scene.controller.update();
+    const driver = scene.targetObjects[0].meshRef;
+    driver.rotation.z = Math.PI / 2;
+    driver.updateMatrix();
+    scene.controller.update();
+    const handle = scene.windowRef.getEditorIKSelectionObjectsForOwner(scene.rig)
+        .find((entry) => entry.editorIKHandleType === 'target');
+    assert.ok(handle);
+    expectPosition(position(handle.mesh, THREE), [-2, 0, 0]);
+
+    handle.mesh.position.x += 0.2;
+    handle.syncEditorTransform();
+    scene.controller.update();
+    expectPosition(position(handle.mesh, THREE), [-1.8, 0, 0]);
+    const authoredPosition = handle.readEditorAnimationProperty('position');
+    assert.deepEqual(authoredPosition.map((value) => round(value)), [0, 1.8, 0]);
+    scene.controller.update();
+    expectPosition(position(handle.mesh, THREE), [-1.8, 0, 0]);
+    assert.equal(handle.writeEditorAnimationProperty('position', [0, 1.6, 0]), true);
+    const authoredRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.3);
+    assert.equal(handle.writeEditorAnimationProperty('quaternion', authoredRotation.toArray()), true);
+    handle.syncEditorTransform();
+    scene.controller.update();
+    expectPosition(position(handle.mesh, THREE), [-1.6, 0, 0]);
+    assert.ok(new THREE.Quaternion(...handle.readEditorAnimationProperty('quaternion'))
+        .angleTo(authoredRotation) < 1e-5);
+    scene.controller.dispose();
+});
+
+test('Action timeline can capture and scrub IK target and pole channels with Child Of', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-ik-timeline`);
+    const { buildActionTargetChannels, captureActionTargetState, applyActionTargetPreview } =
+        await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const scene = await createRigScene(THREE, ik, {
+        bones: [
+            { name: 'Arm', position: [0, 1, 0] },
+            { name: 'Hand', position: [0, 1, 0] }
+        ],
+        constraints: [{
+            id: 'hand-follows-driver', boneName: 'Hand', enabled: true,
+            direction: 'ownerFollowsTarget', affect: 'auto',
+            targetObjectId: 'driver', influence: 1
+        }]
+    });
+    scene.rig.editorBoneIK = [{
+        boneName: 'Hand', enabled: true, parentDepth: 2, referenceBoneName: 'Root'
+    }];
+    scene.rig.editorShowBones = true;
+    scene.controller.update();
+    const descriptor = {
+        kind: 'object', label: 'Rig', object: scene.rig,
+        getEditorIKHandles: () => scene.windowRef.getEditorIKAnimationObjectsForOwner(scene.rig),
+        updateEditorIK: () => scene.controller.update()
+    };
+    const clip = { tracks: [
+        { name: '.ik[Hand][target].position', type: 'vector', times: [0, 1], values: [0, 2, 0, 0.2, 1.9, 0] },
+        { name: '.ik[Hand][pole].quaternion', type: 'quaternion', times: [0, 1], values: [0, 0, 0, 1, 0, 0, 0, 1] }
+    ] };
+    const channels = buildActionTargetChannels(descriptor, clip);
+    const snapshot = captureActionTargetState(channels);
+    assert.equal(snapshot.length, channels.length);
+    assert.equal(applyActionTargetPreview(clip, channels, 1).length, 2);
+    assert.equal(applyActionTargetPreview(clip, channels, 0).length, 2);
+    scene.controller.dispose();
+});
+
 test('Child Of targets the IK handle when a hip bone in the same armature drives the hand', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-same-rig-ik`);
@@ -1115,11 +1201,11 @@ test('Action Editor re-solves constraints and marks authored writes in its previ
     // outside the window makes the timeline's own values look like viewport edits,
     // which cancels the constraint (the animation then appears to overwrite the
     // parenting) and makes the visible pose depend on rAF ordering.
-    const windowed = /beginAuthoredWrite\(\)[\s\S]{0,1400}?controller\?\.update\?\.\(\)[\s\S]{0,500}?endAuthoredWrite\(\)/;
+    const windowed = /beginAuthoredWrite\(\)[\s\S]{0,1400}?controller\?\.update\?\.\([^;]*?\)[\s\S]{0,500}?endAuthoredWrite\(\)/;
     assert.match(panel, windowed);
     assert.match(service, windowed);
-    assert.doesNotMatch(panel, /endAuthoredWrite\(\);[\s\S]{0,400}?controller\?\.update\?\.\(\)/);
-    assert.doesNotMatch(service, /endAuthoredWrite\(\);[\s\S]{0,400}?controller\?\.update\?\.\(\)/);
+    assert.doesNotMatch(panel, /endAuthoredWrite\(\);[\s\S]{0,400}?controller\?\.update\?\.\([^;]*?\)/);
+    assert.doesNotMatch(service, /endAuthoredWrite\(\);[\s\S]{0,400}?controller\?\.update\?\.\([^;]*?\)/);
 });
 
 test('timeline playback adds the element animation on top of the carry and keeps the release key', async () => {

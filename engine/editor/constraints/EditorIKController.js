@@ -784,6 +784,7 @@ export function createEditorIKController(options = {}) {
             kind: 'matrix',
             // The authored handle transform belongs to the IK reference space.
             spaceParentObject: resolveHandleReference(owner, settings),
+            spaceParentWorldMatrix: stableIdentity ? null : context.referenceWorldMatrix,
             matrixWorld: new THREE.Matrix4().compose(
                 context.targetWorld.clone(),
                 context.targetWorldRotation.clone(),
@@ -817,6 +818,7 @@ export function createEditorIKController(options = {}) {
      * the IK reference object for a virtual IK handle.
      */
     function resolveEndpointSpaceParentWorld(endpoint) {
+        if (endpoint?.spaceParentWorldMatrix) return endpoint.spaceParentWorldMatrix.clone();
         const spaceParentObject = endpoint?.spaceParentObject;
         if (spaceParentObject) {
             spaceParentObject.updateWorldMatrix?.(true, false);
@@ -1213,11 +1215,20 @@ export function createEditorIKController(options = {}) {
         if (!changed) return { targetWorld, targetWorldRotation };
         const worldMatrix = toSpaceWorldMatrix(THREE, localMatrix, spaceParentWorld);
         if (!worldMatrix) return { targetWorld, targetWorldRotation };
+        // Keep the evaluated Child Of offset separate from the authored IK
+        // target. Gizmo edits must be mapped back through this offset; storing
+        // the displayed position as the target would apply Child Of twice.
+        const handleCorrectionLocalMatrix = localMatrix.clone()
+            .multiply(resolveTargetLocalMatrix().clone().invert());
         const position = new THREE.Vector3();
         const rotation = new THREE.Quaternion();
         const scale = new THREE.Vector3();
         worldMatrix.decompose(position, rotation, scale);
-        return { targetWorld: position, targetWorldRotation: rotation.normalize() };
+        return {
+            targetWorld: position,
+            targetWorldRotation: rotation.normalize(),
+            handleCorrectionLocalMatrix
+        };
     }
 
     function resolveChildOfTargetEndpoint(settings, options = {}) {
@@ -1609,18 +1620,35 @@ export function createEditorIKController(options = {}) {
         const resetStoredPosition = handleType === 'pole'
             ? context.state.defaultPolePosition
             : context.state.defaultTargetPosition;
-        const worldPosition = storedPositionToWorld(
-            context.reference,
-            resetStoredPosition
-        ) || effector.getWorldPosition(new THREE.Vector3());
-        const worldQuaternion = handleType === 'target'
-            ? (storedRotationToWorld(
-                context.reference,
-                context.state.defaultTargetRotation
-            ) || effector.getWorldQuaternion(new THREE.Quaternion()))
+        const referenceWorld = context.referenceWorldMatrix || context.reference?.matrixWorld;
+        const resetLocal = resetStoredPosition && referenceWorld
+            ? new THREE.Matrix4().compose(
+                new THREE.Vector3(resetStoredPosition.x, resetStoredPosition.y, resetStoredPosition.z),
+                handleType === 'target' && context.state.defaultTargetRotation
+                    ? new THREE.Quaternion(
+                        context.state.defaultTargetRotation.x,
+                        context.state.defaultTargetRotation.y,
+                        context.state.defaultTargetRotation.z,
+                        context.state.defaultTargetRotation.w
+                    )
+                    : new THREE.Quaternion(),
+                new THREE.Vector3(1, 1, 1)
+            )
+            : null;
+        const displayedLocal = resetLocal && handleType === 'target' && context.handleCorrectionLocalMatrix
+            ? context.handleCorrectionLocalMatrix.clone().multiply(resetLocal)
+            : resetLocal;
+        const displayedWorld = displayedLocal
+            ? toSpaceWorldMatrix(THREE, displayedLocal, referenceWorld)
+            : null;
+        const worldPosition = displayedWorld
+            ? new THREE.Vector3().setFromMatrixPosition(displayedWorld)
+            : effector.getWorldPosition(new THREE.Vector3());
+        const worldQuaternion = displayedWorld && handleType === 'target'
+            ? new THREE.Quaternion().setFromRotationMatrix(displayedWorld)
                 .multiply(context.state.targetVisualCorrection || new THREE.Quaternion())
                 .normalize()
-            : new THREE.Quaternion();
+            : effector.getWorldQuaternion(new THREE.Quaternion());
         const localPosition = worldPosition.clone();
         const localQuaternion = worldQuaternion.clone();
         if (handle.parent?.worldToLocal) {
@@ -1664,12 +1692,20 @@ export function createEditorIKController(options = {}) {
         const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
         if (!context?.reference || !handle) return null;
         const settings = context.state?.settings || {};
-        const storedPosition = handleType === 'target' ? settings.targetPosition : settings.polePosition;
-        const worldPosition = storedPositionToWorld(context.reference, storedPosition)
-            || handle.getWorldPosition(new THREE.Vector3());
-        const worldQuaternion = handleType === 'target'
-            ? (storedRotationToWorld(context.reference, settings.targetRotation)
-                || handle.getWorldQuaternion(new THREE.Quaternion()))
+        const storedPosition = handleType === 'target'
+            ? settings.targetPosition || context.state.defaultTargetPosition
+            : settings.polePosition || context.state.defaultPolePosition;
+        const referenceMatrix = context.referenceWorldMatrix || context.reference.matrixWorld;
+        const worldPosition = storedPosition
+            ? new THREE.Vector3(storedPosition.x, storedPosition.y, storedPosition.z)
+                .applyMatrix4(referenceMatrix)
+            : handle.getWorldPosition(new THREE.Vector3());
+        const referenceRotation = new THREE.Quaternion().setFromRotationMatrix(referenceMatrix);
+        const storedRotation = settings.targetRotation || context.state.defaultTargetRotation;
+        const worldQuaternion = handleType === 'target' && storedRotation
+            ? referenceRotation.multiply(new THREE.Quaternion(
+                storedRotation.x, storedRotation.y, storedRotation.z, storedRotation.w
+            ))
             : new THREE.Quaternion();
         return new THREE.Matrix4().compose(
             worldPosition,
@@ -1723,28 +1759,58 @@ export function createEditorIKController(options = {}) {
         return true;
     }
 
+    function resolveAuthoredTargetWorldMatrix(context, handle) {
+        const reference = context.reference;
+        if (!reference || !handle) return null;
+        handle.updateWorldMatrix?.(true, false);
+        const displayedPosition = handle.getWorldPosition(new THREE.Vector3());
+        const displayedRotation = handle.getWorldQuaternion(new THREE.Quaternion())
+            .multiply((context.state.targetVisualCorrection || new THREE.Quaternion()).clone().invert())
+            .normalize();
+        const displayedWorld = new THREE.Matrix4().compose(
+            displayedPosition, displayedRotation, new THREE.Vector3(1, 1, 1)
+        );
+        // The reference bone may itself be rotated by this IK solve. Read the
+        // space it had before solving, the same one used to evaluate Child Of.
+        const referenceWorld = context.referenceWorldMatrix || reference.matrixWorld;
+        const displayedLocal = toSpaceLocalMatrix(THREE, displayedWorld, referenceWorld);
+        const correction = context.handleCorrectionLocalMatrix;
+        const authoredLocal = correction
+            ? correction.clone().invert().multiply(displayedLocal)
+            : displayedLocal;
+        return toSpaceWorldMatrix(THREE, authoredLocal, referenceWorld);
+    }
+
+    function worldMatrixToStoredHandleTransform(context, worldMatrix) {
+        const referenceWorld = context.referenceWorldMatrix || context.reference.matrixWorld;
+        const local = toSpaceLocalMatrix(THREE, worldMatrix, referenceWorld);
+        const position = new THREE.Vector3();
+        const rotation = new THREE.Quaternion();
+        local.decompose(position, rotation, new THREE.Vector3());
+        return { position, rotation: rotation.normalize() };
+    }
+
     function syncHelperEntry(entry, handleType) {
         const context = entry?.context;
         const selection = handleType === 'target' ? entry?.targetSelection : entry?.poleSelection;
         const handle = selection?.mesh;
         if (!context?.state?.owner || !handle) return false;
         handle.updateWorldMatrix?.(true, false);
-        const worldPosition = handle.getWorldPosition(new THREE.Vector3());
+        const authoredWorld = handleType === 'target'
+            ? resolveAuthoredTargetWorldMatrix(context, handle)
+            : null;
+        const authored = handleType === 'target'
+            ? worldMatrixToStoredHandleTransform(context, authoredWorld)
+            : null;
+        const poleWorld = handleType === 'pole'
+            ? worldMatrixToStoredHandleTransform(context, handle.matrixWorld).position
+            : null;
         const patch = handleType === 'target'
             ? {
-                targetPosition: worldPositionToStored(context.reference, worldPosition),
-                targetRotation: worldRotationToStored(
-                    context.reference,
-                    handle.getWorldQuaternion(new THREE.Quaternion())
-                        .multiply(
-                            (context.state.targetVisualCorrection || new THREE.Quaternion())
-                                .clone()
-                                .invert()
-                        )
-                        .normalize()
-                )
+                targetPosition: authored.position,
+                targetRotation: authored.rotation
             }
-            : { polePosition: worldPositionToStored(context.reference, worldPosition) };
+            : { polePosition: poleWorld };
         const next = upsertEditorBoneIKSettings(
             context.state.owner,
             context.state.settings.boneName,
@@ -1760,18 +1826,19 @@ export function createEditorIKController(options = {}) {
         const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
         if (!context?.reference || !handle) return null;
         handle.updateWorldMatrix?.(true, false);
+        const authoredWorld = handleType === 'target'
+            ? resolveAuthoredTargetWorldMatrix(context, handle)
+            : null;
         if (property === 'position') {
-            const stored = worldPositionToStored(
-                context.reference,
-                handle.getWorldPosition(new THREE.Vector3())
-            );
+            const stored = worldMatrixToStoredHandleTransform(
+                context, authoredWorld || handle.matrixWorld
+            ).position;
             return [stored.x, stored.y, stored.z];
         }
         if (property === 'quaternion') {
-            const stored = worldRotationToStored(
-                context.reference,
-                handle.getWorldQuaternion(new THREE.Quaternion())
-            );
+            const stored = worldMatrixToStoredHandleTransform(
+                context, authoredWorld || handle.matrixWorld
+            ).rotation;
             return [stored.x, stored.y, stored.z, stored.w];
         }
         return null;
@@ -1781,21 +1848,48 @@ export function createEditorIKController(options = {}) {
         const context = entry?.context;
         const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
         if (!context?.reference || !handle || !Array.isArray(values)) return false;
+        const referenceWorld = context.referenceWorldMatrix || context.reference.matrixWorld;
+        if (handleType === 'target' && (property === 'position' || property === 'quaternion')) {
+            const currentAuthored = worldMatrixToStoredHandleTransform(
+                context, resolveAuthoredTargetWorldMatrix(context, handle)
+            );
+            const position = property === 'position' && values.length >= 3
+                ? new THREE.Vector3(Number(values[0]) || 0, Number(values[1]) || 0, Number(values[2]) || 0)
+                : currentAuthored.position;
+            const rotation = property === 'quaternion' && values.length >= 4
+                ? new THREE.Quaternion(
+                    Number(values[0]) || 0, Number(values[1]) || 0, Number(values[2]) || 0,
+                    Number.isFinite(Number(values[3])) ? Number(values[3]) : 1
+                ).normalize()
+                : currentAuthored.rotation;
+            const authoredLocal = new THREE.Matrix4().compose(position, rotation, new THREE.Vector3(1, 1, 1));
+            const displayedLocal = context.handleCorrectionLocalMatrix
+                ? context.handleCorrectionLocalMatrix.clone().multiply(authoredLocal)
+                : authoredLocal;
+            const displayedWorld = toSpaceWorldMatrix(THREE, displayedLocal, referenceWorld);
+            const displayedPosition = new THREE.Vector3();
+            const displayedRotation = new THREE.Quaternion();
+            displayedWorld.decompose(displayedPosition, displayedRotation, new THREE.Vector3());
+            displayedRotation.multiply(context.state.targetVisualCorrection || new THREE.Quaternion());
+            return setObjectWorldTransform(handle, displayedPosition, displayedRotation.normalize());
+        }
         if (property === 'position' && values.length >= 3) {
-            const worldPosition = storedPositionToWorld(context.reference, {
-                x: Number(values[0]) || 0,
-                y: Number(values[1]) || 0,
-                z: Number(values[2]) || 0
-            });
+            const worldPosition = new THREE.Vector3(
+                Number(values[0]) || 0,
+                Number(values[1]) || 0,
+                Number(values[2]) || 0
+            ).applyMatrix4(referenceWorld);
             return setObjectWorldTransform(handle, worldPosition, null);
         }
         if (property === 'quaternion' && values.length >= 4) {
-            const worldQuaternion = storedRotationToWorld(context.reference, {
-                x: Number(values[0]) || 0,
-                y: Number(values[1]) || 0,
-                z: Number(values[2]) || 0,
-                w: Number.isFinite(Number(values[3])) ? Number(values[3]) : 1
-            });
+            const worldQuaternion = new THREE.Quaternion()
+                .setFromRotationMatrix(referenceWorld)
+                .multiply(new THREE.Quaternion(
+                    Number(values[0]) || 0,
+                    Number(values[1]) || 0,
+                    Number(values[2]) || 0,
+                    Number.isFinite(Number(values[3])) ? Number(values[3]) : 1
+                ).normalize());
             return setObjectWorldTransform(handle, null, worldQuaternion);
         }
         return false;
@@ -1834,6 +1928,8 @@ export function createEditorIKController(options = {}) {
         const rootWorld = root.getWorldPosition(new THREE.Vector3());
         const effectorWorld = effector.getWorldPosition(new THREE.Vector3());
         const reference = resolveHandleReference(state.owner, state.settings);
+        reference?.updateWorldMatrix?.(true, false);
+        const referenceWorldMatrix = reference?.matrixWorld?.clone?.() || null;
         const restTarget = (!state.defaultTargetPosition || !state.defaultTargetRotation)
             ? captureEditorIKRestTargetTransform(THREE, state.owner, effector, reference)
             : null;
@@ -1895,9 +1991,11 @@ export function createEditorIKController(options = {}) {
         );
         return {
             reference,
+            referenceWorldMatrix,
             resolveTargetLocalMatrix,
             targetWorld: constrainedTarget.targetWorld,
             targetWorldRotation: constrainedTarget.targetWorldRotation,
+            handleCorrectionLocalMatrix: constrainedTarget.handleCorrectionLocalMatrix || null,
             poleWorld: storedPositionToWorld(
                 reference,
                 state.settings.polePosition || state.defaultPolePosition
@@ -2234,7 +2332,19 @@ export function createEditorIKController(options = {}) {
         const controlled = direction === 'targetFollowsOwner' ? targetEndpoint : ownerEndpoint;
         const driver = direction === 'targetFollowsOwner' ? ownerEndpoint : targetEndpoint;
         const driverWorld = endpointWorldMatrix(driver);
-        const spaceParentWorld = resolveEndpointSpaceParentWorld(controlled);
+        let spaceParentWorld = resolveEndpointSpaceParentWorld(controlled);
+        // A target bone below the IK reference inherits the reference's solved
+        // rotation. Use the same live space for both sides of Set Inverse so
+        // their shared motion cancels, as it does before the IK solve.
+        if (direction === 'ownerFollowsTarget' && controlled?.kind === 'matrix'
+            && driver?.object && controlled.spaceParentObject) {
+            for (let ancestor = driver.object; ancestor; ancestor = ancestor.parent) {
+                if (ancestor !== controlled.spaceParentObject) continue;
+                controlled.spaceParentObject.updateWorldMatrix?.(true, false);
+                spaceParentWorld = controlled.spaceParentObject.matrixWorld.clone();
+                break;
+            }
+        }
         if (!driverWorld || !spaceParentWorld) return false;
 
         const spaceKey = buildChildOfEntrySpaceKey(

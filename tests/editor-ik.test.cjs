@@ -1225,15 +1225,15 @@ test('IK is available in the bone constraint stack, serialized as editor data, a
     assert.match(controller, /syncEditorTransform\(\)/);
     assert.match(controller, /readEditorAnimationProperty\(property\)/);
     assert.match(controller, /writeEditorAnimationProperty\(property, values\)/);
-    assert.match(controller, /worldPositionToStored\(context\.reference/);
-    assert.match(controller, /storedPositionToWorld\(context\.reference/);
+    assert.match(controller, /referenceWorldMatrix/);
+    assert.match(controller, /worldMatrixToStoredHandleTransform\(context/);
     assert.match(controller, /syncHelperEntry\(entry, type\)/);
     assert.match(controller, /getEditorIKSelectionObjectsForOwner/);
     assert.match(controller, /getEditorResetTransform/);
     assert.match(controller, /handleType === 'pole'[\s\S]*?defaultPolePosition[\s\S]*?: context\.state\.defaultTargetPosition/);
     assert.match(controller, /captureEditorPoseTransform/);
     assert.match(controller, /revealAllEditorIKHandles/);
-    assert.match(controller, /targetRotation: worldRotationToStored/);
+    assert.match(controller, /targetRotation: authored\.rotation/);
     assert.match(controller, /applyEditorIKEffectorRotation/);
     assert.match(controller, /targetHandle\.quaternion\.copy\(context\.targetWorldRotation\)/);
     assert.match(controller, /new THREE\.RingGeometry\(0\.163, 0\.24, 64\)/);
