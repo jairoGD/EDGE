@@ -29,6 +29,7 @@ This site is modular and page-based, so each topic can evolve independently with
 ## Shader Nodes
 
 - [Shader Nodes Overview](/shader-nodes/index)
+- [Flipbook](/shader-nodes/flipbook)
 - [Map Range](/shader-nodes/map-range)
 - [Water Ripple](/shader-nodes/water-ripple)
 

@@ -3300,7 +3300,10 @@ function createShaderEditorPanelContent(container, panel) {
                 input: inputSocket,
                 control: inputControlMap.get(inputSocket) || null
             }))
-            .filter((row) => !row.control || isShaderNodeControlVisible(node, row.control));
+            .filter((row) => (
+                (getShaderNodeType(node) !== 'flipbook' || row.input !== 'Self Angle' || node.angleBased === true)
+                && (!row.control || isShaderNodeControlVisible(node, row.control))
+            ));
         const outputRows = outputs.map((outputSocket) => ({
             kind: 'output',
             output: outputSocket
@@ -4066,7 +4069,7 @@ function createShaderEditorPanelContent(container, panel) {
         if (render) renderGraph();
         else renderLinks();
         const normalizedNodeType = normalizeMaterialShaderNodeType(node.type);
-        const requiresFullGraphApply = (normalizedNodeType === 'flipbook' && (control.key === 'angleBased' || control.key === 'angleAxis' || control.key === 'fade'))
+        const requiresFullGraphApply = (normalizedNodeType === 'flipbook' && (control.key === 'angleBased' || control.key === 'angleAxis' || control.key === 'relative' || control.key === 'fade'))
             || (normalizedNodeType === 'uvMap' && control.key === 'uvChannel')
             || normalizedNodeType === 'normalMap'
             || normalizedNodeType === 'bump'

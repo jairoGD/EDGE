@@ -307,7 +307,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('speedX', 'Speed X', 0.1, { step: 0.01 }),
         number('speedY', 'Speed Y', 0, { step: 0.01 })
     ]),
-    node('flipbook', 'Game Nodes', 'Flipbook', 'Animate a spritesheet texture by time or rotation.', ['UV', 'Columns', 'Rows', 'Speed', 'Frame', 'Angle'], ['Color', 'Alpha', 'UV'], [
+    node('flipbook', 'Game Nodes', 'Flipbook', 'Animate a spritesheet texture by time or rotation.', ['UV', 'Columns', 'Rows', 'Speed', 'Frame', 'Angle', 'Self Angle'], ['Color', 'Alpha', 'UV'], [
         texture('path', 'Texture'),
         number('columns', 'Columns', 4, { min: 1, step: 1 }),
         number('rows', 'Rows', 4, { min: 1, step: 1 }),
@@ -315,6 +315,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('frame', 'Frame', 0, { min: 0, step: 1 }),
         checkbox('loop', 'Loop', true, { visibleWhen: { key: 'angleBased', notValue: true } }),
         checkbox('angleBased', 'Angle Based', false, { renderOnChange: true }),
+        checkbox('relative', 'Relative', true, { visibleWhen: { key: 'angleBased', value: true }, renderOnChange: true }),
         select('angleAxis', 'Axis', 'Y', ['X', 'Y', 'Z'], { visibleWhen: { key: 'angleBased', value: true }, renderOnChange: true }),
         number('angle', 'Angle', 0, { step: 0.01, visibleWhen: { key: 'angleBased', value: true } }),
         checkbox('fade', 'Fade', false, { renderOnChange: true }),

@@ -3189,7 +3189,10 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             getLinkedInputState(context, node, 'UV', null);
             getLinkedInputState(context, node, 'Columns', makeFloatResult(node.columns, 4));
             getLinkedInputState(context, node, 'Rows', makeFloatResult(node.rows, 4));
-            if (node.angleBased === true) getLinkedInputState(context, node, 'Angle', makeFloatResult(node.angle, 0));
+            if (node.angleBased === true) {
+                getLinkedInputState(context, node, 'Angle', makeFloatResult(node.angle, 0));
+                getLinkedInputState(context, node, 'Self Angle', null);
+            }
             else getLinkedInputState(context, node, 'Speed', makeFloatResult(node.speed, 12));
             getLinkedInputState(context, node, 'Frame', makeFloatResult(node.frame, 0));
             const path = normalizeTexturePath(node.path);
@@ -4178,7 +4181,9 @@ function createShaderGraphSyntheticUniform(node, key, type, value, options = {})
         shaderGraphSource: options.shaderGraphSource || 'synthetic',
         shaderGraphScope: options.shaderGraphScope,
         shaderGraphVarName: options.shaderGraphVarName,
-        shaderGraphSocket: options.shaderGraphSocket
+        shaderGraphSocket: options.shaderGraphSocket,
+        shaderGraphTargetNodeId: options.shaderGraphTargetNodeId,
+        shaderGraphReferenceNodeId: options.shaderGraphReferenceNodeId
     };
 }
 
@@ -5840,6 +5845,53 @@ function createShaderGraphFlipbookFramePositionCode(columnsCode, rowsCode, speed
     };
 }
 
+function getShaderGraphFlipbookRotationUniforms(expression) {
+    return (expression?.uniforms || []).filter((uniform) => (
+        uniform.shaderGraphSource === 'objectData' && uniform.shaderGraphSocket === 'Rotation'
+    ));
+}
+
+function getShaderGraphFlipbookReferenceAxis(expression, uniform, fallbackAxis) {
+    if (!expression || !uniform) return null;
+    if (expression.glslType === 'vec3') return fallbackAxis;
+    const match = expression.code.match(new RegExp(`\\b${uniform.name}\\b\\s*\\)\\s*\\.([xyz])`));
+    return match ? match[1] : null;
+}
+
+function createShaderGraphFlipbookRelativeSourceExpression(node, linkedAngle, referenceNodeId = null) {
+    if (!linkedAngle) return { expression: linkedAngle, hasObjectRotation: false };
+    const rotationUniforms = getShaderGraphFlipbookRotationUniforms(linkedAngle);
+    if (rotationUniforms.length === 0) return { expression: linkedAngle, hasObjectRotation: false };
+
+    let code = linkedAngle.code;
+    const relativeUniforms = rotationUniforms.map((uniform) => {
+        const relative = createShaderGraphSyntheticUniform(
+            node,
+            `relativeRotation_${uniform.nodeId}`,
+            'vec3',
+            [0, 0, 0],
+            {
+                shaderGraphSource: 'flipbookRelativeRotation',
+                shaderGraphTargetNodeId: uniform.nodeId,
+                shaderGraphReferenceNodeId: referenceNodeId
+            }
+        );
+        code = code.replace(new RegExp(`\\b${uniform.name}\\b`, 'g'), relative.name);
+        return relative;
+    });
+    return {
+        expression: {
+            ...linkedAngle,
+            code,
+            uniforms: [
+                ...(linkedAngle.uniforms || []).filter((uniform) => !rotationUniforms.includes(uniform)),
+                ...relativeUniforms
+            ]
+        },
+        hasObjectRotation: true
+    };
+}
+
 function createShaderGraphFlipbookSampleHelperDeclaration() {
     return `
 vec4 shaderGraphFlipbookSample( sampler2D atlas, vec2 uv, vec2 grid, float position, float totalFrames, float loop, float fadeThreshold ) {
@@ -6627,12 +6679,59 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 ? 'Rotation'
                 : angleLink && angleLink.fromSocket;
             const linkedAngle = angleLink ? createShaderGraphGpuNodeExpression(context, angleLink.from, angleSourceSocket) : null;
-            const angleAxis = ['X', 'Y', 'Z'].includes(node.angleAxis) ? node.angleAxis.toLowerCase() : 'y';
-            const angle = angleBased
-                ? (linkedAngle && linkedAngle.glslType === 'vec3'
-                    ? { ...linkedAngle, glslType: 'float', code: `( ${linkedAngle.code} ).${angleAxis}` }
-                    : (coerceShaderGraphGpuExpression(linkedAngle, 'float') || (angleLink ? null : createShaderGraphUniformExpression(context, node, 'angle', 'float'))))
+            const selfAngleLink = angleBased ? getShaderGraphInputLink(context, node, 'Self Angle') : null;
+            const selfAngleSourceNode = selfAngleLink ? context.nodesById.get(selfAngleLink.from) : null;
+            const selfAngleSourceSocket = selfAngleLink && selfAngleLink.fromSocket === 'Objects'
+                && normalizeShaderNodeType(selfAngleSourceNode && selfAngleSourceNode.type) === 'getObjectData'
+                ? 'Rotation'
+                : selfAngleLink && selfAngleLink.fromSocket;
+            const linkedSelfAngle = selfAngleLink
+                ? createShaderGraphGpuNodeExpression(context, selfAngleLink.from, selfAngleSourceSocket)
                 : null;
+            const angleAxis = ['X', 'Y', 'Z'].includes(node.angleAxis) ? node.angleAxis.toLowerCase() : 'y';
+            const selfRotationUniforms = getShaderGraphFlipbookRotationUniforms(linkedSelfAngle);
+            const selfRotationUniform = selfRotationUniforms.length === 1 ? selfRotationUniforms[0] : null;
+            const selfReferenceAxis = getShaderGraphFlipbookReferenceAxis(linkedSelfAngle, selfRotationUniform, angleAxis);
+            const relativeSource = selfAngleLink && selfRotationUniform && selfReferenceAxis
+                ? createShaderGraphFlipbookRelativeSourceExpression(node, linkedAngle, selfRotationUniform.nodeId)
+                : (!selfAngleLink && node.relative !== false
+                    ? createShaderGraphFlipbookRelativeSourceExpression(node, linkedAngle)
+                    : { expression: linkedAngle, hasObjectRotation: false });
+            const angleSource = relativeSource.expression;
+            const inputAngle = angleBased
+                ? (angleSource && angleSource.glslType === 'vec3'
+                    ? { ...angleSource, glslType: 'float', code: `( ${angleSource.code} ).${angleAxis}` }
+                    : (coerceShaderGraphGpuExpression(angleSource, 'float') || (angleLink ? null : createShaderGraphUniformExpression(context, node, 'angle', 'float'))))
+                : null;
+            const selfAngle = linkedSelfAngle && linkedSelfAngle.glslType === 'vec3'
+                ? { ...linkedSelfAngle, glslType: 'float', code: `( ${linkedSelfAngle.code} ).${angleAxis}` }
+                : coerceShaderGraphGpuExpression(linkedSelfAngle, 'float');
+            const hasObjectReference = !!(selfAngle && selfRotationUniform && selfReferenceAxis && relativeSource.hasObjectRotation);
+            const selfReferenceOffset = hasObjectReference
+                ? `( ${selfAngle.code} - ( ${selfRotationUniform.name} ).${selfReferenceAxis} )`
+                : null;
+            const ownerRotation = angleBased && !selfAngleLink && node.relative !== false && !relativeSource.hasObjectRotation
+                ? createShaderGraphSyntheticUniformExpression(node, 'ownerRotation', 'vec3', 'vec3', [0, 0, 0], { shaderGraphSource: 'flipbookOwnerRotation' })
+                : null;
+            const angle = inputAngle && selfAngleLink && selfAngle
+                ? {
+                    glslType: 'float',
+                    code: `( ${inputAngle.code} - ${selfReferenceOffset || selfAngle.code} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(inputAngle, selfAngle),
+                    helpers: mergeShaderGraphGpuHelpers(inputAngle, selfAngle),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(inputAngle, selfAngle),
+                    usesUv: mergeShaderGraphGpuUsesUv(inputAngle, selfAngle)
+                }
+                : inputAngle && ownerRotation
+                ? {
+                    glslType: 'float',
+                    code: `( ${inputAngle.code} - ${ownerRotation.code}.${angleAxis} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(inputAngle, ownerRotation),
+                    helpers: mergeShaderGraphGpuHelpers(inputAngle, ownerRotation),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(inputAngle, ownerRotation),
+                    usesUv: mergeShaderGraphGpuUsesUv(inputAngle, ownerRotation)
+                }
+                : (selfAngleLink ? null : inputAngle);
             if (uv && columns && rows && baseFrame && (angleBased ? angle : speed)) {
                 const framePosition = createShaderGraphFlipbookFramePositionCode(
                     columns.code,
@@ -8717,7 +8816,7 @@ function getMaterialShaderGraphObjectRoot(object) {
     return object && object.mesh ? object.mesh : object;
 }
 
-function getMaterialShaderGraphObjectDataTransformValues(object, node, THREERef = null) {
+function getMaterialShaderGraphObjectDataTransformRoot(object, node) {
     let root = getMaterialShaderGraphObjectRoot(object);
     const boneName = String(node?.source || '').trim().toLowerCase() === 'object'
         ? String(node?.bone || '').trim() : '';
@@ -8733,6 +8832,11 @@ function getMaterialShaderGraphObjectDataTransformValues(object, node, THREERef 
         else collect(root);
         root = bone;
     }
+    return root;
+}
+
+function getMaterialShaderGraphObjectDataTransformValues(object, node, THREERef = null) {
+    const root = getMaterialShaderGraphObjectDataTransformRoot(object, node);
     if (!root) return { position: [0, 0, 0], rotation: [0, 0, 0] };
     if (node?.local === true) {
         const position = root.position;
@@ -8773,6 +8877,27 @@ function getMaterialShaderGraphWorldRotationArray(object, THREERef = null) {
     }
     const rotation = root.rotation;
     return [Number(rotation && rotation.x) || 0, Number(rotation && rotation.y) || 0, Number(rotation && rotation.z) || 0];
+}
+
+function getMaterialShaderGraphRelativeRotationArray(target, owner, THREERef = null) {
+    const targetRoot = getMaterialShaderGraphObjectRoot(target);
+    const ownerRoot = getMaterialShaderGraphObjectRoot(owner);
+    if (!targetRoot) return [0, 0, 0];
+    if (!ownerRoot) return getMaterialShaderGraphWorldRotationArray(targetRoot, THREERef);
+    const QuaternionType = THREERef?.Quaternion || targetRoot.quaternion?.constructor;
+    const EulerType = THREERef?.Euler || targetRoot.rotation?.constructor;
+    if (typeof QuaternionType === 'function' && typeof EulerType === 'function'
+        && typeof targetRoot.getWorldQuaternion === 'function'
+        && typeof ownerRoot.getWorldQuaternion === 'function') {
+        const targetQuaternion = targetRoot.getWorldQuaternion(new QuaternionType());
+        const ownerQuaternion = ownerRoot.getWorldQuaternion(new QuaternionType());
+        const relativeQuaternion = ownerQuaternion.invert().multiply(targetQuaternion);
+        const euler = new EulerType().setFromQuaternion(relativeQuaternion, 'XYZ');
+        return [euler.x, euler.y, euler.z];
+    }
+    const targetRotation = getMaterialShaderGraphWorldRotationArray(targetRoot, THREERef);
+    const ownerRotation = getMaterialShaderGraphWorldRotationArray(ownerRoot, THREERef);
+    return targetRotation.map((angle, index) => angle - ownerRotation[index]);
 }
 
 function getMaterialShaderGraphWorldScaleArray(object) {
@@ -8859,7 +8984,11 @@ export function updateMaterialShaderGraphObjectDataUniforms(material, object = n
     const backend = material.userData._shaderGraphGpuBackend;
     const graphProgram = backend && backend.program;
     if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
-    const dataUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'objectData');
+    const dataUniforms = graphProgram.uniforms.filter((uniform) => uniform && (
+        uniform.shaderGraphSource === 'objectData'
+        || uniform.shaderGraphSource === 'flipbookOwnerRotation'
+        || uniform.shaderGraphSource === 'flipbookRelativeRotation'
+    ));
     if (dataUniforms.length === 0) return false;
 
     const elapsedTime = Number.isFinite(Number(options.elapsedTime))
@@ -8871,6 +9000,40 @@ export function updateMaterialShaderGraphObjectDataUniforms(material, object = n
     const valuesByNodeId = new Map();
 
     dataUniforms.forEach((uniform) => {
+        if (uniform.shaderGraphSource === 'flipbookRelativeRotation') {
+            const sourceNode = getMaterialShaderGraphRuntimeNode(material, uniform.shaderGraphTargetNodeId);
+            const target = sourceNode
+                ? resolveMaterialShaderGraphObjectDataTargets(options.engine, sourceNode, elapsedTime)[0]
+                : null;
+            const referenceNode = uniform.shaderGraphReferenceNodeId
+                ? getMaterialShaderGraphRuntimeNode(material, uniform.shaderGraphReferenceNodeId)
+                : null;
+            const reference = referenceNode
+                ? resolveMaterialShaderGraphObjectDataTargets(options.engine, referenceNode, elapsedTime)[0]
+                : object;
+            const targetRoot = sourceNode ? getMaterialShaderGraphObjectDataTransformRoot(target, sourceNode) : null;
+            const referenceRoot = referenceNode
+                ? getMaterialShaderGraphObjectDataTransformRoot(reference, referenceNode)
+                : reference;
+            const rotation = getMaterialShaderGraphRelativeRotationArray(targetRoot, referenceRoot, options.THREE || null);
+            const nextValue = createShaderGraphGpuUniformValue(
+                { ...uniform, value: rotation },
+                options.THREE || null,
+                { ...options, material, object }
+            );
+            setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
+            return;
+        }
+        if (uniform.shaderGraphSource === 'flipbookOwnerRotation') {
+            const rotation = getMaterialShaderGraphWorldRotationArray(object, options.THREE || null);
+            const nextValue = createShaderGraphGpuUniformValue(
+                { ...uniform, value: rotation },
+                options.THREE || null,
+                { ...options, material, object }
+            );
+            setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
+            return;
+        }
         const sourceNode = getMaterialShaderGraphRuntimeNode(material, uniform.nodeId);
         if (!sourceNode || normalizeShaderNodeType(sourceNode.type) !== 'getObjectData') return;
         const nodeId = String(sourceNode.id || 'object-data');

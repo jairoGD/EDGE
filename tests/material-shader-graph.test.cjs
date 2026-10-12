@@ -5936,7 +5936,9 @@ test('MaterialShaderGraph Flipbook maps object rotation to frames and fades colo
     assert.equal(program.supported, true);
     assert.match(program.expressions.baseColor.code, /shaderGraphFlipbookSample/);
     assert.match(program.expressions.alpha.code, /shaderGraphFlipbookSample/);
-    assert.match(program.expressions.baseColor.code, /u_object_rotation \)\.y/);
+    assert.match(program.expressions.baseColor.code, /u_flip_relative_rotation_object \)\.y/);
+    assert.equal(program.uniforms.find((uniform) => uniform.shaderGraphSource === 'flipbookRelativeRotation')?.shaderGraphTargetNodeId, 'object');
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'flipbookOwnerRotation'), false);
     assert.match(program.expressions.baseColor.code, /6\.28318530718/);
     assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), false);
     assert.equal(program.uniforms.some((uniform) => uniform.key === 'speed'), false);
@@ -5949,8 +5951,269 @@ test('MaterialShaderGraph Flipbook maps object rotation to frames and fades colo
     const snapped = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
     assert.equal(snapped.supported, true);
     assert.doesNotMatch(snapped.expressions.baseColor.code, /shaderGraphFlipbookSample/);
-    assert.match(snapped.expressions.baseColor.code, /u_object_rotation \)\.y/);
+    assert.match(snapped.expressions.baseColor.code, /u_flip_relative_rotation_object \)\.y/);
     assert.equal(snapped.uniforms.some((uniform) => uniform.shaderGraphSource === 'time'), false);
+
+    graph.nodes[2].relative = false;
+    const absolute = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.match(absolute.expressions.baseColor.code, /u_object_rotation \)\.y/);
+    assert.equal(absolute.uniforms.some((uniform) => uniform.shaderGraphSource === 'flipbookRelativeRotation'), false);
+});
+
+test('MaterialShaderGraph Flipbook updates the relative owner rotation and can use the absolute angle', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const registry = await loadEsmModuleFromRepo('engine/shared/MaterialShaderNodeRegistry.js');
+    const relativeControl = registry.getMaterialShaderNodeDefinitions()
+        .find((definition) => definition.type === 'flipbook').controls
+        .find((control) => control.key === 'relative');
+    assert.equal(relativeControl.value, true);
+    assert.deepEqual(relativeControl.visibleWhen, { key: 'angleBased', value: true });
+
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 4, rows: 2, frame: 0, angleBased: true, angleAxis: 'Y', angle: 1, inputs: ['UV', 'Columns', 'Rows', 'Frame', 'Angle'], outputs: ['Color', 'Alpha', 'UV'] }
+        ],
+        links: [{ from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    const ownerUniform = program.uniforms.find((uniform) => uniform.shaderGraphSource === 'flipbookOwnerRotation');
+    assert.ok(ownerUniform);
+    assert.match(program.expressions.baseColor.code, /u_flip_angle - u_flip_owner_rotation\.y/);
+    const material = {
+        userData: {
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: { [ownerUniform.name]: { value: null } } }
+        }
+    };
+    const object = { rotation: { x: 0.2, y: 0.7, z: 0.4 } };
+    assert.equal(mod.updateMaterialShaderGraphObjectDataUniforms(material, object), true);
+    assert.deepEqual(material.userData._compiledShaderGraphGpuShader.uniforms[ownerUniform.name].value, { x: 0.2, y: 0.7, z: 0.4 });
+    object.rotation.y = 1.1;
+    mod.updateMaterialShaderGraphObjectDataUniforms(material, object);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms[ownerUniform.name].value.y, 1.1);
+
+    graph.nodes[1].relative = false;
+    const absolute = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(absolute.uniforms.some((uniform) => uniform.shaderGraphSource === 'flipbookOwnerRotation'), false);
+    assert.doesNotMatch(absolute.expressions.baseColor.code, /ownerRotation/);
+});
+
+test('MaterialShaderGraph transforms Get Object Data rotation before Separate XYZ and Math for relative Flipbook', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const { Object3D } = await loadEsmModuleFromRepo('engine/runtime_core/Object3D.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'target', type: 'getObjectData', source: 'Object', object: 'Sun', outputs: ['Rotation'] },
+            { id: 'split', type: 'separateXYZ', inputs: ['Vector'], outputs: ['X', 'Y', 'Z'] },
+            { id: 'offset', type: 'math', operation: 'Add', valueA: 0, valueB: 4, valueC: 0, inputs: ['Value A', 'Value B', 'Value C'], outputs: ['Value'] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 4, rows: 2, frame: 0, angleBased: true, angleAxis: 'Z', inputs: ['UV', 'Columns', 'Rows', 'Frame', 'Angle'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'target', fromSocket: 'Rotation', to: 'split', toSocket: 'Vector' },
+            { from: 'split', fromSocket: 'Z', to: 'offset', toSocket: 'Value A' },
+            { from: 'offset', fromSocket: 'Value', to: 'flip', toSocket: 'Angle' },
+            { from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /\( u_flip_relative_rotation_target \)\.z \+ u_offset_value_b/);
+    assert.match(program.expressions.baseColor.code, /6\.28318530718/);
+    const ownerUniform = program.uniforms.find((uniform) => uniform.shaderGraphSource === 'flipbookOwnerRotation');
+    assert.equal(ownerUniform, undefined);
+    const relativeUniform = program.uniforms.find((uniform) => uniform.shaderGraphSource === 'flipbookRelativeRotation');
+    assert.equal(relativeUniform?.shaderGraphTargetNodeId, 'target');
+    const material = {
+        userData: {
+            shaderGraph: graph,
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: {
+                [relativeUniform.name]: { value: null }
+            } }
+        }
+    };
+    const sunMesh = new Object3D();
+    sunMesh.rotation.set(1.539, -0.161, 1.229);
+    const sun = { name: 'Sun', uuid: 'sun', enabled: true, mesh: sunMesh };
+    const engine = { gameObjects: [sun] };
+    const owner = new Object3D();
+    assert.equal(mod.updateMaterialShaderGraphObjectDataUniforms(material, owner, null, null, null, { engine }), true);
+    const before = material.userData._compiledShaderGraphGpuShader.uniforms[relativeUniform.name].value;
+    assert.ok(Math.abs(before.z - sunMesh.rotation.z) < 0.000001);
+    owner.rotation.y = Math.PI / 2;
+    mod.updateMaterialShaderGraphObjectDataUniforms(material, owner, null, null, null, { engine, elapsedTime: 1 });
+    const after = material.userData._compiledShaderGraphGpuShader.uniforms[relativeUniform.name].value;
+    assert.ok(Math.abs(after.z - before.z) > 0.1, `expected owner Y rotation to change relative Z: ${before.z} → ${after.z}`);
+    sunMesh.rotation.z += 0.2;
+    mod.updateMaterialShaderGraphObjectDataUniforms(material, owner, null, null, null, { engine, elapsedTime: 2 });
+    const afterLight = material.userData._compiledShaderGraphGpuShader.uniforms[relativeUniform.name].value;
+    assert.ok(Math.abs(afterLight.z - after.z) > 0.01);
+});
+
+test('MaterialShaderGraph relative Flipbook rotation uses full world quaternions on every axis', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const { Object3D } = await loadEsmModuleFromRepo('engine/runtime_core/Object3D.js');
+    const targetParent = new Object3D();
+    targetParent.rotation.set(0.2, -0.3, 0.1);
+    const targetMesh = new Object3D();
+    targetMesh.rotation.set(0.7, 0.4, -0.5);
+    targetParent.add(targetMesh);
+    const ownerParent = new Object3D();
+    ownerParent.rotation.set(-0.2, 0.5, 0.3);
+    const owner = new Object3D();
+    owner.rotation.set(0.1, -0.4, 0.2);
+    ownerParent.add(owner);
+    const target = { name: 'Target', uuid: 'target', enabled: true, mesh: targetMesh };
+    const QuaternionType = targetMesh.quaternion.constructor;
+    const EulerType = targetMesh.rotation.constructor;
+    const expectedQuaternion = owner.getWorldQuaternion(new QuaternionType()).invert()
+        .multiply(targetMesh.getWorldQuaternion(new QuaternionType()));
+    const expected = new EulerType().setFromQuaternion(expectedQuaternion, 'XYZ');
+
+    for (const axis of ['X', 'Y', 'Z']) {
+        const graph = {
+            version: 1,
+            nodes: [
+                { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                { id: 'target', type: 'getObjectData', source: 'Object', object: 'Target', local: true, outputs: ['Rotation'] },
+                { id: 'split', type: 'separateXYZ', inputs: ['Vector'], outputs: ['X', 'Y', 'Z'] },
+                { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 4, rows: 2, frame: 0, angleBased: true, angleAxis: axis, inputs: ['UV', 'Columns', 'Rows', 'Frame', 'Angle'], outputs: ['Color'] }
+            ],
+            links: [
+                { from: 'target', fromSocket: 'Rotation', to: 'split', toSocket: 'Vector' },
+                { from: 'split', fromSocket: axis, to: 'flip', toSocket: 'Angle' },
+                { from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+            ]
+        };
+        const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+        const relativeUniform = program.uniforms.find((uniform) => uniform.shaderGraphSource === 'flipbookRelativeRotation');
+        assert.ok(relativeUniform);
+        assert.match(program.expressions.baseColor.code, new RegExp(`relative_rotation_target \\)\\.${axis.toLowerCase()}`));
+        const material = {
+            userData: {
+                shaderGraph: graph,
+                _shaderGraphGpuBackend: { program },
+                _compiledShaderGraphGpuShader: { uniforms: { [relativeUniform.name]: { value: null } } }
+            }
+        };
+        mod.updateMaterialShaderGraphObjectDataUniforms(material, owner, null, null, null, { engine: { gameObjects: [target] } });
+        const actual = material.userData._compiledShaderGraphGpuShader.uniforms[relativeUniform.name].value;
+        assert.ok(Math.abs(actual[axis.toLowerCase()] - expected[axis.toLowerCase()]) < 0.000001);
+    }
+});
+
+test('MaterialShaderGraph Flipbook Self Angle uses a linked reference bone instead of the material owner', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const registry = await loadEsmModuleFromRepo('engine/shared/MaterialShaderNodeRegistry.js');
+    const { Object3D } = await loadEsmModuleFromRepo('engine/runtime_core/Object3D.js');
+    const definition = registry.getMaterialShaderNodeDefinitions().find((entry) => entry.type === 'flipbook');
+    assert.equal(definition.inputs.includes('Self Angle'), true);
+    assert.equal(registry.normalizeMaterialShaderNode({ type: 'flipbook', inputs: ['Angle'] }).inputs.includes('Self Angle'), true);
+
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'target', type: 'getObjectData', source: 'Object', object: 'Sun', outputs: ['Rotation'] },
+            { id: 'targetSplit', type: 'separateXYZ', inputs: ['Vector'], outputs: ['X', 'Y', 'Z'] },
+            { id: 'offset', type: 'math', operation: 'Add', valueA: 0, valueB: 4, valueC: 0, inputs: ['Value A', 'Value B', 'Value C'], outputs: ['Value'] },
+            { id: 'reference', type: 'getObjectData', source: 'Object', object: 'Pivot', bone: 'head', outputs: ['Rotation'] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 4, rows: 2, frame: 0, angleBased: true, relative: true, angleAxis: 'Z', inputs: ['UV', 'Columns', 'Rows', 'Frame', 'Angle', 'Self Angle'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'target', fromSocket: 'Rotation', to: 'targetSplit', toSocket: 'Vector' },
+            { from: 'targetSplit', fromSocket: 'Z', to: 'offset', toSocket: 'Value A' },
+            { from: 'offset', fromSocket: 'Value', to: 'flip', toSocket: 'Angle' },
+            { from: 'reference', fromSocket: 'Rotation', to: 'flip', toSocket: 'Self Angle' },
+            { from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    const relativeUniform = program.uniforms.find((uniform) => uniform.shaderGraphSource === 'flipbookRelativeRotation');
+    assert.equal(relativeUniform?.shaderGraphTargetNodeId, 'target');
+    assert.equal(relativeUniform?.shaderGraphReferenceNodeId, 'reference');
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'flipbookOwnerRotation'), false);
+    assert.match(program.expressions.baseColor.code, /relative_rotation_target \)\.z \+ u_offset_value_b/);
+
+    const targetMesh = new Object3D();
+    targetMesh.rotation.set(1.539, -0.161, 1.229);
+    const referenceMesh = new Object3D();
+    referenceMesh.rotation.set(0.1, 0.7, -0.2);
+    const head = new Object3D();
+    head.isBone = true;
+    head.name = 'head';
+    head.rotation.set(0.2, -0.15, 0.3);
+    referenceMesh.add(head);
+    const owner = new Object3D();
+    owner.rotation.set(-0.5, 0.3, 0.8);
+    const engine = { gameObjects: [
+        { name: 'Sun', uuid: 'sun', enabled: true, mesh: targetMesh },
+        { name: 'Pivot', uuid: 'pivot', enabled: true, mesh: referenceMesh }
+    ] };
+    const material = {
+        userData: {
+            shaderGraph: graph,
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: { [relativeUniform.name]: { value: null } } }
+        }
+    };
+    mod.updateMaterialShaderGraphObjectDataUniforms(material, owner, null, null, null, { engine, elapsedTime: 0 });
+    const initial = material.userData._compiledShaderGraphGpuShader.uniforms[relativeUniform.name].value;
+    const QuaternionType = targetMesh.quaternion.constructor;
+    const EulerType = targetMesh.rotation.constructor;
+    const expectedQuaternion = head.getWorldQuaternion(new QuaternionType()).invert()
+        .multiply(targetMesh.getWorldQuaternion(new QuaternionType()));
+    const expected = new EulerType().setFromQuaternion(expectedQuaternion, 'XYZ');
+    assert.ok(Math.abs(initial.z - expected.z) < 0.000001);
+    owner.rotation.set(0.9, -1.2, 0.4);
+    mod.updateMaterialShaderGraphObjectDataUniforms(material, owner, null, null, null, { engine, elapsedTime: 1 });
+    assert.ok(Math.abs(material.userData._compiledShaderGraphGpuShader.uniforms[relativeUniform.name].value.z - initial.z) < 0.000001);
+    head.rotation.y += 0.4;
+    mod.updateMaterialShaderGraphObjectDataUniforms(material, owner, null, null, null, { engine, elapsedTime: 2 });
+    assert.ok(Math.abs(material.userData._compiledShaderGraphGpuShader.uniforms[relativeUniform.name].value.z - initial.z) > 0.01);
+
+    graph.nodes[5].relative = false;
+    const withoutDefaultRelative = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(withoutDefaultRelative.uniforms.find((uniform) => uniform.shaderGraphSource === 'flipbookRelativeRotation')?.shaderGraphReferenceNodeId, 'reference');
+
+    graph.nodes.push(
+        { id: 'referenceSplit', type: 'separateXYZ', inputs: ['Vector'], outputs: ['X', 'Y', 'Z'] },
+        { id: 'referenceOffset', type: 'math', operation: 'Add', valueA: 0, valueB: 0.5, valueC: 0, inputs: ['Value A', 'Value B', 'Value C'], outputs: ['Value'] }
+    );
+    graph.links.splice(graph.links.findIndex((link) => link.toSocket === 'Self Angle'), 1,
+        { from: 'reference', fromSocket: 'Rotation', to: 'referenceSplit', toSocket: 'Vector' },
+        { from: 'referenceSplit', fromSocket: 'Z', to: 'referenceOffset', toSocket: 'Value A' },
+        { from: 'referenceOffset', fromSocket: 'Value', to: 'flip', toSocket: 'Self Angle' }
+    );
+    const offsetReference = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.equal(offsetReference.uniforms.find((uniform) => uniform.shaderGraphSource === 'flipbookRelativeRotation')?.shaderGraphReferenceNodeId, 'reference');
+    assert.match(offsetReference.expressions.baseColor.code, /u_reference_offset_value_b/);
+});
+
+test('MaterialShaderGraph Flipbook accepts a numeric Self Angle without an owner rotation uniform', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'source', type: 'value', value: 2, outputs: ['Value'] },
+            { id: 'reference', type: 'value', value: 0.5, outputs: ['Value'] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 4, rows: 2, frame: 0, angleBased: true, relative: true, angleAxis: 'X', inputs: ['UV', 'Columns', 'Rows', 'Frame', 'Angle', 'Self Angle'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'source', fromSocket: 'Value', to: 'flip', toSocket: 'Angle' },
+            { from: 'reference', fromSocket: 'Value', to: 'flip', toSocket: 'Self Angle' },
+            { from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    assert.match(program.expressions.baseColor.code, /u_source_value - u_reference_value/);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'flipbookOwnerRotation'), false);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'flipbookRelativeRotation'), false);
 });
 
 test('MaterialShaderGraph Flipbook Fade also works with time animation', async () => {
