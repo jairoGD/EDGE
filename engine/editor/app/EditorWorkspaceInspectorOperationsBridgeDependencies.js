@@ -16,7 +16,7 @@ import { createAssetFileOperationsController } from '../assets/AssetFileOperatio
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=9';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
-import { createOutlinerController } from '../outliner/OutlinerController.js?v=30';
+import { createOutlinerController } from '../outliner/OutlinerController.js?v=32';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=12';
 import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=26';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=11';
@@ -49,7 +49,7 @@ import { createPrefabActionsController } from '../prefabs/PrefabActionsControlle
 import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=15';
 import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=5';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
-import { createContextMenuController } from '../ui/ContextMenuController.js?v=2';
+import { createContextMenuController } from '../ui/ContextMenuController.js?v=3';
 import { createFilePickerController } from '../ui/FilePickerController.js?v=12';
 import { createProjectWorkflowBootstrapController } from '../project/ProjectWorkflowBootstrapController.js?v=30';
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';

@@ -10,6 +10,55 @@ export function createContextMenuController(options = {}) {
     const getMenuElement = () => documentRef.getElementById(options.menuId || 'context-menu');
     const hideOutsideSelector = options.hideOutsideSelector || '#asset-browser';
 
+    function createMenuItem(item) {
+        if (item?.separator) {
+            const separator = documentRef.createElement('div');
+            separator.className = 'menu-separator';
+            return separator;
+        }
+
+        const element = documentRef.createElement('div');
+        const disabled = !!item?.disabled;
+        const hasSubmenu = !disabled && Array.isArray(item?.submenu) && item.submenu.length > 0;
+        element.className = `menu-item${disabled ? ' disabled' : ''}${hasSubmenu ? ' has-submenu' : ''}`;
+        element.textContent = item?.label || '';
+        if (disabled) {
+            element.style.opacity = '0.55';
+            element.style.cursor = 'default';
+        }
+        element.onclick = (event) => {
+            event.stopPropagation();
+            if (disabled || hasSubmenu) return;
+            hideContextMenu();
+            item?.action?.();
+        };
+        if (hasSubmenu) {
+            const arrow = documentRef.createElement('span');
+            arrow.className = 'menu-submenu-arrow';
+            arrow.textContent = '▸';
+            element.appendChild(arrow);
+
+            const submenu = documentRef.createElement('div');
+            submenu.className = 'menu-submenu';
+            item.submenu.forEach((child) => submenu.appendChild(createMenuItem(child)));
+            element.appendChild(submenu);
+            element.onmouseenter = () => {
+                submenu.style.left = '100%';
+                submenu.style.right = 'auto';
+                submenu.style.top = '0';
+                const bounds = submenu.getBoundingClientRect();
+                if (bounds.right > windowRef.innerWidth) {
+                    submenu.style.left = 'auto';
+                    submenu.style.right = '100%';
+                }
+                if (bounds.bottom > windowRef.innerHeight) {
+                    submenu.style.top = `${windowRef.innerHeight - bounds.bottom}px`;
+                }
+            };
+        }
+        return element;
+    }
+
     function showContextMenu(event, items = []) {
         if (!event) return;
         event.preventDefault();
@@ -20,64 +69,7 @@ export function createContextMenuController(options = {}) {
 
         menu.innerHTML = '';
 
-        items.forEach((item) => {
-            if (item && item.separator) {
-                const sep = documentRef.createElement('div');
-                sep.className = 'menu-separator';
-                menu.appendChild(sep);
-                return;
-            }
-
-            const el = documentRef.createElement('div');
-            const isDisabled = !!(item && item.disabled);
-            const hasSubmenu = !isDisabled && Array.isArray(item?.submenu) && item.submenu.length > 0;
-            el.className = `menu-item${isDisabled ? ' disabled' : ''}${hasSubmenu ? ' has-submenu' : ''}`;
-            el.innerHTML = item && item.label ? item.label : '';
-            if (isDisabled) {
-                el.style.opacity = '0.55';
-                el.style.cursor = 'default';
-            }
-            el.onclick = () => {
-                if (isDisabled || hasSubmenu) return;
-                hideContextMenu();
-                if (item && typeof item.action === 'function') item.action();
-            };
-            if (hasSubmenu) {
-                const arrow = documentRef.createElement('span');
-                arrow.className = 'menu-submenu-arrow';
-                arrow.textContent = '▸';
-                el.appendChild(arrow);
-                const submenu = documentRef.createElement('div');
-                submenu.className = 'menu-submenu';
-                item.submenu.forEach((child) => {
-                    const childEl = documentRef.createElement('div');
-                    childEl.className = `menu-item${child.disabled ? ' disabled' : ''}`;
-                    childEl.textContent = child.label || '';
-                    childEl.onclick = (clickEvent) => {
-                        clickEvent.stopPropagation();
-                        if (child.disabled) return;
-                        hideContextMenu();
-                        child.action?.();
-                    };
-                    submenu.appendChild(childEl);
-                });
-                el.appendChild(submenu);
-                el.onmouseenter = () => {
-                    submenu.style.left = '100%';
-                    submenu.style.right = 'auto';
-                    submenu.style.top = '0';
-                    const bounds = submenu.getBoundingClientRect();
-                    if (bounds.right > windowRef.innerWidth) {
-                        submenu.style.left = 'auto';
-                        submenu.style.right = '100%';
-                    }
-                    if (bounds.bottom > windowRef.innerHeight) {
-                        submenu.style.top = `${windowRef.innerHeight - bounds.bottom}px`;
-                    }
-                };
-            }
-            menu.appendChild(el);
-        });
+        items.forEach((item) => menu.appendChild(createMenuItem(item)));
 
         menu.style.display = 'block';
         menu.style.left = event.clientX + 'px';

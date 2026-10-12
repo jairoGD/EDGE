@@ -17,6 +17,11 @@ import {
     hasCopiedWorldTransform,
     pasteWorldTransform
 } from '../objects/WorldTransformClipboard.js?v=1';
+import {
+    createBoneConstraintCommand,
+    getCopyableBoneConstraints,
+    selectedBoneTargets
+} from './BoneConstraintActions.js?v=1';
 
 export function createOutlinerController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -265,6 +270,50 @@ export function createOutlinerController(options = {}) {
         ];
 
         if (isBone) {
+            const selectedObjects = windowRef.getSelectedObjects?.() || [];
+            const selected = selectedBoneTargets(selectedObjects);
+            const source = selected.at(-1) || null;
+            const copyTargets = selected.slice(0, -1);
+            const entries = source && copyTargets.length
+                ? getCopyableBoneConstraints(source.owner, source.boneName) : [];
+            const hasSelectedConstraints = selected.some((bone) =>
+                getCopyableBoneConstraints(bone.owner, bone.boneName).length > 0);
+            const runConstraintCommand = (command) => {
+                if (!command) return;
+                if (windowRef.historyRef) windowRef.historyRef.execute(command);
+                else command.execute();
+            };
+            const onConstraintsChanged = (bones) => {
+                const changedOwners = new Set(bones.map((bone) => bone.owner));
+                changedOwners.forEach((owner) => owner.resetBonePhysicsRuntime?.(true));
+                bones.forEach((bone) => windowRef.editorIKController?.notifySettingsChanged?.(bone.owner, bone.boneName));
+                windowRef.markSceneDirty?.();
+                refreshInspectorValues();
+                refreshOutliner();
+            };
+            transformItems.push({
+                label: 'Contraints',
+                submenu: [
+                    {
+                        label: 'Copy',
+                        disabled: entries.length === 0,
+                        submenu: entries.map((entry, index) => ({
+                            label: `${entry.label}${entries.filter((item) => item.type === entry.type).length > 1
+                                ? ` ${entries.slice(0, index + 1).filter((item) => item.type === entry.type).length}` : ''}`,
+                            action: () => runConstraintCommand(createBoneConstraintCommand({
+                                source, entry, targets: copyTargets, onChange: onConstraintsChanged
+                            }))
+                        }))
+                    },
+                    {
+                        label: 'Clear',
+                        disabled: !hasSelectedConstraints,
+                        action: () => runConstraintCommand(createBoneConstraintCommand({
+                            targets: selected, clear: true, onChange: onConstraintsChanged
+                        }))
+                    }
+                ]
+            });
             event.preventDefault?.();
             windowRef.showContextMenu?.(event, transformItems);
             return true;
