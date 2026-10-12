@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { hasBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=2';
 
 function isScaleRestrictedType(type) {
     return type === 'Camera' || type === 'GlobalLight' || type === 'DirectionalLight';
@@ -44,6 +45,7 @@ const MAX_CONNECTED_BONE_LATERAL_RATIO = 0.1;
 const DISCONNECTED_BONE_DASH_COUNT = 6;
 const DISCONNECTED_BONE_DASH_FILL = 0.58;
 const EDITOR_BONE_SHAPE_COLOR = 0x4aa3ff;
+const EDITOR_BONE_SHAPE_CONSTRAINT_COLOR = 0x50d98a;
 const EDITOR_BONE_SHAPE_SELECTED_COLOR = 0xffa726;
 
 export function isEditorBoneSelected(owner, bone, selectedUUIDs) {
@@ -405,7 +407,9 @@ export function createSelectionController(options = {}) {
         const owner = mesh?.userData?.editorBoneOwner;
         const bone = mesh?.userData?.editorBone;
         const selected = isEditorBoneSelected(owner, bone, getSelectedUUIDs());
-        const color = selected ? EDITOR_BONE_SHAPE_SELECTED_COLOR : EDITOR_BONE_SHAPE_COLOR;
+        const color = selected ? EDITOR_BONE_SHAPE_SELECTED_COLOR
+            : hasBoneConstraint(owner, bone?.name) ? EDITOR_BONE_SHAPE_CONSTRAINT_COLOR
+                : EDITOR_BONE_SHAPE_COLOR;
         if (typeof mesh?.material?.color?.setHex === 'function') mesh.material.color.setHex(color);
         else if (mesh?.material) mesh.material.color = color;
         if (mesh?.material) mesh.material.opacity = selected ? 0.96 : 0.72;
@@ -589,6 +593,9 @@ export function createSelectionController(options = {}) {
                 if (selected) {
                     color.setXYZ(vertexIndex, 1, 0.55, 0.08);
                     color.setXYZ(vertexIndex + 1, 1, 0.55, 0.08);
+                } else if (hasBoneConstraint(owner, bone.name)) {
+                    color.setXYZ(vertexIndex, 0.31, 0.85, 0.54);
+                    color.setXYZ(vertexIndex + 1, 0.31, 0.85, 0.54);
                 } else {
                     color.setXYZ(vertexIndex, 0, 0, 1);
                     color.setXYZ(vertexIndex + 1, 0, 1, 0);
@@ -663,6 +670,9 @@ export function createSelectionController(options = {}) {
                         if (selected) {
                             color.setXYZ(vertexIndex, 1, 0.55, 0.08);
                             color.setXYZ(vertexIndex + 1, 1, 0.55, 0.08);
+                        } else if (hasBoneConstraint(owner, segment.parent?.name)) {
+                            color.setXYZ(vertexIndex, 0.31, 0.85, 0.54);
+                            color.setXYZ(vertexIndex + 1, 0.31, 0.85, 0.54);
                         } else {
                             color.setXYZ(vertexIndex, 0, 0, 1);
                             color.setXYZ(vertexIndex + 1, 0, 1, 0);

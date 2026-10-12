@@ -669,6 +669,16 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     defaultChildStick.userData.updateEditorBoneShape();
     assert.equal(defaultChildStick.material.color, 0xffa726);
     selectedUUIDs = [];
+    owner.bonePhysics = [{ boneName: 'Child', enabled: true, preset: 'hair' }];
+    defaultChildStick.userData.updateEditorBoneShape();
+    assert.equal(defaultChildStick.material.color, 0x50d98a);
+    selectedUUIDs = ['hero_node_Child'];
+    defaultChildStick.userData.updateEditorBoneShape();
+    assert.equal(defaultChildStick.material.color, 0xffa726);
+    selectedUUIDs = [];
+    owner.bonePhysics = [];
+    defaultChildStick.userData.updateEditorBoneShape();
+    assert.equal(defaultChildStick.material.color, 0x4aa3ff);
 
     assert.deepEqual(normalizeBoneShapeOverrides([
         { boneName: 'Child', shape: 'cube' },
@@ -742,6 +752,22 @@ test('selection controller keeps persistent skeleton helpers in sync with Show b
     controller.syncEditorBoneHelpers([]);
     assert.equal(gizmoScene.children.length, 0);
     assert.equal(helper.disposed, true);
+});
+
+test('constraint indicator recognizes every bone constraint family, including disabled entries', async () => {
+    const { hasBoneConstraint } = await loadEsmModuleFromRepo('engine/shared/BoneConstraintOrder.js');
+    const owner = {
+        editorBoneIK: [{ boneName: 'IK', enabled: false }],
+        editorBoneChildOf: [{ boneName: 'Child Of', enabled: false }],
+        editorBoneDampedTrack: [{ boneName: 'Damped Track', enabled: false }],
+        bonePhysics: [{ boneName: 'Physics', enabled: false }]
+    };
+    for (const name of ['IK', 'Child Of', 'Damped Track', 'Physics']) {
+        assert.equal(hasBoneConstraint(owner, name), true);
+    }
+    assert.equal(hasBoneConstraint(owner, 'No Constraint'), false);
+    owner.bonePhysics = [];
+    assert.equal(hasBoneConstraint(owner, 'Physics'), false);
 });
 
 test('Focus Selected frames virtual bones by their world position', async () => {

@@ -3,6 +3,14 @@ import { normalizeEditorBoneChildOfSettingsList } from './EditorBoneChildOf.js?v
 import { normalizeEditorBoneDampedTrackSettingsList } from './EditorBoneDampedTrack.js?v=1';
 import { normalizeBonePhysicsSettingsList } from '../core/BonePhysicsRuntime.js?v=3';
 
+export function hasBoneConstraint(owner, boneName) {
+    const name = String(boneName || '').trim();
+    if (!owner || !name) return false;
+    return ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics']
+        .some((field) => Array.isArray(owner[field])
+            && owner[field].some((entry) => entry?.boneName === name));
+}
+
 export function getOrderedBoneConstraints(owner, boneName) {
     const name = String(boneName || '').trim();
     if (!owner || !name) return [];
