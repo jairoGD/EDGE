@@ -100,6 +100,8 @@ export class ActionTimelineView {
         this.expandedChannelGroups = new Set();
         this.expandedTracks = new Set();
         this.activeChannels = new Set();
+        this.graphSoloCurves = new Set(options.graphCurveFilters?.solo || []);
+        this.graphHiddenCurves = new Set(options.graphCurveFilters?.hidden || []);
         this.propertyStripSelection = [];
         this.channelSearch = '';
         this.visibleChannelNames = null;
@@ -286,6 +288,13 @@ export class ActionTimelineView {
         this.treeScroll.scrollTop = 0;
         this.canvasScroll.scrollTop = 0;
         this.render();
+    }
+
+    getGraphCurveFilters() {
+        return {
+            solo: Array.from(this.graphSoloCurves),
+            hidden: Array.from(this.graphHiddenCurves)
+        };
     }
 
     setFps(fps) {
@@ -1102,6 +1111,48 @@ export class ActionTimelineView {
         ));
     }
 
+    _graphCurveToken(trackIndex, componentIndex) {
+        const track = this.model.document?.tracks?.[trackIndex];
+        return track ? JSON.stringify([track.name, track.type, componentIndex]) : null;
+    }
+
+    _getGraphRowTokens(row) {
+        const components = row.kind === 'track' ? row.track?.components : [row];
+        return (components || [])
+            .map((component) => this._graphCurveToken(component.trackIndex, component.componentIndex))
+            .filter(Boolean);
+    }
+
+    _toggleGraphCurveFilter(row, filter) {
+        const tokens = this._getGraphRowTokens(row);
+        if (!tokens.length) return false;
+        const selected = filter === 'solo' ? this.graphSoloCurves : this.graphHiddenCurves;
+        const allSelected = tokens.every((token) => selected.has(token));
+        tokens.forEach((token) => {
+            if (allSelected) selected.delete(token);
+            else selected.add(token);
+        });
+        if (Array.isArray(this.model.selection) && typeof this.model.setSelection === 'function') {
+            const visible = new Set(this._getGraphChannels().map((channel) => `${channel.trackIndex}:${channel.componentIndex}`));
+            const nextSelection = this.model.selection.filter((ref) => {
+                if (ref.componentIndex !== null && ref.componentIndex !== undefined) {
+                    return visible.has(`${ref.trackIndex}:${ref.componentIndex}`);
+                }
+                const track = this.model.document?.tracks?.[ref.trackIndex];
+                return track && Array.from({ length: getTrackStride(track) }, (_entry, componentIndex) => componentIndex)
+                    .every((componentIndex) => visible.has(`${ref.trackIndex}:${componentIndex}`));
+            });
+            if (nextSelection.length !== this.model.selection.length) {
+                this.model.setSelection(nextSelection);
+                this.onSelectionChange(nextSelection);
+            }
+        }
+        this.graphRangeManual = false;
+        this._renderTree();
+        this.renderCanvas();
+        return true;
+    }
+
     _getTrackChannelSelection(row) {
         const keys = this._getTrackChannelKeys(row);
         const selectedCount = keys.reduce((count, key) => count + (this.activeChannels.has(key) ? 1 : 0), 0);
@@ -1153,6 +1204,15 @@ export class ActionTimelineView {
         this.rows = [];
         this.channelRowsByKey = new Map();
         this.visibleTrackIndices = new Set();
+        const existingCurves = new Set();
+        (this.model.document?.tracks || []).forEach((track, trackIndex) => {
+            for (let componentIndex = 0; componentIndex < getTrackStride(track); componentIndex += 1) {
+                existingCurves.add(this._graphCurveToken(trackIndex, componentIndex));
+            }
+        });
+        [this.graphSoloCurves, this.graphHiddenCurves].forEach((filter) => {
+            filter?.forEach((token) => { if (!existingCurves.has(token)) filter.delete(token); });
+        });
         if (this.mode === 'dope') {
             this.rows.push({ kind: 'summary', id: 'action-summary', label: 'Summary', depth: 0 });
         }
@@ -1298,8 +1358,14 @@ export class ActionTimelineView {
         this.treeRows.replaceChildren();
         this.treeRows.style.height = `${Math.max(this.rows.length * this.rowHeight, this.treeScroll.clientHeight)}px`;
         this.rows.forEach((row) => {
-            const element = createElement('button', `action-timeline-tree-row is-${row.kind}`);
-            element.type = 'button';
+            const graphChannel = this.mode === 'graph' && (row.kind === 'track' || row.kind === 'component');
+            const element = createElement(graphChannel ? 'div' : 'button', `action-timeline-tree-row is-${row.kind}`);
+            if (graphChannel) {
+                element.setAttribute('role', 'button');
+                element.tabIndex = 0;
+            } else {
+                element.type = 'button';
+            }
             element.style.height = `${this.rowHeight}px`;
             element.style.paddingLeft = `${8 + row.depth * 16}px`;
             element.dataset.rowId = row.id;
@@ -1359,6 +1425,37 @@ export class ActionTimelineView {
                 element.appendChild(badge);
             }
 
+            if (graphChannel) {
+                const tokens = this._getGraphRowTokens(row);
+                if (tokens.length) {
+                    const starActive = tokens.every((token) => this.graphSoloCurves.has(token));
+                    const hidden = tokens.every((token) => this.graphHiddenCurves.has(token));
+                    const partiallyHidden = !hidden && tokens.some((token) => this.graphHiddenCurves.has(token));
+                    const controls = createElement('span', 'action-timeline-graph-controls');
+                    const star = createElement('button', `action-timeline-graph-button is-star${starActive ? ' is-active' : ''}`);
+                    star.type = 'button';
+                    star.setAttribute('aria-label', starActive ? `Stop isolating ${row.label}` : `Isolate ${row.label} curves`);
+                    star.setAttribute('aria-pressed', String(starActive));
+                    star.title = starActive ? 'Remove from isolated curves' : 'Show only starred curves';
+                    star.appendChild(createElement('span', 'action-timeline-graph-icon'));
+                    const eye = createElement('button', `action-timeline-graph-button is-eye${hidden ? ' is-hidden' : ''}${partiallyHidden ? ' is-partial' : ''}`);
+                    eye.type = 'button';
+                    eye.setAttribute('aria-label', hidden ? `Show ${row.label} curves` : `Hide ${row.label} curves`);
+                    eye.setAttribute('aria-pressed', String(!hidden));
+                    eye.title = hidden ? 'Show curves' : 'Hide curves';
+                    eye.appendChild(createElement('span', 'action-timeline-graph-icon'));
+                    [[star, 'solo'], [eye, 'hidden']].forEach(([button, filter]) => {
+                        button.addEventListener('click', (event) => {
+                            event.stopPropagation();
+                            this._toggleGraphCurveFilter(row, filter);
+                        });
+                        button.addEventListener('keydown', (event) => event.stopPropagation());
+                    });
+                    controls.append(star, eye);
+                    element.appendChild(controls);
+                }
+            }
+
             element.addEventListener('click', (event) => {
                 if (row.kind === 'property-strip') {
                     const refs = (row.propertyChannel?.strips || []).map((strip) => ({
@@ -1404,6 +1501,11 @@ export class ActionTimelineView {
                     this.onSelectionChange(this.model.selection);
                     this.render();
                 }
+            });
+            if (graphChannel) element.addEventListener('keydown', (event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                element.click();
             });
             element.addEventListener('contextmenu', (event) => {
                 if (this.mode !== 'dope') return;
@@ -1741,16 +1843,27 @@ export class ActionTimelineView {
 
     _getGraphChannels() {
         const channels = [];
-        const channelKeys = !(this.visibleChannelNames instanceof Set)
-            ? this.activeChannels
-            : Array.from(this.channelRowsByKey.keys());
+        const tracks = this.model.document?.tracks || [];
+        const colorOffsets = [];
+        let colorOffset = 0;
+        tracks.forEach((track, trackIndex) => {
+            colorOffsets[trackIndex] = colorOffset;
+            colorOffset += getTrackStride(track);
+        });
+        const channelKeys = this.graphSoloCurves?.size || this.visibleChannelNames instanceof Set
+            ? Array.from(this.channelRowsByKey.keys())
+            : this.activeChannels;
         channelKeys.forEach((key) => {
             const row = this.channelRowsByKey.get(key);
             const trackIndex = Number(row?.trackIndex);
             const componentIndex = Number(row?.componentIndex);
-            const track = this.model.document.tracks[trackIndex];
+            const track = tracks[trackIndex];
             if (!track || componentIndex < 0 || componentIndex >= getTrackStride(track)) return;
-            channels.push({ trackIndex, componentIndex, track, name: getTrackComponents(track)[componentIndex] });
+            const token = this._graphCurveToken(trackIndex, componentIndex);
+            if (this.graphHiddenCurves?.has(token)) return;
+            if (this.graphSoloCurves?.size && !this.graphSoloCurves.has(token)) return;
+            const colorIndex = colorOffsets[trackIndex] + componentIndex;
+            channels.push({ trackIndex, componentIndex, track, name: getTrackComponents(track)[componentIndex], colorIndex });
         });
         return channels;
     }
@@ -1818,8 +1931,8 @@ export class ActionTimelineView {
         }
 
         const selected = new Set((this.model.selection || []).map(selectionKey));
-        channels.forEach((channel, channelIndex) => {
-            const color = GRAPH_COLORS[channelIndex % GRAPH_COLORS.length];
+        channels.forEach((channel) => {
+            const color = GRAPH_COLORS[channel.colorIndex % GRAPH_COLORS.length];
             const stride = getTrackStride(channel.track);
             const points = channel.track.times.map((time, keyIndex) => ({
                 x: this._timeToX(time),

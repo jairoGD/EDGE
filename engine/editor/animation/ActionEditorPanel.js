@@ -3,7 +3,7 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=16';
-import { ActionTimelineView } from './ActionTimelineView.js?v=42';
+import { ActionTimelineView } from './ActionTimelineView.js?v=43';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -298,6 +298,17 @@ function ensureStyles() {
         .action-timeline-channel-toggle.is-partial { border-color:#7d9dc8; background:rgba(86,139,216,.35); }
         .action-timeline-row-label { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .action-timeline-interpolation-badge { flex:0 0 auto; font:8px ui-monospace,Consolas,monospace; color:#7f8794; }
+        .action-timeline-graph-controls { flex:0 0 auto; display:inline-flex; align-items:center; gap:2px; margin-left:2px; }
+        .action-timeline-graph-button { width:17px; height:17px; padding:2px; border:1px solid transparent; border-radius:3px; background:transparent; color:#8e98a8; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+        .action-timeline-graph-button:hover { color:#fff; border-color:#566174; background:#343b47; }
+        .action-timeline-graph-button:focus-visible { outline:1px solid var(--editor-accent, #79a9ee); outline-offset:1px; }
+        .action-timeline-graph-button.is-star.is-active { color:#f7c45c; }
+        .action-timeline-graph-button.is-eye.is-hidden { color:#646b77; }
+        .action-timeline-graph-button.is-eye.is-partial { color:#ad9161; }
+        .action-timeline-graph-icon { display:block; width:12px; height:12px; flex:0 0 12px; background:currentColor; }
+        .action-timeline-graph-button.is-star .action-timeline-graph-icon { -webkit-mask:url('engine/editor/ui/icons/star.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/star.svg') center/contain no-repeat; }
+        .action-timeline-graph-button.is-eye .action-timeline-graph-icon { -webkit-mask:url('engine/editor/ui/icons/show.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/show.svg') center/contain no-repeat; }
+        .action-timeline-graph-button.is-eye.is-hidden .action-timeline-graph-icon { -webkit-mask-image:url('engine/editor/ui/icons/hide.svg'); mask-image:url('engine/editor/ui/icons/hide.svg'); }
         .action-key-interpolation-menu { position:fixed; z-index:10020; min-width:190px; padding:6px; box-sizing:border-box; border:1px solid var(--editor-border-strong, #4a4d54); border-radius:5px; background:var(--editor-surface-1, #202226); box-shadow:0 8px 24px rgba(0,0,0,.4); color:var(--editor-text, #ddd); font-size:11px; }
         .action-key-interpolation-menu-title { padding:4px 7px 7px; margin-bottom:3px; border-bottom:1px solid var(--editor-border, #3a3d43); color:var(--editor-text-muted, #aaa); }
         .action-key-interpolation-menu-item { display:flex; align-items:center; gap:8px; width:100%; min-height:26px; padding:4px 7px; border:0; border-radius:3px; background:transparent; color:inherit; text-align:left; cursor:pointer; }
@@ -3069,6 +3080,7 @@ export function createActionEditorPanelContent(panel) {
         const preservedCurrentTime = options.resetTime === true
             ? globalTimelineState.time
             : Number(timelineView?.currentTime) || 0;
+        const graphCurveFilters = options.resetTime === true ? null : timelineView?.getGraphCurveFilters();
         if (timelineView) timelineView.destroy();
         workspace.replaceChildren();
         if (!model.document) {
@@ -3082,6 +3094,7 @@ export function createActionEditorPanelContent(panel) {
         renderLayerEditor();
         timelineView = new ActionTimelineView(host, model, {
             mode,
+            graphCurveFilters,
             fps: Number(fpsInput.value),
             snap: snapInput.checked,
             snapStep: Number(snapStepInput.value),

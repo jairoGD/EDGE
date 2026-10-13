@@ -192,6 +192,8 @@ The two tabs show the same action data in different forms:
 - `Graph Editor` displays animated values as curves, making interpolation and value changes easier to inspect.
 - The `Summary` channel at the top of the Dope Sheet combines keyframes from every channel. Selecting a summary key selects every keyframe stored at that time.
 
+In the Graph Editor, each transform channel and its X/Y/Z or quaternion components have two compact controls at the right of the channel row. Click the **star** to isolate that curve; click more stars to show several curves together. Clearing the last star restores the usual channel selection. Click the **eye** to hide or show a curve independently. The controls on a parent channel apply to all its components. Hidden curves cannot be selected or dragged on the graph. These display filters do not change the animation data.
+
 Channel groups for objects and bones start collapsed and remain in their manually chosen state when keys are inserted or the Keying set changes. Keyframe selection is shared between both views.
 
 Armature animations start as one collapsed hierarchy row named after the armature. Expanding it reveals the individual bone transform channels, while `Summary` always combines keys from every bone. Selecting multiple bones from the same armature keeps that armature's animation visible.

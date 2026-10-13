@@ -713,6 +713,72 @@ test('Graph Editor resolves selected bone curves while the armature hierarchy st
     assert.deepEqual(view.rows.map((row) => row.kind), ['target']);
 });
 
+test('Graph Editor stars isolate curves and eyes hide individual components', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = { selection: [], setSelection(refs) { this.selection = refs; }, document: { tracks: [
+        { name: 'Arm.L.position', type: 'vector', times: [0], values: [1, 2, 3] },
+        { name: 'Arm.L.quaternion', type: 'quaternion', times: [0], values: [0, 0, 0, 1] }
+    ] } };
+    view.availableChannels = [];
+    view.channelSearch = '';
+    view.visibleChannelNames = null;
+    view.expandedTargets = new Set();
+    view.expandedChannelGroups = new Set();
+    view.expandedTracks = new Set();
+    view.activeChannels = new Set();
+    view.graphSoloCurves = new Set();
+    view.graphHiddenCurves = new Set();
+    view.onSelectionChange = () => {};
+    view._renderTree = () => {};
+    view.renderCanvas = () => {};
+    view._buildRows();
+    view.expandedTargets.add(view.rows.find((row) => row.kind === 'target').id);
+    view._buildRows();
+    view.activeChannels = new Set(view.channelRowsByKey.keys());
+    const position = view.rows.find((row) => row.kind === 'track' && row.label === 'Position');
+    const rotation = view.rows.find((row) => row.kind === 'track' && row.label === 'Rotation');
+    assert.equal(view._getGraphChannels().length, 7);
+
+    assert.equal(view._toggleGraphCurveFilter(position, 'solo'), true);
+    assert.deepEqual(view._getGraphChannels().map((channel) => channel.componentIndex), [0, 1, 2]);
+    assert.deepEqual(view._getGraphChannels().map((channel) => channel.colorIndex), [0, 1, 2]);
+    view.expandedTracks.add(position.id);
+    view._buildRows();
+    const y = view.rows.find((row) => row.kind === 'component' && row.label === 'Y');
+    view.model.selection = [{ trackIndex: 0, keyIndex: 0, componentIndex: 1 }];
+    assert.equal(view._toggleGraphCurveFilter(y, 'hidden'), true);
+    assert.deepEqual(view.model.selection, []);
+    assert.deepEqual(view._getGraphChannels().map((channel) => channel.componentIndex), [0, 2]);
+
+    assert.equal(view._toggleGraphCurveFilter(rotation, 'solo'), true);
+    assert.equal(view._getGraphChannels().length, 6);
+    assert.equal(view._toggleGraphCurveFilter(position, 'solo'), true);
+    assert.equal(view._getGraphChannels().length, 4);
+    assert.deepEqual(view._getGraphChannels().map((channel) => channel.colorIndex), [3, 4, 5, 6]);
+    assert.deepEqual(view.getGraphCurveFilters().solo.length, 4);
+    assert.equal(view._toggleGraphCurveFilter(rotation, 'solo'), true);
+    assert.equal(view._getGraphChannels().length, 6);
+    assert.equal(view._toggleGraphCurveFilter(y, 'hidden'), true);
+    assert.equal(view._getGraphChannels().length, 7);
+    view._toggleGraphCurveFilter(rotation, 'solo');
+    view.model.document.tracks.pop();
+    view._buildRows();
+    assert.equal(view.graphSoloCurves.size, 0);
+});
+
+test('Graph Editor renders compact star and eye controls only on curve rows', () => {
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(timeline, /this\.mode === 'graph' && \(row\.kind === 'track' \|\| row\.kind === 'component'\)/);
+    assert.match(timeline, /action-timeline-graph-button is-star/);
+    assert.match(timeline, /action-timeline-graph-button is-eye/);
+    assert.match(panel, /engine\/editor\/ui\/icons\/star\.svg/);
+    assert.match(panel, /engine\/editor\/ui\/icons\/show\.svg/);
+    assert.match(panel, /engine\/editor\/ui\/icons\/hide\.svg/);
+});
+
 test('Action Editor owns Shift+D and starts modal keyframe duplication', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
