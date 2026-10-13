@@ -280,6 +280,8 @@ Common shortcuts are also supported:
 
 The `G`, `S`, and `Shift+D` operations are modal, following Blender's timing workflow. Press `Esc` or right-click to cancel without changing the action. Scaling uses the midpoint of the selected time range as its pivot and preserves custom Bezier handle timing proportionally.
 
+Paste at the playhead mixes copied keys into each channel. When a pasted key lands on an existing frame, it replaces that key, including its value, interpolation, and free Bezier handles. To repeat a cycle, paste its first key on the cycle's final key; the shared frame remains a single key.
+
 Action Editor shortcuts are consumed by the panel, so deleting keyframes does not delete widgets or scene objects in another editor.
 
 Shortcuts follow the panel under the cursor. Moving the pointer from the Action Editor to the 3D View makes the viewport shortcuts active immediately, without requiring an extra click. In the 3D View, `A` selects all bones and IK handles of the active armature (or all selectable objects); pressing `A` again deselects them. `Alt + A` controls Action playback from any panel while the Action Editor is open.
@@ -297,6 +299,8 @@ Select one or more channels and use `Interpolation`:
 - `Constant / Step`: holds the previous value until the next keyframe.
 - `Linear`: changes at a constant rate between keys.
 - `Bezier`: uses a smooth editable curve between numeric or vector keys and is the default for newly created tracks.
+
+Automatic Bezier handles use the adjacent key values and flatten at peaks and troughs, following Blender's Auto Clamped behavior with the default adjacent-key smoothing. The first and last keys of a non-cyclic curve ease at the ends. Once a cycle is pasted after its last key, the shared key is inside the curve and its handles follow the keys on both sides.
 
 Boolean and string channels use constant interpolation. Quaternion rotation supports constant, linear, and smooth interpolation. EDGE also corrects quaternion continuity between keys so equivalent quaternion signs do not cause an unwanted reverse spin when a rotation crosses the 0/360-degree boundary.
 

@@ -24,6 +24,13 @@ test('Action curve handles sample free cubic Bezier values', async () => {
     assert.ok(sampleActionCurveSegment(track, 0, 1, 0.5, 0) > 0.8);
 });
 
+test('Free Bezier handles past the next key are shortened without changing tangent', async () => {
+    const { getActionCurveControlPoint } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const track = makeCurvedTrack();
+    track.edgeBezierHandles[0].out[0] = { time: 2, value: 2 };
+    assert.deepEqual(getActionCurveControlPoint(track, 0, 0, 'out'), { time: 1, value: 1 });
+});
+
 test('Automatic Bezier handles keep velocity through ordinary keys and clamp real extrema', async () => {
     const {
         getActionCurveHandleOffset,
@@ -37,12 +44,12 @@ test('Automatic Bezier handles keep velocity through ordinary keys and clamp rea
 
     assert.equal(getAutomaticActionCurveSlope(monotonic, 1, 0), 1);
     assert.deepEqual(getActionCurveHandleOffset(monotonic, 1, 0, 'in'), {
-        time: -1 / 3,
-        value: -1 / 3
+        time: -1 / 2.5614,
+        value: -1 / 2.5614
     });
     assert.deepEqual(getActionCurveHandleOffset(monotonic, 1, 0, 'out'), {
-        time: 1 / 3,
-        value: 1 / 3
+        time: 1 / 2.5614,
+        value: 1 / 2.5614
     });
     assert.ok(sampleActionCurveSegment(monotonic, 0, 1, 0.99, 0) < 1);
     assert.ok(sampleActionCurveSegment(monotonic, 1, 2, 1.01, 0) > 1);
@@ -56,7 +63,7 @@ test('Automatic Bezier handles keep velocity through ordinary keys and clamp rea
     assert.ok(Math.abs(getActionCurveHandleOffset(extremum, 1, 0, 'out').value) < 1e-12);
 });
 
-test('Automatic Bezier handles preserve velocity across a repeated walk-cycle boundary', async () => {
+test('Automatic Bezier handles ease at curve ends and cross a pasted cycle join', async () => {
     const {
         getActionCurveHandleOffset,
         getAutomaticActionCurveSlope
@@ -66,10 +73,26 @@ test('Automatic Bezier handles preserve velocity across a repeated walk-cycle bo
         values: [0, 1, 0, -1, 0]
     };
 
-    assert.equal(getAutomaticActionCurveSlope(cycle, 0, 0), 4);
-    assert.equal(getAutomaticActionCurveSlope(cycle, 4, 0), 4);
-    assert.ok(getActionCurveHandleOffset(cycle, 0, 0, 'out').value > 0);
-    assert.ok(getActionCurveHandleOffset(cycle, 4, 0, 'in').value < 0);
+    assert.equal(getAutomaticActionCurveSlope(cycle, 0, 0), 0);
+    assert.equal(getAutomaticActionCurveSlope(cycle, 4, 0), 0);
+    const repeated = {
+        times: [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
+        values: [0, 1, 0, -1, 0, 1, 0, -1, 0]
+    };
+    assert.equal(getAutomaticActionCurveSlope(repeated, 4, 0), 4);
+    assert.ok(getActionCurveHandleOffset(repeated, 4, 0, 'in').value < 0);
+    assert.ok(getActionCurveHandleOffset(repeated, 4, 0, 'out').value > 0);
+});
+
+test('Automatic Bezier handles follow Blender adjacent secants and clamp overshoot', async () => {
+    const { getAutomaticActionCurveSlope, getActionCurveHandleOffset } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const uneven = { times: [0, 1, 2], values: [0, 1, 5] };
+    assert.equal(getAutomaticActionCurveSlope(uneven, 1, 0), 2.5);
+    assert.equal(getActionCurveHandleOffset(uneven, 1, 0, 'in').value, -2.5 / 2.5614);
+    const steep = { times: [0, 1, 2], values: [0, 1, 100] };
+    assert.equal(getActionCurveHandleOffset(steep, 1, 0, 'in').value, -1);
+    const unevenTiming = { times: [0, 10, 11], values: [0, 10, 11] };
+    assert.equal(getActionCurveHandleOffset(unevenTiming, 1, 0, 'in').time, -5 / 2.5614);
 });
 
 test('Action curve handles install matching runtime interpolants', async () => {

@@ -83,8 +83,8 @@ test('ActionClipModel replaces overlapping keys and rebuilds their Bezier handle
         assert.deepEqual(track.values, [0, 10, 30]);
         assert.deepEqual(model.selection, [{ trackIndex: 0, keyIndex: 1, componentIndex: null }]);
         assert.equal(track.edgeBezierHandles?.[1] ?? null, null);
-        assert.equal(getActionCurveControlPoint(track, 1, 0, 'in').time, 2 - 2 / 3);
-        assert.equal(getActionCurveControlPoint(track, 1, 0, 'out').time, 2 + 1 / 3);
+        assert.equal(getActionCurveControlPoint(track, 1, 0, 'in').time, 2 - 2 / 2.5614);
+        assert.equal(getActionCurveControlPoint(track, 1, 0, 'out').time, 2 + 1 / 2.5614);
         assert.ok(Number.isFinite(sampleActionTrack(track, 2.5)[0]));
         assert.equal(model.undo(), true);
         assert.deepEqual(model.document.tracks[0].times, [0, 1, 2, 3]);
@@ -195,6 +195,57 @@ test('ActionClipModel copies, pastes, and deletes complete key values', async ()
     assert.deepEqual(model.document.tracks[0].values.slice(-3), [1, 2, 3]);
     assert.equal(model.deleteKeys(), true);
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+});
+
+test('ActionClipModel Mix paste replaces the shared frame of repeated Bezier cycles', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { sampleActionCurveSegment, getActionCurveHandleOffset } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const model = new ActionClipModel({
+        name: 'Bone bob',
+        tracks: [{
+            name: '.bones[Root].position',
+            type: 'vector',
+            interpolation: 2302,
+            times: [0, 0.25, 0.5, 0.75, 1],
+            values: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0]
+        }]
+    });
+    model.setSelection([0, 1, 2, 3, 4].map((keyIndex) => ({ trackIndex: 0, keyIndex, componentIndex: null })));
+    model.copyKeys();
+    assert.equal(model.pasteKeys(1), true);
+
+    const track = model.document.tracks[0];
+    assert.deepEqual(track.times, [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
+    assert.equal(track.values[4 * 3 + 1], 0);
+    assert.equal(getActionCurveHandleOffset(track, 4, 1, 'in').value, -1 / 2.5614);
+    assert.equal(getActionCurveHandleOffset(track, 4, 1, 'out').value, 1 / 2.5614);
+    assert.equal(sampleActionCurveSegment(track, 3, 4, 1, 1), 0);
+    assert.equal(sampleActionCurveSegment(track, 4, 5, 1, 1), 0);
+    assert.deepEqual(model.selection.map(({ keyIndex }) => keyIndex), [4, 5, 6, 7, 8]);
+});
+
+test('ActionClipModel Mix paste replaces key handles and interpolation at the target frame', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const pastedHandle = { time: 0.2, value: 0.5 };
+    const model = new ActionClipModel({
+        name: 'Handle paste',
+        tracks: [{
+            name: '.position',
+            type: 'number',
+            interpolation: 2302,
+            times: [0, 1],
+            values: [2, 3],
+            edgeBezierHandles: [{ in: [null], out: [pastedHandle] }, { in: [null], out: [null] }],
+            edgeKeyInterpolations: [2301, 2302]
+        }]
+    });
+    model.setSelection([{ trackIndex: 0, keyIndex: 0, componentIndex: null }]);
+    model.copyKeys();
+    assert.equal(model.pasteKeys(1), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 1]);
+    assert.deepEqual(model.document.tracks[0].values, [2, 2]);
+    assert.deepEqual(model.document.tracks[0].edgeBezierHandles[1].out[0], pastedHandle);
+    assert.equal(model.document.tracks[0].edgeKeyInterpolations[1], 2301);
 });
 
 test('ActionClipModel duplicates selected keys as independently movable copies', async () => {

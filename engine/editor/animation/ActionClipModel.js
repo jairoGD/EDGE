@@ -765,7 +765,9 @@ export class ActionClipModel {
                     : undefined,
                 time: track.times[ref.keyIndex],
                 values: track.values.slice(ref.keyIndex * stride, (ref.keyIndex + 1) * stride),
-                handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[ref.keyIndex] || null : null
+                handles: Array.isArray(track.edgeBezierHandles)
+                    ? cloneActionClipData(track.edgeBezierHandles[ref.keyIndex] || null)
+                    : null
             });
         });
         if (!entries.length) return null;
@@ -794,27 +796,43 @@ export class ActionClipModel {
                 }
                 const track = clip.tracks[trackIndex];
                 const nextTime = finiteNumber(atTime) + finiteNumber(entry.offset);
-                track.times.push(nextTime);
-                track.values.push(...entry.values);
+                const stride = getTrackStride(track);
+                // Blender's Mix paste replaces a key at the destination frame.
+                // Keeping both keys creates a zero-length segment and makes the
+                // automatic handles on either side of a repeated cycle disagree.
+                const existingIndex = track.times.findIndex((time) => Math.abs(time - nextTime) <= TIME_EPSILON);
+                const keyIndex = existingIndex >= 0 ? existingIndex : track.times.length;
+                if (existingIndex < 0) track.times.push(nextTime);
+                else track.times[keyIndex] = nextTime;
+                track.values.splice(keyIndex * stride, existingIndex >= 0 ? stride : 0, ...entry.values);
                 if (entry.handles || Array.isArray(track.edgeBezierHandles)) {
                     if (!Array.isArray(track.edgeBezierHandles)) {
-                        track.edgeBezierHandles = Array.from({ length: track.times.length - 1 }, () => null);
+                        track.edgeBezierHandles = Array.from({
+                            length: track.times.length - (existingIndex < 0 ? 1 : 0)
+                        }, () => null);
                     }
-                    track.edgeBezierHandles.push(entry.handles || null);
+                    if (existingIndex >= 0) track.edgeBezierHandles[keyIndex] = cloneActionClipData(entry.handles || null);
+                    else track.edgeBezierHandles.push(cloneActionClipData(entry.handles || null));
                 }
                 if (entry.keyInterpolation !== undefined || Array.isArray(track.edgeKeyInterpolations)) {
                     if (!Array.isArray(track.edgeKeyInterpolations)) {
-                        track.edgeKeyInterpolations = Array.from({ length: track.times.length - 1 }, () => null);
+                        track.edgeKeyInterpolations = Array.from({
+                            length: track.times.length - (existingIndex < 0 ? 1 : 0)
+                        }, () => null);
                     }
-                    track.edgeKeyInterpolations.push(normalizeActionKeyInterpolation(entry.keyInterpolation));
+                    if (existingIndex >= 0) track.edgeKeyInterpolations[keyIndex] = normalizeActionKeyInterpolation(entry.keyInterpolation);
+                    else track.edgeKeyInterpolations.push(normalizeActionKeyInterpolation(entry.keyInterpolation));
                 }
                 sortTrackKeys(track);
-                const keyIndex = track.times.findIndex((time) => Math.abs(time - nextTime) <= TIME_EPSILON);
-                pastedRefs.push({ trackIndex, keyIndex, componentIndex: null });
+                pastedRefs.push({ trackIndex, time: nextTime });
             });
             updateClipDurationAfterEdit(clip);
         });
-        if (changed) this.selection = normalizeKeyRefs(pastedRefs);
+        if (changed) this.selection = normalizeKeyRefs(pastedRefs.map(({ trackIndex, time }) => ({
+            trackIndex,
+            keyIndex: this.document.tracks[trackIndex].times.findIndex((keyTime) => Math.abs(keyTime - time) <= TIME_EPSILON),
+            componentIndex: null
+        })));
         return changed;
     }
 

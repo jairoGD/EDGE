@@ -111,16 +111,18 @@ function getSecant(track, leftIndex, rightIndex, componentIndex) {
     };
 }
 
+// Blender's default F-Curve auto smoothing (NONE) averages the two neighboring
+// secants. Auto Clamped flattens extrema; the handles are then bounded against
+// their adjacent key values below.
 function autoClampedSlope(previous, next) {
     const previousSlope = finiteNumber(previous?.slope);
     const nextSlope = finiteNumber(next?.slope);
     if (previousSlope === 0 || nextSlope === 0 || previousSlope * nextSlope <= 0) return 0;
-    const previousDuration = Math.max(1e-8, finiteNumber(previous?.duration, 1));
-    const nextDuration = Math.max(1e-8, finiteNumber(next?.duration, 1));
-    const previousWeight = (2 * nextDuration) + previousDuration;
-    const nextWeight = nextDuration + (2 * previousDuration);
-    return (previousWeight + nextWeight)
-        / ((previousWeight / previousSlope) + (nextWeight / nextSlope));
+    return (previousSlope + nextSlope) / 2;
+}
+
+function clampAutomaticHandleValue(value, adjacentDelta) {
+    return Math.max(Math.min(value, Math.max(adjacentDelta, 0)), Math.min(adjacentDelta, 0));
 }
 
 export function getAutomaticActionCurveSlope(track, keyIndex, componentIndex) {
@@ -134,20 +136,8 @@ export function getAutomaticActionCurveSlope(track, keyIndex, componentIndex) {
         );
     }
 
-    // A repeated first/last value is the common representation of a looping
-    // action. Treat both copies as the same key so velocity is continuous at
-    // the loop boundary instead of easing to a stop once per cycle.
-    if (keyCount >= 4) {
-        const firstValue = getComponentValue(track, 0, componentIndex);
-        const lastValue = getComponentValue(track, keyCount - 1, componentIndex);
-        const valueScale = Math.max(1, Math.abs(firstValue), Math.abs(lastValue));
-        if (Math.abs(firstValue - lastValue) <= 1e-7 * valueScale) {
-            return autoClampedSlope(
-                getSecant(track, keyCount - 2, keyCount - 1, componentIndex),
-                getSecant(track, 0, 1, componentIndex)
-            );
-        }
-    }
+    // Blender eases at the ends of an ordinary F-Curve. It only joins their
+    // automatic handles when an explicit Cycles modifier is present.
     return 0;
 }
 
@@ -160,17 +150,37 @@ export function getActionCurveHandleOffset(track, keyIndex, componentIndex, dire
     const keyTime = finiteNumber(times[keyIndex]);
     if (direction === 'in') {
         const previousTime = finiteNumber(times[keyIndex - 1], keyTime);
-        const time = -(keyTime - previousTime) / 3;
+        const previousDuration = keyTime - previousTime;
+        const nextDuration = finiteNumber(times[keyIndex + 1], keyTime) - keyTime;
+        const handleDuration = keyIndex < times.length - 1
+            ? Math.min(previousDuration, 5 * nextDuration)
+            : previousDuration;
+        const time = -handleDuration / 2.5614;
+        const keyValue = getComponentValue(track, keyIndex, componentIndex);
+        const previousValue = getComponentValue(track, keyIndex - 1, componentIndex);
+        const value = getAutomaticActionCurveSlope(track, keyIndex, componentIndex) * time;
         return {
             time,
-            value: getAutomaticActionCurveSlope(track, keyIndex, componentIndex) * time
+            value: keyIndex > 0
+                ? clampAutomaticHandleValue(value, previousValue - keyValue)
+                : value
         };
     }
     const nextTime = finiteNumber(times[keyIndex + 1], keyTime);
-    const time = (nextTime - keyTime) / 3;
+    const nextDuration = nextTime - keyTime;
+    const previousDuration = keyTime - finiteNumber(times[keyIndex - 1], keyTime);
+    const handleDuration = keyIndex > 0
+        ? Math.min(nextDuration, 5 * previousDuration)
+        : nextDuration;
+    const time = handleDuration / 2.5614;
+    const keyValue = getComponentValue(track, keyIndex, componentIndex);
+    const nextValue = getComponentValue(track, keyIndex + 1, componentIndex);
+    const value = getAutomaticActionCurveSlope(track, keyIndex, componentIndex) * time;
     return {
         time,
-        value: getAutomaticActionCurveSlope(track, keyIndex, componentIndex) * time
+        value: keyIndex < times.length - 1
+            ? clampAutomaticHandleValue(value, nextValue - keyValue)
+            : value
     };
 }
 
@@ -187,9 +197,16 @@ export function getActionCurveControlPoint(track, keyIndex, componentIndex, dire
     const maximumTime = direction === 'in'
         ? keyTime
         : finiteNumber(times[keyIndex + 1], keyTime);
+    const offsetTime = finiteNumber(offset.time);
+    const controlTime = Math.max(minimumTime, Math.min(maximumTime, keyTime + offsetTime));
+    // Blender shortens a handle that reaches past the neighboring key by
+    // scaling both coordinates, preserving its tangent during evaluation.
+    const scale = Math.abs(offsetTime) > 1e-8
+        ? (controlTime - keyTime) / offsetTime
+        : 1;
     return {
-        time: Math.max(minimumTime, Math.min(maximumTime, keyTime + finiteNumber(offset.time))),
-        value: keyValue + finiteNumber(offset.value)
+        time: controlTime,
+        value: keyValue + finiteNumber(offset.value) * scale
     };
 }
 
@@ -217,6 +234,8 @@ export function sampleActionCurveSegment(track, lowerIndex, upperIndex, time, co
     const startValue = finiteNumber(values[lowerIndex * stride + componentIndex]);
     const endValue = finiteNumber(values[upperIndex * stride + componentIndex], startValue);
     if (endTime <= startTime) return endValue;
+    if (time <= startTime) return startValue;
+    if (time >= endTime) return endValue;
     const controlA = getActionCurveControlPoint(track, lowerIndex, componentIndex, 'out');
     const controlB = getActionCurveControlPoint(track, upperIndex, componentIndex, 'in');
     const sampleTime = Math.max(startTime, Math.min(endTime, finiteNumber(time, startTime)));
