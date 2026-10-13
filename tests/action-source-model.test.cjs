@@ -526,6 +526,21 @@ test('ActionSourceModel keeps a clicked key selected when a drag transaction is 
     assert.deepEqual(model.selection, selection);
 });
 
+test('ActionSourceModel restores selected keys on undo and redo of a layer edit', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    const selected = [{ trackIndex: 0, keyIndex: 0, componentIndex: 0 }];
+    model.setSelection(selected);
+    assert.equal(model.beginTransaction(), true);
+    model.previewTransaction((clip) => model.setSelection(model.moveKeys(selected, 2, {}, clip)));
+    assert.equal(model.commitTransaction(), true);
+    assert.deepEqual(model.selection, [{ trackIndex: 0, keyIndex: 1, componentIndex: 0 }]);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.selection, selected);
+    assert.equal(model.redo(), true);
+    assert.deepEqual(model.selection, [{ trackIndex: 0, keyIndex: 1, componentIndex: 0 }]);
+});
+
 test('ActionSourceModel stores per-keyframe interpolation and supports undo', async () => {
     const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const model = new ActionSourceModel(makeSource());

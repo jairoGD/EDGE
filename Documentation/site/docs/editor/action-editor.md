@@ -198,15 +198,18 @@ Channel groups for objects and bones start collapsed and remain in their manuall
 
 Armature animations start as one collapsed hierarchy row named after the armature. Expanding it reveals the individual bone transform channels, while `Summary` always combines keys from every bone. Selecting multiple bones from the same armature keeps that armature's animation visible.
 
-Press `B` to arm box selection. Two dotted guide lines follow the cursor as feedback; click and drag to draw the selection rectangle. A normal box replaces the current selection, `Shift+B` adds keys, and `Ctrl/Cmd+B` removes keys from it.
+Press `B` to arm box selection. Two dotted guide lines follow the cursor as feedback; click and drag to draw the selection rectangle. Repeated boxes add keyframes to the current selection, including with `Shift+B`. Clicking empty timeline space moves the playhead without clearing selected keyframes.
 
 ### Graph Editor Navigation
 
+- Select one or more channel rows, then right-click a selected row and choose **Focus** to frame those curves in time and value. Double-click a channel row to focus it directly. Clicking a row selects it without changing its checkbox; click the checkbox itself to change the keying set.
+- Clicking a frame, scrubbing the playhead, or selecting another channel in the Graph Editor keeps the current canvas position. Use **Focus** to recenter curves.
+- Press `G` to move selected keyframes in time and value with the mouse; a vertical-only movement changes their values without changing their frame positions.
+- Press `S` to scale selected keyframes in time and value. Press `X` after `S` for time only, or `Y` for value only. Both constrained axes respond to horizontal mouse movement. Type a factor such as `2`, `0.5`, or `-1` for an exact scale, then press `Enter` to confirm or `Esc` to cancel. The horizontal pivot is the playhead; the vertical pivot is the average value of the selected keys.
 - Scroll the mouse wheel over the graph to zoom the timeline horizontally around the mouse cursor.
 - Hold the middle mouse button and drag left or right to pan through time.
 - Hold the middle mouse button and drag up or down to move the value view freely and inspect curves outside the automatic framing.
 - Hold `Ctrl/Cmd` and scroll to expand or compress the timeline vertically. In the Dope Sheet this changes channel height; in the Graph Editor it changes the vertical curve scale.
-- Selecting a different channel restores automatic vertical framing for the newly displayed curves.
 
 ## Bake Motion to Children
 
@@ -270,7 +273,7 @@ Common shortcuts are also supported:
 | Insert key | `I` |
 | Box-select keys | `B`, then click and drag |
 | Move selected keys in time | `G`, move the pointer, then click or press `Enter` |
-| Scale selected keys in time | `S`, move the pointer, then click or press `Enter` |
+| Scale selected keys | `S`, move the pointer or type a factor, then click or press `Enter` (`X`/`Y` constrain the Graph Editor axis) |
 | Duplicate selected keys | `Shift + D`, move the pointer, then click or press `Enter` |
 | Select/deselect keys in the current layer (visible channels when filtered) | `A` |
 | Jump to next/previous visible keyframe | `Up Arrow` / `Down Arrow` |
@@ -318,6 +321,8 @@ If an animation intentionally turns more than 180 degrees between two keys, add 
 
 In the `Graph Editor`, select a keyframe on a channel using `Bezier` interpolation. The key displays independent incoming and outgoing handles:
 
+- Click a visible handle to select it; hold `Shift` or `Ctrl/Cmd` while clicking to add or remove handles. Drag a selected handle to move all selected handles together. `G` moves the selected handles as a group.
+- A `B` selection rectangle can include visible handles as well as keyframes. Repeated rectangles add to the current selection. Selected handles are filled so they can be distinguished from unselected handles.
 - Drag either handle horizontally to control how quickly the curve approaches or leaves the key.
 - Drag it vertically to control the tangent value and curve shape.
 - Incoming and outgoing handles are free and do not force each other to remain aligned.

@@ -4,7 +4,7 @@ import {
     cloneActionClipData,
     getTrackStride,
     normalizeActionClipData
-} from './ActionClipModel.js?v=16';
+} from './ActionClipModel.js?v=19';
 import { sampleActionTrack } from './ActionTargetBinding.js?v=21';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
@@ -915,6 +915,8 @@ export class ActionSourceModel {
         this.savedSignature = '';
         this.undoStack = [];
         this.redoStack = [];
+        this.undoSelectionStack = [];
+        this.redoSelectionStack = [];
         this.undoActiveLayerIds = [];
         this.redoActiveLayerIds = [];
         this.transaction = null;
@@ -961,6 +963,8 @@ export class ActionSourceModel {
         this.savedSignature = signature(this.sourceDocument);
         this.undoStack = [];
         this.redoStack = [];
+        this.undoSelectionStack = [];
+        this.redoSelectionStack = [];
         this.undoActiveLayerIds = [];
         this.redoActiveLayerIds = [];
         this.transaction = null;
@@ -982,14 +986,17 @@ export class ActionSourceModel {
         this.sourceDocument.duration = calculateActionSourceDuration(this.sourceDocument);
     }
 
-    _pushUndo(snapshot, activeLayerId = this.activeLayerId) {
+    _pushUndo(snapshot, activeLayerId = this.activeLayerId, selection = this.selection) {
         this.undoStack.push(clone(snapshot));
+        this.undoSelectionStack.push(clone(selection));
         this.undoActiveLayerIds.push(String(activeLayerId || ''));
         if (this.undoStack.length > 100) {
             this.undoStack.shift();
+            this.undoSelectionStack.shift();
             this.undoActiveLayerIds.shift();
         }
         this.redoStack = [];
+        this.redoSelectionStack = [];
         this.redoActiveLayerIds = [];
     }
 
@@ -1021,8 +1028,10 @@ export class ActionSourceModel {
         if (!this.undoStack.length || this.transaction || this.propertyStripTransaction) return false;
         this._syncActiveClip();
         this.redoStack.push(clone(this.sourceDocument));
+        this.redoSelectionStack.push(clone(this.selection));
         this.redoActiveLayerIds.push(this.activeLayerId);
         this._restoreSnapshot(this.undoStack.pop(), this.undoActiveLayerIds.pop());
+        this.setSelection(this.undoSelectionStack.pop() || []);
         return true;
     }
 
@@ -1030,8 +1039,10 @@ export class ActionSourceModel {
         if (!this.redoStack.length || this.transaction || this.propertyStripTransaction) return false;
         this._syncActiveClip();
         this.undoStack.push(clone(this.sourceDocument));
+        this.undoSelectionStack.push(clone(this.selection));
         this.undoActiveLayerIds.push(this.activeLayerId);
         this._restoreSnapshot(this.redoStack.pop(), this.redoActiveLayerIds.pop());
+        this.setSelection(this.redoSelectionStack.pop() || []);
         return true;
     }
 
@@ -1218,7 +1229,7 @@ export class ActionSourceModel {
         const changed = this.clipModel.commitTransaction();
         this._syncActiveClip();
         this.transaction = null;
-        if (changed) this._pushUndo(transaction.before, transaction.activeLayerId);
+        if (changed) this._pushUndo(transaction.before, transaction.activeLayerId, transaction.selection);
         return changed;
     }
 

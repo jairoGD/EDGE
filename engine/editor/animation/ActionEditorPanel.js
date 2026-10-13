@@ -2,8 +2,8 @@ import {
     ActionClipModel,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=16';
-import { ActionTimelineView } from './ActionTimelineView.js?v=43';
+} from './ActionClipModel.js?v=19';
+import { ActionTimelineView } from './ActionTimelineView.js?v=51';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -14,7 +14,7 @@ import {
     normalizeActionSourceData,
     remapActionSourceCombineKeyframes,
     simplifyBakedTrack
-} from './ActionSourceModel.js?v=22';
+} from './ActionSourceModel.js?v=25';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
@@ -292,6 +292,7 @@ function ensureStyles() {
         .action-timeline-tree-row.is-property-strip { color:#c4d4f2; border-top:1px solid #3a4050; font-size:10px; }
         .action-timeline-tree-row.is-property-strip-selected { color:#fff; background:rgba(88,111,157,.32); }
         .action-timeline-tree-row.is-active-channel { color:#fff; background:rgba(86,139,216,.22); }
+        .action-timeline-tree-row.is-graph-selected { box-shadow:inset 2px 0 var(--editor-accent, #568bd8); background:rgba(86,139,216,.32); }
         .action-timeline-disclosure { width:11px; flex:0 0 11px; color:#aeb4bf; text-align:center; }
         .action-timeline-channel-toggle { width:13px; height:13px; flex:0 0 13px; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid #69717e; border-radius:3px; background:#15171b; color:#fff; font:10px/1 Arial,sans-serif; }
         .action-timeline-channel-toggle.is-checked { border-color:var(--editor-accent, #568bd8); background:var(--editor-accent, #568bd8); }
@@ -3124,7 +3125,7 @@ export function createActionEditorPanelContent(panel) {
             onSelectionChange: updateUi,
             onPropertyStripSelectionChange: updateUi,
             onActiveChannelsChange: ({ additive }) => {
-                if (additive) keyingSelect.value = 'available';
+                if (additive || timelineView?.mode === 'graph') keyingSelect.value = 'available';
                 else syncTimelineKeyingChannels();
                 updateUi();
             },
@@ -3704,6 +3705,7 @@ export function createActionEditorPanelContent(panel) {
     const onKeyDown = (event) => {
         const activeElement = document.activeElement;
         const inEditor = root.matches(':hover');
+        const scaleModalActive = timelineView?.isScaleTransformActive() === true;
         const inViewport = document.getElementById('gl-canvas')?.matches(':hover') === true;
         const command = event.ctrlKey || event.metaKey;
         const key = String(event.key || '').toLowerCase();
@@ -3723,7 +3725,7 @@ export function createActionEditorPanelContent(panel) {
             && !!boundTarget
             && !!timelineView
             && (inEditor || inViewport);
-        if (!inEditor && !insertFromScene && !playbackShortcut) return;
+        if (!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut) return;
         if (isTypingTarget(activeElement)
             && !(command && String(event.key).toLowerCase() === 's')
             && !(insertFromScene && inViewport)
@@ -3736,6 +3738,10 @@ export function createActionEditorPanelContent(panel) {
             event.stopPropagation();
             event.stopImmediatePropagation();
         };
+        if (!command && !event.altKey && timelineView?.handleScaleInputKey(event.key)) {
+            consumeShortcut();
+            return;
+        }
         if (key === 'escape') {
             consumeShortcut();
             timelineView?.cancelModalOperation();
@@ -3773,7 +3779,7 @@ export function createActionEditorPanelContent(panel) {
             consumeShortcut();
             stopPlayback();
             timelineView?.startBoxSelection({
-                additive: event.shiftKey === true,
+                additive: true,
                 subtract: event.ctrlKey === true || event.metaKey === true
             });
         } else if (cameraMarkerShortcut) {

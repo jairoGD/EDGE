@@ -50,6 +50,24 @@ test('ActionClipModel moves keys transactionally and supports undo', async () =>
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
 });
 
+test('ActionClipModel restores selected key indices on undo and redo after reordering', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Selected undo', duration: 2,
+        tracks: [{ name: '.x', type: 'number', times: [0, 1, 2], values: [0, 1, 2] }]
+    });
+    const selected = [{ trackIndex: 0, keyIndex: 0, componentIndex: 0 }];
+    model.setSelection(selected);
+    assert.equal(model.beginTransaction(), true);
+    model.previewTransaction((clip) => model.setSelection(model.moveKeys(selected, 3, {}, clip)));
+    assert.equal(model.commitTransaction(), true);
+    assert.deepEqual(model.selection, [{ trackIndex: 0, keyIndex: 2, componentIndex: 0 }]);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.selection, selected);
+    assert.equal(model.redo(), true);
+    assert.deepEqual(model.selection, [{ trackIndex: 0, keyIndex: 2, componentIndex: 0 }]);
+});
+
 test('ActionClipModel replaces overlapping keys and rebuilds their Bezier handles', async () => {
     const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const { getActionCurveControlPoint } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');

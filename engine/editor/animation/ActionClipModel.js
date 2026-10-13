@@ -324,6 +324,8 @@ export class ActionClipModel {
         this.document = null;
         this.undoStack = [];
         this.redoStack = [];
+        this.undoSelectionStack = [];
+        this.redoSelectionStack = [];
         this.selection = [];
         this.clipboard = null;
         this.transaction = null;
@@ -337,6 +339,8 @@ export class ActionClipModel {
         this.document = cloneActionClipData(normalized);
         this.undoStack = [];
         this.redoStack = [];
+        this.undoSelectionStack = [];
+        this.redoSelectionStack = [];
         this.selection = [];
         this.transaction = null;
         this.savedSignature = documentSignature(this.document);
@@ -360,11 +364,16 @@ export class ActionClipModel {
         return true;
     }
 
-    _pushUndo(snapshot = this.document) {
+    _pushUndo(snapshot = this.document, selection = this.selection) {
         if (!snapshot) return;
         this.undoStack.push(cloneActionClipData(snapshot));
-        if (this.undoStack.length > 100) this.undoStack.shift();
+        this.undoSelectionStack.push(normalizeKeyRefs(selection));
+        if (this.undoStack.length > 100) {
+            this.undoStack.shift();
+            this.undoSelectionStack.shift();
+        }
         this.redoStack = [];
+        this.redoSelectionStack = [];
     }
 
     mutate(mutator) {
@@ -380,8 +389,9 @@ export class ActionClipModel {
     undo() {
         if (!this.undoStack.length || !this.document) return false;
         this.redoStack.push(cloneActionClipData(this.document));
+        this.redoSelectionStack.push(normalizeKeyRefs(this.selection));
         this.document = this.undoStack.pop();
-        this.selection = [];
+        this.selection = this.undoSelectionStack.pop() || [];
         this.transaction = null;
         return true;
     }
@@ -389,8 +399,9 @@ export class ActionClipModel {
     redo() {
         if (!this.redoStack.length || !this.document) return false;
         this.undoStack.push(cloneActionClipData(this.document));
+        this.undoSelectionStack.push(normalizeKeyRefs(this.selection));
         this.document = this.redoStack.pop();
-        this.selection = [];
+        this.selection = this.redoSelectionStack.pop() || [];
         this.transaction = null;
         return true;
     }
@@ -418,7 +429,7 @@ export class ActionClipModel {
         const transaction = this.transaction;
         this.transaction = null;
         if (transaction.signature === documentSignature(this.document)) return false;
-        this._pushUndo(transaction.before);
+        this._pushUndo(transaction.before, transaction.selection);
         return true;
     }
 
@@ -463,10 +474,17 @@ export class ActionClipModel {
                 }
                 const values = track.values.slice(keyIndex * stride, (keyIndex + 1) * stride);
                 if (selected && Math.abs(valueDelta) > 0) {
+                    const components = new Set();
                     trackRefs.filter((ref) => ref.keyIndex === keyIndex).forEach((ref) => {
-                        if (ref.componentIndex === null) return;
-                        if (ref.componentIndex >= 0 && ref.componentIndex < values.length && typeof values[ref.componentIndex] === 'number') {
-                            values[ref.componentIndex] += valueDelta;
+                        if (ref.componentIndex === null || ref.componentIndex === undefined) {
+                            for (let index = 0; index < values.length; index += 1) components.add(index);
+                        } else {
+                            components.add(ref.componentIndex);
+                        }
+                    });
+                    components.forEach((index) => {
+                        if (index >= 0 && index < values.length && typeof values[index] === 'number') {
+                            values[index] += valueDelta;
                         }
                     });
                 }
@@ -569,8 +587,10 @@ export class ActionClipModel {
     scaleKeys(refs, scaleFactor, pivotTime, options = {}, clip = this.document) {
         if (!clip) return [];
         const normalizedRefs = normalizeKeyRefs(refs);
-        const factor = Math.max(0.001, Math.min(1000, finiteNumber(scaleFactor, 1)));
+        const factor = finiteNumber(scaleFactor, 1);
+        const valueFactor = finiteNumber(options.valueScaleFactor, 1);
         const pivot = finiteNumber(pivotTime);
+        const pivotValue = finiteNumber(options.pivotValue);
         const snapInterval = Math.max(TIME_EPSILON, finiteNumber(options.snapInterval, 1 / DEFAULT_FPS));
         const shouldSnap = options.snap === true;
         const refsByTrack = new Map();
@@ -584,7 +604,18 @@ export class ActionClipModel {
             const track = clip.tracks[trackIndex];
             if (!track) return;
             const stride = getTrackStride(track);
+            const scalableValues = !['bool', 'boolean', 'string'].includes(String(track.type || '').toLowerCase());
             const selectedIndices = new Set(trackRefs.map((ref) => ref.keyIndex));
+            const selectedComponents = new Map();
+            trackRefs.forEach((ref) => {
+                const components = selectedComponents.get(ref.keyIndex) || new Set();
+                if (ref.componentIndex === null || ref.componentIndex === undefined) {
+                    for (let componentIndex = 0; componentIndex < stride; componentIndex += 1) components.add(componentIndex);
+                } else {
+                    components.add(ref.componentIndex);
+                }
+                selectedComponents.set(ref.keyIndex, components);
+            });
             const entries = track.times.map((time, keyIndex) => {
                 const selected = selectedIndices.has(keyIndex);
                 let nextTime = finiteNumber(time);
@@ -595,16 +626,29 @@ export class ActionClipModel {
                 const handles = Array.isArray(track.edgeBezierHandles)
                     ? cloneActionClipData(track.edgeBezierHandles[keyIndex])
                     : undefined;
+                const values = track.values.slice(keyIndex * stride, (keyIndex + 1) * stride);
+                const components = selectedComponents.get(keyIndex) || new Set();
+                if (selected && scalableValues && valueFactor !== 1) {
+                    components.forEach((componentIndex) => {
+                        const value = Number(values[componentIndex]);
+                        if (Number.isFinite(value)) values[componentIndex] = pivotValue + (value - pivotValue) * valueFactor;
+                    });
+                }
                 if (selected && handles) {
                     ['in', 'out'].forEach((direction) => {
-                        (handles[direction] || []).forEach((handle) => {
-                            if (handle && Number.isFinite(Number(handle.time))) handle.time *= factor;
+                        (handles[direction] || []).forEach((handle, componentIndex) => {
+                            if (!handle) return;
+                            if (Number.isFinite(Number(handle.time))) handle.time *= factor;
+                            if (scalableValues && components.has(componentIndex) && Number.isFinite(Number(handle.value))) {
+                                handle.value *= valueFactor;
+                            }
                         });
                     });
+                    if (factor < 0) [handles.in, handles.out] = [handles.out, handles.in];
                 }
                 return {
                     time: nextTime,
-                    values: track.values.slice(keyIndex * stride, (keyIndex + 1) * stride),
+                    values,
                     handles,
                     keyInterpolation: Array.isArray(track.edgeKeyInterpolations) ? track.edgeKeyInterpolations[keyIndex] : undefined,
                     selected,

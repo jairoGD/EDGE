@@ -356,10 +356,284 @@ test('Action key scaling uses the timeline playhead as its pivot', async () => {
     view.lastPointerPoint = { x: 100, y: 20 };
     view.pixelsPerSecond = 100;
     view.canvas = { height: 100, classList: { add() {}, remove() {} } };
+    view.renderCanvas = () => {};
     view._timeToX = (time) => time * view.pixelsPerSecond;
 
     assert.equal(view.startScaleSelection(), true);
     assert.equal(view.modalTransform.pivotTime, 0.25);
+});
+
+test('S accepts an exact numeric factor and Graph Editor X/Y constraints', async () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /timelineView\?\.handleScaleInputKey\(event\.key\)/);
+    assert.ok(panel.indexOf('handleScaleInputKey(event.key)') < panel.indexOf("key === 'delete'"));
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    for (const [mode, axis, expectedTimes, expectedValues] of [
+        ['dope', null, [2, 4], [0, 2]],
+        ['graph', null, [2, 4], [-1, 3]],
+        ['graph', 'x', [2, 4], [0, 2]],
+        ['graph', 'y', [1, 2], [-1, 3]]
+    ]) {
+        const model = new ActionClipModel({
+            name: 'Numeric scale', duration: 2,
+            tracks: [{ name: '.x', type: 'number', times: [1, 2], values: [0, 2], interpolation: 'smooth' }]
+        });
+        model.setSelection([
+            { trackIndex: 0, keyIndex: 0, componentIndex: 0 },
+            { trackIndex: 0, keyIndex: 1, componentIndex: 0 }
+        ]);
+        const view = Object.create(ActionTimelineView.prototype);
+        view.mode = mode;
+        view.model = model;
+        view.currentTime = 0;
+        view.lastPointerPoint = { x: 100, y: 100 };
+        view.pixelsPerSecond = 100;
+        view.graphRange = { scale: 100 };
+        view.canvas = { height: 200, classList: { add() {}, remove() {} } };
+        view.renderCanvas = () => {};
+        view.render = () => {};
+        view.onSelectionChange = () => {};
+        view.onChange = () => {};
+        view._timeToX = (time) => time * 100;
+        assert.equal(view.startScaleSelection(), true);
+        if (axis) assert.equal(view.handleScaleInputKey(axis), true);
+        assert.equal(view.handleScaleInputKey('2'), true);
+        assert.deepEqual(model.document.tracks[0].times, expectedTimes, `${mode} ${axis || 'free'} times`);
+        assert.deepEqual(model.document.tracks[0].values, expectedValues, `${mode} ${axis || 'free'} values`);
+        assert.equal(view.confirmModalOperation(), true);
+        assert.equal(model.undo(), true);
+        assert.deepEqual(model.document.tracks[0].times, [1, 2]);
+        assert.deepEqual(model.document.tracks[0].values, [0, 2]);
+    }
+});
+
+test('Graph scale numeric editing replays from the original pose when axis changes', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Axis switch', duration: 2,
+        tracks: [{ name: '.x', type: 'number', times: [1, 2], values: [0, 2], interpolation: 'smooth' }]
+    });
+    model.setSelection([{ trackIndex: 0, keyIndex: 0, componentIndex: 0 },
+        { trackIndex: 0, keyIndex: 1, componentIndex: 0 }]);
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = model;
+    view.currentTime = 0;
+    view.lastPointerPoint = { x: 100, y: 100 };
+    view.pixelsPerSecond = 100;
+    view.graphRange = { scale: 100 };
+    view.canvas = { height: 200, classList: { add() {}, remove() {} } };
+    view.renderCanvas = () => {};
+    view.render = () => {};
+    view.onSelectionChange = () => {};
+    view._timeToX = (time) => time * 100;
+    view.startScaleSelection();
+    view.handleScaleInputKey('2');
+    view.handleScaleInputKey('y');
+    assert.deepEqual(model.document.tracks[0].times, [1, 2]);
+    assert.deepEqual(model.document.tracks[0].values, [-1, 3]);
+    view.handleScaleInputKey('x');
+    assert.deepEqual(model.document.tracks[0].times, [2, 4]);
+    assert.deepEqual(model.document.tracks[0].values, [0, 2]);
+    view.handleScaleInputKey('Backspace');
+    assert.deepEqual(model.document.tracks[0].times, [1, 2]);
+    assert.deepEqual(model.document.tracks[0].values, [0, 2]);
+    view.handleScaleInputKey('y');
+    view.handleScaleInputKey('-');
+    view.handleScaleInputKey('1');
+    assert.deepEqual(model.document.tracks[0].times, [1, 2]);
+    assert.deepEqual(model.document.tracks[0].values, [2, 0]);
+    view.handleScaleInputKey('Backspace');
+    view.handleScaleInputKey('Backspace');
+    view.handleScaleInputKey('1');
+    view.handleScaleInputKey(',');
+    view.handleScaleInputKey('5');
+    assert.deepEqual(model.document.tracks[0].values, [-0.5, 2.5]);
+});
+
+test('Graph Y scale uses horizontal pointer movement around the selected value mean', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Vertical pointer scale', duration: 3,
+        tracks: [{ name: '.x', type: 'number', times: [1, 2, 3], values: [0, 2, 10], interpolation: 'smooth' }]
+    });
+    model.setSelection([0, 1, 2].map((keyIndex) => ({ trackIndex: 0, keyIndex, componentIndex: 0 })));
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = model;
+    view.currentTime = 0;
+    view.lastPointerPoint = { x: 100, y: 100 };
+    view.pixelsPerSecond = 100;
+    view.graphRange = { minimum: -1, maximum: 11, scale: 8 };
+    view.canvas = { height: 200, classList: { add() {}, remove() {} } };
+    view.renderCanvas = () => {};
+    view.render = () => {};
+    view.onSelectionChange = () => {};
+    view._timeToX = (time) => time * 100;
+    assert.equal(view.startScaleSelection(), true);
+    assert.equal(view.modalTransform.valuePivot, 4);
+    assert.equal(view.handleScaleInputKey('y'), true);
+    assert.equal(view._previewModalTransform({ x: 180, y: 100 }), true);
+    assert.deepEqual(model.document.tracks[0].times, [1, 2, 3]);
+    assert.deepEqual(model.document.tracks[0].values, [-4, 0, 16]);
+    assert.equal(view._previewModalTransform({ x: 100, y: 20 }), true);
+    assert.deepEqual(model.document.tracks[0].values, [0, 2, 10]);
+});
+
+test('Graph Y scale remains responsive when selected values fill a tall view', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Tall graph scale', duration: 2,
+        tracks: [{ name: '.x', type: 'number', times: [1, 2], values: [0, 10], interpolation: 'smooth' }]
+    });
+    model.setSelection([0, 1].map((keyIndex) => ({ trackIndex: 0, keyIndex, componentIndex: 0 })));
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = model;
+    view.currentTime = 0;
+    view.lastPointerPoint = { x: 100, y: 100 };
+    view.pixelsPerSecond = 100;
+    view.graphRange = { minimum: -1, maximum: 11, scale: 80 };
+    view.canvas = { height: 1000, classList: { add() {}, remove() {} } };
+    view.renderCanvas = () => {};
+    view.render = () => {};
+    view.onSelectionChange = () => {};
+    view._timeToX = (time) => time * 100;
+    assert.equal(view.startScaleSelection(), true);
+    assert.equal(view.modalTransform.verticalReferencePixels, 200);
+    view.handleScaleInputKey('y');
+    view._previewModalTransform({ x: 200, y: 100 });
+    assert.deepEqual(model.document.tracks[0].values, [-2.5, 12.5]);
+});
+
+test('Graph G moves selected keyframes vertically and commits the change', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Graph move', duration: 2,
+        tracks: [{ name: '.x', type: 'number', times: [1, 2], values: [0, 2], interpolation: 'smooth' }]
+    });
+    model.setSelection([0, 1].map((keyIndex) => ({ trackIndex: 0, keyIndex, componentIndex: 0 })));
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = model;
+    view.lastPointerPoint = { x: 100, y: 100 };
+    view.pixelsPerSecond = 100;
+    view.graphRange = { minimum: -1, maximum: 3, scale: 100 };
+    view.graphRangeManual = false;
+    view.canvas = { height: 400, classList: { add() {}, remove() {} } };
+    view.renderCanvas = () => {};
+    view.render = () => {};
+    view.onSelectionChange = () => {};
+    view.onChange = () => {};
+    view._timeToX = (time) => time * 100;
+    assert.equal(view.startMoveSelection(), true);
+    view._previewModalTransform({ x: 100, y: 50 });
+    assert.deepEqual(model.document.tracks[0].times, [1, 2]);
+    assert.deepEqual(model.document.tracks[0].values, [0.5, 2.5]);
+    assert.equal(view.graphRangeManual, true);
+    assert.equal(view.confirmModalOperation(), true);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.document.tracks[0].values, [0, 2]);
+});
+
+test('Graph G moves whole-track key selections carried over from Dope Sheet', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Whole-track graph move', duration: 2,
+        tracks: [{ name: '.position', type: 'vector', times: [1, 2], values: [0, 5, 0, 2, 7, 0] }]
+    });
+    model.setSelection([{ trackIndex: 0, keyIndex: 0, componentIndex: null }]);
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = model;
+    view.lastPointerPoint = { x: 100, y: 100 };
+    view.pixelsPerSecond = 100;
+    view.graphRange = { minimum: -1, maximum: 8, scale: 100 };
+    view.canvas = { height: 900, classList: { add() {}, remove() {} } };
+    view.render = () => {};
+    view.onSelectionChange = () => {};
+    view._timeToX = (time) => time * 100;
+    assert.equal(view.startMoveSelection(), true);
+    view._previewModalTransform({ x: 100, y: 50 });
+    assert.deepEqual(model.document.tracks[0].values, [0.5, 5.5, 0.5, 2, 7, 0]);
+});
+
+test('Graph vertical scaling changes only selected components and their Bezier handles', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Vertical scale', duration: 2,
+        tracks: [{
+            name: '.position', type: 'vector', interpolation: 'smooth',
+            times: [0, 1, 2], values: [0, 10, 0, 1, 20, 0, 2, 30, 0],
+            edgeBezierHandles: [null, {
+                in: [{ time: -0.2, value: 0.4 }, { time: -0.2, value: 0.8 }, null],
+                out: [{ time: 0.2, value: 0.4 }, { time: 0.2, value: 0.8 }, null]
+            }, null]
+        }]
+    });
+    const refs = [{ trackIndex: 0, keyIndex: 0, componentIndex: 0 },
+        { trackIndex: 0, keyIndex: 1, componentIndex: 0 },
+        { trackIndex: 0, keyIndex: 2, componentIndex: 0 }];
+    const next = model.scaleKeys(refs, 1, 0, { valueScaleFactor: 2, pivotValue: 1 });
+    assert.equal(next.length, 3);
+    const track = model.document.tracks[0];
+    assert.deepEqual(track.times, [0, 1, 2]);
+    assert.deepEqual(track.values, [-1, 10, 0, 1, 20, 0, 3, 30, 0]);
+    assert.equal(track.edgeBezierHandles[1].in[0].value, 0.8);
+    assert.equal(track.edgeBezierHandles[1].in[1].value, 0.8);
+    assert.equal(track.edgeBezierHandles[1].out[0].time, 0.2);
+});
+
+test('Negative time scaling swaps Bezier handle sides', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Mirrored scale', duration: 2,
+        tracks: [{
+            name: '.x', type: 'number', interpolation: 'smooth', times: [0, 1, 2], values: [0, 1, 0],
+            edgeBezierHandles: [null, {
+                in: [{ time: -0.2, value: 0.4 }], out: [{ time: 0.3, value: 0.6 }]
+            }, null]
+        }]
+    });
+    const refs = [0, 1, 2].map((keyIndex) => ({ trackIndex: 0, keyIndex, componentIndex: 0 }));
+    model.scaleKeys(refs, -1, 1);
+    const handles = model.document.tracks[0].edgeBezierHandles[1];
+    assert.ok(Math.abs(handles.in[0].time - (-0.3)) < 1e-8);
+    assert.ok(Math.abs(handles.out[0].time - 0.2) < 1e-8);
+    assert.equal(handles.in[0].value, 0.6);
+    assert.equal(handles.out[0].value, 0.4);
+});
+
+test('Free Graph scaling responds to two-dimensional pointer movement', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Pointer scale', duration: 2,
+        tracks: [{ name: '.x', type: 'number', times: [1, 2], values: [0, 2] }]
+    });
+    model.setSelection([{ trackIndex: 0, keyIndex: 0, componentIndex: 0 },
+        { trackIndex: 0, keyIndex: 1, componentIndex: 0 }]);
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = model;
+    view.currentTime = 0;
+    view.lastPointerPoint = { x: 100, y: 60 };
+    view.pixelsPerSecond = 100;
+    view.graphRange = { minimum: -1, maximum: 3, scale: 50 };
+    view.canvas = { height: 200, classList: { add() {}, remove() {} } };
+    view.renderCanvas = () => {};
+    view.render = () => {};
+    view.onSelectionChange = () => {};
+    view.startScaleSelection();
+    view._previewModalTransform({ x: 100, y: 20 });
+    assert.ok(model.document.tracks[0].times[1] > 2);
+    assert.ok(model.document.tracks[0].values[1] > 2);
 });
 
 test('Action timeline can show only channels from selected bones and IK handles', async () => {
@@ -515,6 +789,64 @@ test('Action box selection arms on B with dotted cursor guides before dragging',
     assert.equal(view.boxSelectArmed, true);
     assert.equal(classes.has('is-box-selecting'), true);
     assert.match(read('engine/editor/animation/ActionTimelineView.js'), /context\.setLineDash\(\[4, 4\]\)/);
+});
+
+test('Empty timeline clicks preserve keyframe selection in Dope Sheet and Graph Editor', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    for (const mode of ['dope', 'graph']) {
+        const view = Object.create(ActionTimelineView.prototype);
+        const selected = [{ trackIndex: 0, keyIndex: 1, componentIndex: null }];
+        view.mode = mode;
+        view.model = {
+            selection: selected,
+            setSelection() { throw new Error('empty click cleared keyframe selection'); }
+        };
+        view.canvas = {};
+        view.propertyStripSelection = [];
+        view._closeKeyInterpolationMenu = () => {};
+        view._eventCanvasPoint = () => ({ x: 100, y: 30 });
+        view._findGraphHandleHit = () => null;
+        view._findGraphHit = () => null;
+        view._findDopeHit = () => null;
+        view._xToTime = () => 1;
+        let scrubbedTime = null;
+        view._startScrub = (_event, time) => { scrubbedTime = time; };
+        view._onPointerDown({ button: 0 });
+        assert.equal(scrubbedTime, 1, `${mode} still scrubs on empty space`);
+        assert.deepEqual(view.model.selection, selected);
+    }
+});
+
+test('Repeated B boxes add keyframes in Dope Sheet and Graph Editor', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    for (const mode of ['dope', 'graph']) {
+        const view = Object.create(ActionTimelineView.prototype);
+        const first = { trackIndex: 0, keyIndex: 0, componentIndex: null };
+        const second = { trackIndex: 0, keyIndex: 1, componentIndex: null };
+        view.mode = mode;
+        view.model = {
+            selection: [],
+            setSelection(refs) { this.selection = refs; }
+        };
+        view.canvas = { style: {}, classList: { add() {}, remove() {} } };
+        view.onSelectionChange = () => {};
+        view.renderCanvas = () => {};
+        view._collectBoxSelectionHandles = () => [];
+        for (const boxedRef of [first, second]) {
+            assert.equal(view.startBoxSelection(), true);
+            assert.equal(view.boxSelectionMode.additive, true);
+            view._collectBoxSelectionRefs = () => [boxedRef];
+            view.drag = {
+                kind: 'box-select',
+                startPoint: { x: 0, y: 0 },
+                currentPoint: { x: 1, y: 1 },
+                baseSelection: [...view.model.selection],
+                ...view.boxSelectionMode
+            };
+            assert.equal(view._finishBoxSelection(), true);
+        }
+        assert.deepEqual(view.model.selection, [first, second], mode);
+    }
 });
 
 test('Action Shift+D duplicates and moves keys in one undoable modal transaction', async () => {
@@ -779,6 +1111,124 @@ test('Graph Editor renders compact star and eye controls only on curve rows', ()
     assert.match(panel, /engine\/editor\/ui\/icons\/hide\.svg/);
 });
 
+test('Graph Editor changes playhead time without panning the canvas', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.drag = null;
+    view.modalTransform = null;
+    view.snap = false;
+    view.timelineExtent = 0;
+    view._ensureTimelineStart = () => { throw new Error('unexpected automatic pan'); };
+    view.renderCanvas = () => {};
+    view.onCurrentTimeChange = () => {};
+    view.setCurrentTime(2.5);
+    assert.equal(view.currentTime, 2.5);
+});
+
+test('Graph Editor Focus frames selected curves in time and value', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = { document: { tracks: [
+        { name: 'Bone.position', type: 'vector', times: [1, 3], values: [2, 0, 0, 6, 0, 0] },
+        { name: 'Bone.scale', type: 'vector', times: [5, 7], values: [10, 1, 1, 14, 1, 1] }
+    ] } };
+    view.channelRowsByKey = new Map([
+        ['position-x', { trackIndex: 0, componentIndex: 0 }],
+        ['scale-x', { trackIndex: 1, componentIndex: 0 }]
+    ]);
+    view.activeChannels = new Set(['position-x']);
+    view.selectedGraphChannels = new Set(['position-x', 'scale-x']);
+    view.graphSoloCurves = new Set([view._graphCurveToken(0, 0)]);
+    view.graphHiddenCurves = new Set([view._graphCurveToken(1, 0)]);
+    view.fps = 60;
+    view.timelineExtent = 7;
+    view.canvasScroll = { clientWidth: 800 };
+    view._getCanvasMetrics = () => ({ height: 400 });
+    view._getMaximumHorizontalZoom = () => 5000;
+    view._renderTree = () => {};
+    view.renderCanvas = () => {};
+    let framed = null;
+    view._scrollTimeToViewportOffset = (time, offset) => { framed = { time, offset }; };
+    assert.equal(view.focusGraphSelection(), true);
+    assert.deepEqual(framed, { time: 4, offset: 400 });
+    assert.equal(view.graphRangeManual, true);
+    assert.ok(view.graphRange.minimum < 2);
+    assert.ok(view.graphRange.maximum > 14);
+    assert.equal(view.graphSoloCurves.size, 0);
+    assert.equal(view.graphHiddenCurves.size, 0);
+    assert.ok(view.pixelsPerSecond > 100);
+});
+
+test('Graph Editor exposes Focus on selected channel context menus and stable row clicks', () => {
+    const timeline = read('engine/editor/animation/ActionTimelineView.js');
+    assert.match(timeline, /this\._handleGraphChannelClick\(row, event\)/);
+    assert.match(timeline, /globalThis\.showContextMenu\?\.\(event, \[\{/);
+    assert.match(timeline, /label: 'Focus'/);
+    assert.match(timeline, /this\._selectGraphContextRow\(row\)/);
+    assert.match(timeline, /this\.focusGraphSelection\(\)/);
+});
+
+test('Graph Editor right-click keeps a multi-channel selection for Focus', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.activeChannels = new Set(['left-x']);
+    view.selectedGraphChannels = new Set(['left-x', 'right-x']);
+    view._renderTree = () => {};
+    view.renderCanvas = () => {};
+    const selectedRow = { kind: 'component', channelKey: 'right-x' };
+    assert.equal(view._selectGraphContextRow(selectedRow), false);
+    assert.deepEqual(Array.from(view.selectedGraphChannels), ['left-x', 'right-x']);
+    const otherRow = { kind: 'component', channelKey: 'center-x' };
+    assert.equal(view._selectGraphContextRow(otherRow), true);
+    assert.deepEqual(Array.from(view.selectedGraphChannels), ['center-x']);
+    assert.deepEqual(Array.from(view.activeChannels), ['left-x']);
+});
+
+test('Graph Editor double-click focuses after the channel row is replaced', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.activeChannels = new Set(['other-x']);
+    view.selectedGraphChannels = new Set();
+    view._renderTree = () => {};
+    view.renderCanvas = () => {};
+    let focusCount = 0;
+    view.focusGraphSelection = () => { focusCount += 1; };
+    const row = { id: 'bone-position-x', kind: 'component', channelKey: 'position-x' };
+    view._handleGraphChannelClick(row, { timeStamp: 1000, detail: 1 });
+    assert.deepEqual(Array.from(view.selectedGraphChannels), ['position-x']);
+    assert.deepEqual(Array.from(view.activeChannels), ['other-x']);
+    view._handleGraphChannelClick({ ...row }, { timeStamp: 1200, detail: 1 });
+    assert.equal(focusCount, 1);
+    assert.deepEqual(Array.from(view.activeChannels), ['other-x']);
+});
+
+test('Graph Editor row selection shows its curve without changing its checkbox', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = { document: { tracks: [
+        { name: 'Bone.position', type: 'vector', times: [0], values: [1, 2, 3] }
+    ] } };
+    view.channelRowsByKey = new Map([
+        ['x', { trackIndex: 0, componentIndex: 0 }],
+        ['y', { trackIndex: 0, componentIndex: 1 }]
+    ]);
+    view.activeChannels = new Set(['x']);
+    view.selectedGraphChannels = new Set();
+    view.graphSoloCurves = new Set();
+    view.graphHiddenCurves = new Set();
+    view.visibleChannelNames = null;
+    view._renderTree = () => {};
+    view.renderCanvas = () => {};
+    view._handleGraphChannelClick({ id: 'y', kind: 'component', channelKey: 'y' }, { timeStamp: 100, detail: 1 });
+    assert.deepEqual(Array.from(view.activeChannels), ['x']);
+    assert.deepEqual(view._getGraphChannels().map(({ componentIndex }) => componentIndex), [1]);
+});
+
 test('Action Editor owns Shift+D and starts modal keyframe duplication', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
@@ -793,7 +1243,7 @@ test('Action Editor shortcuts follow pointer hover instead of retained keyboard 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(panel, /const inEditor = root\.matches\(':hover'\);/);
-    assert.match(panel, /if \(!inEditor && !insertFromScene && !playbackShortcut\) return;/);
+    assert.match(panel, /if \(!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut\) return;/);
     assert.doesNotMatch(panel, /root\.contains\(activeElement\) \|\| root\.matches\(':hover'\)/);
 });
 
@@ -1246,7 +1696,7 @@ test('Action Editor supports vertical timeline zoom and a Dope Sheet summary cha
 test('Action Editor toggles playback with Alt+A', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     assert.match(panel, /const playbackShortcut = key === 'a' && event\.altKey && !command && !event\.shiftKey/);
-    assert.match(panel, /if \(!inEditor && !insertFromScene && !playbackShortcut\) return/);
+    assert.match(panel, /if \(!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut\) return/);
     assert.match(panel, /if \(event\.repeat !== true\) togglePlayback\(\)/);
 });
 
@@ -1429,7 +1879,7 @@ test('Action Editor renders explicit keying toggles beside channels', () => {
 
     assert.match(panel, /action-timeline-channel-toggle/);
     assert.match(timeline, /Shift-click to add or remove it from the keying set/);
-    assert.match(timeline, /const additive = event\.shiftKey \|\| event\.ctrlKey \|\| event\.metaKey;/);
+    assert.match(timeline, /const additive = graphChannel \|\| event\.shiftKey \|\| event\.ctrlKey \|\| event\.metaKey;/);
     assert.match(timeline, /_selectTrackChannels\(row, additive\)/);
 });
 
@@ -1614,7 +2064,9 @@ test('Action Graph Editor draws and edits free Bezier handles', () => {
 
 test('Action Graph Editor drags Bezier handles inside layered action sources', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
-    const sourceTrack = { times: [0, 1], values: [0, 1] };
+    const sourceTrack = { times: [0, 1], values: [0, 1], edgeBezierHandles: [
+        { out: [{ time: 0.4, value: 0.4 }] }, null
+    ] };
     const view = Object.create(ActionTimelineView.prototype);
     let edited = null;
     view.model = {
@@ -1626,8 +2078,8 @@ test('Action Graph Editor drags Bezier handles inside layered action sources', a
     view.drag = {
         kind: 'handle',
         pointerId: 7,
-        ref: { trackIndex: 0, keyIndex: 0, componentIndex: 0 },
-        direction: 'out',
+        startPoint: { x: 40, y: 60 },
+        handles: [{ ref: { trackIndex: 0, keyIndex: 0, componentIndex: 0 }, direction: 'out' }],
         moved: false
     };
     view.modalTransform = null;
@@ -1643,10 +2095,138 @@ test('Action Graph Editor drags Bezier handles inside layered action sources', a
     view._onPointerMove({ pointerId: 7, preventDefault() {} });
 
     assert.equal(view.drag.moved, true);
-    assert.deepEqual(edited.ref, view.drag.ref);
+    assert.deepEqual(edited.ref, view.drag.handles[0].ref);
     assert.equal(edited.direction, 'out');
     assert.equal(edited.offset.time, 0.5);
     assert.equal(edited.offset.value, 0.75);
+});
+
+test('Graph Editor keeps multiple handle picks for one drag', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    const left = { ref: { trackIndex: 0, keyIndex: 1, componentIndex: 0 }, direction: 'in' };
+    const right = { ref: { trackIndex: 0, keyIndex: 1, componentIndex: 0 }, direction: 'out' };
+    view.mode = 'graph';
+    view.selectedGraphHandles = new Map();
+    view.model = { beginTransaction: () => true };
+    view.canvas = { setPointerCapture() {} };
+    view._closeKeyInterpolationMenu = () => {};
+    view._eventCanvasPoint = (event) => event.point;
+    view._findGraphHandleHit = (point) => point.x < 100 ? left : right;
+    view.renderCanvas = () => {};
+    const click = (x, shiftKey = false) => view._onPointerDown({
+        button: 0, pointerId: 3, point: { x, y: 50 }, shiftKey, preventDefault() {}
+    });
+    click(80, true);
+    click(120, true);
+    assert.equal(view.selectedGraphHandles.size, 2);
+    assert.equal(view.drag, undefined);
+    click(80);
+    assert.equal(view.drag.kind, 'handle');
+    assert.equal(view.drag.handles.length, 2);
+    assert.equal(view.selectedGraphHandles.size, 2);
+});
+
+test('Graph Editor box selection includes visible handles individually', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    const track = {
+        type: 'number', interpolation: 'smooth', times: [0, 1, 2], values: [0, 1, 0],
+        edgeBezierHandles: [null, { in: [{ time: -0.2, value: 0.5 }], out: [{ time: 0.2, value: 0.5 }] }, null]
+    };
+    view.mode = 'graph';
+    view.model = { document: { tracks: [track] }, selection: [{ trackIndex: 0, keyIndex: 1, componentIndex: 0 }],
+        setSelection(refs) { this.selection = refs; } };
+    view.selectedGraphHandles = new Map();
+    view._getGraphChannels = () => [{ trackIndex: 0, componentIndex: 0, track }];
+    view._timeToX = (time) => time * 100;
+    view._valueToY = (value) => 200 - value * 100;
+    const handles = view._collectBoxSelectionHandles({ x: 70, y: 30 }, { x: 90, y: 70 });
+    assert.deepEqual(handles.map(({ direction }) => direction), ['in']);
+
+    view._collectBoxSelectionRefs = () => [];
+    view.canvas = { classList: { remove() {} } };
+    view.onSelectionChange = () => {};
+    view.renderCanvas = () => {};
+    view.drag = {
+        kind: 'box-select', startPoint: { x: 70, y: 30 }, currentPoint: { x: 90, y: 70 },
+        baseSelection: [...view.model.selection], baseHandleSelection: [], additive: true
+    };
+    view._finishBoxSelection();
+    assert.equal(view.selectedGraphHandles.size, 1);
+    assert.equal(Array.from(view.selectedGraphHandles.values())[0].direction, 'in');
+});
+
+test('Graph Editor moves selected Bezier handles together with G', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    const track = {
+        type: 'number', interpolation: 'smooth', times: [0, 1, 2], values: [0, 1, 0],
+        edgeBezierHandles: [null, { in: [{ time: -0.2, value: 0.5 }], out: [{ time: 0.2, value: 0.5 }] }, null]
+    };
+    const refs = ['in', 'out'].map((direction) => ({
+        ref: { trackIndex: 0, keyIndex: 1, componentIndex: 0 }, direction
+    }));
+    const moved = [];
+    view.mode = 'graph';
+    view.model = {
+        document: { tracks: [track] }, selection: [refs[0].ref],
+        beginTransaction() { this.transaction = { before: { tracks: [track] } }; return true; },
+        previewTransaction(callback) { callback({ tracks: [track] }); },
+        setCurveHandle(ref, direction, offset) { moved.push({ ref, direction, offset }); }
+    };
+    view.selectedGraphHandles = new Map(refs.map((item) => [`0:1:0:${item.direction}`, item]));
+    view.propertyStripSelection = [];
+    view.lastPointerPoint = { x: 100, y: 100 };
+    view.pixelsPerSecond = 100;
+    view.graphRange = { scale: 100 };
+    view.canvas = { classList: { add() {} } };
+    view.render = () => {};
+    view.onCurrentTimeChange = () => {};
+    assert.equal(view.startMoveSelection(), true);
+    view._previewModalTransform({ x: 110, y: 80 });
+    assert.deepEqual(moved.map(({ direction }) => direction), ['in', 'out']);
+    assert.ok(Math.abs(moved[0].offset.time - (-0.1)) < 1e-8);
+    assert.ok(Math.abs(moved[1].offset.time - 0.3) < 1e-8);
+    assert.ok(moved.every(({ offset }) => Math.abs(offset.value - 0.7) < 1e-8));
+});
+
+test('Moving multiple Graph Editor handles commits one undoable edit', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const model = new ActionClipModel({
+        name: 'Grouped handles', duration: 2,
+        tracks: [{
+            name: '.x', type: 'number', interpolation: 'smooth', times: [0, 1, 2], values: [0, 1, 0],
+            edgeBezierHandles: [null, {
+                in: [{ time: -0.2, value: 0.5 }], out: [{ time: 0.2, value: 0.5 }]
+            }, null]
+        }]
+    });
+    const view = Object.create(ActionTimelineView.prototype);
+    view.model = model;
+    view.mode = 'graph';
+    view.pixelsPerSecond = 100;
+    view.graphRange = { scale: 100 };
+    const original = JSON.parse(JSON.stringify(model.document.tracks[0].edgeBezierHandles[1]));
+    const handles = ['in', 'out'].map((direction) => ({
+        ref: { trackIndex: 0, keyIndex: 1, componentIndex: 0 }, direction
+    }));
+    model.setSelection([handles[0].ref]);
+    view.selectedGraphHandles = new Map(handles.map((handle) => [
+        `0:1:0:${handle.direction}`, handle
+    ]));
+    assert.equal(model.beginTransaction(), true);
+    assert.equal(view._previewGraphHandleMove(handles, { x: 100, y: 100 }, { x: 110, y: 80 }), true);
+    assert.equal(model.commitTransaction(), true);
+    const moved = model.document.tracks[0].edgeBezierHandles[1];
+    assert.ok(Math.abs(moved.in[0].time - (-0.1)) < 1e-8);
+    assert.ok(Math.abs(moved.out[0].time - 0.3) < 1e-8);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.document.tracks[0].edgeBezierHandles[1], original);
+    assert.deepEqual(model.selection, [handles[0].ref]);
+    view._pruneGraphHandleSelection();
+    assert.equal(view.selectedGraphHandles.size, 2);
 });
 
 test('Action Graph Editor and Dope Sheet open per-keyframe interpolation menus for multi-selection', async () => {
