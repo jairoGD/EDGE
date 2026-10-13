@@ -255,6 +255,7 @@ The `Edit` menu provides:
 
 - `Undo` and `Redo`
 - `Copy` and `Paste`
+- `Paste Flipped`
 - `Delete`
 - `Frame`, which centers the selected keys
 
@@ -273,6 +274,7 @@ Common shortcuts are also supported:
 | Play or pause (with Action Editor open, from any panel) | `Alt + A` |
 | Copy | `Ctrl/Cmd + C` |
 | Paste at playhead | `Ctrl/Cmd + V` |
+| Paste flipped at playhead | `Ctrl/Cmd + Shift + V` |
 | Undo | `Ctrl/Cmd + Z` |
 | Redo | `Ctrl/Cmd + Y` or `Ctrl/Cmd + Shift + Z` |
 | Frame selection | `F` |
@@ -281,6 +283,8 @@ Common shortcuts are also supported:
 The `G`, `S`, and `Shift+D` operations are modal, following Blender's timing workflow. Press `Esc` or right-click to cancel without changing the action. Scaling uses the midpoint of the selected time range as its pivot and preserves custom Bezier handle timing proportionally.
 
 Paste at the playhead mixes copied keys into each channel. When a pasted key lands on an existing frame, it replaces that key, including its value, interpolation, and free Bezier handles. To repeat a cycle, paste its first key on the cycle's final key; the shared frame remains a single key.
+
+`Paste Flipped` keeps the copied timing and pastes bone keys into the matching bone on the other side (`.L`/`.R`, `_L`/`_R`, and Blender-style `Left`/`Right` names). The opposite bone must exist in the bound armature. Position X and rotation Y/Z are mirrored across the armature's X axis; scale, interpolation, and keyframe spacing are retained. Custom Bezier handle values are mirrored with their channels. A center bone without a side marker is flipped on its own track. The same command works with Action Source layers.
 
 Action Editor shortcuts are consumed by the panel, so deleting keyframes does not delete widgets or scene objects in another editor.
 

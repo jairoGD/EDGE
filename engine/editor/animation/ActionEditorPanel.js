@@ -649,6 +649,7 @@ export function createActionEditorPanelContent(panel) {
     const redoButton = createMenuItem('Redo', 'Redo (Ctrl+Y)');
     const copyButton = createMenuItem('Copy', 'Copy selected keyframes (Ctrl+C)');
     const pasteButton = createMenuItem('Paste', 'Paste keyframes at the playhead (Ctrl+V)');
+    const pasteFlippedButton = createMenuItem('Paste Flipped', 'Paste keyframes mirrored to opposite bones (Ctrl+Shift+V)');
     const deleteButton = createMenuItem('Delete', 'Delete selected keyframes (Delete)');
     const frameButton = createMenuItem('Frame', 'Center selected keyframes (F)');
     const convertToSourceButton = createMenuItem('Convert to Action Source', 'Create an editable .actionsrc from the open .action');
@@ -661,7 +662,7 @@ export function createActionEditorPanelContent(panel) {
     const setCameraMarkerButton = createMenuItem('Set Camera Marker', 'Bind the selected camera at the current frame (Ctrl+B)');
     const addTimelineMarkerButton = createMenuItem('Add Marker', 'Add a marker at the current frame (M)');
     [saveButton, bakeActionButton, saveFbxButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
-    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton].forEach((item) => editMenu.addItem(item));
+    [undoButton, redoButton, copyButton, pasteButton, pasteFlippedButton, deleteButton, frameButton].forEach((item) => editMenu.addItem(item));
     [convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => actionMenu.addItem(item));
     const insertKeyButton = createButton('Insert Key', 'Insert or replace keyframes using the active Keying set (I)');
     const selectionFilterButton = createButton('', 'Only show channels for selected bones and IK handles');
@@ -2996,6 +2997,7 @@ export function createActionEditorPanelContent(panel) {
         redoButton.disabled = !model.redoStack.length && !hasSceneMarkerHistory('redo');
         copyButton.disabled = !keySelectionCount;
         pasteButton.disabled = !model.clipboard || layerLocked;
+        pasteFlippedButton.disabled = !model.clipboard || layerLocked;
         deleteButton.disabled = !selectionCount || (layerLocked && !stripSelectionCount && !markerSelectionCount);
         frameButton.disabled = !selectionCount;
         convertToSourceButton.disabled = convertingAction || !hasDocument || !/\.action$/i.test(currentPath);
@@ -3593,12 +3595,20 @@ export function createActionEditorPanelContent(panel) {
     undoButton.addEventListener('click', undoEditorChange);
     redoButton.addEventListener('click', redoEditorChange);
     copyButton.addEventListener('click', () => {
-        model.copyKeys();
+        model.copyKeys(model.selection, { availableChannels });
         updateUi();
     });
     pasteButton.addEventListener('click', () => {
         if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();
     });
+    function pasteFlippedKeys() {
+        if (model.pasteKeys(timelineView?.currentTime || 0, { mirrored: true, availableChannels })) {
+            renderAfterMutation();
+        } else {
+            window.showToast?.('No matching mirrored bone channels found.', 'info');
+        }
+    }
+    pasteFlippedButton.addEventListener('click', pasteFlippedKeys);
     function deleteTimelineSelection() {
         if (timelineView?.selectedCameraMarkerId) {
             commitCameraMarkers(cameraMarkers.filter((marker) => marker.id !== timelineView.selectedCameraMarkerId), 'Delete Camera Marker');
@@ -3734,8 +3744,11 @@ export function createActionEditorPanelContent(panel) {
             redoEditorChange();
         } else if (command && key === 'c') {
             consumeShortcut();
-            model.copyKeys();
+            model.copyKeys(model.selection, { availableChannels });
             updateUi();
+        } else if (command && event.shiftKey && key === 'v') {
+            consumeShortcut();
+            pasteFlippedKeys();
         } else if (command && key === 'v') {
             consumeShortcut();
             if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();

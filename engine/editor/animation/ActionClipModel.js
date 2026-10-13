@@ -4,6 +4,7 @@ import {
     normalizeActionKeyInterpolation,
     stabilizeActionQuaternionTrack
 } from '../../shared/ActionCurveHandles.js?v=5';
+import { mirrorActionClipboardEntry } from './ActionMirroredPaste.js?v=1';
 
 const INTERPOLATION_DISCRETE = 2300;
 const INTERPOLATION_LINEAR = 2301;
@@ -746,9 +747,12 @@ export class ActionClipModel {
         return changed ? removedCount : 0;
     }
 
-    copyKeys(refs = this.selection) {
+    copyKeys(refs = this.selection, options = {}) {
         const normalizedRefs = normalizeKeyRefs(refs);
         if (!normalizedRefs.length || !this.document) return null;
+        const boneNames = new Set((options.availableChannels || [])
+            .filter((channel) => channel?.transformTargetKind === 'bone' || channel?.transformTargetKind === 'ik-handler')
+            .map((channel) => channel.name));
         const uniqueKeys = new Map();
         normalizedRefs.forEach((ref) => uniqueKeys.set(`${ref.trackIndex}:${ref.keyIndex}`, ref));
         const entries = [];
@@ -759,6 +763,7 @@ export class ActionClipModel {
             entries.push({
                 trackName: track.name,
                 trackType: track.type,
+                isBone: boneNames.has(track.name) || /\.(?:bones|ik)\[[^\]]+\]/.test(track.name),
                 interpolation: track.interpolation,
                 keyInterpolation: Array.isArray(track.edgeKeyInterpolations)
                     ? track.edgeKeyInterpolations[ref.keyIndex]
@@ -778,11 +783,25 @@ export class ActionClipModel {
         return cloneActionClipData(this.clipboard);
     }
 
-    pasteKeys(atTime = 0) {
+    pasteKeys(atTime = 0, options = {}) {
         if (!this.clipboard?.entries?.length || !this.document) return false;
+        const mirrored = options.mirrored === true;
+        const availableByName = new Map((options.availableChannels || []).map((channel) => [channel?.name, channel]));
+        const entries = this.clipboard.entries
+            .map((entry) => {
+                if (!mirrored) return entry;
+                const sourceKind = availableByName.get(entry.trackName)?.transformTargetKind;
+                return mirrorActionClipboardEntry(entry, {
+                    isBone: sourceKind === 'bone' || sourceKind === 'ik-handler'
+                });
+            })
+            .filter((entry) => !mirrored || !entry.isBone
+                || availableByName.has(entry.trackName)
+                || this.document.tracks.some((track) => track.name === entry.trackName && track.type === entry.trackType));
+        if (!entries.length) return false;
         const pastedRefs = [];
         const changed = this.mutate((clip) => {
-            this.clipboard.entries.forEach((entry) => {
+            entries.forEach((entry) => {
                 let trackIndex = clip.tracks.findIndex((track) => track.name === entry.trackName && track.type === entry.trackType);
                 if (trackIndex < 0) {
                     clip.tracks.push({
@@ -814,14 +833,20 @@ export class ActionClipModel {
                     if (existingIndex >= 0) track.edgeBezierHandles[keyIndex] = cloneActionClipData(entry.handles || null);
                     else track.edgeBezierHandles.push(cloneActionClipData(entry.handles || null));
                 }
-                if (entry.keyInterpolation !== undefined || Array.isArray(track.edgeKeyInterpolations)) {
+                const copiedMode = normalizeActionKeyInterpolation(entry.keyInterpolation)
+                    ?? normalizeActionKeyInterpolation(entry.interpolation);
+                const targetMode = normalizeActionKeyInterpolation(track.interpolation);
+                const keyInterpolation = copiedMode !== targetMode
+                    ? copiedMode
+                    : normalizeActionKeyInterpolation(entry.keyInterpolation);
+                if (keyInterpolation !== null || Array.isArray(track.edgeKeyInterpolations)) {
                     if (!Array.isArray(track.edgeKeyInterpolations)) {
                         track.edgeKeyInterpolations = Array.from({
                             length: track.times.length - (existingIndex < 0 ? 1 : 0)
                         }, () => null);
                     }
-                    if (existingIndex >= 0) track.edgeKeyInterpolations[keyIndex] = normalizeActionKeyInterpolation(entry.keyInterpolation);
-                    else track.edgeKeyInterpolations.push(normalizeActionKeyInterpolation(entry.keyInterpolation));
+                    if (existingIndex >= 0) track.edgeKeyInterpolations[keyIndex] = keyInterpolation;
+                    else track.edgeKeyInterpolations.push(keyInterpolation);
                 }
                 sortTrackKeys(track);
                 pastedRefs.push({ trackIndex, time: nextTime });

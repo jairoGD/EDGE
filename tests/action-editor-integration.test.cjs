@@ -1405,7 +1405,7 @@ test('Action Editor groups toolbar commands into File, Edit, and Action menus', 
     assert.match(panel, /createToolbarMenu\('Edit'\)/);
     assert.match(panel, /createToolbarMenu\('Action'\)/);
     assert.match(panel, /\[saveButton, bakeActionButton, saveFbxButton, reloadButton, revertButton\]/);
-    assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton\]\.forEach\(\(item\) => editMenu\.addItem\(item\)\)/);
+    assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, pasteFlippedButton, deleteButton, frameButton\]\.forEach\(\(item\) => editMenu\.addItem\(item\)\)/);
     assert.match(panel, /\[convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton\]\.forEach\(\(item\) => actionMenu\.addItem\(item\)\)/);
     assert.match(panel, /fileMenu\.wrap,\s*editMenu\.wrap,\s*actionMenu\.wrap/);
     assert.match(panel, /convertToSourceButton\.disabled = convertingAction \|\| !hasDocument \|\| !\/\\\.action\$\/i\.test\(currentPath\)/);

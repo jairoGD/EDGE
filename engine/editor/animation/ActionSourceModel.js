@@ -1162,12 +1162,12 @@ export class ActionSourceModel {
         return this._commitClipMutation(() => this.clipModel.removeConsecutiveDuplicateKeys(trackIndices, options));
     }
 
-    copyKeys(refs = this.selection) {
-        return this.clipModel.copyKeys(refs);
+    copyKeys(refs = this.selection, options = {}) {
+        return this.clipModel.copyKeys(refs, options);
     }
 
-    pasteKeys(atTime = 0) {
-        return this._commitClipMutation(() => this.clipModel.pasteKeys(atTime));
+    pasteKeys(atTime = 0, options = {}) {
+        return this._commitClipMutation(() => this.clipModel.pasteKeys(atTime, options));
     }
 
     insertKeyframes(entries, atTime = 0, baseValues = new Map()) {
