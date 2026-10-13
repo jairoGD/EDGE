@@ -473,6 +473,110 @@ export function remapActionSourceCombineKeyframes(source, layerId, entries, time
     });
 }
 
+function invertLayerBlend(track, desired, sample, reference, weight, fallback) {
+    const type = String(track?.type || '').toLowerCase();
+    if (weight <= 1e-8) return desired;
+    if (layerBlendIsDiscrete(type)) return desired.slice();
+    if (track.blendMode === 'combine') {
+        if (type === 'quaternion') return multiplyQuaternion(desired, inverseQuaternion(quaternionPower(sample, weight)));
+        if (isScaleTrack(track)) {
+            return desired.map((value, index) => {
+                const referenceValue = Math.abs(finiteNumber(reference[index], 1)) > 1e-8 ? finiteNumber(reference[index], 1) : 1;
+                const ratio = finiteNumber(sample[index], 1) / referenceValue;
+                const factor = ratio > 0 ? Math.pow(ratio, weight) : 1 + (ratio - 1) * weight;
+                return Math.abs(factor) > 1e-8 ? finiteNumber(value, 1) / factor : finiteNumber(fallback[index], 1);
+            });
+        }
+        return desired.map((value, index) => finiteNumber(value) - (finiteNumber(sample[index]) - finiteNumber(reference[index])) * weight);
+    }
+    if (track.blendMode === 'additive') {
+        if (type === 'quaternion') return normalizeQuaternion(desired.map((value, index) => finiteNumber(value) - finiteNumber(sample[index]) * weight));
+        return desired.map((value, index) => finiteNumber(value) - finiteNumber(sample[index]) * weight);
+    }
+    if (weight >= 1 - 1e-8) return fallback.slice();
+    if (type === 'quaternion') return slerpQuaternion(sample, desired, 1 / (1 - weight));
+    return desired.map((value, index) => (finiteNumber(value) - finiteNumber(sample[index]) * weight) / (1 - weight));
+}
+
+function layerBlendIsDiscrete(type) {
+    return type === 'bool' || type === 'boolean' || type === 'string';
+}
+
+function remapAdditiveSample(track, desired, lower, weight) {
+    if (weight <= 1e-8) return defaultTrackValue(track);
+    const type = String(track?.type || '').toLowerCase();
+    if (layerBlendIsDiscrete(type)) return desired.slice();
+    return desired.map((value, index) => (finiteNumber(value) - finiteNumber(lower[index])) / weight);
+}
+
+function remapOverrideSample(track, desired, lower, weight) {
+    if (weight <= 1e-8) return lower.slice();
+    const type = String(track?.type || '').toLowerCase();
+    if (layerBlendIsDiscrete(type) || weight >= 1 - 1e-8) return desired.slice();
+    if (type === 'quaternion') return slerpQuaternion(lower, desired, 1 / weight);
+    return desired.map((value, index) => (finiteNumber(value) - finiteNumber(lower[index]) * (1 - weight)) / weight);
+}
+
+/** Recover the selected layer's authored values from the pose shown by the full stack. */
+export function remapActionSourceComposedKeyframes(source, layerId, entries, time = 0, baseValues = new Map()) {
+    const layers = Array.isArray(source?.layers) ? source.layers : [];
+    const layerIndex = layers.findIndex((layer) => layer.id === layerId);
+    if (layerIndex < 0) return entries;
+    const baseMap = normalizeBaseValues(baseValues);
+    const fullValues = evaluateActionSource(source, time, baseMap);
+    const lowerValues = evaluateActionSource({ ...source, layers: layers.slice(0, layerIndex) }, time, baseMap);
+    const throughActiveValues = evaluateActionSource({ ...source, layers: layers.slice(0, layerIndex + 1) }, time, baseMap);
+    const active = layers[layerIndex];
+    const soloed = layers.some((layer) => layer.solo === true && layer.muted !== true);
+    return (entries || []).map((entry) => {
+        const track = { name: entry.name, type: entry.type };
+        const desired = Array.from(entry.values || []);
+        const fallback = defaultTrackValue(track);
+        const visible = fullValues.get(entry.name) || baseMap.get(entry.name) || fallback;
+        const activeTrack = (active.clip?.tracks || []).find((candidate) => candidate.name === entry.name);
+        const activeTimes = blockLocalTimes(active, Math.max(0, finiteNumber(time)));
+        const activeSample = activeTrack && activeTimes.length
+            ? sampleActionTrack(activeTrack, activeTimes[activeTimes.length - 1])
+            : null;
+        const type = String(entry.type || '').toLowerCase();
+        const visibleQuaternion = type === 'quaternion' ? normalizeQuaternion(visible) : null;
+        const samePose = type === 'quaternion'
+            ? Math.abs(Math.abs(normalizeQuaternion(desired).reduce((sum, value, index) => (
+                sum + visibleQuaternion[index] * value
+            ), 0)) - 1) < 1e-7
+            : layerBlendIsDiscrete(type)
+                ? desired.every((value, index) => value === visible[index])
+                : desired.every((value, index) => Math.abs(finiteNumber(value) - finiteNumber(visible[index])) < 1e-7);
+        if (samePose && activeSample?.length) return { ...entry, values: activeSample };
+
+        const lower = lowerValues.get(entry.name) || baseMap.get(entry.name) || fallback;
+        let target = samePose
+            ? (throughActiveValues.get(entry.name) || lower)
+            : desired;
+        for (let index = layers.length - 1; !samePose && index > layerIndex; index -= 1) {
+            const upper = layers[index];
+            if (upper.muted === true || (soloed && upper.solo !== true)) continue;
+            const weight = clamp(finiteNumber(upper.weight, 1), 0, 1);
+            const upperTrack = (upper.clip?.tracks || []).find((candidate) => candidate.name === entry.name);
+            if (!upperTrack || weight <= 0) continue;
+            const reference = Array.isArray(upper.referencePose?.[entry.name]) ? upper.referencePose[entry.name] : fallback;
+            for (const localTime of blockLocalTimes(upper, Math.max(0, finiteNumber(time))).reverse()) {
+                const sample = sampleActionTrack(upperTrack, localTime);
+                if (!sample.length) continue;
+                target = invertLayerBlend({ ...track, blendMode: upper.blendMode }, target, sample, reference, weight, desired);
+            }
+        }
+        const reference = Array.isArray(active.referencePose?.[entry.name]) ? active.referencePose[entry.name] : fallback;
+        const weight = clamp(finiteNumber(active.weight, 1), 0, 1);
+        const values = active.blendMode === 'combine'
+            ? remapCombineSample(track, target, lower, reference, weight)
+            : active.blendMode === 'additive'
+                ? remapAdditiveSample(track, target, lower, weight)
+                : remapOverrideSample(track, target, lower, weight);
+        return { ...entry, values };
+    });
+}
+
 function normalizeBaseValues(baseValues) {
     const result = new Map();
     if (baseValues instanceof Map) {
@@ -1170,15 +1274,11 @@ export class ActionSourceModel {
         return this._commitClipMutation(() => this.clipModel.pasteKeys(atTime, options));
     }
 
-    insertKeyframes(entries, atTime = 0, baseValues = new Map()) {
+    insertKeyframes(entries, atTime = 0, baseValues = new Map(), options = {}) {
         return this._commitClipMutation(() => {
-            const remappedEntries = remapActionSourceCombineKeyframes(
-                this.sourceDocument,
-                this.activeLayerId,
-                entries,
-                atTime,
-                baseValues
-            );
+            const remappedEntries = options.fromComposedPose === true
+                ? remapActionSourceComposedKeyframes(this.sourceDocument, this.activeLayerId, entries, atTime, baseValues)
+                : remapActionSourceCombineKeyframes(this.sourceDocument, this.activeLayerId, entries, atTime, baseValues);
             return this.clipModel.insertKeyframes(remappedEntries, atTime);
         });
     }

@@ -2079,7 +2079,7 @@ export function createActionEditorPanelContent(panel) {
             values: readKeyingValues(channel)
         }));
         const currentTime = timelineView.currentTime || 0;
-        if (!model.insertKeyframes(entries, currentTime, getBoundTargetBaseValues())) return false;
+        if (!model.insertKeyframes(entries, currentTime, getBoundTargetBaseValues(), { fromComposedPose: true })) return false;
         refreshBoundTargetChannels(false);
         timelineView.setCurrentTime(currentTime);
         updateUi();

@@ -24,6 +24,8 @@ The layer stack remains visible above the Dope Sheet or Graph Editor:
 
 The viewport preview evaluates all enabled layers together, including object and armature bone transforms. The active layer only determines which keys are shown and edited in the detailed timeline.
 
+When you insert a key on a lower layer, the editor accounts for the layers above it before storing the key. This keeps an unchanged visible pose stable and lets you edit a lower layer while the full stack remains in the viewport preview. An upper Override layer at full weight still masks the lower layer in the final pose.
+
 ### Layer Blend Modes
 
 - **Override** blends the layer pose over the accumulated pose below it. Use it when a layer should replace part or all of the earlier result.

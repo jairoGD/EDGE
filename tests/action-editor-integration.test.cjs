@@ -1447,7 +1447,7 @@ test('Action Editor derives its target from the selected object and exposes an A
     assert.doesNotMatch(panel, /action-editor-target-eyedrop/);
     assert.match(panel, /validateActionTargetCompatibility/);
     assert.match(panel, /Insert Key/);
-    assert.match(panel, /model\.insertKeyframes\(entries, currentTime, getBoundTargetBaseValues\(\)\)/);
+    assert.match(panel, /model\.insertKeyframes\(entries, currentTime, getBoundTargetBaseValues\(\), \{ fromComposedPose: true \}\)/);
     assert.match(binding, /boneMatch = targetName\.match/);
     assert.match(binding, /WIDGET_PROPERTIES/);
 });

@@ -77,6 +77,86 @@ test('ActionSource evaluates override and additive layers together', async () =>
     assert.deepEqual(evaluateActionSource(source, 1).get('Object.position'), [2, 0, 0]);
 });
 
+test('Keying a lower layer does not bake the upper layer into its keys', async () => {
+    const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel({
+        layers: [
+            {
+                id: 'base', name: 'Base', blendMode: 'override', weight: 1,
+                clip: { tracks: [{ name: 'Bone.position', type: 'vector', times: [0, 1], values: [1, 0, 0, 3, 0, 0] }] }
+            },
+            {
+                id: 'correction', name: 'Correction', blendMode: 'combine', weight: 1,
+                referencePose: { 'Bone.position': [0, 0, 0] },
+                clip: { tracks: [{ name: 'Bone.position', type: 'vector', times: [0, 1], values: [0.2, 0, 0, 0.2, 0, 0] }] }
+            }
+        ]
+    });
+    const baseValues = new Map([['Bone.position', [0, 0, 0]]]);
+    const poseBefore = evaluateActionSource(model.sourceDocument, 0.5, baseValues).get('Bone.position');
+    assert.ok(Math.abs(poseBefore[0] - 2.2) < 1e-6);
+    assert.equal(model.insertKeyframes([{ name: 'Bone.position', type: 'vector', values: poseBefore }], 0.5, baseValues, { fromComposedPose: true }), true);
+    assert.ok(Math.abs(model.document.tracks[0].values[3] - 2) < 1e-6);
+    assert.ok(Math.abs(evaluateActionSource(model.sourceDocument, 0.5, baseValues).get('Bone.position')[0] - 2.2) < 1e-6);
+
+    assert.equal(model.insertKeyframes([{ name: 'Bone.position', type: 'vector', values: [4.2, 0, 0] }], 0.5, baseValues, { fromComposedPose: true }), true);
+    assert.ok(Math.abs(model.document.tracks[0].values[3] - 4) < 1e-6);
+    assert.ok(Math.abs(evaluateActionSource(model.sourceDocument, 0.5, baseValues).get('Bone.position')[0] - 4.2) < 1e-6);
+    assert.equal(model.undo(), true);
+    assert.ok(Math.abs(model.document.tracks[0].values[3] - 2) < 1e-6);
+});
+
+test('Keying beneath a partially weighted Override layer preserves the visible pose', async () => {
+    const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel({ layers: [
+        { id: 'base', blendMode: 'override', weight: 1,
+            clip: { tracks: [{ name: 'Bone.position', type: 'vector', times: [0, 1], values: [1, 0, 0, 3, 0, 0] }] } },
+        { id: 'top', blendMode: 'override', weight: 0.5,
+            clip: { tracks: [{ name: 'Bone.position', type: 'vector', times: [0, 1], values: [6, 0, 0, 6, 0, 0] }] } }
+    ] });
+    const baseValues = new Map([['Bone.position', [0, 0, 0]]]);
+    const visible = evaluateActionSource(model.sourceDocument, 0.5, baseValues).get('Bone.position');
+    assert.equal(visible[0], 4);
+    assert.equal(model.insertKeyframes([{ name: 'Bone.position', type: 'vector', values: visible }], 0.5, baseValues, { fromComposedPose: true }), true);
+    assert.equal(model.document.tracks[0].values[3], 2);
+    assert.equal(model.insertKeyframes([{ name: 'Bone.position', type: 'vector', values: [5, 0, 0] }], 0.5, baseValues, { fromComposedPose: true }), true);
+    assert.equal(model.document.tracks[0].values[3], 4);
+    assert.equal(evaluateActionSource(model.sourceDocument, 0.5, baseValues).get('Bone.position')[0], 5);
+});
+
+test('Keying a lower bone rotation removes the upper Combine rotation', async () => {
+    const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const sine = Math.sin(Math.PI / 12);
+    const cosine = Math.cos(Math.PI / 12);
+    const correction = [0, sine, 0, cosine];
+    const model = new ActionSourceModel({ layers: [
+        { id: 'base', blendMode: 'override', weight: 1,
+            clip: { tracks: [{ name: 'Bone.quaternion', type: 'quaternion', times: [0, 1], values: [0, 0, 0, 1, 0, 0, 0, 1] }] } },
+        { id: 'top', blendMode: 'combine', weight: 1,
+            clip: { tracks: [{ name: 'Bone.quaternion', type: 'quaternion', times: [0, 1], values: [...correction, ...correction] }] } }
+    ] });
+    const visible = evaluateActionSource(model.sourceDocument, 0.5).get('Bone.quaternion');
+    assert.equal(model.insertKeyframes([{ name: 'Bone.quaternion', type: 'quaternion', values: visible }], 0.5, new Map(), { fromComposedPose: true }), true);
+    assert.deepEqual(model.document.tracks[0].values.slice(4, 8), [0, 0, 0, 1]);
+    const desired = [0, 0, Math.sin(Math.PI / 6), Math.cos(Math.PI / 6)];
+    assert.equal(model.insertKeyframes([{ name: 'Bone.quaternion', type: 'quaternion', values: desired }], 0.5, new Map(), { fromComposedPose: true }), true);
+    const result = evaluateActionSource(model.sourceDocument, 0.5).get('Bone.quaternion');
+    const dot = Math.abs(result.reduce((sum, value, index) => sum + value * desired[index], 0));
+    assert.ok(dot > 1 - 1e-7);
+});
+
+test('Keying below an Additive layer keeps that layer out of the authored key', async () => {
+    const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    const visible = evaluateActionSource(model.sourceDocument, 0.5).get('Object.position');
+    assert.deepEqual(visible, [1, 1, 0]);
+    assert.equal(model.insertKeyframes([{ name: 'Object.position', type: 'vector', values: visible }], 0.5, new Map(), { fromComposedPose: true }), true);
+    assert.deepEqual(model.document.tracks[0].values.slice(3, 6), [1, 0, 0]);
+    assert.equal(model.insertKeyframes([{ name: 'Object.position', type: 'vector', values: [3, 2, 0] }], 0.5, new Map(), { fromComposedPose: true }), true);
+    assert.deepEqual(model.document.tracks[0].values.slice(3, 6), [3, 1, 0]);
+    assert.deepEqual(evaluateActionSource(model.sourceDocument, 0.5).get('Object.position'), [3, 2, 0]);
+});
+
 test('ActionSource property strips evaluate independently and edit as one undoable operation', async () => {
     const {
         ActionSourceModel,
