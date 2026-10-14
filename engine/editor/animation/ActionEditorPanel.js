@@ -14,12 +14,12 @@ import {
     normalizeActionSourceData,
     remapActionSourceCombineKeyframes,
     simplifyBakedTrack
-} from './ActionSourceModel.js?v=25';
+} from './ActionSourceModel.js?v=26';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
     readBoneConstraintAnimatedProperty
-} from './BoneConstraintPropertyRegistry.js?v=7';
+} from './BoneConstraintPropertyRegistry.js?v=8';
 import {
     bakeActionSourceBones,
     resolveBakedActionPath
@@ -45,7 +45,7 @@ import {
     buildActionPlaybackRecordingTracks,
     collectActionPlaybackRecordingChannels
 } from './ActionPlaybackRecording.js?v=1';
-import { collectBonePhysicsBakeTracks, withFreshBonePhysicsBakeRuntimes } from './ActionBonePhysicsBake.js?v=1';
+import { collectBonePhysicsBakeTracks, withFreshBonePhysicsBakeRuntimes } from './ActionBonePhysicsBake.js?v=4';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';

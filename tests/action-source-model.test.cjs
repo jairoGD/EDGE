@@ -228,6 +228,25 @@ test('ActionSource property strips evaluate independently and edit as one undoab
     assert.equal(model.getPropertyStripChannels().length, 3);
 });
 
+test('one Bone Physics strip channel evaluates all selected bones', async () => {
+    const { ActionSourceModel, evaluateActionSourcePropertyStrips } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const model = new ActionSourceModel(makeSource());
+    const group = {
+        kind: 'bone-constraint-group', ownerId: 'rig-1', boneNames: ['Hair.L', 'Hair.R'],
+        constraintType: 'bonePhysics', property: 'enabled'
+    };
+    model.addPropertyStrip({ label: 'Hair.L +1 (Enable Simulation)', valueType: 'boolean',
+        value: true, defaultValue: false, target: group }, 1, 1);
+    assert.equal(model.getPropertyStripChannels().length, 1);
+    assert.deepEqual(evaluateActionSourcePropertyStrips(model.sourceDocument, 0).map((entry) =>
+        [entry.target.boneName, entry.value]), [['Hair.L', false], ['Hair.R', false]]);
+    assert.deepEqual(evaluateActionSourcePropertyStrips(model.sourceDocument, 1.5).map((entry) =>
+        [entry.target.boneName, entry.value]), [['Hair.L', true], ['Hair.R', true]]);
+    model.addPropertyStrip({ label: 'Same group', value: true, target: { ...group, boneNames: ['Hair.R', 'Hair.L'] } }, 3, 1);
+    assert.equal(model.getPropertyStripChannels().length, 1);
+    assert.equal(model.getPropertyStripChannels()[0].strips.length, 2);
+});
+
 test('Constraint strip edge resizing changes one boundary, snaps, and remains undoable', async () => {
     const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const model = new ActionSourceModel(makeSource());

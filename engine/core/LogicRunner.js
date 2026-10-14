@@ -16,7 +16,7 @@ import { MovementNodeExecutionService } from './services/MovementNodeExecutionSe
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
-import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=10';
+import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=11';
 import { CarNodeExecutionService } from './services/CarNodeExecutionService.js?v=1';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
@@ -4432,6 +4432,7 @@ engine.logic.playerCamera(${target}, ${player}, {
                 const vData = getVal('vertical');
                 const speed = getVal('moveSpeed');
                 const relObj = getVal('relativeBy');
+                const rootMotionBone = getVal('rootMotionBone');
                 const fwdAxis = getVal('forwardAxis');
                 const turnSpeed = getVal('turnSpeed');
                 const allowTargetFallback = resolveTargetPolicy(node, 'target', true);
@@ -4442,6 +4443,7 @@ engine.logic.playerCamera(${target}, ${player}, {
 let ctrlGo = __resolveTargetWithCapability(${target}, ${allowTargetFallback}, "character");
 
 if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
+    engine.logic?._character?.setRootMotionBone(ctrlGo, ${rootMotionBone});
     if (!ctrlGo._ctrlState) {
         ctrlGo._ctrlState = { jumpCount: 0, grounded: false, lastYPos: ctrlGo.mesh.position.y };
     }

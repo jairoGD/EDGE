@@ -1,4 +1,4 @@
-import { BonePhysicsRuntime } from '../../core/BonePhysicsRuntime.js?v=3';
+import { BonePhysicsRuntime } from '../../core/BonePhysicsRuntime.js?v=6';
 import { collectActionBakeTracks } from './ActionSelectionBake.js?v=2';
 
 export function withFreshBonePhysicsBakeRuntimes(engine, THREE, sample) {

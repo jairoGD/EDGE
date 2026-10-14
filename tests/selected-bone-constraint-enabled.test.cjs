@@ -74,6 +74,27 @@ test('enabling or disabling a bone constraint applies only to selected bones wit
     assert.equal(owner.editorBoneIK.find((entry) => entry.boneName === 'B').enabled, false);
 });
 
+test('Bone Physics hard Enable applies to every selected constrained bone', async () => {
+    const { applySelectedBoneConstraintPatch } = await loadEsmModuleFromRepo('engine/editor/inspector/SelectedBoneConstraintEnabled.js');
+    const owner = {
+        uuid: 'rig', bonePhysics: [
+            { boneName: 'A', active: true, enabled: false },
+            { boneName: 'B', active: true, enabled: true },
+            { boneName: 'Unselected', active: true, enabled: true }
+        ],
+        resetBonePhysicsRuntime() { this.resets = (this.resets || 0) + 1; }
+    };
+    const a = bone(owner, 'A');
+    const b = bone(owner, 'B');
+    assert.equal(applySelectedBoneConstraintPatch(a, [a, b], 'bonePhysics', '', { active: false }), 2);
+    assert.equal(owner.bonePhysics.find((entry) => entry.boneName === 'A').active, false);
+    assert.equal(owner.bonePhysics.find((entry) => entry.boneName === 'B').active, false);
+    assert.equal(owner.bonePhysics.find((entry) => entry.boneName === 'Unselected').active, true);
+    assert.equal(owner.bonePhysics.find((entry) => entry.boneName === 'A').enabled, false);
+    assert.equal(owner.bonePhysics.find((entry) => entry.boneName === 'B').enabled, true);
+    assert.equal(owner.resets, 2);
+});
+
 test('multiple Child Of and Damped Track constraints match their selected stack instance', async () => {
     const { setSelectedBoneConstraintEnabled } = await loadEsmModuleFromRepo('engine/editor/inspector/SelectedBoneConstraintEnabled.js');
     const owner = {

@@ -7,11 +7,12 @@ import {
 import {
     createBonePhysicsPresetSettings,
     findBonePhysicsSettings
-} from '../../core/BonePhysicsRuntime.js?v=3';
+} from '../../core/BonePhysicsRuntime.js?v=6';
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { getEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
-import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=1';
+import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=3';
+import { getSelectedBonePhysicsBones } from './SelectedBonePhysicsStrip.js?v=2';
 
 const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
     Object.freeze({
@@ -57,6 +58,8 @@ export function createLogicInspectorController(options = {}) {
     const getCreateInspectorSection = () => (typeof options.createInspectorSection === 'function' ? options.createInspectorSection : windowRef.createInspectorSection);
     const getEditorUI = () => (typeof options.getEditorUI === 'function' ? options.getEditorUI() : windowRef.editorUI);
     const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
+    const getSelectedObjects = () => (typeof options.getSelectedObjects === 'function'
+        ? options.getSelectedObjects() : windowRef.getSelectedObjects?.() || []);
 
     function escapeHtml(value) {
         return String(value == null ? '' : value)
@@ -151,6 +154,8 @@ export function createLogicInspectorController(options = {}) {
 
         const saved = findBonePhysicsSettings(owner, boneName);
         const settings = saved || createBonePhysicsPresetSettings('hair', { boneName });
+        const selectedCount = getSelectedBonePhysicsBones(obj, getSelectedObjects()).length;
+        const stripCountLabel = selectedCount > 1 ? ` <span class="bone-physics-strip-count">x${selectedCount}</span>` : '';
         const numberField = (label, key, value, min, max, step, title = '') => `
             <label title="${escapeHtml(title)}" style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                 <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">${escapeHtml(label)}</span>
@@ -159,11 +164,15 @@ export function createLogicInspectorController(options = {}) {
         const content = `
             <div id="bone-physics-panel" data-bone-name="${escapeHtml(boneName)}" style="display:flex; flex-direction:column; gap:8px; min-width:0;">
                 <div style="font-size:9px; font-weight:700; color:var(--editor-accent); text-transform:uppercase; letter-spacing:.06em;">Setup</div>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enable</span>
+                    <span style="display:flex; justify-content:flex-end;"><input type="checkbox" id="bone-physics-active" aria-label="Enable Bone Physics constraint" ${settings.active !== false ? 'checked' : ''} style="cursor:pointer;"></span>
+                </label>
                 <div style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
                     <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enable Simulation</span>
                     <span style="display:flex; flex-direction:column; align-items:flex-end; gap:5px; min-width:0;">
                         <input type="checkbox" id="bone-physics-enabled" aria-label="Enable Simulation" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
-                        <button type="button" class="bone-physics-enabled-strip ins-button" title="Set Animation Strip for Enable Simulation" style="font-size:10px; white-space:nowrap;">Set Animation Strip</button>
+                        <button type="button" class="bone-physics-enabled-strip ins-button" title="Set Animation Strip for Enable Simulation" style="font-size:10px; white-space:nowrap;">Set Animation Strip${stripCountLabel}</button>
                     </span>
                 </div>
                 ${settings.enabled ? `<label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">

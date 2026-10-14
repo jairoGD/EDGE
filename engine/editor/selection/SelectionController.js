@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { hasBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=2';
+import { hasBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=3';
 
 function isScaleRestrictedType(type) {
     return type === 'Camera' || type === 'GlobalLight' || type === 'DirectionalLight';

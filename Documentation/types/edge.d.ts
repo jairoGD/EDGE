@@ -2226,6 +2226,8 @@ interface EdgeSpawnPrefabOptions {
 interface EdgeCharacterControllerOptions {
   input?: string;
   moveSpeed?: number;
+  /** Bone whose animated horizontal translation drives the character collider. */
+  rootMotionBone?: string;
   speed?: number;
   jumpForce?: number;
   maxJumps?: number;

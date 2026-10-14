@@ -4,7 +4,7 @@ import {
     evaluateActionSourcePropertyStrips,
     isActionSourceData,
     normalizeActionSourceData
-} from './ActionSourceModel.js?v=22';
+} from './ActionSourceModel.js?v=26';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import {
@@ -16,7 +16,7 @@ import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
     readBoneConstraintAnimatedProperty
-} from './BoneConstraintPropertyRegistry.js?v=7';
+} from './BoneConstraintPropertyRegistry.js?v=8';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';

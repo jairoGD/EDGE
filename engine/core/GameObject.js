@@ -7,7 +7,7 @@ import {
     normalizeBonePhysicsSettingsList,
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
-} from './BonePhysicsRuntime.js?v=3';
+} from './BonePhysicsRuntime.js?v=6';
 import {
     findEditorBoneIKSettings,
     normalizeEditorBoneIKSettingsList,
@@ -314,7 +314,7 @@ export class GameObject extends SceneObject {
         if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare(preserveExternalChanges, animationPlaying);
     }
 
-    updateBonePhysics(deltaTime, animationPlaying = true) {
+    updateBonePhysics(deltaTime, animationPlaying = false) {
         if (!this._bonePhysicsRuntime) this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
         return this._bonePhysicsRuntime.update(this, deltaTime, this.bonePhysics, animationPlaying);
     }

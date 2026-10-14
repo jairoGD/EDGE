@@ -8,7 +8,7 @@ import {
     copySelectedBonePoses,
     pasteBonePoses
 } from '../animation/BonePoseClipboard.js?v=2';
-import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=2';
+import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=3';
 
 export function createEditorHotkeysController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

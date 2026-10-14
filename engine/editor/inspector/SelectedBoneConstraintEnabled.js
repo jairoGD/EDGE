@@ -1,11 +1,11 @@
-import { findBonePhysicsSettings, upsertBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=3';
+import { findBonePhysicsSettings, upsertBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=6';
 import { findEditorBoneIKSettings, upsertEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 import { getEditorBoneChildOfSettings, updateEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { getEditorBoneDampedTrackSettings, updateEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
 import {
     applyBoneConstraintAnimatedProperty,
     readBoneConstraintAnimatedProperty
-} from '../animation/BoneConstraintPropertyRegistry.js?v=7';
+} from '../animation/BoneConstraintPropertyRegistry.js?v=8';
 
 function instancesForBone(bone, type) {
     const owner = bone?.parent;

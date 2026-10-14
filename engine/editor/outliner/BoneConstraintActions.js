@@ -1,4 +1,4 @@
-import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=1';
+import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=3';
 import { addEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { addEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
 

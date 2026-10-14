@@ -4,7 +4,7 @@ import {
     findBoneShapeChild,
     isBoneRelationshipSpatiallyConnected,
     isEditorBoneHidden
-} from '../selection/SelectionController.js?v=23';
+} from '../selection/SelectionController.js?v=24';
 
 const EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1.08;
 const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.2;

@@ -3,7 +3,7 @@ import {
     prepareEditorBonePhysicsPreview,
     updateEditorBonePhysicsPreview,
     resetEditorBonePhysicsPreview
-} from './EditorBonePhysicsPreview.js?v=2';
+} from './EditorBonePhysicsPreview.js?v=5';
 import {
     collectEditorBoneIKChain,
     normalizeEditorBoneIKSettingsList,
@@ -16,7 +16,7 @@ import {
     updateEditorBoneChildOfSettings
 } from '../../shared/EditorBoneChildOf.js?v=5';
 import { normalizeEditorBoneDampedTrackSettingsList } from '../../shared/EditorBoneDampedTrack.js?v=1';
-import { boneConstraintRank, getBoneConstraintPassOrder } from '../../shared/BoneConstraintOrder.js?v=1';
+import { boneConstraintRank, getBoneConstraintPassOrder } from '../../shared/BoneConstraintOrder.js?v=3';
 import { solveDampedTrackWorldQuaternion } from '../../shared/DampedTrackSolver.js?v=1';
 import {
     buildChildOfInverseKey,

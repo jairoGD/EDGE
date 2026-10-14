@@ -5,7 +5,7 @@ import {
     isRenderableOutlinerModelNode,
     OUTLINER_BONE_PHYSICS_FILTER,
     outlinerModelSubtreeMatchesFilters
-} from './OutlinerModelFilter.js?v=2';
+} from './OutlinerModelFilter.js?v=3';
 import {
     copyGameObjectsToClipboard,
     hasGameObjectsInClipboard,
@@ -21,7 +21,7 @@ import {
     createBoneConstraintCommand,
     getCopyableBoneConstraints,
     selectedBoneTargets
-} from './BoneConstraintActions.js?v=1';
+} from './BoneConstraintActions.js?v=2';
 
 export function createOutlinerController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

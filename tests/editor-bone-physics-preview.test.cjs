@@ -131,3 +131,26 @@ test('While run anim freezes the simulated bone at its exact pose until playback
     assert.ok(state.tipPosition.distanceTo(frozenTip) > 1e-8, 'simulation should resume from the held state');
     controller.dispose();
 });
+
+test('disabled Bone Physics previews only while the Action timeline plays', async () => {
+    const { prepareEditorBonePhysicsPreview } = await loadEsmModuleFromRepo('engine/editor/constraints/EditorBonePhysicsPreview.js');
+    let resets = 0;
+    const owner = {
+        bonePhysics: [{ boneName: 'Hair', enabled: false }],
+        _bonePhysicsRuntime: { states: new Map() },
+        updateBonePhysics() {}, prepareBonePhysicsFrame() {},
+        resetBonePhysicsRuntime() { resets += 1; }
+    };
+    assert.deepEqual(prepareEditorBonePhysicsPreview([owner], false), []);
+    assert.equal(resets, 0);
+    assert.deepEqual(prepareEditorBonePhysicsPreview([owner], true), [owner]);
+    owner._bonePhysicsRuntime.states.set('Hair', { bone: { name: 'Hair' }, pauseWhenStopped: true });
+    assert.deepEqual(prepareEditorBonePhysicsPreview([owner], false), [owner]);
+    assert.equal(resets, 0);
+    owner.bonePhysics[0].enabled = true;
+    assert.deepEqual(prepareEditorBonePhysicsPreview([owner], false), [owner]);
+    owner.bonePhysics[0].active = false;
+    assert.deepEqual(prepareEditorBonePhysicsPreview([owner], false), []);
+    assert.equal(resets, 1, 'hard Enable off clears a held preview state');
+    assert.deepEqual(prepareEditorBonePhysicsPreview([owner], true), []);
+});

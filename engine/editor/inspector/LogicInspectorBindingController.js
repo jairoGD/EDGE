@@ -1,12 +1,13 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { enhanceInspectorSearchableSelect } from './InspectorSearchableSelect.js?v=2';
-import { moveBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=1';
-import { applySelectedBoneConstraintPatch } from './SelectedBoneConstraintEnabled.js?v=2';
+import { moveBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=3';
+import { applySelectedBoneConstraintPatch } from './SelectedBoneConstraintEnabled.js?v=3';
+import { getSelectedBonePhysicsBones } from './SelectedBonePhysicsStrip.js?v=2';
 import {
     createBonePhysicsPresetSettings,
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
-} from '../../core/BonePhysicsRuntime.js?v=3';
+} from '../../core/BonePhysicsRuntime.js?v=6';
 import {
     removeEditorBoneIKSettings,
     upsertEditorBoneIKSettings
@@ -85,11 +86,13 @@ export function createLogicInspectorBindingController(options = {}) {
         );
         if (changed > 0) {
             markSceneDirty();
-            if (type === 'bonePhysics' && Object.prototype.hasOwnProperty.call(patch, 'enabled')) {
+            if (type === 'bonePhysics' && (Object.prototype.hasOwnProperty.call(patch, 'enabled')
+                || Object.prototype.hasOwnProperty.call(patch, 'active'))) {
                 windowRef.refreshOutliner?.();
             }
         }
-        if (refresh || Object.prototype.hasOwnProperty.call(patch, 'enabled')) refreshInspector();
+        if (refresh || Object.prototype.hasOwnProperty.call(patch, 'enabled')
+            || Object.prototype.hasOwnProperty.call(patch, 'active')) refreshInspector();
     }
     let cancelChildOfViewportPick = null;
 
@@ -146,19 +149,29 @@ export function createLogicInspectorBindingController(options = {}) {
         windowRef.addEventListener('keydown', onKeyDown, true);
     }
 
-    function bindConstraintPropertyStripMenu(input, button, owner, boneName, constraintType, propertyLabel, constraintId = '') {
+    function bindConstraintPropertyStripMenu(input, button, owner, boneName, constraintType, propertyLabel, constraintId = '', getGroupBones = null) {
         if (!input || !owner || !boneName) return;
         const setAnimationStrip = () => {
             if (typeof windowRef.uiActionEditorSetPropertyStrip !== 'function') {
                 windowRef.showToast?.('Open the Action Editor to set an animation strip.', 'warning');
                 return;
             }
+            const groupBones = typeof getGroupBones === 'function' ? getGroupBones() : [];
+            const boneNames = groupBones.length > 1 ? groupBones.map((bone) => bone.name) : [];
             windowRef.uiActionEditorSetPropertyStrip({
-                label: `${boneName} (${propertyLabel})`,
+                label: boneNames.length > 1
+                    ? `${boneName} +${boneNames.length - 1} (${propertyLabel})`
+                    : `${boneName} (${propertyLabel})`,
                 valueType: 'boolean',
                 value: input.checked === true,
                 defaultValue: input.checked !== true,
-                target: {
+                target: boneNames.length > 1 ? {
+                    kind: 'bone-constraint-group',
+                    ownerId: String(owner.uuid || owner.id || owner.mesh?.uuid || ''),
+                    boneNames,
+                    constraintType,
+                    property: 'enabled'
+                } : {
                     kind: 'bone-constraint',
                     ownerId: String(owner.uuid || owner.id || owner.mesh?.uuid || ''),
                     boneName,
@@ -223,6 +236,10 @@ export function createLogicInspectorBindingController(options = {}) {
 
         const commit = (patch, refresh = false) => commitSelectedConstraint(obj, 'bonePhysics', '', patch, refresh);
 
+        panel.querySelector('#bone-physics-active')?.addEventListener('change', (event) => {
+            commit({ active: event.currentTarget.checked });
+        });
+
         const enabledInput = panel.querySelector('#bone-physics-enabled');
         if (enabledInput) {
             enabledInput.addEventListener('change', () => commitSelectedConstraint(
@@ -230,7 +247,8 @@ export function createLogicInspectorBindingController(options = {}) {
             ));
             bindConstraintPropertyStripMenu(
                 enabledInput, panel.querySelector('.bone-physics-enabled-strip'),
-                owner, boneName, 'bonePhysics', 'Enable Simulation'
+                owner, boneName, 'bonePhysics', 'Enable Simulation', '',
+                () => getSelectedBonePhysicsBones(obj, getSelectedObjects())
             );
         }
 

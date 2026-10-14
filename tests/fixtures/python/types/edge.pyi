@@ -1096,6 +1096,7 @@ class EdgeSpawnPrefabOptions(TypedDict, total=False):
 class EdgeCharacterControllerOptions(TypedDict, total=False):
     input: str
     moveSpeed: float
+    rootMotionBone: str
     speed: float
     jumpForce: float
     maxJumps: int

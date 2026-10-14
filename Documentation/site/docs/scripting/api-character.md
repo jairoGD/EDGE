@@ -88,6 +88,7 @@ Options:
 - `turnSpeed`: turn interpolation speed (default `10.0`)
 - `forwardAxis`: model forward axis (`+Z`, `-Z`, `+X`, `-X`, `+Y`, `-Y`)
 - `relativeBy`: reference object for camera-relative movement (for example `@camera` or a camera object)
+- `rootMotionBone`: optional bone name. Its animated horizontal (X/Z) translation moves the character through the physics controller; the bone stays in place relative to the character. During an animation blend, each action's displacement is weighted by its blend influence. Leave it empty for input-driven movement.
 
 Return:
 
@@ -117,6 +118,17 @@ function update() {
   });
 }
 ```
+
+### Root motion example
+
+```js
+function update() {
+  const player = logic.getObject('Player');
+  player.characterController({ rootMotionBone: 'Root', relativeBy: '@camera' });
+}
+```
+
+Use a bone with horizontal translation keys in the playing Action. The controller transfers its per-frame displacement to the character collider, including when the Action loops. Vertical bone motion stays in the pose so gravity and jumping continue to use the character controller.
 
 ## 4. Player Camera
 

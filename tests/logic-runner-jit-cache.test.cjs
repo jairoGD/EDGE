@@ -253,3 +253,45 @@ test('LogicRunner JIT delegates Game Camera to the shared Character API path', a
     assert.equal(calls[0].player, 'Player');
     assert.equal(calls[0].options.collisionDistance, 0.18);
 });
+
+test('LogicRunner JIT passes the character root motion bone to CharacterAPI', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const calls = [];
+    const character = {
+        mesh: { position: { y: 0 }, rotation: {}, quaternion: { x: 0, y: 0, z: 0, w: 1 } },
+        body: {}
+    };
+    const engine = {
+        logic: { _character: { setRootMotionBone(target, name) { calls.push([target, name]); } } },
+        input: { axis() { return 0; } },
+        time: { deltaTime: 1 / 60 },
+        getGameObjectByName(name) { return name === 'Player' ? character : null; }
+    };
+    const runner = new LogicRunner(engine);
+    const node = {
+        id: 'controller', type: 'EDGE-character-controller',
+        data: { target: 'Player', horizontal: 0, vertical: 0, moveSpeed: 5,
+            relativeBy: '', forwardAxis: '+Z', turnSpeed: 10, rootMotionBone: 'Root' }
+    };
+    const index = {
+        nodes: new Map([[node.id, node]]), linksBySource: new Map(), linksByTarget: new Map(),
+        entryNodesByEvent: new Map([['update', [node]]])
+    };
+    const logicData = {};
+    runner._ensureIndex = () => ({ states: new Map([['main', index]]) });
+    const compiled = runner.compile(logicData, 'update', 'main');
+    assert.equal(typeof compiled, 'function');
+    const previousThree = global.THREE;
+    global.THREE = { Vector3: class {
+        constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); }
+        set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+        lengthSq() { return this.x * this.x + this.y * this.y + this.z * this.z; }
+    } };
+    try {
+        compiled(engine, character, { logicData });
+    } finally {
+        if (previousThree === undefined) delete global.THREE;
+        else global.THREE = previousThree;
+    }
+    assert.deepEqual(calls, [[character, 'Root']]);
+});

@@ -40,7 +40,7 @@ export function getEnabledBonePhysicsNames(ownerGo) {
     const settings = ownerGo && Array.isArray(ownerGo.bonePhysics) ? ownerGo.bonePhysics : [];
     settings.forEach((entry) => {
         const boneName = String(entry && entry.boneName || '').trim();
-        if (boneName && entry.enabled === true) names.add(boneName);
+        if (boneName && entry.active !== false) names.add(boneName);
     });
     return names;
 }

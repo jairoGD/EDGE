@@ -1,13 +1,20 @@
-function hasEnabledBonePhysics(owner) {
-    return Array.isArray(owner?.bonePhysics)
-        && owner.bonePhysics.some((settings) => settings?.enabled === true);
+import { shouldSimulateBonePhysics } from '../../core/BonePhysicsRuntime.js?v=6';
+
+function hasActiveBonePhysics(owner, animationPlaying) {
+    if (!Array.isArray(owner?.bonePhysics)) return false;
+    const activeSettings = owner.bonePhysics.filter((settings) => settings?.active !== false);
+    if (activeSettings.some((settings) => shouldSimulateBonePhysics(settings, animationPlaying))) return true;
+    return [...(owner._bonePhysicsRuntime?.states?.values?.() || [])].some((state) =>
+        state?.pauseWhenStopped === true
+        && activeSettings.some((settings) => settings.boneName === state.bone?.name)
+    );
 }
 
-export function prepareEditorBonePhysicsPreview(owners, animationPlaying = true) {
+export function prepareEditorBonePhysicsPreview(owners, animationPlaying = false) {
     const active = [];
     for (const owner of owners) {
         if (!owner || typeof owner.updateBonePhysics !== 'function') continue;
-        if (owner.enabled === false || owner._isMeshLoading || !hasEnabledBonePhysics(owner)) {
+        if (owner.enabled === false || owner._isMeshLoading || !hasActiveBonePhysics(owner, animationPlaying)) {
             if (owner._bonePhysicsRuntime?.states?.size) owner.resetBonePhysicsRuntime?.(true);
             continue;
         }
@@ -17,7 +24,7 @@ export function prepareEditorBonePhysicsPreview(owners, animationPlaying = true)
     return active;
 }
 
-export function updateEditorBonePhysicsPreview(owners, deltaTime, animationPlaying = true) {
+export function updateEditorBonePhysicsPreview(owners, deltaTime, animationPlaying = false) {
     const dt = Number.isFinite(Number(deltaTime)) && Number(deltaTime) > 0
         ? Number(deltaTime)
         : 1 / 60;

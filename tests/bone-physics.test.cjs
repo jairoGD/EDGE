@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
@@ -66,6 +67,7 @@ test('bone physics presets normalize settings and preserve per-bone entries', as
         childDepth: 3
     });
     assert.equal(hair.preset, 'hair');
+    assert.equal(hair.active, true);
     assert.equal(hair.enabled, true);
     assert.equal(hair.whileRunAnim, false);
     assert.equal(hair.childDepth, 3);
@@ -77,6 +79,8 @@ test('bone physics presets normalize settings and preserve per-bone entries', as
     assert.equal(saved.intensity, 1);
     assert.equal(saved.weight, 0);
     assert.equal(saved.maxAngle, 180);
+    mod.upsertBonePhysicsSettings(owner, 'Hair_01', { active: false });
+    assert.equal(mod.findBonePhysicsSettings(owner, 'Hair_01').active, false);
     mod.upsertBonePhysicsSettings(owner, 'Hair_01', { whileRunAnim: true });
     assert.equal(mod.findBonePhysicsSettings(owner, 'Hair_01').whileRunAnim, true);
 });
@@ -93,6 +97,50 @@ test('bone physics child depth includes only configured hierarchy levels', async
     assert.deepEqual(mod.collectBonePhysicsBones(root, 0).map((bone) => bone.name), ['Root']);
     assert.deepEqual(mod.collectBonePhysicsBones(root, 1).map((bone) => bone.name), ['Root', 'First', 'Branch']);
     assert.deepEqual(mod.collectBonePhysicsBones(root, 2).map((bone) => bone.name), ['Root', 'First', 'Branch', 'Second']);
+});
+
+test('disabled Bone Physics runs only while animation is playing', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const { BonePhysicsRuntime } = await loadEsmModuleFromRepo('engine/core/BonePhysicsRuntime.js');
+    const root = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'Hair';
+    const tip = new THREE.Bone();
+    tip.position.x = 1;
+    bone.add(tip);
+    root.add(bone);
+    const owner = { mesh: root, bonePhysics: [{ boneName: 'Hair', enabled: false,
+        intensity: 1, stiffness: 0, damping: 0, weight: 2 }] };
+    const runtime = new BonePhysicsRuntime(THREE);
+    assert.equal(runtime.update(owner, 1 / 60, owner.bonePhysics, false), false);
+    assert.equal(runtime.states.size, 0);
+    assert.equal(runtime.update(owner, 1 / 60, owner.bonePhysics, true), true);
+    assert.equal(runtime.states.size, 1);
+    owner.bonePhysics[0].active = false;
+    assert.equal(runtime.update(owner, 1 / 60, owner.bonePhysics, true), false);
+    assert.equal(runtime.states.size, 0);
+    owner.bonePhysics[0].active = true;
+    assert.equal(runtime.update(owner, 1 / 60, owner.bonePhysics, true), true);
+    assert.equal(runtime.states.size, 1);
+    const frozenPose = bone.quaternion.clone();
+    const state = [...runtime.states.values()][0];
+    const frozenTip = state.tipPosition.clone();
+    const frozenVelocity = state.velocity.clone();
+    runtime.prepare(false, false);
+    bone.quaternion.identity(); // A paused animation may still write its keyed pose.
+    assert.equal(runtime.update(owner, 1 / 60, owner.bonePhysics, false), true);
+    assert.ok(bone.quaternion.angleTo(frozenPose) < 1e-8);
+    assert.ok(state.tipPosition.distanceTo(frozenTip) < 1e-8);
+    assert.ok(state.velocity.distanceTo(frozenVelocity) < 1e-8);
+    assert.equal(runtime.states.size, 1);
+    runtime.prepare(false, true);
+    assert.equal(runtime.update(owner, 1 / 60, owner.bonePhysics, true), true);
+    assert.equal([...runtime.states.values()][0], state);
+    assert.ok(state.tipPosition.distanceTo(frozenTip) > 1e-8);
+    owner.bonePhysics[0].enabled = true;
+    runtime.reset(true);
+    assert.equal(runtime.update(owner, 1 / 60, owner.bonePhysics, false), true);
+    assert.equal(runtime.states.size, 1);
 });
 
 test('bone selection keeps the transform gizmo attached across mode changes', async () => {

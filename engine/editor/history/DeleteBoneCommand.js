@@ -149,7 +149,7 @@ export class DeleteBoneCommand {
             return { ok: false, reason: `Cannot delete ${state.bone.name}: it has non-zero skin weights.` };
         }
         if (Array.isArray(state.owner.bonePhysics)
-            && state.owner.bonePhysics.some((entry) => entry?.boneName === state.bone.name && entry.enabled === true)) {
+            && state.owner.bonePhysics.some((entry) => entry?.boneName === state.bone.name && entry.active !== false)) {
             return { ok: false, reason: `Cannot delete ${state.bone.name}: Bone Physics is using it.` };
         }
         if (Array.isArray(this.engine?.gameObjects)

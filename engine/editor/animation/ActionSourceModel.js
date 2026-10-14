@@ -40,7 +40,9 @@ function propertyTargetKey(target) {
     return [
         source.kind,
         source.ownerId,
-        source.boneName,
+        source.kind === 'bone-constraint-group'
+            ? JSON.stringify([...new Set(Array.isArray(source.boneNames) ? source.boneNames.map(String) : [])].sort())
+            : source.boneName,
         source.constraintType,
         source.constraintId,
         source.property
@@ -209,13 +211,27 @@ export function evaluateActionSourcePropertyStrips(source, time = 0) {
             const end = Math.max(start, finiteNumber(strip.end, start));
             if (normalizedTime >= start - 1e-8 && normalizedTime <= end + 1e-8) value = strip.value;
         });
-        return [{
+        const entry = {
             channelId: String(constraint.id || ''),
             label: String(constraint.label || 'Property'),
             valueType: String(constraint.valueType || 'boolean'),
             target: clone(constraint.target || {}),
             value
-        }];
+        };
+        if (entry.target.kind !== 'bone-constraint-group') return [entry];
+        return [...new Set(Array.isArray(entry.target.boneNames) ? entry.target.boneNames.map(String) : [])]
+            .filter(Boolean)
+            .map((boneName) => ({
+                ...entry,
+                target: {
+                    kind: 'bone-constraint',
+                    ownerId: entry.target.ownerId,
+                    boneName,
+                    constraintType: entry.target.constraintType,
+                    constraintId: '',
+                    property: entry.target.property
+                }
+            }));
     });
 }
 

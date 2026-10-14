@@ -61,6 +61,7 @@ async function loadCharacterAPI() {
     const stubs = `
 const THREE = { Vector3: ${FakeVector3.toString()} };
 const getCameraCollisionService = () => ({ resolve() {} });
+const setCharacterRootMotionBone = (character, name) => { character._rootMotionBoneName = String(name || '').trim(); };
 `;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
 }
@@ -109,4 +110,14 @@ test('camera-relative character controls preserve forward, backward, left, and r
     api.controller(character, { horizontal: 0, vertical: -1, moveSpeed: 5, relativeBy: activeCamera });
     assert.equal(character._kccDesiredVelocity.x, 0);
     assert.equal(character._kccDesiredVelocity.z, -5, 'backward input must oppose the camera direction');
+});
+
+test('characterController accepts an optional root motion bone name', async () => {
+    const { CharacterAPI } = await loadCharacterAPI();
+    const { character, engine } = createControllerFixture();
+    const api = new CharacterAPI(engine);
+    assert.equal(api.characterController(character, { rootMotionBone: 'Root' }), true);
+    assert.equal(character._rootMotionBoneName, 'Root');
+    assert.equal(api.characterController(character, { rootMotionBone: '' }), true);
+    assert.equal(character._rootMotionBoneName, '');
 });

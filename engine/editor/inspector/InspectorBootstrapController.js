@@ -275,7 +275,8 @@ export function createInspectorBootstrapController(options = {}) {
     const logicInspectorController = createLogicInspectorControllerRef({
         windowRef: windowRef,
         createInspectorSection: (...args) => createInspectorSection(...args),
-        getEditorUI: () => windowRef.editorUI
+        getEditorUI: () => windowRef.editorUI,
+        getSelectedObjects: () => getSelectedObjects()
     });
 
     const buildLogicInspectorContent = (...args) => logicInspectorController.buildLogicInspectorContent(...args);

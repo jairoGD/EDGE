@@ -7,10 +7,10 @@ import { createAssetSidebarController } from '../assets/AssetSidebarController.j
 import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=8';
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=4';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
-import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=31';
-import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=76';
-import { createEditorIKController } from '../constraints/EditorIKController.js?v=41';
-import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=13';
+import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=32';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=77';
+import { createEditorIKController } from '../constraints/EditorIKController.js?v=44';
+import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=15';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=4';
 import { createViewportNavigationGizmoController } from '../camera/ViewportNavigationGizmoController.js?v=1';
 import {

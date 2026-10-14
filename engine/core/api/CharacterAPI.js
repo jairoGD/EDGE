@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 import { getCameraCollisionService } from "../services/CameraCollisionService.js?v=3";
+import { setCharacterRootMotionBone } from '../character/CharacterRootMotion.js?v=2';
 
 export class CharacterAPI {
     constructor(engine) {
@@ -80,6 +81,9 @@ export class CharacterAPI {
         if (!ctrlGo || !ctrlGo.mesh || !ctrlGo.body) return false;
 
         const opts = options && typeof options === 'object' ? options : {};
+        if (opts.rootMotionBone || ctrlGo._rootMotionBoneName) {
+            this.setRootMotionBone(ctrlGo, opts.rootMotionBone);
+        }
 
         if (!ctrlGo._ctrlState) {
             ctrlGo._ctrlState = { grounded: false, lastYPos: ctrlGo.mesh.position.y };
@@ -164,6 +168,13 @@ export class CharacterAPI {
 
     characterController(targetReference, options = {}) {
         return this.controller(targetReference, options);
+    }
+
+    setRootMotionBone(targetReference, name = '') {
+        const target = this._resolveTarget(targetReference);
+        if (!target) return false;
+        setCharacterRootMotionBone(target, name);
+        return true;
     }
 
     _resetPlayerCameraStates() {

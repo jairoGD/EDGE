@@ -30,7 +30,7 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=175';
+import { GameObject } from './GameObject.js?v=178';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=2';
@@ -42,17 +42,23 @@ import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=10
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
 import { LightProbeGrid } from './LightProbeGrid.js?v=2';
-import { ParticleEmitter } from './ParticleEmitter.js?v=14';
+import { ParticleEmitter } from './ParticleEmitter.js?v=17';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=113';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=84';
-import { PrefabActor } from './PrefabActor.js?v=107';
-import { Empty } from './Empty.js?v=113';
-import { Speaker } from './Speaker.js?v=5';
-import { Text3D } from './Text3D.js?v=17';
+import { LogicAPI } from './api/LogicAPI.js?v=86';
+import { PrefabActor } from './PrefabActor.js?v=110';
+import { Empty } from './Empty.js?v=116';
+import { Speaker } from './Speaker.js?v=8';
+import { Text3D } from './Text3D.js?v=20';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
-import { Terrain } from './Terrain.js?v=35';
-import { LogicRunner } from './LogicRunner.js?v=273';
+import { Terrain } from './Terrain.js?v=38';
+import { LogicRunner } from './LogicRunner.js?v=274';
+import {
+    consumeCharacterRootMotion,
+    hasCharacterRootMotion,
+    sampleCharacterRootMotion,
+    setCharacterRootMotionBone
+} from './character/CharacterRootMotion.js?v=2';
 import { AssetPreloader } from './AssetPreloader.js?v=7';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=3';
@@ -1374,6 +1380,7 @@ export class Engine {
                 go._kccJumpCount = 0;
                 if (!go._kccDesiredVelocity) go._kccDesiredVelocity = new THREE.Vector3();
                 else go._kccDesiredVelocity.set(0, 0, 0);
+                setCharacterRootMotionBone(go, '');
                 if (!go._kccPlanarVelocity) go._kccPlanarVelocity = new THREE.Vector3();
                 else go._kccPlanarVelocity.set(0, 0, 0);
                 go._kccSurfaceFriction = 1.0;
@@ -3167,10 +3174,12 @@ export class Engine {
                 if (!collider) return;
 
                 const desiredVelocity = go._kccDesiredVelocity || new THREE.Vector3();
-                const desiredTargetVelX = Number(desiredVelocity.x) || 0;
-                const desiredTargetVelZ = Number(desiredVelocity.z) || 0;
+                const useRootMotion = hasCharacterRootMotion(go);
+                const desiredTargetVelX = useRootMotion ? 0 : Number(desiredVelocity.x) || 0;
+                const desiredTargetVelZ = useRootMotion ? 0 : Number(desiredVelocity.z) || 0;
                 if (!go._kccPlanarVelocity) go._kccPlanarVelocity = new THREE.Vector3();
                 const planarVelocity = go._kccPlanarVelocity;
+                if (useRootMotion) planarVelocity.set(0, 0, 0);
                 const hasMoveInput = (Math.abs(desiredTargetVelX) > 0.0001) || (Math.abs(desiredTargetVelZ) > 0.0001);
                 const hasGroundSupport = !!(go._hadKccGrounded && go._hadPlatformContact && go._standingOn);
 
@@ -3214,6 +3223,7 @@ export class Engine {
                     0,
                     planarVelocity.z * deltaTime
                 );
+                if (useRootMotion) consumeCharacterRootMotion(go, desiredMove);
                 if (!Number.isFinite(go._kccGroundGraceTime)) go._kccGroundGraceTime = 0;
 
                 // Carry by platform motion from previous contact frame.
@@ -3567,6 +3577,7 @@ export class Engine {
                 if (typeof go.finalizeActionPlaybackFrame === 'function') {
                     go.finalizeActionPlaybackFrame(animationIntentFrame);
                 }
+                sampleCharacterRootMotion(go);
                 if (typeof go.updateBonePhysics === 'function') {
                     go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true);
                 }

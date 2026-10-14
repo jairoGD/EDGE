@@ -13,6 +13,7 @@ export class ControllerCameraNodeExecutionService {
         const ctrlGo = runtime.resolveTargetFromInput(node, 'target', targetStr, true);
 
         if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
+            this.engine.logic?._character?.setRootMotionBone(ctrlGo, runtime.resolveData(node, 'rootMotionBone'));
             if (!ctrlGo._ctrlState) {
                 ctrlGo._ctrlState = { grounded: false, lastYPos: ctrlGo.mesh.position.y };
             }
