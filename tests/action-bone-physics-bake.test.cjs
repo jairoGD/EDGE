@@ -48,3 +48,57 @@ test('Bake Action advances Bone Physics on every frame and preserves the live pr
     assert.equal([...previousRuntime.states.values()][0], previousState);
     assert.ok(previousState.tipPosition.distanceTo(previousTip) < 1e-8);
 });
+
+test('Seamless Loop warms Bone Physics, joins its bone poses, and leaves root motion alone', async () => {
+    const THREE = await import(pathToFileURL(path.resolve(__dirname, '../engine/Runtime.js')).href);
+    const { BonePhysicsRuntime } = await loadEsmModuleFromRepo('engine/core/BonePhysicsRuntime.js');
+    const { collectSeamlessBonePhysicsBakeTracks, getBonePhysicsBakeChannelNames } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionBonePhysicsBake.js'
+    );
+    const mesh = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'Hair';
+    const tip = new THREE.Bone();
+    tip.name = 'HairTip';
+    tip.position.x = 1;
+    bone.add(tip);
+    mesh.add(bone);
+    const owner = {
+        mesh, bonePhysics: [{ boneName: 'Hair', active: true, enabled: true, childDepth: 0,
+            intensity: 1, stiffness: 0.4, damping: 0.3, weight: 1, maxAngle: 90 }]
+    };
+    const channels = [
+        { name: 'Hair.quaternion', property: 'quaternion', transformTarget: bone },
+        { name: 'HairTip.quaternion', property: 'quaternion', transformTarget: tip },
+        { name: 'Root.position', property: 'position', transformTarget: mesh }
+    ];
+    const physicsChannels = getBonePhysicsBakeChannelNames(owner, channels);
+    assert.deepEqual([...physicsChannels], ['Hair.quaternion']);
+    owner.bonePhysics[0].childDepth = 1;
+    assert.deepEqual([...getBonePhysicsBakeChannelNames(owner, channels)],
+        ['Hair.quaternion', 'HairTip.quaternion']);
+    owner.bonePhysics[0].childDepth = 0;
+    owner.bonePhysics[0].active = false;
+    assert.equal(getBonePhysicsBakeChannelNames(owner, channels).size, 0);
+    owner.bonePhysics[0].active = true;
+    const runtime = new BonePhysicsRuntime(THREE);
+    const visited = [];
+    const frames = Array.from({ length: 61 }, (_entry, index) => index);
+    const tracks = collectSeamlessBonePhysicsBakeTracks(frames, 60, (frame) => {
+        visited.push(frame);
+        bone.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.sin(frame * Math.PI / 30) * 0.4);
+        runtime.prepare(true, true);
+        runtime.update(owner, 1 / 60, owner.bonePhysics, true);
+    }, (frame) => [
+        { name: 'Hair.quaternion', type: 'quaternion', values: bone.quaternion.toArray() },
+        { name: 'Root.position', type: 'vector', values: [frame, 0, 0] }
+    ], physicsChannels, THREE);
+    assert.equal(visited.length, 6 * 60 + 61);
+    assert.deepEqual(visited.slice(0, 60), frames.slice(0, 60));
+    const hair = tracks.find((track) => track.name === 'Hair.quaternion');
+    const root = tracks.find((track) => track.name === 'Root.position');
+    assert.deepEqual(hair.values.slice(0, 4), hair.values.slice(-4));
+    assert.ok(Math.abs(hair.values[30 * 4 + 2]) > 0.01, 'the baked motion remains animated');
+    assert.deepEqual(root.values.slice(0, 3), [0, 0, 0]);
+    assert.deepEqual(root.values.slice(-3), [60, 0, 0], 'root displacement must not be closed');
+});

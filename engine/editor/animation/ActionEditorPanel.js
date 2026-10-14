@@ -45,7 +45,12 @@ import {
     buildActionPlaybackRecordingTracks,
     collectActionPlaybackRecordingChannels
 } from './ActionPlaybackRecording.js?v=1';
-import { collectBonePhysicsBakeTracks, withFreshBonePhysicsBakeRuntimes } from './ActionBonePhysicsBake.js?v=4';
+import {
+    collectBonePhysicsBakeTracks,
+    collectSeamlessBonePhysicsBakeTracks,
+    getBonePhysicsBakeChannelNames,
+    withFreshBonePhysicsBakeRuntimes
+} from './ActionBonePhysicsBake.js?v=5';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=6';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=1';
@@ -2272,6 +2277,10 @@ export function createActionEditorPanelContent(panel) {
         }
         const fps = Math.max(1, Number(fpsInput.value) || 60);
         const frames = makeActionBakeFrames(settings.startFrame, settings.endFrame, settings.step);
+        if (settings.seamlessLoop && settings.endFrame <= settings.startFrame) {
+            window.showToast?.('Seamless Loop needs at least two frames.', 'warning');
+            return false;
+        }
         if (frames.length > 30000) {
             window.showToast?.('Reduce the bake range or increase Frame Step.', 'warning');
             return false;
@@ -2309,13 +2318,22 @@ export function createActionEditorPanelContent(panel) {
             };
             tracks = withFreshBonePhysicsBakeRuntimes(getEditorEngine(), window.THREE, (hasBonePhysics) => {
                 if (hasBonePhysics) {
-                    return collectBonePhysicsBakeTracks(frames, fps, (_frame, time) => {
+                    const evaluateFrame = (_frame, time) => {
                         previewSceneObjectsAtTime(time, {
                             forceUpdate: true,
                             bonePhysicsPlaying: true,
                             bonePhysicsDeltaTime: 1 / fps
                         });
-                    }, readFrame);
+                    };
+                    const physicsChannels = settings.seamlessLoop
+                        ? getBonePhysicsBakeChannelNames(boundTarget.object, channels)
+                        : null;
+                    if (physicsChannels?.size) {
+                        return collectSeamlessBonePhysicsBakeTracks(
+                            frames, fps, evaluateFrame, readFrame, physicsChannels, window.THREE
+                        );
+                    }
+                    return collectBonePhysicsBakeTracks(frames, fps, evaluateFrame, readFrame);
                 }
                 return collectActionBakeTracks(frames, fps, (frame, time) => {
                     previewSceneObjectsAtTime(time);
@@ -2409,12 +2427,16 @@ export function createActionEditorPanelContent(panel) {
         const scale = addCheck('Scale');
         const globalTransform = addCheck('Global Transform');
         const overwrite = addCheck('Overwrite Current Action');
+        const seamlessLoop = addCheck('Seamless Loop');
+        seamlessLoop.input.checked = false;
+        seamlessLoop.row.title = 'Warm up Bone Physics over repeated cycles and close the first and last bone poses.';
         const actions = document.createElement('div');
         actions.className = 'action-selection-bake-actions';
         const bake = createButton('Bake');
         const cancel = createButton('Cancel');
         actions.append(bake, cancel);
-        popup.append(title, fields, location.row, rotation.row, scale.row, globalTransform.row, overwrite.row, actions);
+        popup.append(title, fields, location.row, rotation.row, scale.row, globalTransform.row,
+            overwrite.row, seamlessLoop.row, actions);
         document.body.appendChild(popup);
         const x = Number(event?.clientX) || window.innerWidth / 2;
         const y = Number(event?.clientY) || window.innerHeight / 2;
@@ -2438,7 +2460,8 @@ export function createActionEditorPanelContent(panel) {
                 rotation: rotation.input.checked,
                 scale: scale.input.checked,
                 globalTransform: globalTransform.input.checked,
-                overwrite: overwrite.input.checked
+                overwrite: overwrite.input.checked,
+                seamlessLoop: seamlessLoop.input.checked
             });
             if (success) closeBakeSelectionPopup();
             else bake.disabled = false;
