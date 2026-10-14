@@ -10,7 +10,7 @@ import { createRaycastController } from '../selection/RaycastController.js?v=1';
 import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=32';
 import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=77';
 import { createEditorIKController } from '../constraints/EditorIKController.js?v=44';
-import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=15';
+import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=16';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=4';
 import { createViewportNavigationGizmoController } from '../camera/ViewportNavigationGizmoController.js?v=1';
 import {

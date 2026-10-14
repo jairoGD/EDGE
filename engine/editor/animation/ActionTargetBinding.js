@@ -1,8 +1,8 @@
-import { getKeyframeInterpolation, getTrackStride } from './ActionClipModel.js?v=16';
+import { getKeyframeInterpolation, getTrackStride } from './ActionClipModel.js?v=20';
 import {
     sampleActionCurveSegment,
     stabilizeActionQuaternionTrack
-} from '../../shared/ActionCurveHandles.js?v=5';
+} from '../../shared/ActionCurveHandles.js?v=6';
 
 const OBJECT_PROPERTIES = Object.freeze([
     { property: 'position', label: 'Position', type: 'vector' },

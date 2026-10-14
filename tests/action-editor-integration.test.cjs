@@ -2019,7 +2019,8 @@ test('Action Editor provides Play and Loop timeline playback', () => {
     assert.match(panel, /if \(loopInput\.checked\)/);
     assert.match(panel, /timelineView\.setCurrentTime\(end, \{ snap: false \}\)/);
     assert.match(panel, /onScrubStart: stopPlayback/);
-    assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        recordButton,\n        loopLabel') >= 0);
+    assert.ok(panel.indexOf('fpsLabel,\n        frameLabel,\n        playButton,\n        loopLabel') >= 0);
+    assert.doesNotMatch(panel, /createButton\('Rec'/);
 });
 
 test('Action Editor FPS is global and controls preview playback speed', () => {

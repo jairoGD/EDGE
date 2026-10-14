@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
+import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
 
 export class AssetPreloader {
     constructor(engine) {

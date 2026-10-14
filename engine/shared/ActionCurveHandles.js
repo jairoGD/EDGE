@@ -355,7 +355,12 @@ export function applyActionCurveHandlesToClip(THREERef, clip, sourceData) {
                     }
                 }
                 if (normalizeQuaternion && valueSize === 4) {
-                    const length = Math.hypot(...this.resultBuffer);
+                    // The AnimationMixer passes its entire PropertyMixer buffer here.
+                    // Only the first four slots contain this quaternion sample.
+                    const length = Math.hypot(
+                        this.resultBuffer[0], this.resultBuffer[1],
+                        this.resultBuffer[2], this.resultBuffer[3]
+                    );
                     if (length > 1e-8) {
                         for (let componentIndex = 0; componentIndex < valueSize; componentIndex += 1) {
                             this.resultBuffer[componentIndex] /= length;

@@ -3,7 +3,7 @@ import {
     normalizeActionCurveHandle,
     normalizeActionKeyInterpolation,
     stabilizeActionQuaternionTrack
-} from '../../shared/ActionCurveHandles.js?v=5';
+} from '../../shared/ActionCurveHandles.js?v=6';
 import { mirrorActionClipboardEntry } from './ActionMirroredPaste.js?v=1';
 
 const INTERPOLATION_DISCRETE = 2300;

@@ -1,5 +1,5 @@
-import { cloneActionClipData } from './ActionClipModel.js?v=16';
-import { normalizeActionSourceData } from './ActionSourceModel.js?v=22';
+import { cloneActionClipData } from './ActionClipModel.js?v=20';
+import { normalizeActionSourceData } from './ActionSourceModel.js?v=27';
 
 export function createActionSourceFromClip(clip, options = {}) {
     if (!clip || !Array.isArray(clip.tracks)) throw new Error('Open a valid .action before converting it.');

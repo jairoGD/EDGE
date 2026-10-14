@@ -36,10 +36,10 @@ import {
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
-} from '../shared/ActionCurveHandles.js?v=5';
+} from '../shared/ActionCurveHandles.js?v=6';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
-import { createGUI3DViewerService } from './GUI3DViewerService.js?v=6';
+import { createGUI3DViewerService } from './GUI3DViewerService.js?v=7';
 import { selectionIndicator as positionSelectionIndicator } from './gui/SelectionIndicator.js?v=1';
 
 const DEFAULT_CURSOR_SVG = [

@@ -30,7 +30,7 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=178';
+import { GameObject } from './GameObject.js?v=179';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=124';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=2';
@@ -42,16 +42,16 @@ import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=10
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
 import { LightProbeGrid } from './LightProbeGrid.js?v=2';
-import { ParticleEmitter } from './ParticleEmitter.js?v=17';
+import { ParticleEmitter } from './ParticleEmitter.js?v=18';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=113';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
 import { LogicAPI } from './api/LogicAPI.js?v=86';
-import { PrefabActor } from './PrefabActor.js?v=110';
-import { Empty } from './Empty.js?v=116';
-import { Speaker } from './Speaker.js?v=8';
-import { Text3D } from './Text3D.js?v=20';
+import { PrefabActor } from './PrefabActor.js?v=111';
+import { Empty } from './Empty.js?v=117';
+import { Speaker } from './Speaker.js?v=9';
+import { Text3D } from './Text3D.js?v=21';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
-import { Terrain } from './Terrain.js?v=38';
+import { Terrain } from './Terrain.js?v=39';
 import { LogicRunner } from './LogicRunner.js?v=274';
 import {
     consumeCharacterRootMotion,
@@ -59,10 +59,10 @@ import {
     sampleCharacterRootMotion,
     setCharacterRootMotionBone
 } from './character/CharacterRootMotion.js?v=2';
-import { AssetPreloader } from './AssetPreloader.js?v=7';
-import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=5';
+import { AssetPreloader } from './AssetPreloader.js?v=8';
+import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=3';
-import { GUIManager } from './GUIManager.js?v=195';
+import { GUIManager } from './GUIManager.js?v=196';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';

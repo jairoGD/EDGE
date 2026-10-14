@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
@@ -146,6 +148,28 @@ test('Action curve runtime installs default Bezier interpolation and normalizes 
     assert.ok(Math.abs(Math.hypot(...result) - 1) < 1e-6);
     assert.ok(result[1] < 0.25);
     assert.ok(result[3] > 0.95);
+});
+
+test('Bezier quaternion stays unit length when sampled through AnimationMixer', async () => {
+    const THREE = await import(pathToFileURL(path.resolve(__dirname, '../engine/Runtime.js')).href);
+    const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    const sourceTrack = {
+        name: 'Band.quaternion', type: 'quaternion', interpolation: 2302,
+        times: [0, 1], values: [0, 0, 0, 1, 0, Math.SQRT1_2, 0, Math.SQRT1_2]
+    };
+    const track = new THREE.QuaternionKeyframeTrack(sourceTrack.name, sourceTrack.times, sourceTrack.values);
+    const clip = new THREE.AnimationClip('test', 1, [track]);
+    applyActionCurveHandlesToClip(THREE, clip, { tracks: [sourceTrack] });
+    const expected = new THREE.Quaternion(...track.createInterpolant(new Float64Array(4)).evaluate(0.25));
+    const root = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'Band';
+    root.add(bone);
+    const mixer = new THREE.AnimationMixer(root);
+    mixer.clipAction(clip).play();
+    mixer.update(0.25);
+    assert.ok(Math.abs(bone.quaternion.length() - 1) < 1e-6);
+    assert.ok(bone.quaternion.angleTo(expected) < 1e-5);
 });
 
 test('Quaternion tracks preserve winding across 360 degrees by keeping adjacent keys in one hemisphere', async () => {
