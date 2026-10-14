@@ -6,7 +6,7 @@ import { SystemAPI } from './SystemAPI.js?v=8';
 import { CharacterAPI } from './CharacterAPI.js?v=18';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=18';
 import { CarAPI } from './CarAPI.js?v=1';
-import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=13';
+import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=14';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 
 const GUI_API_METHOD_SET = new Set(GUI_API_METHODS);

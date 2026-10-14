@@ -9,6 +9,10 @@ export class InputNodeExecutionService {
         return this.engine && this.engine.logic ? this.engine.logic : null;
     }
 
+    _getGuiApi() {
+        return this._getEdgeApi()?.gui || null;
+    }
+
     _ensureNodeData(node) {
         if (!node.data) node.data = {};
         return node.data;
@@ -389,8 +393,8 @@ export class InputNodeExecutionService {
     }
 
     _handleGetMousePosition(node) {
-        const edge = this._getEdgeApi();
-        const mousePos = edge ? edge.getMousePosition() : { x: 0, y: 0 };
+        const gui = this._getGuiApi();
+        const mousePos = gui ? gui.getMousePosition() : { x: 0, y: 0 };
         const data = this._ensureNodeData(node);
         data.x = Number(mousePos && mousePos.x) || 0;
         data.y = Number(mousePos && mousePos.y) || 0;
@@ -398,26 +402,26 @@ export class InputNodeExecutionService {
     }
 
     _handleSetCursorVisible(node, runtime) {
-        const edge = this._getEdgeApi();
+        const gui = this._getGuiApi();
         const visible = runtime.resolveData(node, 'visible');
-        if (edge) edge.setCursorVisible(!!visible);
+        if (gui) gui.setCursorVisible(this._coerceBoolean(visible));
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
 
     _handleSetCursor(node, runtime) {
-        const edge = this._getEdgeApi();
+        const gui = this._getGuiApi();
         const texturePath = runtime.resolveData(node, 'texture');
-        if (edge) edge.setCursor(texturePath);
+        if (gui) gui.setCursor(texturePath);
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
 
     _handleSetMousePosition(node, runtime) {
-        const edge = this._getEdgeApi();
+        const gui = this._getGuiApi();
         const x = Number(runtime.resolveData(node, 'x')) || 0;
         const y = Number(runtime.resolveData(node, 'y')) || 0;
-        if (edge) edge.setMousePosition(x, y);
+        if (gui) gui.setMousePosition(x, y);
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
