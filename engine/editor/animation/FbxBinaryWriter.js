@@ -52,7 +52,11 @@ function typed(type, value) { return { type, value }; }
 function properties(node) {
     const { name, raw } = node;
     if (/^\*\d+$/.test(raw)) {
-        const kind = { KeyTime: 'l', KeyValueFloat: 'f', KeyAttrFlags: 'i', KeyAttrDataFloat: 'f', KeyAttrRefCount: 'i', Matrix: 'd' }[name];
+        const kind = {
+            KeyTime: 'l', KeyValueFloat: 'f', KeyAttrFlags: 'i', KeyAttrDataFloat: 'f', KeyAttrRefCount: 'i',
+            Matrix: 'd', Vertices: 'd', PolygonVertexIndex: 'i', Normals: 'd', UV: 'd',
+            Indexes: 'i', Weights: 'd', Transform: 'd', TransformLink: 'd', TransformAssociateModel: 'd'
+        }[name];
         if (!kind || !node.arrayValues || node.arrayValues.length !== Number(raw.slice(1))) {
             throw new Error(`Invalid FBX array: ${name}`);
         }
@@ -60,13 +64,24 @@ function properties(node) {
     }
     if (!raw) return [];
     const values = csv(raw);
+    if (name === 'FileId') {
+        const hex = values[0];
+        if (!/^[0-9a-f]{32}$/i.test(hex)) throw new Error('Invalid FBX file ID.');
+        return [typed('R', Uint8Array.from(hex.match(/../g), (byte) => parseInt(byte, 16)))];
+    }
     if (name === 'P') {
         return values.map((value, index) => typed(index < 4 ? 'S'
             : values[1] === 'KTime' ? 'L'
-                : ['int', 'enum', 'bool'].includes(values[1]) ? 'I' : 'D', value));
+                : ['int', 'enum', 'bool'].includes(values[1]) ? 'I'
+                    : ['object', 'KString', 'string', 'Url', 'DateTime'].includes(values[1]) ? 'S' : 'D', value));
     }
     if (name === 'C') return values.map((value, index) => typed(index === 1 || index === 2 ? 'L' : 'S', value));
-    if (['Model', 'NodeAttribute', 'AnimationStack', 'AnimationLayer', 'AnimationCurveNode', 'AnimationCurve', 'Pose'].includes(name)) {
+    if (name === 'Document') return values.map((value, index) => typed(index === 0 ? 'L' : 'S', value));
+    if (name === 'SceneInfo') return values.map((value, index) => typed('S', index === 0 ? 'GlobalInfo\0\x01SceneInfo' : value));
+    if (name === 'LocalTime' || name === 'ReferenceTime' || name === 'RootNode') {
+        return values.map((value) => typed('L', value));
+    }
+    if (['Model', 'NodeAttribute', 'AnimationStack', 'AnimationLayer', 'AnimationCurveNode', 'AnimationCurve', 'Pose', 'Geometry', 'Material', 'Deformer'].includes(name)) {
         return values.map((value, index) => {
             if (index === 0) return typed('L', value);
             if (index === 1) {
@@ -78,7 +93,10 @@ function properties(node) {
     }
     if (name === 'Shading') return [typed('C', raw === 'T')];
     if (name === 'Node') return [typed('L', values[0])];
-    if (['FBXHeaderVersion', 'FBXVersion', 'Version', 'Count', 'KeyVer', 'NbPoseNodes'].includes(name)) return [typed('I', values[0])];
+    if (['FBXHeaderVersion', 'FBXVersion', 'EncryptionType', 'Version', 'Year', 'Month', 'Day',
+        'Hour', 'Minute', 'Second', 'Millisecond', 'Count', 'KeyVer', 'NbPoseNodes'].includes(name)) {
+        return [typed('I', values[0])];
+    }
     if (name === 'Default') return [typed('D', values[0])];
     return values.map((value) => typed('S', value));
 }
@@ -93,6 +111,14 @@ function bytesOfProperty(property) {
         result[0] = typeByte;
         view.setUint32(1, payload.length, true);
         result.set(payload, 5);
+        return result;
+    }
+    if (type === 'R') {
+        const result = new Uint8Array(5 + value.length);
+        const view = new DataView(result.buffer);
+        result[0] = typeByte;
+        view.setUint32(1, value.length, true);
+        result.set(value, 5);
         return result;
     }
     if (['l', 'i', 'f', 'd'].includes(type)) {
@@ -131,7 +157,7 @@ function join(parts) {
     return result;
 }
 
-function writeNode(node, startOffset) {
+function writeNode(node, startOffset, isLast = false) {
     const name = encoder.encode(node.name);
     if (name.length > 255) throw new Error('FBX node name is too long.');
     const props = properties(node).map(bytesOfProperty);
@@ -143,12 +169,13 @@ function writeNode(node, startOffset) {
     header[12] = name.length;
     header.set(name, 13);
     let offset = startOffset + header.length + propertyData.length;
-    const children = node.children.map((child) => {
-        const bytes = writeNode(child, offset);
+    const children = node.children.map((child, index) => {
+        const bytes = writeNode(child, offset, index === node.children.length - 1);
         offset += bytes.length;
         return bytes;
     });
-    const sentinel = children.length || ['AnimationStack', 'AnimationLayer'].includes(node.name)
+    const sentinel = children.length || (!props.length && !isLast)
+        || ['AnimationStack', 'AnimationLayer'].includes(node.name)
         ? NULL_RECORD : new Uint8Array(0);
     offset += sentinel.length;
     if (offset > 0xffffffff) throw new Error('FBX file exceeds the 7.4 size limit.');
@@ -162,8 +189,8 @@ export function encodeFbx7400(ascii) {
     new DataView(version.buffer).setUint32(0, 7400, true);
     const parts = [MAGIC, version];
     let offset = MAGIC.length + version.length;
-    nodes.forEach((node) => {
-        const bytes = writeNode(node, offset);
+    nodes.forEach((node, index) => {
+        const bytes = writeNode(node, offset, index === nodes.length - 1);
         parts.push(bytes);
         offset += bytes.length;
     });

@@ -34,6 +34,9 @@ test('FBX export writes an animation take and parented skeleton without geometry
     assert.ok(stackId);
     assert.match(fbx, /KeyTime: \*2 \{\n\t\t\ta: 0,46186158000/);
     assert.match(fbx, /KeyValueFloat: \*2 \{\n\t\t\ta: 0,2/);
+    assert.match(fbx, /FileId: "[0-9a-f]{32}"/);
+    assert.match(fbx, /Take: "Walk" \{/);
+    assert.doesNotMatch(fbx, new RegExp(`C: "OO",${stackId},0`));
     assert.doesNotMatch(fbx, /Geometry:|Material:/);
     assert.equal(resolveFbxPath({ path: 'C:/Project/actions', fileName: 'Walk.fbx' }), 'C:/Project/actions/Walk.fbx');
     assert.equal(resolveFbxPath({ path: 'D:/Exports/Animations', fileName: 'Walk' }), 'D:/Exports/Animations/Walk.fbx');
@@ -48,7 +51,10 @@ test('FBX export writes an animation take and parented skeleton without geometry
         section('function append(', 'function slice(')
     ].join('\n');
     const TextParser = vm.runInNewContext(`${parserSource}\nTextParser`);
-    const tree = new TextParser().parse(fbx);
+    // Three's ASCII parser does not handle root-level scalar metadata; the
+    // binary parser below verifies the complete exported document.
+    const asciiForThree = fbx.replace(/^(?:FileId|CreationTime|Creator):.*\n/gm, '');
+    const tree = new TextParser().parse(asciiForThree);
     assert.equal(tree.Objects.Model[1000000].attrName, 'ChronoRig');
     assert.equal(tree.Objects.Model[hipsId].attrName, 'Hips');
     assert.equal(tree.Objects.Model[spineId].attrName, 'Spine');
@@ -62,6 +68,22 @@ test('FBX export writes an animation take and parented skeleton without geometry
     ].join('\n');
     const BinaryParser = vm.runInNewContext(`${binaryParserSource}\nBinaryParser`, { TextDecoder });
     const binaryTree = new BinaryParser().parse(binary.buffer);
+    assert.equal(binaryTree.FBXHeaderExtension.SceneInfo.Type, 'UserData');
+    assert.equal(binaryTree.Documents.Document[1].RootNode, 0);
+    assert.equal(binaryTree.FileId.propertyList[0].byteLength, 16);
+    const binaryView = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
+    let nodeOffset = 27; // 23-byte FBX signature plus 4-byte version.
+    let referencesEnd = -1;
+    while (nodeOffset < binary.length) {
+        const endOffset = binaryView.getUint32(nodeOffset, true);
+        if (!endOffset) break;
+        const nodeName = new TextDecoder().decode(binary.subarray(nodeOffset + 13,
+            nodeOffset + 13 + binary[nodeOffset + 12]));
+        if (nodeName === 'References') referencesEnd = endOffset;
+        nodeOffset = endOffset;
+    }
+    assert.ok(referencesEnd > 0);
+    assert.ok(binary.subarray(referencesEnd - 13, referencesEnd).every((byte) => byte === 0));
     assert.equal(binaryTree.Objects.Model[1000000].attrName, 'ChronoRig');
     assert.deepEqual(Array.from(binaryTree.Objects.Model[1000000].Lcl_Translation.value), [5, 0, 0]);
     assert.equal(binaryTree.Objects.Model[hipsId].attrName, 'Hips');
@@ -78,6 +100,204 @@ test('FBX export rejects ambiguous bone names', async () => {
     const { exportActionFbx } = await loadEsmModuleFromRepo('engine/editor/animation/ActionFbxExport.js');
     const bone = () => ({ isBone: true, name: 'Bone' });
     assert.throws(() => exportActionFbx({ bones: [bone(), bone()], sampleAtTime() {} }), /unique/);
+});
+
+test('FBX clip selection loads action and action source files and rejects incompatible tracks', async () => {
+    const { loadActionFbxClip } = await loadEsmModuleFromRepo('engine/editor/animation/ActionFbxClipSelection.js');
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const boundTarget = { kind: 'object', object: { mesh: { traverse(callback) { callback(this); } } } };
+    const source = new ActionSourceModel({ name: 'Idle', layers: [] }).sourceDocument;
+    const current = await loadActionFbxClip({ path: 'C:/project/actions/Idle.actionsrc',
+        currentPath: 'C:/project/actions/Idle.actionsrc', currentDocument: source,
+        currentSourceFile: true, currentFps: 30, boundTarget });
+    assert.equal(current.sourceFile, true);
+    assert.equal(current.fps, 30);
+    assert.equal(current.name, 'Idle');
+    const addedSource = await loadActionFbxClip({ path: 'C:/project/actions/Jump.actionsrc', boundTarget,
+        fetchRef: async () => ({ ok: true, text: async () => JSON.stringify(source) }) });
+    assert.equal(addedSource.sourceFile, true);
+    assert.equal(addedSource.name, 'Jump');
+    const fetchRef = async () => ({ ok: true, text: async () => JSON.stringify({
+        name: 'Walk', duration: 1, fps: 24, tracks: []
+    }) });
+    const action = await loadActionFbxClip({ path: 'C:/project/actions/Walk.action',
+        boundTarget, fetchRef });
+    assert.equal(action.sourceFile, false);
+    assert.equal(action.fps, 24);
+    await assert.rejects(loadActionFbxClip({ path: 'C:/project/actions/Foreign.action',
+        boundTarget, fetchRef: async () => ({ ok: true, text: async () => JSON.stringify({
+            name: 'Foreign', duration: 0, tracks: [{ name: 'Missing.position', times: [0], values: [0, 0, 0] }]
+        }) }) }), /incompatible with this skeleton/);
+    const bone = { name: 'Hips', isBone: true };
+    const rig = { name: 'Rig', traverse(callback) { callback(this); callback(bone); } };
+    const partial = await loadActionFbxClip({ path: 'C:/project/actions/Partial.actionsrc',
+        boundTarget: { kind: 'object', object: { mesh: rig } },
+        fetchRef: async () => ({ ok: true, text: async () => JSON.stringify({
+            name: 'Partial', assetType: 'edge-action-source', layers: [{
+                name: 'Base Layer', clip: { name: 'Base Layer', duration: 1, tracks: [
+                    { name: 'Hips.position', times: [0], values: [0, 0, 0] },
+                    { name: 'neutral_bone.position', times: [0], values: [0, 0, 0] }
+                ] }
+            }]
+        }) }) });
+    assert.equal(partial.bindingClip.tracks.length, 2);
+});
+
+test('FBX export packs ordered animation takes and a skinned mesh into one binary file', async () => {
+    const { exportActionFbx, buildActionFbxAscii } = await loadEsmModuleFromRepo('engine/editor/animation/ActionFbxExport.js');
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const transform = { position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
+    const armature = { ...transform, name: 'Rig', matrixWorld: { elements: identity } };
+    const bone = { ...transform, isBone: true, name: 'Hips', parent: armature };
+    const attribute = (array, itemSize) => ({ array, itemSize, count: array.length / itemSize });
+    const geometry = { index: { count: 6, getX(index) { return [0, 1, 2, 0, 2, 3][index]; } }, getAttribute(name) {
+        return {
+            position: attribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], 3),
+            normal: attribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3),
+            uv: attribute([0, 0, 1, 0, 0, 1, 1, 1], 2),
+            skinIndex: attribute([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 4),
+            skinWeight: attribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4)
+        }[name];
+    } };
+    const mesh = { ...transform, isMesh: true, isSkinnedMesh: true, name: 'Body', geometry,
+        matrixWorld: { elements: identity }, bindMatrix: { elements: identity },
+        skeleton: { bones: [bone], boneInverses: [] }, material: { color: { r: 1, g: 0.5, b: 0.25 } } };
+    const restPose = { armature: { ...transform, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], matrix: identity },
+        bones: new Map([[bone, { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], matrix: identity }]]),
+        meshes: new Map([[mesh, { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0],
+            normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1] }]]) };
+    const options = { armatureObject: armature, armatureName: 'Rig', bones: [bone], restPose,
+        geometryRoot: { traverse(callback) { callback(mesh); } },
+        clips: [
+            { name: 'Idle', duration: 1, fps: 2, sampleAtTime(time) { bone.position.x = time; } },
+            { name: 'Run', duration: 0.5, fps: 2, sampleAtTime(time) { bone.position.x = 5 + time; } }
+        ] };
+    const ascii = buildActionFbxAscii(options);
+    assert.equal((ascii.match(/AnimationStack: \d+/g) || []).length, 2);
+    assert.match(ascii, /AnimStack::Idle/);
+    assert.match(ascii, /AnimStack::Run/);
+    assert.match(ascii, /AnimLayer::Idle/);
+    assert.match(ascii, /AnimLayer::Run/);
+    assert.doesNotMatch(ascii, /AnimLayer::BaseLayer/);
+    assert.match(ascii, /KeyValueFloat: \*2 \{\n\s*a: 0,1/);
+    assert.match(ascii, /KeyValueFloat: \*2 \{\n\s*a: 5,5\.5/);
+    assert.match(ascii, /Geometry::Body/);
+    assert.match(ascii, /SubDeformer::Body_Hips/);
+    const binary = exportActionFbx(options);
+    const loaderSource = fs.readFileSync(path.join(__dirname, '../engine/addons/loaders/FBXLoader.js'), 'utf8');
+    const section = (start, end) => loaderSource.slice(loaderSource.indexOf(start), loaderSource.indexOf(end));
+    const parserSource = [section('class BinaryParser {', 'class BinaryReader {'),
+        section('class BinaryReader {', 'class FBXTree {'),
+        section('class FBXTree {', '// ************** UTILITY FUNCTIONS')].join('\n');
+    const BinaryParser = vm.runInNewContext(`${parserSource}\nBinaryParser`, { TextDecoder });
+    const tree = new BinaryParser().parse(binary.buffer);
+    assert.deepEqual(Object.values(tree.Objects.AnimationStack).map((stack) => stack.attrName), ['Idle', 'Run']);
+    assert.deepEqual(Object.values(tree.Objects.AnimationLayer).map((layer) => layer.attrName), ['Idle', 'Run']);
+    assert.equal(Object.values(tree.Objects.Geometry)[0].Vertices.a.length, 12);
+    assert.deepEqual(Array.from(Object.values(tree.Objects.Geometry)[0].PolygonVertexIndex.a), [0, 1, -3, 0, 2, -4]);
+    const cluster = Object.values(tree.Objects.Deformer).find((deformer) => deformer.attrType === 'Cluster');
+    assert.deepEqual(Array.from(cluster.Indexes.a), [0, 1, 2, 3]);
+    assert.deepEqual(Array.from(cluster.Weights.a), [1, 1, 1, 1]);
+    assert.deepEqual(Array.from(cluster.TransformAssociateModel.a), identity);
+});
+
+test('FBX mesh bind pose follows an imported armature rotation', async () => {
+    const { buildActionFbxAscii, captureActionFbxRestPose } = await loadEsmModuleFromRepo('engine/editor/animation/ActionFbxExport.js');
+    const { Matrix4 } = await loadEsmModuleFromRepo('engine/math/Matrix4.js');
+    const { Vector3 } = await loadEsmModuleFromRepo('engine/math/Vector3.js');
+    const { Quaternion } = await loadEsmModuleFromRepo('engine/math/Quaternion.js');
+    const identity = new Matrix4();
+    const rotated = new Matrix4().makeRotationZ(Math.PI / 2);
+    const transform = () => ({ position: new Vector3(), quaternion: new Quaternion(), scale: new Vector3(1, 1, 1) });
+    const armature = { ...transform(), name: 'Rig', matrixWorld: rotated };
+    const bone = { ...transform(), isBone: true, name: 'Hips', parent: armature, matrixWorld: rotated };
+    const attribute = (values, itemSize) => ({ array: values, itemSize, count: values.length / itemSize });
+    const mesh = { ...transform(), name: 'Body', isMesh: true, isSkinnedMesh: true,
+        bindMatrix: identity, matrixWorld: rotated,
+        geometry: { index: null, getAttribute(name) { return {
+            position: attribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3),
+            skinIndex: attribute([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 4),
+            skinWeight: attribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4)
+        }[name]; } },
+        skeleton: { bones: [bone], boneInverses: [identity], pose() {} } };
+    const geometryRoot = { traverse(callback) { callback(mesh); }, updateMatrixWorld() {} };
+    const restPose = captureActionFbxRestPose(geometryRoot, [bone], armature, { includeGeometry: true });
+    assert.ok(Math.abs(restPose.armature.rotation[2] - 90) < 1e-9);
+    const ascii = buildActionFbxAscii({ armatureObject: armature, bones: [bone], restPose,
+        geometryRoot,
+        sampleAtTime() {}, duration: 0 });
+    const meshModel = ascii.match(/Model: \d+, "Model::Body", "Mesh" \{([\s\S]*?)Shading: T/)?.[1];
+    assert.ok(meshModel);
+    assert.match(meshModel, /P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,0/);
+    const clusterStart = ascii.indexOf('SubDeformer::Body_Hips');
+    const cluster = ascii.slice(clusterStart, ascii.indexOf('\n\t}', clusterStart));
+    assert.ok(cluster);
+    const expected = rotated.elements.map((value) => Math.abs(value) < 1e-12 ? 0 : value);
+    const readArray = (field) => cluster.match(new RegExp(`${field}: \\*16 \\{\\n\\s*a: ([^\\n]+)`))?.[1].split(',').map(Number);
+    assert.ok(readArray('Transform'), cluster);
+    assert.deepEqual(readArray('Transform').map((value) => Math.abs(value) < 1e-12 ? 0 : value), identity.elements);
+    assert.deepEqual(readArray('TransformLink').map((value) => Math.abs(value) < 1e-12 ? 0 : value), expected);
+    assert.deepEqual(readArray('TransformAssociateModel').map((value) => Math.abs(value) < 1e-12 ? 0 : value), expected);
+});
+
+test('FBX material pieces share the armature space despite different source orientations', async () => {
+    const { buildActionFbxAscii, captureActionFbxRestPose } = await loadEsmModuleFromRepo('engine/editor/animation/ActionFbxExport.js');
+    const { Matrix4 } = await loadEsmModuleFromRepo('engine/math/Matrix4.js');
+    const { Vector3 } = await loadEsmModuleFromRepo('engine/math/Vector3.js');
+    const { Quaternion } = await loadEsmModuleFromRepo('engine/math/Quaternion.js');
+    const armatureWorld = new Matrix4().makeScale(2, 1, 1);
+    const transform = () => ({ position: new Vector3(), quaternion: new Quaternion(), scale: new Vector3(1, 1, 1) });
+    const armature = { ...transform(), name: 'Rig', matrixWorld: armatureWorld };
+    const makeBone = (name, angle) => {
+        const local = new Matrix4().makeRotationZ(angle);
+        return { ...transform(), isBone: true, name, parent: armature,
+            quaternion: new Quaternion().setFromRotationMatrix(local),
+            matrixWorld: armatureWorld.clone().multiply(local) };
+    };
+    const redBone = makeBone('RedBone', Math.PI / 2);
+    const blueBone = makeBone('BlueBone', -Math.PI / 2);
+    const sourceVertices = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+    const attribute = (array, itemSize) => ({ array, itemSize, count: array.length / itemSize });
+    const createPiece = (name, world, bone) => ({ ...transform(), isMesh: true, isSkinnedMesh: true,
+        name, matrixWorld: world, bindMatrix: new Matrix4(), material: { color: { r: 1, g: 1, b: 1 } },
+        skeleton: { bones: [bone], boneInverses: [new Matrix4()], pose() {} },
+        geometry: { index: null, getAttribute(kind) { return {
+            position: attribute(sourceVertices, 3),
+            normal: attribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3),
+            skinIndex: attribute([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 4),
+            skinWeight: attribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4)
+        }[kind]; } },
+        getVertexPosition(index, target) { return target.set(...sourceVertices.slice(index * 3, index * 3 + 3)); },
+        applyBoneTransform(_index, target) { return target; }
+    });
+    const redWorld = new Matrix4().makeRotationZ(Math.PI / 2);
+    const blueWorld = new Matrix4().makeRotationZ(-Math.PI / 2).setPosition(3, 0, 0);
+    const armatureInverse = armatureWorld.clone().invert();
+    const pieces = [createPiece('Panel_Red', redWorld, redBone), createPiece('Panel_Blue', blueWorld, blueBone)];
+    const geometryRoot = { traverse(callback) { pieces.forEach(callback); }, updateMatrixWorld() {} };
+    const restPose = captureActionFbxRestPose(geometryRoot, [redBone, blueBone], armature, { includeGeometry: true });
+    const ascii = buildActionFbxAscii({ armatureObject: armature, bones: [redBone, blueBone], restPose,
+        geometryRoot, duration: 0, sampleAtTime() {} });
+    pieces.forEach((piece) => {
+        const model = ascii.match(new RegExp(`Model: \\d+, "Model::${piece.name}", "Mesh" \\{([\\s\\S]*?)Shading: T`))?.[1];
+        assert.match(model, /P: "Lcl Rotation", "Lcl Rotation", "", "A",0,0,0/);
+        const geometry = ascii.match(new RegExp(`Geometry: \\d+, "Geometry::${piece.name}", "Mesh" \\{([\\s\\S]*?)PolygonVertexIndex:`))?.[1];
+        const exported = geometry.match(/Vertices: \*9 \{\n\s*a: ([^\n]+)/)?.[1].split(',').map(Number);
+        const expected = [0, 1, 2].flatMap((index) => {
+            const vertex = new Vector3(...sourceVertices.slice(index * 3, index * 3 + 3));
+            vertex.applyMatrix4(piece.matrixWorld).applyMatrix4(armatureInverse);
+            return [vertex.x, vertex.y, vertex.z];
+        });
+        exported.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < 1e-9));
+        const clusterStart = ascii.indexOf(`SubDeformer::${piece.name}_${piece.skeleton.bones[0].name}`);
+        const cluster = ascii.slice(clusterStart, ascii.indexOf('\n\t}', clusterStart));
+        const readArray = (field) => cluster.match(new RegExp(`${field}: \\*16 \\{\\n\\s*a: ([^\\n]+)`))?.[1].split(',').map(Number);
+        const meshGlobal = new Matrix4().fromArray(readArray('TransformLink'))
+            .multiply(new Matrix4().fromArray(readArray('Transform')));
+        meshGlobal.elements.forEach((value, index) =>
+            assert.ok(Math.abs(value - armatureWorld.elements[index]) < 1e-9));
+        assert.match(cluster, /TransformAssociateModel: \*16 \{\n\s*a: 2,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1/);
+    });
 });
 
 test('FBX export ends at the final effective key instead of the timeline block limit', async () => {

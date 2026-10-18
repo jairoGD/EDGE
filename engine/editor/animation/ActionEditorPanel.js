@@ -52,7 +52,9 @@ import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=7
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=2';
 import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=2';
-import { calculateActionFbxContentEnd, captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=4';
+import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=10';
+import { showActionFbxExportDialog } from './ActionFbxExportDialog.js?v=3';
+import { loadActionFbxClip } from './ActionFbxClipSelection.js?v=2';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -666,7 +668,7 @@ export function createActionEditorPanelContent(panel) {
     const convertToSourceButton = createMenuItem('Convert to Action Source', 'Create an editable .actionsrc from the open .action');
     const bakeActionButton = createMenuItem('Save As Action', 'Bake the Action Source into a playable .action');
     bakeActionButton.hidden = true;
-    const saveFbxButton = createMenuItem('Save As FBX', 'Export the evaluated armature animation and skeleton without a mesh');
+    const saveFbxButton = createMenuItem('Save As FBX', 'Export selected animation clips, skeleton, and optional geometry');
     saveFbxButton.hidden = true;
     const cleanRepeatedButton = createMenuItem('Clear Repeated', 'Remove consecutive duplicate keyframes from selected channels');
     const bakeSelectionButton = createMenuItem('Bake Action', 'Bake selected objects or bones over a frame range');
@@ -2957,8 +2959,8 @@ export function createActionEditorPanelContent(panel) {
         saveButton.disabled = !hasDocument || !model.isDirty;
         bakeActionButton.hidden = !isSourceMode();
         bakeActionButton.disabled = !hasDocument || !isSourceMode();
-        saveFbxButton.hidden = !isSourceMode();
-        saveFbxButton.disabled = !hasDocument || !isSourceMode();
+        saveFbxButton.hidden = !hasDocument;
+        saveFbxButton.disabled = !hasDocument;
         reloadButton.disabled = !currentPath;
         revertButton.disabled = !hasDocument || !model.isDirty;
         undoButton.disabled = !model.undoStack.length && !hasSceneMarkerHistory('undo');
@@ -3439,8 +3441,16 @@ export function createActionEditorPanelContent(panel) {
         }
     }
 
+    async function loadFbxExportClip(path) {
+        return loadActionFbxClip({
+            path, currentPath, currentDocument: isSourceMode() ? model.sourceDocument : model.document,
+            currentSourceFile: isSourceMode(), currentFps: fpsInput.value,
+            workingSet: actionWorkingSet, boundTarget, fetchRef: window.fetch.bind(window)
+        });
+    }
+
     async function saveAsFbx() {
-        if (!isSourceMode() || !model.sourceDocument) return false;
+        if (!model.document) return false;
         if (boundTarget?.kind === 'widget') {
             window.showToast?.('FBX export requires an armature; GUI widget animation is not supported.', 'warning');
             return false;
@@ -3457,8 +3467,26 @@ export function createActionEditorPanelContent(panel) {
             window.showToast?.('Open a project to export FBX.', 'warning');
             return false;
         }
+        let initialClip;
+        try {
+            initialClip = await loadFbxExportClip(currentPath);
+        } catch (error) {
+            window.showToast?.(error.message || String(error), 'error');
+            return false;
+        }
+        await refreshActionAssets();
+        let hasGeometry = false;
+        const geometryRoot = boundTarget.object?.mesh || boundTarget.object;
+        geometryRoot?.traverse?.((node) => {
+            if (node?.isMesh && node.geometry?.getAttribute?.('position')) hasGeometry = true;
+        });
+        const selection = await showActionFbxExportDialog({
+            documentRef: document, windowRef: window, paths: actionAssets,
+            initialClip, onLoadClip: loadFbxExportClip, hasGeometry
+        });
+        if (!selection) return false;
         const actionsRoot = `${projectRoot}/actions`;
-        const defaultName = getFilename(currentPath).replace(/\.actionsrc$/i, '') || 'Action';
+        const defaultName = getFilename(currentPath).replace(/\.(?:actionsrc|action)$/i, '') || 'Action';
         const outputPath = await new Promise((resolve) => window.showPicker(
             'Save As FBX (.fbx)', actionsRoot,
             (selection) => resolve(resolveFbxPath(selection, defaultName)), ['.fbx'],
@@ -3469,26 +3497,42 @@ export function createActionEditorPanelContent(panel) {
         if (!outputPath) return false;
         stopPlayback();
         ensureBoundTargetPreviewSnapshot();
-        const baseSnapshot = boundTargetPreviewSnapshot || captureActionTargetState(availableChannels);
-        const visiblePoseSnapshot = captureActionTargetState(availableChannels);
+        const exportChannels = selection.clips.map((clip) => ({
+            ...clip,
+            channels: buildActionTargetChannels(boundTarget, clip.bindingClip)
+        }));
+        const allChannels = [...availableChannels, ...exportChannels.flatMap((clip) => clip.channels)];
+        const visiblePoseSnapshot = captureActionTargetState(allChannels);
+        if (boundTargetPreviewSnapshot) restoreActionTargetState(boundTargetPreviewSnapshot);
+        const baseSnapshot = captureActionTargetState(allChannels);
+        restoreActionTargetState(visiblePoseSnapshot);
         saveFbxButton.disabled = true;
         let fbx;
         try {
-            const restPose = captureActionFbxRestPose(boundTarget.object?.mesh || boundTarget.object, bones, armatureObject);
+            const restPose = captureActionFbxRestPose(boundTarget.object?.mesh || boundTarget.object,
+                bones, armatureObject, { includeGeometry: selection.includeGeometry });
             fbx = exportActionFbx({
-                name: getFilename(outputPath).replace(/\.fbx$/i, ''),
                 armatureName,
                 armatureObject,
                 bones,
                 restPose,
-                duration: calculateActionFbxContentEnd(model.sourceDocument),
-                fps: Number(fpsInput.value) || Number(model.sourceDocument.fps) || 60,
-                sampleAtTime: (time) => {
-                    restoreActionTargetState(baseSnapshot);
-                    applyActionSourceTargetPreview(model.sourceDocument, availableChannels, time, baseSnapshot);
-                    applySourcePropertyStrips(model.sourceDocument, time, boundTarget?.object);
-                    boundTarget.object?.mesh?.updateMatrixWorld?.(true);
-                }
+                geometryRoot: selection.includeGeometry ? geometryRoot : null,
+                clips: exportChannels.map((clip) => ({
+                    name: clip.name,
+                    duration: clip.duration,
+                    fps: clip.fps,
+                    sampleAtTime: (time) => {
+                        if (time === 0) restorePropertyPreviews();
+                        restoreActionTargetState(baseSnapshot);
+                        if (clip.sourceFile) {
+                            applyActionSourceTargetPreview(clip.documentData, clip.channels, time, baseSnapshot);
+                            applySourcePropertyStrips(clip.documentData, time, boundTarget?.object);
+                        } else {
+                            applyActionTargetPreview(clip.documentData, clip.channels, time);
+                        }
+                        boundTarget.object?.mesh?.updateMatrixWorld?.(true);
+                    }
+                }))
             });
         } catch (error) {
             console.error('[ActionEditor] Failed to generate FBX:', error);
@@ -3496,6 +3540,7 @@ export function createActionEditorPanelContent(panel) {
             return false;
         } finally {
             restoreActionTargetState(visiblePoseSnapshot);
+            restorePropertyPreviews();
             applySourcePropertyStrips(model.sourceDocument, Number(timelineView?.currentTime) || 0, boundTarget?.object);
             scheduleObjectPreviewRender();
             saveFbxButton.disabled = false;
@@ -3511,7 +3556,7 @@ export function createActionEditorPanelContent(panel) {
             if (browserPath && browserPath.toLowerCase() === outputDirectory.toLowerCase()) {
                 await Promise.resolve(window.loadDirectory?.(outputDirectory));
             }
-            window.showToast?.(`${getFilename(outputPath)} exported with ${bones.length} bones.`, 'success');
+            window.showToast?.(`${getFilename(outputPath)} exported: ${selection.clips.length} clips, ${bones.length} bones${selection.includeGeometry ? ', geometry' : ''}.`, 'success');
             return true;
         } catch (error) {
             console.error('[ActionEditor] Failed to save FBX:', error);
