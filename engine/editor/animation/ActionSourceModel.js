@@ -872,7 +872,8 @@ function makeMergedLayerClip(source, lowerLayer, activeLayer, activeIndex, optio
             name: `${lowerLayer.name} Keys`,
             type: 'keyframes',
             start: interval.start,
-            end: interval.end,
+            end: intervals.length === 1 && Math.abs(interval.start) <= 1e-7
+                && Math.abs(interval.end - finalTime) <= 1e-7 ? null : interval.end,
             sourceStart: interval.start,
             timeScale: 1,
             enabled: true

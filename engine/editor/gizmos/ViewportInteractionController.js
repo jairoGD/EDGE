@@ -5,6 +5,10 @@ import {
     isBoneRelationshipSpatiallyConnected,
     isEditorBoneHidden
 } from '../selection/SelectionController.js?v=24';
+import {
+    viewportMarqueeIntersectsMesh,
+    viewportMarqueeIntersectingLineSegmentIndices
+} from './ViewportBoneMarqueeHitTest.js?v=1';
 
 const EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1.08;
 const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.2;
@@ -209,6 +213,32 @@ export function collectMatchingEditorIKHandleUUIDs(handles, clickedHandle, exist
     return [...existing, ...orderedMatches];
 }
 
+export function getViewportBoxBoneOwners(gameObjects, selectedObjects) {
+    const owners = new Map();
+    (Array.isArray(gameObjects) ? gameObjects : []).forEach((owner) => {
+        if (owner?.editorShowBones === true && owner?.mesh?.traverse
+            && !owner.editorUnpickable && owner._editorViewportSuppressed !== true) {
+            owners.set(owner.uuid, owner);
+        }
+    });
+    (Array.isArray(selectedObjects) ? selectedObjects : []).forEach((object) => {
+        const owner = object?.isVirtual === true && object.type === 'Bone' ? object.parent : null;
+        if (owner?.mesh?.traverse && !owner.editorUnpickable && owner._editorViewportSuppressed !== true) {
+            owners.set(owner.uuid, owner);
+        }
+    });
+    return [...owners.values()];
+}
+
+export function getViewportBoxInitialBoneUUIDs(selectedObjects, owners) {
+    const ownerSet = new Set(owners);
+    return (Array.isArray(selectedObjects) ? selectedObjects : [])
+        .filter((object) => object?.isVirtual === true && object.type === 'Bone'
+            && ownerSet.has(object.parent))
+        .map((object) => object.uuid)
+        .filter((uuid) => typeof uuid === 'string' && uuid.length > 0);
+}
+
 export function createViewportInteractionController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -259,6 +289,7 @@ export function createViewportInteractionController(options = {}) {
         endY: 0,
         initialSelection: [],
         boneOwner: null,
+        boneOwners: [],
         additive: false,
         subtractive: false,
         boxSelect: false,
@@ -605,6 +636,7 @@ export function createViewportInteractionController(options = {}) {
             marqueeSelectionState.previousCursor = '';
             marqueeSelectionState.initialSelection = [];
             marqueeSelectionState.boneOwner = null;
+            marqueeSelectionState.boneOwners = [];
             marqueeSelectionState.additive = false;
             marqueeSelectionState.selectOnQuickClick = false;
         }
@@ -625,21 +657,27 @@ export function createViewportInteractionController(options = {}) {
             const point = clampPointToViewport(event?.clientX, event?.clientY);
             const selectedObjects = getSelectedObjects();
             const boneOwner = getActiveBoneOwner();
+            const boneOwners = boxSelect
+                ? getViewportBoxBoneOwners(window.engineRef?.gameObjects, selectedObjects)
+                : [];
             marqueeSelectionState.pending = true;
             marqueeSelectionState.active = false;
             marqueeSelectionState.startX = point.x;
             marqueeSelectionState.startY = point.y;
             marqueeSelectionState.endX = point.x;
             marqueeSelectionState.endY = point.y;
-            marqueeSelectionState.initialSelection = selectedObjects
-                .filter((object) => boneOwner
-                    ? object?.isVirtual === true
-                        && (object.type === 'Bone' || object.isEditorIKHandle === true)
-                        && object.parent === boneOwner
-                    : object?.isVirtual !== true)
-                .map((object) => object.uuid)
-                .filter((uuid) => typeof uuid === 'string' && uuid.length > 0);
+            marqueeSelectionState.initialSelection = boxSelect
+                ? getViewportBoxInitialBoneUUIDs(selectedObjects, boneOwners)
+                : selectedObjects
+                    .filter((object) => boneOwner
+                        ? object?.isVirtual === true
+                            && (object.type === 'Bone' || object.isEditorIKHandle === true)
+                            && object.parent === boneOwner
+                        : object?.isVirtual !== true)
+                    .map((object) => object.uuid)
+                    .filter((uuid) => typeof uuid === 'string' && uuid.length > 0);
             marqueeSelectionState.boneOwner = boneOwner;
+            marqueeSelectionState.boneOwners = boneOwners;
             marqueeSelectionState.boxSelect = boxSelect;
             marqueeSelectionState.button = event?.button ?? 0;
             marqueeSelectionState.subtractive = boxSelect && (event?.shiftKey === true || event?.button === 1);
@@ -761,9 +799,10 @@ export function createViewportInteractionController(options = {}) {
             return shapes;
         }
 
-        function collectMarqueeBoneUUIDs(owner, selectionRect, camera, viewportRect) {
+        function collectMarqueeBoneUUIDs(owner, selectionRect, camera, viewportRect, options = {}) {
             if (!owner?.mesh || typeof owner.mesh.traverse !== 'function') return [];
             const result = [];
+            const precise = options.precise === true;
             const shapesByBone = getBoneShapesForMarquee(owner);
             owner.mesh.updateMatrixWorld?.(true);
             owner.mesh.traverse((bone) => {
@@ -771,12 +810,19 @@ export function createViewportInteractionController(options = {}) {
                 const shape = shapesByBone.get(bone) || null;
                 if (shape) {
                     shape.userData?.updateEditorBoneShape?.();
-                    const shapeBounds = getProjectedObjectBounds(shape, camera, viewportRect);
-                    if (shapeBounds && viewportMarqueeRectsOverlap(selectionRect, shapeBounds, VIEWPORT_MARQUEE_BONE_PADDING_PX)) {
+                    const hit = precise
+                        ? viewportMarqueeIntersectsMesh(selectionRect, shape, camera, viewportRect, THREE)
+                        : viewportMarqueeRectsOverlap(
+                            selectionRect, getProjectedObjectBounds(shape, camera, viewportRect),
+                            VIEWPORT_MARQUEE_BONE_PADDING_PX
+                        );
+                    if (hit) {
                         result.push(`${owner.uuid}_node_${bone.name}`);
                     }
                     return;
                 }
+
+                if (precise) return;
 
                 const segment = getBoneMarqueeWorldSegment(bone);
                 if (!segment) return;
@@ -786,7 +832,24 @@ export function createViewportInteractionController(options = {}) {
                     result.push(`${owner.uuid}_node_${bone.name}`);
                 }
             });
-            const ikHandles = typeof window.getEditorIKSelectionObjectsForOwner === 'function'
+            if (precise) {
+                const helpers = typeof window.getEditorBoneHelpers === 'function' ? window.getEditorBoneHelpers() : [];
+                (Array.isArray(helpers) ? helpers : []).forEach((helper) => {
+                    if (helper?.userData?.editorBoneOwner !== owner
+                        || !Array.isArray(helper.userData.editorBoneSegments)) return;
+                    helper.userData.updateEditorBoneRelationship?.();
+                    helper.userData.updateEditorBoneTerminal?.();
+                    helper.updateMatrixWorld?.(true);
+                    viewportMarqueeIntersectingLineSegmentIndices(selectionRect, helper, camera, viewportRect, THREE)
+                        .forEach((segmentIndex) => {
+                            const bone = helper.userData.editorBoneSegments[segmentIndex]?.parent;
+                            if (bone?.name && !isEditorBoneHidden(owner, bone)) {
+                                result.push(`${owner.uuid}_node_${bone.name}`);
+                            }
+                        });
+                });
+            }
+            const ikHandles = options.includeIKHandles !== false && typeof window.getEditorIKSelectionObjectsForOwner === 'function'
                 ? window.getEditorIKSelectionObjectsForOwner(owner)
                 : [];
             (Array.isArray(ikHandles) ? ikHandles : []).forEach((handle) => {
@@ -795,7 +858,7 @@ export function createViewportInteractionController(options = {}) {
                     result.push(handle.uuid);
                 }
             });
-            return result;
+            return [...new Set(result)];
         }
 
         function collectCircleBoneUUIDs(owner, center, radius, camera, viewportRect) {
@@ -938,9 +1001,13 @@ export function createViewportInteractionController(options = {}) {
             const camera = engine?.camera;
             let matches = [];
             if (viewportRect && camera) {
-                matches = marqueeSelectionState.boneOwner
-                    ? collectMarqueeBoneUUIDs(marqueeSelectionState.boneOwner, selectionRect, camera, viewportRect)
-                    : collectMarqueeGameObjectUUIDs(selectionRect, camera, viewportRect);
+                matches = marqueeSelectionState.boxSelect
+                    ? marqueeSelectionState.boneOwners.flatMap((owner) =>
+                        collectMarqueeBoneUUIDs(owner, selectionRect, camera, viewportRect,
+                            { precise: true, includeIKHandles: false }))
+                    : marqueeSelectionState.boneOwner
+                        ? collectMarqueeBoneUUIDs(marqueeSelectionState.boneOwner, selectionRect, camera, viewportRect)
+                        : collectMarqueeGameObjectUUIDs(selectionRect, camera, viewportRect);
             }
 
             const nextSelection = marqueeSelectionState.subtractive

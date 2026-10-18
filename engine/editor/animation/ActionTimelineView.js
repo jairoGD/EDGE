@@ -109,6 +109,7 @@ export class ActionTimelineView {
         this.lastGraphChannelClick = null;
         this.graphSoloCurves = new Set(options.graphCurveFilters?.solo || []);
         this.graphHiddenCurves = new Set(options.graphCurveFilters?.hidden || []);
+        this.graphQuickSoloCurve = null;
         this.propertyStripSelection = [];
         this.channelSearch = '';
         this.visibleChannelNames = null;
@@ -230,6 +231,7 @@ export class ActionTimelineView {
             if (event.button === 1) event.preventDefault();
         });
         this.canvas.addEventListener('contextmenu', (event) => this._onContextMenu(event));
+        this.canvas.addEventListener('dblclick', (event) => this._onCanvasDoubleClick(event));
         this.canvas.addEventListener('wheel', (event) => this._onTimelineWheel(event, true), { passive: false });
         this.treeScroll.addEventListener('wheel', (event) => this._onTimelineWheel(event, false), { passive: false });
         document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
@@ -293,6 +295,7 @@ export class ActionTimelineView {
     setMode(mode) {
         const nextMode = mode === 'graph' ? 'graph' : 'dope';
         if (nextMode !== this.mode && nextMode === 'graph') this.graphRangeManual = false;
+        if (nextMode !== 'graph') this.graphQuickSoloCurve = null;
         if (nextMode === 'graph' && (this.propertyStripSelection || []).length) this._setPropertyStripSelection([]);
         this.mode = nextMode;
         this.treeScroll.scrollTop = 0;
@@ -1336,6 +1339,7 @@ export class ActionTimelineView {
     _toggleGraphCurveFilter(row, filter) {
         const tokens = this._getGraphRowTokens(row);
         if (!tokens.length) return false;
+        this.graphQuickSoloCurve = null;
         const selected = filter === 'solo' ? this.graphSoloCurves : this.graphHiddenCurves;
         const allSelected = tokens.every((token) => selected.has(token));
         tokens.forEach((token) => {
@@ -1459,6 +1463,9 @@ export class ActionTimelineView {
         [this.graphSoloCurves, this.graphHiddenCurves].forEach((filter) => {
             filter?.forEach((token) => { if (!existingCurves.has(token)) filter.delete(token); });
         });
+        if (this.graphQuickSoloCurve && !existingCurves.has(this.graphQuickSoloCurve)) {
+            this.graphQuickSoloCurve = null;
+        }
         if (this.mode === 'dope') {
             this.rows.push({ kind: 'summary', id: 'action-summary', label: 'Summary', depth: 0 });
         }
@@ -2143,7 +2150,7 @@ export class ActionTimelineView {
             colorOffsets[trackIndex] = colorOffset;
             colorOffset += getTrackStride(track);
         });
-        const channelKeys = this.graphSoloCurves?.size || this.visibleChannelNames instanceof Set
+        const channelKeys = this.graphQuickSoloCurve || this.graphSoloCurves?.size || this.visibleChannelNames instanceof Set
             ? Array.from(this.channelRowsByKey.keys())
             : (this.selectedGraphChannels?.size ? this.selectedGraphChannels : this.activeChannels);
         channelKeys.forEach((key) => {
@@ -2155,6 +2162,7 @@ export class ActionTimelineView {
             const token = this._graphCurveToken(trackIndex, componentIndex);
             if (this.graphHiddenCurves?.has(token)) return;
             if (this.graphSoloCurves?.size && !this.graphSoloCurves.has(token)) return;
+            if (this.graphQuickSoloCurve && token !== this.graphQuickSoloCurve) return;
             const colorIndex = colorOffsets[trackIndex] + componentIndex;
             channels.push({ trackIndex, componentIndex, track, name: getTrackComponents(track)[componentIndex], colorIndex });
         });
@@ -2488,6 +2496,25 @@ export class ActionTimelineView {
             return;
         }
         this._openKeyInterpolationMenu(event, hit);
+    }
+
+    _onCanvasDoubleClick(event) {
+        if (this.mode !== 'graph' || event.button !== 0 || this.drag
+            || this.modalTransform || this.boxSelectArmed || this.previewRangeArmed) return;
+        const hit = this._findGraphHit(this._eventCanvasPoint(event));
+        const token = hit ? this._graphCurveToken(hit.trackIndex, hit.componentIndex) : null;
+        if (!token && !this.graphQuickSoloCurve) return;
+        this.graphQuickSoloCurve = token;
+        if (hit) {
+            this._setKeySelection([hit]);
+            this.onSelectionChange(this.model.selection);
+        } else {
+            this._pruneGraphHandleSelection();
+        }
+        this.graphRangeManual = false;
+        this._renderTree();
+        this.renderCanvas();
+        event.preventDefault();
     }
 
     _collectBoxSelectionRefs(startPoint, endPoint) {

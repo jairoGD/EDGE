@@ -3,7 +3,7 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=20';
-import { ActionTimelineView } from './ActionTimelineView.js?v=52';
+import { ActionTimelineView } from './ActionTimelineView.js?v=53';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -14,7 +14,7 @@ import {
     normalizeActionSourceData,
     remapActionSourceCombineKeyframes,
     simplifyBakedTrack
-} from './ActionSourceModel.js?v=27';
+} from './ActionSourceModel.js?v=28';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
@@ -43,9 +43,11 @@ import { collectActionBakeTracks, makeActionBakeFrames, readGlobalActionBakeTran
 import {
     collectBonePhysicsBakeTracks,
     collectSeamlessBonePhysicsBakeTracks,
+    enableSelectedBonePhysicsSimulation,
     getBonePhysicsBakeChannelNames,
+    suggestBonePhysicsWarmupCycles,
     withFreshBonePhysicsBakeRuntimes
-} from './ActionBonePhysicsBake.js?v=5';
+} from './ActionBonePhysicsBake.js?v=7';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=7';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=2';
@@ -2273,6 +2275,12 @@ export function createActionEditorPanelContent(panel) {
             return false;
         }
         stopPlayback();
+        const enabledBoneNames = enableSelectedBonePhysicsSimulation(boundTarget.object, channels);
+        if (enabledBoneNames.length) {
+            window.markSceneDirty?.();
+            window.refreshInspector?.();
+            window.refreshOutliner?.();
+        }
         const previousTime = Number(timelineView?.currentTime) || 0;
         const baseValues = getBoundTargetBaseValues();
         let tracks;
@@ -2317,7 +2325,8 @@ export function createActionEditorPanelContent(panel) {
                         : null;
                     if (physicsChannels?.size) {
                         return collectSeamlessBonePhysicsBakeTracks(
-                            frames, fps, evaluateFrame, readFrame, physicsChannels, window.THREE
+                            frames, fps, evaluateFrame, readFrame, physicsChannels, window.THREE,
+                            settings.warmupCycles
                         );
                     }
                     return collectBonePhysicsBakeTracks(frames, fps, evaluateFrame, readFrame);
@@ -2416,14 +2425,45 @@ export function createActionEditorPanelContent(panel) {
         const overwrite = addCheck('Overwrite Current Action');
         const seamlessLoop = addCheck('Seamless Loop');
         seamlessLoop.input.checked = false;
-        seamlessLoop.row.title = 'Warm up Bone Physics over repeated cycles and close the first and last bone poses.';
+        seamlessLoop.row.title = 'Warm up Bone Physics over the chosen number of cycles and close the first and last bone poses.';
+        const warmupFields = document.createElement('div');
+        warmupFields.className = 'action-selection-bake-fields';
+        const warmupLabel = document.createElement('label');
+        warmupLabel.htmlFor = 'action-bake-warmup-cycles';
+        warmupLabel.textContent = 'Warmup Cycles';
+        const warmupInput = document.createElement('input');
+        warmupInput.id = 'action-bake-warmup-cycles';
+        warmupInput.type = 'number';
+        warmupInput.min = '1';
+        warmupInput.step = '1';
+        warmupInput.value = String(suggestBonePhysicsWarmupCycles(defaults.start, defaults.end));
+        let warmupEdited = false;
+        warmupInput.addEventListener('input', () => { warmupEdited = true; });
+        const updateSuggestedWarmup = () => {
+            if (warmupEdited) return;
+            const start = Number(startInput.value);
+            const end = Number(endInput.value);
+            if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+                warmupInput.value = String(suggestBonePhysicsWarmupCycles(start, end));
+            }
+        };
+        startInput.addEventListener('change', updateSuggestedWarmup);
+        endInput.addEventListener('change', updateSuggestedWarmup);
+        warmupFields.append(warmupLabel, warmupInput);
+        warmupFields.style.display = 'none';
+        seamlessLoop.input.addEventListener('change', () => {
+            updateSuggestedWarmup();
+            warmupFields.style.display = seamlessLoop.input.checked ? 'grid' : 'none';
+            popup.style.top = `${Math.max(8, Math.min(Number.parseFloat(popup.style.top) || 8,
+                window.innerHeight - popup.offsetHeight - 8))}px`;
+        });
         const actions = document.createElement('div');
         actions.className = 'action-selection-bake-actions';
         const bake = createButton('Bake');
         const cancel = createButton('Cancel');
         actions.append(bake, cancel);
         popup.append(title, fields, location.row, rotation.row, scale.row, globalTransform.row,
-            overwrite.row, seamlessLoop.row, actions);
+            overwrite.row, seamlessLoop.row, warmupFields, actions);
         document.body.appendChild(popup);
         const x = Number(event?.clientX) || window.innerWidth / 2;
         const y = Number(event?.clientY) || window.innerHeight / 2;
@@ -2435,9 +2475,14 @@ export function createActionEditorPanelContent(panel) {
             const startFrame = Math.round(Number(startInput.value));
             const endFrame = Math.round(Number(endInput.value));
             const step = Math.round(Number(stepInput.value));
+            const warmupCycles = Number(warmupInput.value);
             if (!Number.isFinite(startFrame) || !Number.isFinite(endFrame) || !Number.isFinite(step)
                 || startFrame < 0 || endFrame < startFrame || step < 1) {
                 window.showToast?.('Enter a valid Start, End, and Frame Step.', 'warning');
+                return;
+            }
+            if (seamlessLoop.input.checked && (!Number.isSafeInteger(warmupCycles) || warmupCycles < 1)) {
+                window.showToast?.('Enter a positive integer for Warmup Cycles.', 'warning');
                 return;
             }
             bake.disabled = true;
@@ -2448,7 +2493,8 @@ export function createActionEditorPanelContent(panel) {
                 scale: scale.input.checked,
                 globalTransform: globalTransform.input.checked,
                 overwrite: overwrite.input.checked,
-                seamlessLoop: seamlessLoop.input.checked
+                seamlessLoop: seamlessLoop.input.checked,
+                warmupCycles
             });
             if (success) closeBakeSelectionPopup();
             else bake.disabled = false;

@@ -486,6 +486,21 @@ test('ActionSourceModel prevents merge-down on the base layer and across locked 
     assert.equal(model.layers.length, 2);
 });
 
+test('merging a full base layer keeps its block open for later keyframes', async () => {
+    const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionSourceModel.js'
+    );
+    const model = new ActionSourceModel(makeSource());
+    model.setActiveLayer('detail');
+    assert.equal(model.mergeActiveLayerDown({ fps: 30 }), true);
+    assert.equal(model.activeLayer.blocks[0].end, null);
+    assert.equal(model.insertKeyframes([
+        { name: 'Object.position', type: 'vector', values: [9, 0, 0] }
+    ], 3), true);
+    assert.equal(model.duration, 3);
+    assert.deepEqual(evaluateActionSource(model.sourceDocument, 3).get('Object.position'), [9, 0, 0]);
+});
+
 test('ActionSource merge-down preserves offset blocks, scale, and quaternion composition', async () => {
     const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const source = makeSource();

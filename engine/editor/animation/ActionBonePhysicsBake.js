@@ -1,5 +1,25 @@
-import { BonePhysicsRuntime } from '../../core/BonePhysicsRuntime.js?v=6';
+import { BonePhysicsRuntime, upsertBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=6';
 import { collectActionBakeTracks } from './ActionSelectionBake.js?v=2';
+
+export function enableSelectedBonePhysicsSimulation(owner, channels) {
+    const selectedBoneNames = new Set((channels || [])
+        .filter((channel) => channel?.transformTargetKind === 'bone')
+        .map((channel) => String(channel.transformTarget?.name || ''))
+        .filter(Boolean));
+    const changed = [];
+    for (const settings of owner?.bonePhysics || []) {
+        const boneName = String(settings?.boneName || '');
+        if (!selectedBoneNames.has(boneName) || settings.enabled === true) continue;
+        if (typeof owner.setBonePhysicsSettings === 'function') {
+            owner.setBonePhysicsSettings(boneName, { enabled: true });
+        } else {
+            upsertBonePhysicsSettings(owner, boneName, { enabled: true });
+            owner.resetBonePhysicsRuntime?.(true);
+        }
+        changed.push(boneName);
+    }
+    return changed;
+}
 
 export function withFreshBonePhysicsBakeRuntimes(engine, THREE, sample) {
     const saved = [];
@@ -92,16 +112,23 @@ export function closeBonePhysicsBakeLoop(tracks, channelNames, THREE) {
     return tracks;
 }
 
-export function collectSeamlessBonePhysicsBakeTracks(frames, fps, evaluateFrame, readFrame, channelNames, THREE) {
+export function suggestBonePhysicsWarmupCycles(startFrame, endFrame) {
+    const cycleFrames = Math.max(1, endFrame - startFrame);
+    return Math.min(6, Math.max(1, Math.floor(1200 / cycleFrames)));
+}
+
+export function collectSeamlessBonePhysicsBakeTracks(frames, fps, evaluateFrame, readFrame, channelNames, THREE, warmupCycles) {
     const firstFrame = frames[0];
     const lastFrame = frames[frames.length - 1];
     const cycleFrames = lastFrame - firstFrame;
     if (!Number.isInteger(cycleFrames) || cycleFrames < 1) {
         throw new Error('Seamless Loop needs a bake range of at least two frames.');
     }
+    if (!Number.isSafeInteger(warmupCycles) || warmupCycles < 1) {
+        throw new Error('Warmup Cycles must be a positive integer.');
+    }
     // Reach the requested range once, then let physics settle over complete loops.
     for (let frame = 0; frame < firstFrame; frame++) evaluateFrame(frame, frame / fps);
-    const warmupCycles = Math.min(6, Math.max(1, Math.floor(1200 / cycleFrames)));
     for (let cycle = 0; cycle < warmupCycles; cycle++) {
         for (let frame = firstFrame; frame < lastFrame; frame++) {
             evaluateFrame(frame, frame / fps);

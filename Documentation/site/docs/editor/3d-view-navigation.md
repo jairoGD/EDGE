@@ -62,6 +62,7 @@ This updates the internal viewport navigation speed value (within min/max limits
 - Click an object to select it.
 - `Shift + Click` toggles multi-selection.
 - Click empty space clears selection (when `Shift` is not held).
+- Press `B` over the viewport, then drag a rectangle to select visible bones. This clears selected objects from the resulting selection, even if an object was selected before the drag. `Shift` + drag or middle-button drag removes bones from the selection.
 
 Default `select_object` is `MouseLeft`, but this can be changed by profile.
 

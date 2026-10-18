@@ -194,6 +194,8 @@ The two tabs show the same action data in different forms:
 
 In the Graph Editor, each transform channel and its X/Y/Z or quaternion components have two compact controls at the right of the channel row. Click the **star** to isolate that curve; click more stars to show several curves together. Clearing the last star restores the usual channel selection. Click the **eye** to hide or show a curve independently. The controls on a parent channel apply to all its components. Hidden curves cannot be selected or dragged on the graph. These display filters do not change the animation data.
 
+Double-click a keyframe in the Graph Editor to show only its component curve. Double-click empty graph space to restore the curves that were visible before. This quick view preserves the star, eye, and hierarchy filters.
+
 Channel groups for objects and bones start collapsed and remain in their manually chosen state when keys are inserted or the Keying set changes. Keyframe selection is shared between both views.
 
 Armature animations start as one collapsed hierarchy row named after the armature. Expanding it reveals the individual bone transform channels, while `Summary` always combines keys from every bone. Selecting multiple bones from the same armature keeps that armature's animation visible.
@@ -350,7 +352,7 @@ Where **Bake Every** is available, increase it to sample at a coarser frame inte
 
 Select the object or bones in the 3D View, then choose **Action > Bake Action** in the Action Editor header. The popup samples the selected targets' evaluated **Location**, **Rotation**, and/or **Scale** over **Start** to **End** using **Frame Step**. These fields initially use the active preview range when one is enabled. **Global Transform** is on by default, as is **Overwrite Current Action**. Turn off overwrite to create a separate `.action` asset. When overwriting an Action Source, the active layer must be unlocked.
 
-Bake Action evaluates Bone Physics and constraints as it samples, so their motion can become editable keys. Its physics evaluation starts with a fresh simulation and advances by frame steps. A loop whose appearance depends on the live simulation's current state may therefore differ from what you saw while playing. Use **Rec** to capture that exact playback pass.
+Bake Action automatically enables **Enable Simulation** for selected bones that have Bone Physics constraints and marks the scene as changed. It evaluates Bone Physics and constraints as it samples, so their motion can become editable keys. Its physics evaluation starts with a fresh simulation and advances one frame at a time using fixed `1/FPS` steps. With **Seamless Loop** enabled, **Warmup Cycles** sets how many complete passes the physics runs before keys are sampled; the suggested value reflects the selected frame range and can be increased. Seamless Loop also adjusts the baked Bone Physics rotations so the first and last poses match. A loop whose appearance depends on the live simulation's current state may therefore differ from what you saw while playing. Use **Rec** to capture that exact playback pass.
 
 ## Constraints and Rig Controls
 

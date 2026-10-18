@@ -4,7 +4,7 @@ import {
     evaluateActionSourcePropertyStrips,
     isActionSourceData,
     normalizeActionSourceData
-} from './ActionSourceModel.js?v=27';
+} from './ActionSourceModel.js?v=28';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=7';
 import {

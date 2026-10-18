@@ -138,6 +138,74 @@ test('viewport marquee selection accepts partial bone overlap from either drag d
     assert.equal(viewportMarqueeRectsOverlap(rect, { left: 115, top: 85, right: 160, bottom: 130 }), true);
 });
 
+test('viewport B box selection targets visible bone owners and drops selected objects and IK handles', async () => {
+    const { getViewportBoxBoneOwners, getViewportBoxInitialBoneUUIDs } =
+        await loadEsmModuleFromRepo('engine/editor/gizmos/ViewportInteractionController.js');
+    const mesh = { traverse() {} };
+    const hero = { uuid: 'hero', mesh, editorShowBones: true };
+    const secondRig = { uuid: 'second', mesh, editorShowBones: true };
+    const lockedRig = { uuid: 'locked', mesh, editorShowBones: true, editorUnpickable: true };
+    const hiddenRig = { uuid: 'hidden', mesh, editorShowBones: false };
+    const ordinaryObject = { uuid: 'tree', mesh };
+    const selected = [
+        ordinaryObject,
+        { uuid: 'hero_node_Hand', isVirtual: true, type: 'Bone', parent: hero },
+        { uuid: 'hero_ik', isVirtual: true, isEditorIKHandle: true, parent: hero }
+    ];
+
+    const owners = getViewportBoxBoneOwners(
+        [ordinaryObject, hero, secondRig, lockedRig, hiddenRig], selected
+    );
+    assert.deepEqual(owners, [hero, secondRig]);
+    assert.deepEqual(getViewportBoxInitialBoneUUIDs(selected, owners), ['hero_node_Hand']);
+    assert.deepEqual(getViewportBoxInitialBoneUUIDs([ordinaryObject], owners), []);
+});
+
+test('bone box hit testing follows projected triangles and visible line segments without padding', async () => {
+    const { viewportMarqueeIntersectsMesh, viewportMarqueeIntersectingLineSegmentIndices } =
+        await loadEsmModuleFromRepo('engine/editor/gizmos/ViewportBoneMarqueeHitTest.js');
+    class Matrix4 {
+        multiplyMatrices() { return this; }
+        multiply() { return this; }
+    }
+    class Vector4 {
+        constructor(x, y, z, w) { Object.assign(this, { x, y, z, w }); }
+        applyMatrix4() { return this; }
+    }
+    const THREE = { Matrix4, Vector4, FrontSide: 0, BackSide: 1, DoubleSide: 2 };
+    const camera = { projectionMatrix: {}, matrixWorldInverse: {} };
+    const viewport = { left: 0, top: 0, width: 100, height: 100 };
+    const geometry = (points) => ({
+        getAttribute(name) {
+            if (name !== 'position') return null;
+            return {
+                count: points.length,
+                getX(index) { return points[index][0]; },
+                getY(index) { return points[index][1]; },
+                getZ(index) { return points[index][2]; }
+            };
+        }
+    });
+    const triangle = {
+        geometry: geometry([[-0.5, -0.5, 0], [0.5, -0.5, 0], [0, 0.5, 0]]),
+        matrixWorld: {}
+    };
+    const rect = (left, top, right, bottom) => ({ left, top, right, bottom });
+    assert.equal(viewportMarqueeIntersectsMesh(rect(68, 28, 72, 32), triangle, camera, viewport, THREE), false);
+    assert.equal(viewportMarqueeIntersectsMesh(rect(48, 48, 52, 52), triangle, camera, viewport, THREE), true);
+    const backFacing = {
+        geometry: geometry([[0, 0.5, 0], [0.5, -0.5, 0], [-0.5, -0.5, 0]]),
+        matrixWorld: {}, material: { side: THREE.FrontSide }
+    };
+    assert.equal(viewportMarqueeIntersectsMesh(rect(48, 48, 52, 52), backFacing, camera, viewport, THREE), false);
+
+    const line = { geometry: geometry([[-0.5, 0, 0], [0.5, 0, 0]]), matrixWorld: {} };
+    assert.deepEqual(viewportMarqueeIntersectingLineSegmentIndices(rect(45, 51, 55, 55), line, camera, viewport, THREE), []);
+    assert.deepEqual(viewportMarqueeIntersectingLineSegmentIndices(rect(45, 49, 55, 51), line, camera, viewport, THREE), [0]);
+    const collapsed = { geometry: geometry([[0, 0, 0], [0, 0, 0]]), matrixWorld: {} };
+    assert.deepEqual(viewportMarqueeIntersectingLineSegmentIndices(rect(45, 45, 55, 55), collapsed, camera, viewport, THREE), []);
+});
+
 test('bone circle selection reaches segments and shape bounds without selecting distant bones', async () => {
     const { viewportCircleIntersectsSegment, viewportCircleIntersectsRect } =
         await loadEsmModuleFromRepo('engine/editor/gizmos/ViewportInteractionController.js');

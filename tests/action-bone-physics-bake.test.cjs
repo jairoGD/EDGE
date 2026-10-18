@@ -4,6 +4,43 @@ const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
+test('Bake Action enables simulation only for selected bones with Bone Physics', async () => {
+    const { enableSelectedBonePhysicsSimulation } = await loadEsmModuleFromRepo(
+        'engine/editor/animation/ActionBonePhysicsBake.js'
+    );
+    const owner = {
+        bonePhysics: [
+            { boneName: 'Ear.L', enabled: false },
+            { boneName: 'Ear.R', enabled: false },
+            { boneName: 'Tail', enabled: true }
+        ],
+        resetBonePhysicsRuntime() { this.resets = (this.resets || 0) + 1; }
+    };
+    const channels = [
+        { transformTargetKind: 'bone', transformTarget: { name: 'Ear.L' } },
+        { transformTargetKind: 'bone', transformTarget: { name: 'Ear.L' } },
+        { transformTargetKind: 'bone', transformTarget: { name: 'Tail' } },
+        { transformTargetKind: 'bone', transformTarget: { name: 'No Constraint' } },
+        { transformTargetKind: 'object', transformTarget: { name: 'Ear.R' } }
+    ];
+    assert.deepEqual(enableSelectedBonePhysicsSimulation(owner, channels), ['Ear.L']);
+    assert.deepEqual(owner.bonePhysics.map((settings) => settings.enabled), [true, false, true]);
+    assert.equal(owner.resets, 1);
+    assert.deepEqual(enableSelectedBonePhysicsSimulation(owner, channels), []);
+    assert.equal(owner.resets, 1);
+    const ownerWithSetter = {
+        bonePhysics: [{ boneName: 'Ear.R', enabled: false }],
+        setBonePhysicsSettings(boneName, patch) {
+            assert.equal(boneName, 'Ear.R');
+            Object.assign(this.bonePhysics[0], patch);
+        }
+    };
+    assert.deepEqual(enableSelectedBonePhysicsSimulation(ownerWithSetter, [
+        { transformTargetKind: 'bone', transformTarget: { name: 'Ear.R' } }
+    ]), ['Ear.R']);
+    assert.equal(ownerWithSetter.bonePhysics[0].enabled, true);
+});
+
 test('Bake Action advances Bone Physics on every frame and preserves the live preview runtime', async () => {
     const THREE = await import(pathToFileURL(path.resolve(__dirname, '../engine/Runtime.js')).href);
     const { BonePhysicsRuntime } = await loadEsmModuleFromRepo('engine/core/BonePhysicsRuntime.js');
@@ -52,9 +89,12 @@ test('Bake Action advances Bone Physics on every frame and preserves the live pr
 test('Seamless Loop warms Bone Physics, joins its bone poses, and leaves root motion alone', async () => {
     const THREE = await import(pathToFileURL(path.resolve(__dirname, '../engine/Runtime.js')).href);
     const { BonePhysicsRuntime } = await loadEsmModuleFromRepo('engine/core/BonePhysicsRuntime.js');
-    const { collectSeamlessBonePhysicsBakeTracks, getBonePhysicsBakeChannelNames } = await loadEsmModuleFromRepo(
+    const { collectSeamlessBonePhysicsBakeTracks, getBonePhysicsBakeChannelNames,
+        suggestBonePhysicsWarmupCycles } = await loadEsmModuleFromRepo(
         'engine/editor/animation/ActionBonePhysicsBake.js'
     );
+    assert.equal(suggestBonePhysicsWarmupCycles(0, 60), 6);
+    assert.equal(suggestBonePhysicsWarmupCycles(0, 600), 2);
     const mesh = new THREE.Group();
     const bone = new THREE.Bone();
     bone.name = 'Hair';
@@ -92,9 +132,10 @@ test('Seamless Loop warms Bone Physics, joins its bone poses, and leaves root mo
     }, (frame) => [
         { name: 'Hair.quaternion', type: 'quaternion', values: bone.quaternion.toArray() },
         { name: 'Root.position', type: 'vector', values: [frame, 0, 0] }
-    ], physicsChannels, THREE);
-    assert.equal(visited.length, 6 * 60 + 61);
+    ], physicsChannels, THREE, 8);
+    assert.equal(visited.length, 8 * 60 + 61);
     assert.deepEqual(visited.slice(0, 60), frames.slice(0, 60));
+    assert.deepEqual(visited.slice(8 * 60), frames);
     const hair = tracks.find((track) => track.name === 'Hair.quaternion');
     const root = tracks.find((track) => track.name === 'Root.position');
     assert.deepEqual(hair.values.slice(0, 4), hair.values.slice(-4));

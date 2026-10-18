@@ -1100,6 +1100,48 @@ test('Graph Editor stars isolate curves and eyes hide individual components', as
     assert.equal(view.graphSoloCurves.size, 0);
 });
 
+test('Graph Editor double-click isolates a key curve and restores the previous view on empty space', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'graph';
+    view.model = {
+        document: { tracks: [{ name: 'Bone.position', type: 'vector', times: [0], values: [1, 2, 3] }] },
+        selection: [],
+        setSelection(refs) { this.selection = refs; return refs; }
+    };
+    view.channelRowsByKey = new Map([0, 1, 2].map((componentIndex) => [
+        `component-${componentIndex}`, { trackIndex: 0, componentIndex }
+    ]));
+    view.activeChannels = new Set(view.channelRowsByKey.keys());
+    view.selectedGraphChannels = new Set();
+    view.visibleChannelNames = null;
+    view.graphSoloCurves = new Set();
+    view.graphHiddenCurves = new Set([view._graphCurveToken(0, 2)]);
+    view.graphQuickSoloCurve = null;
+    view.selectedGraphHandles = new Map();
+    view.onSelectionChange = () => {};
+    view._renderTree = () => {};
+    view.renderCanvas = () => {};
+    view._eventCanvasPoint = (event) => ({ x: event.clientX, y: event.clientY });
+    view._timeToX = (time) => time * 100;
+    view._valueToY = (value) => 100 - value * 10;
+    const doubleClick = (x, y) => view._onCanvasDoubleClick({
+        button: 0, clientX: x, clientY: y, preventDefault() {}
+    });
+
+    assert.deepEqual(view._getGraphChannels().map(({ componentIndex }) => componentIndex), [0, 1]);
+    doubleClick(0, 80);
+    assert.deepEqual(view._getGraphChannels().map(({ componentIndex }) => componentIndex), [1]);
+    assert.deepEqual(view.model.selection, [{ trackIndex: 0, keyIndex: 0, componentIndex: 1 }]);
+    doubleClick(100, 300);
+    assert.deepEqual(view._getGraphChannels().map(({ componentIndex }) => componentIndex), [0, 1]);
+    assert.equal(view.graphHiddenCurves.size, 1, 'the eye filter remains unchanged');
+    view.mode = 'dope';
+    doubleClick(0, 80);
+    assert.equal(view.graphQuickSoloCurve, null);
+    assert.match(read('engine/editor/animation/ActionTimelineView.js'), /canvas\.addEventListener\('dblclick'/);
+});
+
 test('Graph Editor renders compact star and eye controls only on curve rows', () => {
     const timeline = read('engine/editor/animation/ActionTimelineView.js');
     const panel = read('engine/editor/animation/ActionEditorPanel.js');

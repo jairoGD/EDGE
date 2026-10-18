@@ -1,4 +1,4 @@
-import { applyActionSourceTargetPreview, calculateActionSourceDuration } from './ActionSourceModel.js?v=27';
+import { applyActionSourceTargetPreview, calculateActionSourceDuration } from './ActionSourceModel.js?v=28';
 import { applyActionTargetPreview } from './ActionTargetBinding.js?v=22';
 
 export function applyActionEditorScenePreview(bindings, time = 0, options = {}) {
