@@ -1285,7 +1285,7 @@ test('Action Editor shortcuts follow pointer hover instead of retained keyboard 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
 
     assert.match(panel, /const inEditor = root\.matches\(':hover'\);/);
-    assert.match(panel, /if \(!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut\) return;/);
+    assert.match(panel, /if \(!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut && !poseBreakdownShortcut\) return;/);
     assert.doesNotMatch(panel, /root\.contains\(activeElement\) \|\| root\.matches\(':hover'\)/);
 });
 
@@ -1741,7 +1741,7 @@ test('Action Editor supports vertical timeline zoom and a Dope Sheet summary cha
 test('Action Editor toggles playback with Alt+A', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     assert.match(panel, /const playbackShortcut = key === 'a' && event\.altKey && !command && !event\.shiftKey/);
-    assert.match(panel, /if \(!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut\) return/);
+    assert.match(panel, /if \(!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut && !poseBreakdownShortcut\) return/);
     assert.match(panel, /if \(event\.repeat !== true\) togglePlayback\(\)/);
 });
 
@@ -1967,9 +1967,19 @@ test('Action Editor groups toolbar commands into File, Edit, and Action menus', 
     assert.match(panel, /createToolbarMenu\('Action'\)/);
     assert.match(panel, /\[saveButton, bakeActionButton, saveFbxButton, reloadButton, revertButton\]/);
     assert.match(panel, /\[undoButton, redoButton, copyButton, pasteButton, pasteFlippedButton, deleteButton, frameButton\]\.forEach\(\(item\) => editMenu\.addItem\(item\)\)/);
-    assert.match(panel, /\[convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton\]\.forEach\(\(item\) => actionMenu\.addItem\(item\)\)/);
+    assert.match(panel, /\[convertToSourceButton, cleanRepeatedButton, poseBreakdownButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton\]\.forEach\(\(item\) => actionMenu\.addItem\(item\)\)/);
     assert.match(panel, /fileMenu\.wrap,\s*editMenu\.wrap,\s*actionMenu\.wrap/);
     assert.match(panel, /convertToSourceButton\.disabled = convertingAction \|\| !hasDocument \|\| !\/\\\.action\$\/i\.test\(currentPath\)/);
+});
+
+test('Action Editor exposes the modal Pose Breakdowner from Action and Shift+E', () => {
+    const panel = read('engine/editor/animation/ActionEditorPanel.js');
+    assert.match(panel, /createMenuItem\('Pose Breakdowner'/);
+    assert.match(panel, /poseBreakdownButton\.addEventListener\('click', startPoseBreakdown\)/);
+    assert.match(panel, /const poseBreakdownShortcut = key === 'e' && event\.shiftKey/);
+    assert.match(panel, /samplePoseBreakdown\(session\.context, session\.factor, session\.group, session\.axis\)/);
+    assert.match(panel, /model\.insertKeyframes\([\s\S]*?\{ fromComposedPose: true \}/);
+    assert.match(panel, /finishPoseBreakdown\(false\)/);
 });
 
 test('Action Editor exposes consecutive duplicate key cleanup for selected channels', () => {

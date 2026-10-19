@@ -131,6 +131,12 @@ A normal click on a channel toggle selects that channel exclusively. Hold `Shift
 
 Inserting a key at a frame that already has one replaces that channel's value at the frame.
 
+## Pose Breakdowner
+
+Select one or more bones or IK Handlers, then place the playhead between two keyed poses. Press `Shift + E` with the pointer over the Action Editor or 3D View, or choose **Action > Pose Breakdowner**. Move the mouse horizontally to blend from the preceding keyed pose (0%) toward the following one (100%). The initial blend is 50%.
+
+While the tool is active, press `G`, `R`, or `S` to limit it to position, rotation, or scale. Press `X`, `Y`, or `Z` to limit the affected axis; press the same key again to remove that limit. Click or press `Enter` to insert the breakdown pose at the playhead. Press `Esc` or right-click to cancel and restore the pose shown before starting. Confirming creates one undoable edit. In an `.actionsrc`, the neighboring poses are evaluated from the visible layer stack and the new key is written to the active layer.
+
 ## Timeline Navigation
 
 - Click and drag on the ruler or an empty timeline area to scrub.

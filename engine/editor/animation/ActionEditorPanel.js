@@ -16,6 +16,7 @@ import {
     simplifyBakedTrack
 } from './ActionSourceModel.js?v=29';
 import { chooseRedoHistory, chooseUndoHistory } from '../history/HistoryOrder.js?v=1';
+import { createPoseBreakdownContext, samplePoseBreakdown } from './PoseBreakdowner.js?v=1';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
@@ -414,6 +415,7 @@ export function createActionEditorPanelContent(panel) {
     let playbackTime = 0;
     let playbackReferenceFps = 60;
     let isPlaying = false;
+    let poseBreakdownSession = null;
     let playbackConstraintOptions = null;
     let availableChannels = [];
     let onlyShowSelectedChannels = false;
@@ -669,12 +671,13 @@ export function createActionEditorPanelContent(panel) {
     const saveFbxButton = createMenuItem('Save As FBX', 'Export selected animation clips, skeleton, and optional geometry');
     saveFbxButton.hidden = true;
     const cleanRepeatedButton = createMenuItem('Clear Repeated', 'Remove consecutive duplicate keyframes from selected channels');
+    const poseBreakdownButton = createMenuItem('Pose Breakdowner', 'Blend selected bones between neighboring key poses (Shift+E)');
     const bakeSelectionButton = createMenuItem('Bake Action', 'Bake selected objects or bones over a frame range');
     const setCameraMarkerButton = createMenuItem('Set Camera Marker', 'Bind the selected camera at the current frame (Ctrl+B)');
     const addTimelineMarkerButton = createMenuItem('Add Marker', 'Add a marker at the current frame (M)');
     [saveButton, bakeActionButton, saveFbxButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
     [undoButton, redoButton, copyButton, pasteButton, pasteFlippedButton, deleteButton, frameButton].forEach((item) => editMenu.addItem(item));
-    [convertToSourceButton, cleanRepeatedButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => actionMenu.addItem(item));
+    [convertToSourceButton, cleanRepeatedButton, poseBreakdownButton, bakeSelectionButton, setCameraMarkerButton, addTimelineMarkerButton].forEach((item) => actionMenu.addItem(item));
     const insertKeyButton = createButton('Insert Key', 'Insert or replace keyframes using the active Keying set (I)');
     const selectionFilterButton = createButton('', 'Only show channels for selected bones and IK handles');
     selectionFilterButton.classList.add('action-editor-selection-filter');
@@ -2092,6 +2095,97 @@ export function createActionEditorPanelContent(panel) {
         return true;
     }
 
+    function previewPoseBreakdown() {
+        const session = poseBreakdownSession;
+        if (!session) return;
+        const entries = samplePoseBreakdown(session.context, session.factor, session.group, session.axis);
+        const valuesByName = new Map(entries.map((entry) => [entry.name, entry.values]));
+        restoreActionTargetState(session.original.map((entry) => ({
+            channel: entry.channel,
+            values: valuesByName.get(entry.channel.name) || entry.values
+        })));
+        window.editorIKController?.update?.();
+        getEditorEngine()?.render?.();
+        statusMain.textContent = `Pose Breakdowner ${Math.round(session.factor * 100)}% · ${session.group === 'ALL' ? 'All transforms' : session.group} · ${session.axis} · Click/Enter to confirm · Esc to cancel`;
+    }
+
+    function finishPoseBreakdown(commit = false) {
+        const session = poseBreakdownSession;
+        if (!session) return false;
+        poseBreakdownSession = null;
+        window.removeEventListener('pointermove', session.onPointerMove, true);
+        window.removeEventListener('pointerdown', session.onPointerDown, true);
+        window.removeEventListener('contextmenu', session.onContextMenu, true);
+        if (commit) {
+            const entries = samplePoseBreakdown(session.context, session.factor, session.group, session.axis);
+            if (entries.length && model.insertKeyframes(
+                entries.map(({ name, type, values }) => ({ name, type, values })),
+                session.time,
+                getBoundTargetBaseValues(),
+                { fromComposedPose: true }
+            )) {
+                renderAfterMutation();
+                return true;
+            }
+        }
+        restoreActionTargetState(session.original);
+        window.editorIKController?.update?.();
+        getEditorEngine()?.render?.();
+        updateUi();
+        return false;
+    }
+
+    function startPoseBreakdown(event = null) {
+        if (poseBreakdownSession) return false;
+        if (!boundTarget || boundTarget.kind !== 'object' || !timelineView || !model.document
+            || (isSourceMode() && model.activeLayer?.locked === true)) return false;
+        stopPlayback();
+        syncEditorConstraintsForKeying();
+        const channels = getSelectedTimelineChannelDefinitions().map((channel) => ({
+            ...channel,
+            read: () => readKeyingValues(channel)
+        }));
+        const time = Number(timelineView.currentTime) || 0;
+        const context = createPoseBreakdownContext({
+            clip: getBindingClip(),
+            source: isSourceMode() ? model.sourceDocument : null,
+            channels,
+            time,
+            baseValues: getBoundTargetBaseValues()
+        });
+        if (!context) {
+            window.showToast?.('Select animated bones or IK helpers and place the playhead between two keyed poses.', 'info');
+            return false;
+        }
+        closeToolbarMenus();
+        const session = {
+            context,
+            original: captureActionTargetState(channels),
+            time,
+            factor: 0.5,
+            group: 'ALL',
+            axis: 'FREE',
+            startX: Number.isFinite(event?.clientX) ? event.clientX : null,
+            onPointerMove(moveEvent) {
+                if (session.startX === null) session.startX = moveEvent.clientX;
+                session.factor = Math.max(0, Math.min(1, 0.5 + (moveEvent.clientX - session.startX) / 320));
+                previewPoseBreakdown();
+            },
+            onPointerDown(pointerEvent) {
+                pointerEvent.preventDefault();
+                pointerEvent.stopImmediatePropagation();
+                finishPoseBreakdown(pointerEvent.button === 0);
+            },
+            onContextMenu(contextEvent) { contextEvent.preventDefault(); }
+        };
+        poseBreakdownSession = session;
+        window.addEventListener('pointermove', session.onPointerMove, true);
+        window.addEventListener('pointerdown', session.onPointerDown, true);
+        window.addEventListener('contextmenu', session.onContextMenu, true);
+        previewPoseBreakdown();
+        return true;
+    }
+
     function getActiveKeyingTargetLabels() {
         if (boundTarget?.kind === 'object') {
             return getActionKeyingTargetLabelsForSelection(boundTarget, getSelectedSceneIds());
@@ -2970,6 +3064,7 @@ export function createActionEditorPanelContent(panel) {
         frameButton.disabled = !selectionCount;
         convertToSourceButton.disabled = convertingAction || !hasDocument || !/\.action$/i.test(currentPath);
         cleanRepeatedButton.disabled = !hasDocument || selectedTrackIndices().length === 0 || layerLocked;
+        poseBreakdownButton.disabled = !hasDocument || !boundTarget || boundTarget.kind !== 'object' || layerLocked;
         selectionFilterButton.disabled = !hasDocument || !boundTarget;
         selectionFilterButton.classList.toggle('is-active', onlyShowSelectedChannels);
         selectionFilterButton.setAttribute('aria-pressed', String(onlyShowSelectedChannels));
@@ -3637,6 +3732,7 @@ export function createActionEditorPanelContent(panel) {
         }
     });
     insertKeyButton.addEventListener('click', insertTargetKeyframes);
+    poseBreakdownButton.addEventListener('click', startPoseBreakdown);
     selectionFilterButton.addEventListener('click', () => {
         onlyShowSelectedChannels = !onlyShowSelectedChannels;
         syncTimelineSelectionFilter();
@@ -3693,6 +3789,22 @@ export function createActionEditorPanelContent(panel) {
     graphTab.addEventListener('click', () => setMode('graph'));
 
     const onKeyDown = (event) => {
+        if (poseBreakdownSession) {
+            const key = String(event.key || '').toUpperCase();
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (event.ctrlKey || event.metaKey || event.altKey) return;
+            if (key === 'ESCAPE') finishPoseBreakdown(false);
+            else if (key === 'ENTER') finishPoseBreakdown(true);
+            else if (['G', 'R', 'S'].includes(key)) {
+                poseBreakdownSession.group = poseBreakdownSession.group === key ? 'ALL' : key;
+                previewPoseBreakdown();
+            } else if (['X', 'Y', 'Z'].includes(key)) {
+                poseBreakdownSession.axis = poseBreakdownSession.axis === key ? 'FREE' : key;
+                previewPoseBreakdown();
+            }
+            return;
+        }
         const activeElement = document.activeElement;
         const inEditor = root.matches(':hover');
         const scaleModalActive = timelineView?.isScaleTransformActive() === true;
@@ -3715,14 +3827,17 @@ export function createActionEditorPanelContent(panel) {
             && !!boundTarget
             && !!timelineView
             && (inEditor || inViewport);
-        if (!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut) return;
+        const poseBreakdownShortcut = key === 'e' && event.shiftKey && !command && !event.altKey
+            && event.repeat !== true && (inEditor || inViewport);
+        if (!inEditor && !scaleModalActive && !insertFromScene && !playbackShortcut && !poseBreakdownShortcut) return;
         if (isTypingTarget(activeElement)
             && !(command && String(event.key).toLowerCase() === 's')
             && !(insertFromScene && inViewport)
             && !previewRangeShortcut
             && !cameraMarkerShortcut
             && !timelineMarkerShortcut
-            && !playbackShortcut) return;
+            && !playbackShortcut
+            && !poseBreakdownShortcut) return;
         const consumeShortcut = () => {
             event.preventDefault();
             event.stopPropagation();
@@ -3742,6 +3857,9 @@ export function createActionEditorPanelContent(panel) {
         } else if (playbackShortcut) {
             consumeShortcut();
             if (event.repeat !== true) togglePlayback();
+        } else if (poseBreakdownShortcut) {
+            consumeShortcut();
+            startPoseBreakdown();
         } else if (command && key === 's') {
             consumeShortcut();
             saveDirtyActions();
@@ -3945,6 +4063,7 @@ export function createActionEditorPanelContent(panel) {
     }, 0);
 
     root._panelCleanup = () => {
+        finishPoseBreakdown(false);
         stopPlayback();
         if (objectPreviewRenderFrame !== null && typeof window.cancelAnimationFrame === 'function') {
             window.cancelAnimationFrame(objectPreviewRenderFrame);
