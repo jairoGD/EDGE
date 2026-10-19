@@ -164,6 +164,16 @@ The filter also controls which channels **Rec** captures. Recording takes a snap
 
 Enable the preview-range toggle and enter **Start** and **End** in frames to limit Action Editor playback to that interval. With the pointer over the timeline, press `P` and drag to set the range. The range also supplies the initial Start and End values in the **Bake Action** popup; you can change those values before baking.
 
+### Anim Offset
+
+Click **Anim Offset** beside the Preview Range toggle, then move or rotate a selected bone or IK Handler in the 3D View. EDGE applies the pose change to that target's existing keys in the open Action. It does not create a new animation layer or new keys. One drag creates one undo step. Click the toggle again to return to ordinary pose editing.
+
+When Preview Range is enabled, only keys within its Start and End frames are affected. Hold `Ctrl` and drag inside the preview interval on the timeline ruler; the nearest edge gains a smooth fade. You can also Ctrl-drag near either edge on the timeline canvas. Drag toward the middle to increase the fade or back toward the edge to remove it. Colored bands and `IN`/`OUT` frame labels show the fade widths while dragging. Without Preview Range, Anim Offset applies to all existing keys on the moved channels.
+
+Turning **Anim Offset** off clears both fade widths and removes their bands and labels. The Preview Range remains available for ordinary playback.
+
+In an Action Source, Anim Offset edits only the active layer and accounts for its blend mode and weight and the visible layers above it. Locked, muted, or visually masked layers cannot receive the offset. Save the Action or Action Source to keep the changed keys.
+
 ## Playback
 
 Set `FPS`, choose a starting frame, and click `Play`.

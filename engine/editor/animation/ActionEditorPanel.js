@@ -3,12 +3,13 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=21';
-import { ActionTimelineView } from './ActionTimelineView.js?v=53';
+import { ActionTimelineView } from './ActionTimelineView.js?v=56';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
+    evaluateActionSource,
     evaluateActionSourcePropertyStrips,
     isActionSourceData,
     normalizeActionSourceData,
@@ -17,6 +18,7 @@ import {
 } from './ActionSourceModel.js?v=29';
 import { chooseRedoHistory, chooseUndoHistory } from '../history/HistoryOrder.js?v=1';
 import { createPoseBreakdownContext, samplePoseBreakdown } from './PoseBreakdowner.js?v=1';
+import { applyAnimOffsetPlan, animOffsetWeight, isAnimOffsetDelta, makeAnimOffsetDelta, planAnimOffset } from './AnimOffset.js?v=1';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
@@ -34,6 +36,7 @@ import {
     filterActionTargetKeyingChannelsForSelection,
     getActionKeyingTargetLabelsForSelection,
     restoreActionTargetState,
+    sampleActionTrack,
     validateActionTargetCompatibility
 } from './ActionTargetBinding.js?v=22';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
@@ -203,6 +206,9 @@ function ensureStyles() {
         .action-editor-preview-toggle { width:25px; height:24px; padding:3px; border:1px solid var(--editor-border, #444); border-radius:3px; background:var(--editor-surface-1, #191b20); color:var(--editor-text-muted, #999); cursor:pointer; }
         .action-editor-preview-toggle.is-active { color:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); background:var(--editor-accent-bg, #2d3b53); }
         .action-editor-preview-icon { display:block; width:16px; height:16px; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/clock.svg') center / contain no-repeat; mask:url('engine/editor/ui/icons/clock.svg') center / contain no-repeat; }
+        .action-editor-offset-toggle { min-width:72px; height:24px; padding:0 7px; border:1px solid var(--editor-border, #444); border-radius:3px; background:var(--editor-surface-1, #191b20); color:var(--editor-text-muted, #999); cursor:pointer; font:inherit; }
+        .action-editor-offset-toggle.is-active { color:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); background:var(--editor-accent-bg, #2d3b53); }
+        .action-editor-offset-fade-status { color:var(--editor-accent, #568bd8); font-size:11px; white-space:nowrap; }
         .action-editor-preview-field input[type="number"] { width:57px; }
         .action-editor-field select { height:24px; min-width:96px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; }
         .action-editor-keying select { width:96px; max-width:22vw; font-size:11px; }
@@ -419,6 +425,9 @@ export function createActionEditorPanelContent(panel) {
     let playbackConstraintOptions = null;
     let availableChannels = [];
     let onlyShowSelectedChannels = false;
+    let animOffsetEnabled = false;
+    let animOffsetFadeInFrames = 0;
+    let animOffsetFadeOutFrames = 0;
     let actionAssets = [];
     let selectionSyncSerial = 0;
     let selectionScope = 'object';
@@ -830,7 +839,16 @@ export function createActionEditorPanelContent(panel) {
     previewEndInput.step = '1';
     previewEndInput.value = '250';
     previewEndLabel.appendChild(previewEndInput);
-    previewRangeControls.append(previewRangeToggle, previewStartLabel, previewEndLabel);
+    const animOffsetToggle = document.createElement('button');
+    animOffsetToggle.type = 'button';
+    animOffsetToggle.className = 'action-editor-offset-toggle';
+    animOffsetToggle.textContent = 'Anim Offset';
+    animOffsetToggle.title = 'Offset keyed transforms while moving bones. Preview Range limits the effect; Ctrl-drag a range edge to set its fade.';
+    animOffsetToggle.setAttribute('aria-pressed', 'false');
+    const animOffsetFadeStatus = document.createElement('span');
+    animOffsetFadeStatus.className = 'action-editor-offset-fade-status';
+    animOffsetFadeStatus.hidden = true;
+    previewRangeControls.append(animOffsetToggle, previewRangeToggle, animOffsetFadeStatus, previewStartLabel, previewEndLabel);
 
     const snapLabel = document.createElement('label');
     snapLabel.className = 'action-editor-field';
@@ -2893,6 +2911,76 @@ export function createActionEditorPanelContent(panel) {
         return getScenePreviewDuration();
     }
 
+    function getAnimOffsetRange() {
+        return {
+            enabled: previewRangeToggle.classList.contains('is-active'),
+            startFrame: Number(previewStartInput.value),
+            endFrame: Number(previewEndInput.value),
+            fadeEnabled: animOffsetEnabled,
+            fadeInFrames: animOffsetFadeInFrames,
+            fadeOutFrames: animOffsetFadeOutFrames
+        };
+    }
+
+    function updateAnimOffsetFadeStatus() {
+        const show = animOffsetEnabled && previewRangeToggle.classList.contains('is-active')
+            && (animOffsetFadeInFrames > 0 || animOffsetFadeOutFrames > 0);
+        animOffsetFadeStatus.hidden = !show;
+        animOffsetFadeStatus.textContent = show
+            ? `Fade ${animOffsetFadeInFrames}f / ${animOffsetFadeOutFrames}f`
+            : '';
+        animOffsetFadeStatus.title = 'Fade In / Fade Out in frames';
+    }
+
+    function onAnimOffsetTransformCommit(event) {
+        if (event.detail?.handled || !animOffsetEnabled || !model.document || !boundTarget || boundTarget.kind !== 'object'
+            || !timelineView || !Array.isArray(event.detail?.objects)) return;
+        const sourceMode = isSourceMode();
+        const layer = sourceMode ? model.activeLayer : null;
+        if (layer?.locked || layer?.muted || (layer && Number(layer.weight) <= 0)) return;
+        if (sourceMode && model.layers.some((entry) => entry.solo && !entry.muted) && !layer.solo) return;
+        const selectedIds = event.detail.objects.map((object) => String(object?.uuid || '')).filter(Boolean);
+        const labels = new Set(getActionKeyingTargetLabelsForSelection(boundTarget, selectedIds));
+        if (!labels.size) return;
+        const time = Number(timelineView.currentTime) || 0;
+        const fps = Math.max(1, Number(fpsInput.value) || 60);
+        const range = getAnimOffsetRange();
+        if (animOffsetWeight(time, range, fps) <= 0) return;
+        const clip = model.document;
+        const tracks = new Map((clip.tracks || []).map((track) => [track.name, track]));
+        const baseValues = getBoundTargetBaseValues();
+        const composed = sourceMode ? evaluateActionSource(model.sourceDocument, time, baseValues) : null;
+        const deltas = new Map();
+        for (const channel of availableChannels) {
+            if (!labels.has(channel.targetLabel) || !channel.isTransformChannel
+                || (channel.transformTargetKind !== 'bone' && channel.transformTargetKind !== 'ik-handler')) continue;
+            const track = tracks.get(channel.name);
+            if (!track?.times?.length) continue;
+            const before = sourceMode ? composed.get(channel.name) : sampleActionTrack(track, time);
+            if (!before?.length) continue;
+            const after = readKeyingValues(channel);
+            const delta = makeAnimOffsetDelta(channel.type, before, after);
+            if (isAnimOffsetDelta(channel.type, delta)) deltas.set(channel.name, delta);
+        }
+        if (!deltas.size) return;
+        if (sourceMode && !model.beginTransaction()) return;
+        const plans = planAnimOffset(model.document, deltas, {
+            source: sourceMode ? model.sourceDocument : null,
+            layer: sourceMode ? model.activeLayer : null,
+            baseValues, range, fps, currentTime: time
+        });
+        if (!plans.length) {
+            if (sourceMode) model.cancelTransaction();
+            return;
+        }
+        const changed = sourceMode
+            ? (model.previewTransaction((document) => applyAnimOffsetPlan(document, plans)), model.commitTransaction())
+            : model.mutate((document) => applyAnimOffsetPlan(document, plans));
+        if (!changed) return;
+        event.detail.handled = true;
+        queueMicrotask(() => renderAfterMutation({ preserveViewport: true }));
+    }
+
     function getPlaybackBounds() {
         if (!previewRangeToggle.classList.contains('is-active')) {
             return { start: 0, end: getPlaybackDuration() };
@@ -2910,9 +2998,12 @@ export function createActionEditorPanelContent(panel) {
         previewStartInput.value = String(start);
         previewEndInput.value = String(end);
         previewEndInput.min = String(start + 1);
+        animOffsetFadeInFrames = Math.min(animOffsetFadeInFrames, end - start);
+        animOffsetFadeOutFrames = Math.min(animOffsetFadeOutFrames, end - start - animOffsetFadeInFrames);
         previewRangeToggle.classList.toggle('is-active', enabled === true);
         previewRangeToggle.setAttribute('aria-pressed', String(enabled === true));
-        timelineView?.setPreviewRange({ enabled: enabled === true, startFrame: start, endFrame: end });
+        updateAnimOffsetFadeStatus();
+        timelineView?.setPreviewRange({ ...getAnimOffsetRange(), enabled: enabled === true });
         if (isPlaying) {
             const bounds = getPlaybackBounds();
             if (playbackTime < bounds.start || playbackTime > bounds.end) playbackTime = bounds.start;
@@ -3152,9 +3243,19 @@ export function createActionEditorPanelContent(panel) {
             previewRange: {
                 enabled: previewRangeToggle.classList.contains('is-active'),
                 startFrame: Number(previewStartInput.value),
-                endFrame: Number(previewEndInput.value)
+                endFrame: Number(previewEndInput.value),
+                fadeEnabled: animOffsetEnabled,
+                fadeInFrames: animOffsetFadeInFrames,
+                fadeOutFrames: animOffsetFadeOutFrames
             },
             onPreviewRangeChange: (startFrame, endFrame) => applyPreviewRange(true, startFrame, endFrame),
+            onPreviewRangeFadeChange: (fadeInFrames, fadeOutFrames) => {
+                if (!animOffsetEnabled) return;
+                animOffsetFadeInFrames = fadeInFrames;
+                animOffsetFadeOutFrames = fadeOutFrames;
+                timelineView?.setPreviewRange(getAnimOffsetRange());
+                updateAnimOffsetFadeStatus();
+            },
             cameraMarkers: cameraMarkers.map((marker) => ({
                 ...marker, name: getCameraObjects().find((camera) => camera.uuid === marker.cameraId)?.name || 'Camera'
             })),
@@ -3762,6 +3863,20 @@ export function createActionEditorPanelContent(panel) {
     previewRangeToggle.addEventListener('click', () => {
         applyPreviewRange(!previewRangeToggle.classList.contains('is-active'), previewStartInput.value, previewEndInput.value);
     });
+    animOffsetToggle.addEventListener('click', () => {
+        animOffsetEnabled = !animOffsetEnabled;
+        if (animOffsetEnabled && boundTarget?.kind === 'object') ensureBoundTargetPreviewSnapshot();
+        if (!animOffsetEnabled) {
+            if (timelineView?.drag?.kind === 'preview-fade') timelineView.cancelModalOperation();
+            animOffsetFadeInFrames = 0;
+            animOffsetFadeOutFrames = 0;
+        }
+        animOffsetToggle.classList.toggle('is-active', animOffsetEnabled);
+        animOffsetToggle.setAttribute('aria-pressed', String(animOffsetEnabled));
+        timelineView?.setPreviewRange(getAnimOffsetRange());
+        updateAnimOffsetFadeStatus();
+        updateUi();
+    });
     previewStartInput.addEventListener('change', () => {
         applyPreviewRange(previewRangeToggle.classList.contains('is-active'), previewStartInput.value, previewEndInput.value);
     });
@@ -3932,6 +4047,7 @@ export function createActionEditorPanelContent(panel) {
     };
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('edge-editor-history-changed', updateUi);
+    window.addEventListener('edge-animation-transform-commit', onAnimOffsetTransformCommit);
 
     const loadHandler = (path) => {
         const normalizedPath = normalizePath(path);
@@ -4077,6 +4193,7 @@ export function createActionEditorPanelContent(panel) {
         }
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('edge-editor-history-changed', updateUi);
+        window.removeEventListener('edge-animation-transform-commit', onAnimOffsetTransformCommit);
         if (window.uiActionEditorUndoHistory === undoEditorChange) delete window.uiActionEditorUndoHistory;
         if (window.uiActionEditorRedoHistory === redoEditorChange) delete window.uiActionEditorRedoHistory;
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);

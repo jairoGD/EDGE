@@ -89,6 +89,7 @@ export class ActionTimelineView {
         this.previewRange = options.previewRange || { enabled: false, startFrame: 1, endFrame: 250 };
         this.previewRangeArmed = false;
         this.onPreviewRangeChange = options.onPreviewRangeChange || (() => {});
+        this.onPreviewRangeFadeChange = options.onPreviewRangeFadeChange || (() => {});
         this.currentTime = 0;
         this.timelineExtent = Math.max(
             0,
@@ -173,6 +174,7 @@ export class ActionTimelineView {
         this.timelinePane = createElement('div', 'action-timeline-canvas-pane');
         this.ruler = document.createElement('canvas');
         this.ruler.className = 'action-timeline-ruler';
+        this.ruler.title = 'Ctrl + drag within Preview Range to set the fade at the nearest edge';
         this.ruler.height = RULER_HEIGHT;
         this.canvasScroll = createElement('div', 'action-timeline-canvas-scroll');
         this.canvas = document.createElement('canvas');
@@ -460,6 +462,55 @@ export class ActionTimelineView {
             ? this._rulerEventTime(event)
             : this._xToTime(this._eventCanvasPoint(event).x);
         return Math.max(0, Math.round(time * this.fps));
+    }
+
+    _previewFadeEdge(event, captureElement, hover = false) {
+        const range = this.previewRange;
+        if (!event.ctrlKey || (!hover && event.button !== 0)
+            || range?.enabled !== true || range?.fadeEnabled !== true) return null;
+        const frame = this._previewRangeEventFrame(event, captureElement);
+        const start = Number(range.startFrame) || 0;
+        const end = Number(range.endFrame) || 0;
+        const fadeIn = Math.max(0, Number(range.fadeInFrames) || 0);
+        const fadeOut = Math.max(0, Number(range.fadeOutFrames) || 0);
+        const tolerance = Math.max(3, Math.ceil(14 * this.fps / this.pixelsPerSecond));
+        const startDistance = Math.min(Math.abs(frame - start), Math.abs(frame - start - fadeIn));
+        const endDistance = Math.min(Math.abs(frame - end), Math.abs(frame - end + fadeOut));
+        if (captureElement === this.ruler && frame >= start - tolerance && frame <= end + tolerance) {
+            return startDistance <= endDistance ? 'start' : 'end';
+        }
+        if (startDistance > tolerance && endDistance > tolerance) return null;
+        return startDistance <= endDistance ? 'start' : 'end';
+    }
+
+    _beginPreviewFadeDrag(event, captureElement) {
+        const edge = this._previewFadeEdge(event, captureElement);
+        if (!edge) return false;
+        const range = this.previewRange;
+        this.drag = {
+            kind: 'preview-fade', pointerId: event.pointerId, captureElement, edge,
+            currentFade: edge === 'start' ? Number(range.fadeInFrames) || 0 : Number(range.fadeOutFrames) || 0,
+            fadeInFrames: Number(range.fadeInFrames) || 0,
+            fadeOutFrames: Number(range.fadeOutFrames) || 0
+        };
+        captureElement.setPointerCapture(event.pointerId);
+        captureElement.style.cursor = 'ew-resize';
+        event.preventDefault();
+        return true;
+    }
+
+    _updatePreviewFadeDrag(event) {
+        const drag = this.drag;
+        if (drag?.kind !== 'preview-fade' || drag.pointerId !== event.pointerId) return false;
+        const frame = this._previewRangeEventFrame(event, drag.captureElement);
+        const range = this.previewRange;
+        const maxFade = Math.max(0, range.endFrame - range.startFrame
+            - (drag.edge === 'start' ? drag.fadeOutFrames : drag.fadeInFrames));
+        drag.currentFade = Math.max(0, Math.min(maxFade, drag.edge === 'start'
+            ? frame - range.startFrame : range.endFrame - frame));
+        this.renderCanvas();
+        event.preventDefault();
+        return true;
     }
 
     _beginPreviewRangeDrag(event, captureElement) {
@@ -1189,13 +1240,15 @@ export class ActionTimelineView {
     }
 
     cancelModalOperation() {
-        if (this.previewRangeArmed || this.drag?.kind === 'preview-range') {
+        if (this.previewRangeArmed || this.drag?.kind === 'preview-range' || this.drag?.kind === 'preview-fade') {
+            const wasPreviewFade = this.drag?.kind === 'preview-fade';
             const captureElement = this.drag?.captureElement;
             const pointerId = this.drag?.pointerId;
             this.previewRangeArmed = false;
             this.drag = null;
             this.canvas.classList.remove('is-preview-ranging');
             this.ruler.classList.remove('is-preview-ranging');
+            if (wasPreviewFade && captureElement) captureElement.style.cursor = '';
             if (Number.isFinite(pointerId) && captureElement?.hasPointerCapture?.(pointerId)) {
                 captureElement.releasePointerCapture(pointerId);
             }
@@ -1877,13 +1930,40 @@ export class ActionTimelineView {
     }
 
     _visiblePreviewRange() {
+        if (this.drag?.kind === 'preview-fade') {
+            return { ...this.previewRange,
+                fadeInFrames: this.drag.edge === 'start' ? this.drag.currentFade : this.drag.fadeInFrames,
+                fadeOutFrames: this.drag.edge === 'end' ? this.drag.currentFade : this.drag.fadeOutFrames };
+        }
         if (this.drag?.kind === 'preview-range') {
             return {
                 startFrame: Math.min(this.drag.startFrame, this.drag.currentFrame),
                 endFrame: Math.max(this.drag.startFrame, this.drag.currentFrame)
             };
         }
-        return this.previewRange?.enabled === true ? this.previewRange : null;
+        if (this.previewRange?.enabled !== true) return null;
+        return this.previewRange.fadeEnabled === true
+            || (!this.previewRange.fadeInFrames && !this.previewRange.fadeOutFrames)
+            ? this.previewRange
+            : { ...this.previewRange, fadeInFrames: 0, fadeOutFrames: 0 };
+    }
+
+    _drawPreviewFadeBand(context, startX, endX, height, rising) {
+        const width = Math.max(0, endX - startX);
+        if (width < 1) return;
+        context.save();
+        context.fillStyle = getThemeColor('--editor-accent', '#568bd8');
+        const steps = Math.max(1, Math.min(16, Math.ceil(width / 4)));
+        for (let index = 0; index < steps; index += 1) {
+            const x1 = startX + width * index / steps;
+            const x2 = startX + width * (index + 1) / steps;
+            const progress = (index + 0.5) / steps;
+            context.globalAlpha = 0.1 + 0.42 * (rising ? progress : 1 - progress);
+            context.fillRect(x1, 0, Math.max(1, x2 - x1), height);
+        }
+        context.globalAlpha = 0.95;
+        context.fillRect(rising ? endX - 1 : startX, 0, 2, height);
+        context.restore();
     }
 
     _drawPreviewRangeOnCanvas() {
@@ -1898,6 +1978,12 @@ export class ActionTimelineView {
         context.fillStyle = 'rgba(0, 0, 0, 0.25)';
         context.fillRect(0, 0, Math.max(0, Math.min(width, left)), height);
         context.fillRect(Math.max(0, right), 0, Math.max(0, width - right), height);
+        const fadeIn = Math.max(0, Number(range.fadeInFrames) || 0);
+        const fadeOut = Math.max(0, Number(range.fadeOutFrames) || 0);
+        if (fadeIn) this._drawPreviewFadeBand(context, left,
+            this._timeToX((range.startFrame + fadeIn) / this.fps), height, true);
+        if (fadeOut) this._drawPreviewFadeBand(context,
+            this._timeToX((range.endFrame - fadeOut) / this.fps), right, height, false);
         context.strokeStyle = getThemeColor('--editor-accent', '#568bd8');
         context.lineWidth = 1;
         [left, right].forEach((x) => {
@@ -1997,6 +2083,31 @@ export class ActionTimelineView {
             context.fillStyle = '#aeb4bf';
             const frame = Math.round(time * this.fps);
             context.fillText(`${frame}f`, x + 4, 3);
+        }
+        if (range) {
+            const left = this._timeToX(range.startFrame / this.fps) - scrollLeft;
+            const right = this._timeToX(range.endFrame / this.fps) - scrollLeft;
+            const fadeIn = Math.max(0, Number(range.fadeInFrames) || 0);
+            const fadeOut = Math.max(0, Number(range.fadeOutFrames) || 0);
+            if (fadeIn) this._drawPreviewFadeBand(context, left,
+                this._timeToX((range.startFrame + fadeIn) / this.fps) - scrollLeft, RULER_HEIGHT, true);
+            if (fadeOut) this._drawPreviewFadeBand(context,
+                this._timeToX((range.endFrame - fadeOut) / this.fps) - scrollLeft, right, RULER_HEIGHT, false);
+            context.save();
+            context.fillStyle = getThemeColor('--editor-accent', '#568bd8');
+            [left, right].forEach((x) => {
+                context.beginPath();
+                context.moveTo(x - 5, RULER_HEIGHT - 1);
+                context.lineTo(x + 5, RULER_HEIGHT - 1);
+                context.lineTo(x, RULER_HEIGHT - 9);
+                context.closePath();
+                context.fill();
+            });
+            context.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+            context.fillStyle = '#fff';
+            if (fadeIn) context.fillText(`IN ${fadeIn}f`, left + 5, 3);
+            if (fadeOut) context.fillText(`OUT ${fadeOut}f`, Math.max(left + 5, right - 49), 3);
+            context.restore();
         }
         const currentX = this._timeToX(this.currentTime) - scrollLeft;
         context.fillStyle = '#ffb84d';
@@ -2661,6 +2772,7 @@ export class ActionTimelineView {
             this._beginPreviewRangeDrag(event, this.canvas);
             return;
         }
+        if (this._beginPreviewFadeDrag(event, this.canvas)) return;
         if (this.boxSelectArmed) {
             if (event.button === 2) {
                 this.cancelModalOperation();
@@ -2840,11 +2952,13 @@ export class ActionTimelineView {
     }
 
     _onPointerMove(event) {
+        if (this._updatePreviewFadeDrag(event)) return;
         const point = this._eventCanvasPoint(event);
         this.lastPointerPoint = point;
         if (!this.drag && !this.modalTransform && !this.boxSelectArmed && !this.previewRangeArmed) {
             const hit = this.mode === 'dope' ? this._findDopeHit(point) : null;
-            this.canvas.style.cursor = hit?.propertyStripEdge ? 'ew-resize' : '';
+            this.canvas.style.cursor = this._previewFadeEdge(event, this.canvas, true) || hit?.propertyStripEdge
+                ? 'ew-resize' : '';
         }
         if (this.drag?.kind === 'preview-range' && this.drag.pointerId === event.pointerId) {
             this.drag.currentFrame = this._previewRangeEventFrame(event, this.canvas);
@@ -2972,6 +3086,19 @@ export class ActionTimelineView {
             event.preventDefault();
             return;
         }
+        if (this.drag.kind === 'preview-fade') {
+            const drag = this.drag;
+            const fadeIn = drag.edge === 'start' ? drag.currentFade : drag.fadeInFrames;
+            const fadeOut = drag.edge === 'end' ? drag.currentFade : drag.fadeOutFrames;
+            this.drag = null;
+            const captureElement = drag.captureElement;
+            if (captureElement?.hasPointerCapture?.(event.pointerId)) captureElement.releasePointerCapture(event.pointerId);
+            if (captureElement) captureElement.style.cursor = '';
+            this.onPreviewRangeFadeChange(fadeIn, fadeOut);
+            this.renderCanvas();
+            event.preventDefault();
+            return;
+        }
         if (this.drag.kind === 'box-select') {
             this.drag.currentPoint = this._eventCanvasPoint(event);
             this._finishBoxSelection();
@@ -3008,7 +3135,7 @@ export class ActionTimelineView {
 
     _cancelDrag() {
         if (!this.drag) return;
-        if (this.drag.kind === 'preview-range') {
+        if (this.drag.kind === 'preview-range' || this.drag.kind === 'preview-fade') {
             this.cancelModalOperation();
             return;
         }
@@ -3049,10 +3176,13 @@ export class ActionTimelineView {
             return;
         }
         if (event.button !== 0) return;
+        if (this._beginPreviewFadeDrag(event, this.ruler)) return;
         this._startScrub(event, this._rulerEventTime(event), this.ruler);
     }
 
     _onRulerPointerMove(event) {
+        if (this._updatePreviewFadeDrag(event)) return;
+        if (!this.drag) this.ruler.style.cursor = this._previewFadeEdge(event, this.ruler, true) ? 'ew-resize' : '';
         if (this.drag?.kind === 'preview-range' && this.drag.pointerId === event.pointerId) {
             this.drag.currentFrame = this._previewRangeEventFrame(event, this.ruler);
             this.renderCanvas();

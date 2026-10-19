@@ -2292,7 +2292,9 @@ export function createViewportInteractionController(options = {}) {
                             }
                         });
                         if (commands.length > 0) {
-                            window.historyRef.execute(new CompositeCommand('Multi-Transform', commands));
+                            const detail = { objects: selected, handled: false };
+                            window.dispatchEvent(new CustomEvent('edge-animation-transform-commit', { detail }));
+                            if (!detail.handled) window.historyRef.execute(new CompositeCommand('Multi-Transform', commands));
                         }
                     }
                 } else {
@@ -2304,7 +2306,9 @@ export function createViewportInteractionController(options = {}) {
                             || !window.startTransform.rotation.equals(endTransform.rotation)
                             || !window.startTransform.scale.equals(endTransform.scale)) {
                             const cmd = new SetTransformCommand(window.engineRef, obj.uuid, window.startTransform, endTransform);
-                            window.historyRef.execute(cmd);
+                            const detail = { objects: [obj], handled: false };
+                            window.dispatchEvent(new CustomEvent('edge-animation-transform-commit', { detail }));
+                            if (!detail.handled) window.historyRef.execute(cmd);
                             if (!obj.isVirtual
                                 && !window.startTransform.scale.equals(endTransform.scale)
                                 && obj.physicsType !== 'NONE'

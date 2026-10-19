@@ -739,6 +739,12 @@ export function createTransformGizmoController(options = {}) {
             commands.push(new SetTransformCommand(engine, entry.object.uuid, entry.startTransform, endTransform));
         });
 
+        if (commands.length && typeof windowRef.dispatchEvent === 'function') {
+            const detail = { objects: session.entries.map((entry) => entry.object), handled: false };
+            windowRef.dispatchEvent(new CustomEvent('edge-animation-transform-commit', { detail }));
+            if (detail.handled) return;
+        }
+
         if (commands.length === 1) {
             history.execute(commands[0]);
         } else if (commands.length > 1 && CompositeCommand) {
