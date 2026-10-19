@@ -181,8 +181,6 @@ export class TransformCommand {
                 target.updateMatrixWorld(true);
             }
 
-            window.editorIKController?.update?.();
-
             // Keep the physics body aligned on Undo/Redo. Scaling requires a
             // collider rebuild; position and rotation only need a regular sync.
             if (typeof obj.syncEditorTransform === 'function') {
@@ -192,6 +190,10 @@ export class TransformCommand {
             } else if (typeof obj.syncPhysicsToMesh === 'function') {
                 obj.syncPhysicsToMesh();
             }
+
+            // IK helpers store their authored transform in constraint settings.
+            // Persist it before the IK update repositions the visual handle.
+            window.editorIKController?.update?.();
 
             // Refresh every transform consumer after Undo/Redo, not only the mesh.
             if (window.updateGizmoVisibility) window.updateGizmoVisibility();

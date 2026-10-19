@@ -2865,7 +2865,7 @@ export function createViewportInteractionController(options = {}) {
             if (!isLogicEditorClick && !isGuiEditorClick) return;
 
             // Clicking inside GUI/Logic editor should leave scene/file selections cleared.
-            clearObjectAndAssetSelection(false);
+            clearObjectAndAssetSelection(true);
         });
 
         // Helper for consistent highlighting

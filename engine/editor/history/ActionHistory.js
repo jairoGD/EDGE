@@ -1,8 +1,11 @@
+import { currentHistoryGeneration, recordHistoryEdit } from './HistoryOrder.js?v=1';
+
 export class ActionHistory {
     constructor(maxSize = 50, onChange = null) {
         this.undoStack = [];
         this.redoStack = [];
         this.maxSize = maxSize;
+        this.redoGeneration = 0;
         this.onChange = onChange; // Callback for when history changes
     }
 
@@ -11,12 +14,14 @@ export class ActionHistory {
 
         // Execute the command
         command.execute();
+        command.historyOrder = recordHistoryEdit();
 
         // Push to undo stack
         this.undoStack.push(command);
 
         // Clear redo stack because we branched off
         this.redoStack = [];
+        this.redoGeneration = 0;
 
         // Limit size
         if (this.undoStack.length > this.maxSize) {
@@ -37,7 +42,9 @@ export class ActionHistory {
 
         const command = this.undoStack.pop();
         command.undo();
+        if (this.redoGeneration !== currentHistoryGeneration()) this.redoStack = [];
         this.redoStack.push(command);
+        this.redoGeneration = currentHistoryGeneration();
         console.log(`[History] Undone. Undo: ${this.undoStack.length}, Redo: ${this.redoStack.length}`);
 
         // Trigger change callback
@@ -45,6 +52,7 @@ export class ActionHistory {
     }
 
     redo() {
+        if (this.redoGeneration !== currentHistoryGeneration()) this.redoStack = [];
         if (this.redoStack.length === 0) {
             console.log("[History] Nothing to redo.");
             return;

@@ -2,7 +2,7 @@ import {
     ActionClipModel,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=20';
+} from './ActionClipModel.js?v=21';
 import { ActionTimelineView } from './ActionTimelineView.js?v=53';
 import {
     ActionSourceModel,
@@ -14,7 +14,8 @@ import {
     normalizeActionSourceData,
     remapActionSourceCombineKeyframes,
     simplifyBakedTrack
-} from './ActionSourceModel.js?v=28';
+} from './ActionSourceModel.js?v=29';
+import { chooseRedoHistory, chooseUndoHistory } from '../history/HistoryOrder.js?v=1';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
@@ -537,23 +538,20 @@ export function createActionEditorPanelContent(panel) {
             : [...cameraMarkers, { id: crypto.randomUUID(), frame, cameraId: camera.uuid }];
         return commitCameraMarkers(nextMarkers, existingMarker ? 'Bind Camera Marker' : 'Add Camera Marker');
     }
-    function hasSceneMarkerHistory(direction) {
-        const history = window.historyRef;
-        const stack = direction === 'redo' ? history?.redoStack : history?.undoStack;
-        const command = stack?.[stack.length - 1];
-        return (command?.kind === 'camera-markers' || command?.kind === 'timeline-markers')
-            && command.scenePath === String(getEditorEngine()?.currentScenePath || '');
-    }
     function undoEditorChange() {
-        if (hasSceneMarkerHistory('undo')) window.historyRef.undo();
-        else if (model.undo()) renderAfterMutation();
+        const source = chooseUndoHistory(model, window.historyRef);
+        if (source === 'scene') window.historyRef.undo();
+        else if (source === 'action' && model.undo()) renderAfterMutation();
         updateUi();
     }
     function redoEditorChange() {
-        if (hasSceneMarkerHistory('redo')) window.historyRef.redo();
-        else if (model.redo()) renderAfterMutation();
+        const source = chooseRedoHistory(model, window.historyRef);
+        if (source === 'scene') window.historyRef.redo();
+        else if (source === 'action' && model.redo()) renderAfterMutation();
         updateUi();
     }
+    window.uiActionEditorUndoHistory = undoEditorChange;
+    window.uiActionEditorRedoHistory = redoEditorChange;
     function updateCameraMarkerPreview(time) {
         syncCameraMarkers();
         if (!window.isPilotingCamera || !window.pilotCameraTarget || cameraMarkers.length === 0) {
@@ -2963,8 +2961,8 @@ export function createActionEditorPanelContent(panel) {
         saveFbxButton.disabled = !hasDocument;
         reloadButton.disabled = !currentPath;
         revertButton.disabled = !hasDocument || !model.isDirty;
-        undoButton.disabled = !model.undoStack.length && !hasSceneMarkerHistory('undo');
-        redoButton.disabled = !model.redoStack.length && !hasSceneMarkerHistory('redo');
+        undoButton.disabled = !chooseUndoHistory(model, window.historyRef);
+        redoButton.disabled = !chooseRedoHistory(model, window.historyRef);
         copyButton.disabled = !keySelectionCount;
         pasteButton.disabled = !model.clipboard || layerLocked;
         pasteFlippedButton.disabled = !model.clipboard || layerLocked;
@@ -3815,6 +3813,7 @@ export function createActionEditorPanelContent(panel) {
         }
     };
     window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('edge-editor-history-changed', updateUi);
 
     const loadHandler = (path) => {
         const normalizedPath = normalizePath(path);
@@ -3958,6 +3957,9 @@ export function createActionEditorPanelContent(panel) {
             window.__actionEditorSceneAnimationService?.setPanelActive?.(false);
         }
         window.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('edge-editor-history-changed', updateUi);
+        if (window.uiActionEditorUndoHistory === undoEditorChange) delete window.uiActionEditorUndoHistory;
+        if (window.uiActionEditorRedoHistory === redoEditorChange) delete window.uiActionEditorRedoHistory;
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
         window.removeEventListener('pointerdown', onCreateActionOutsidePointer, true);
         window.removeEventListener('edge-object-selection-changed', onSelectedObjectChanged);

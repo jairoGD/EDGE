@@ -7,9 +7,9 @@ import { createAssetSidebarController } from '../assets/AssetSidebarController.j
 import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=8';
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=4';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
-import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=32';
-import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=77';
-import { createEditorIKController } from '../constraints/EditorIKController.js?v=44';
+import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=33';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=78';
+import { createEditorIKController } from '../constraints/EditorIKController.js?v=45';
 import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=16';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=4';
 import { createViewportNavigationGizmoController } from '../camera/ViewportNavigationGizmoController.js?v=1';
@@ -18,7 +18,7 @@ import {
     CompositeCommand,
     DuplicateObjectCommand,
     SetTransformCommand
-} from '../history/Commands.js?v=25';
+} from '../history/Commands.js?v=26';
 
 export function getEditorStartupInteractionBootstrapDependencies() {
     return {

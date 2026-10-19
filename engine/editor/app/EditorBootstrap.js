@@ -1,7 +1,7 @@
 import { Engine } from '../../core/Engine.js?v=593';
 import { ActionHistory } from '../history/ActionHistory.js';
 import { LayoutManager } from '../ui/PanelManager.js?v=43';
-import { createPanelContent } from '../ui/Panels.js?v=369';
+import { createPanelContent } from '../ui/Panels.js?v=370';
 import { setEditorContextValue } from './EditorContext.js?v=1';
 import { installEditorRuntimeProfiler } from '../profiling/EditorRuntimeProfiler.js?v=4';
 
@@ -79,8 +79,11 @@ export async function startEditorBootstrap(options = {}) {
             engine.initPhysics();
             runOptional(options.onRefreshDebugPanel, () => windowRef.refreshDebugPanel && windowRef.refreshDebugPanel());
 
-            const history = new ActionHistory(50, () => {
+            const history = new ActionHistory(500, () => {
                 runOptional(options.onMarkSceneDirty, () => windowRef.markSceneDirty && windowRef.markSceneDirty());
+                if (typeof windowRef.dispatchEvent === 'function' && typeof windowRef.CustomEvent === 'function') {
+                    windowRef.dispatchEvent(new windowRef.CustomEvent('edge-editor-history-changed'));
+                }
             });
             windowRef.historyRef = history;
             setEditorContextValue('history', history);

@@ -79,6 +79,15 @@ async function loadEsmModuleFromRepo(relativePath) {
     return import(moduleUrl);
 }
 
+async function loadEsmModulesFromRepo(relativePaths) {
+    const moduleUrlPromiseCache = new Map();
+    return Promise.all(relativePaths.map(async (relativePath) => {
+        const absolutePath = path.resolve(REPO_ROOT, relativePath);
+        return import(await buildModuleDataUrl(absolutePath, moduleUrlPromiseCache));
+    }));
+}
+
 module.exports = {
-    loadEsmModuleFromRepo
+    loadEsmModuleFromRepo,
+    loadEsmModulesFromRepo
 };

@@ -2321,6 +2321,10 @@ export function createEditorIKController(options = {}) {
         update();
         const constraint = findEditorBoneChildOfSettings(owner, constraintId);
         if (!constraint) return false;
+        const previousInverse = {
+            inverseMatrix: constraint.inverseMatrix?.slice() || null,
+            inverseSpaceKey: constraint.inverseSpaceKey
+        };
         const direction = normalizeChildOfDirection(constraint.direction);
         const targetEndpoint = resolveChildOfTargetEndpoint(constraint, {
             redirectIK: direction === 'targetFollowsOwner'
@@ -2368,6 +2372,39 @@ export function createEditorIKController(options = {}) {
         });
         windowRef.markSceneDirty?.();
         update();
+        const nextConstraint = findEditorBoneChildOfSettings(owner, constraint.id);
+        const nextInverse = {
+            inverseMatrix: nextConstraint?.inverseMatrix?.slice() || null,
+            inverseSpaceKey: nextConstraint?.inverseSpaceKey || ''
+        };
+        if (JSON.stringify(previousInverse) !== JSON.stringify(nextInverse)) {
+            const history = typeof options.getHistory === 'function' ? options.getHistory() : windowRef.historyRef;
+            if (history?.execute) {
+                const cacheId = `${String(owner?.uuid || owner?.id || '')}|${constraint.id}`;
+                const restore = (snapshot) => {
+                    if (!findEditorBoneChildOfSettings(owner, constraint.id)) return;
+                    updateEditorBoneChildOfSettings(owner, constraint.id, snapshot);
+                    if (snapshot.inverseMatrix?.length === 16) {
+                        inverseCache.set(cacheId, {
+                            key: snapshot.inverseSpaceKey,
+                            matrix: new THREE.Matrix4().fromArray(snapshot.inverseMatrix)
+                        });
+                    } else {
+                        inverseCache.delete(cacheId);
+                    }
+                    windowRef.markSceneDirty?.();
+                    update();
+                };
+                let alreadyApplied = true;
+                history.execute({
+                    execute() {
+                        if (alreadyApplied) { alreadyApplied = false; return; }
+                        restore(nextInverse);
+                    },
+                    undo() { restore(previousInverse); }
+                });
+            }
+        }
         return true;
     }
 

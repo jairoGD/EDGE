@@ -5,6 +5,7 @@ import {
     stabilizeActionQuaternionTrack
 } from '../../shared/ActionCurveHandles.js?v=6';
 import { mirrorActionClipboardEntry } from './ActionMirroredPaste.js?v=1';
+import { currentHistoryGeneration, recordHistoryEdit } from '../history/HistoryOrder.js?v=1';
 
 const INTERPOLATION_DISCRETE = 2300;
 const INTERPOLATION_LINEAR = 2301;
@@ -324,6 +325,9 @@ export class ActionClipModel {
         this.document = null;
         this.undoStack = [];
         this.redoStack = [];
+        this.undoOrders = [];
+        this.redoOrders = [];
+        this.redoGeneration = 0;
         this.undoSelectionStack = [];
         this.redoSelectionStack = [];
         this.selection = [];
@@ -339,6 +343,9 @@ export class ActionClipModel {
         this.document = cloneActionClipData(normalized);
         this.undoStack = [];
         this.redoStack = [];
+        this.undoOrders = [];
+        this.redoOrders = [];
+        this.redoGeneration = 0;
         this.undoSelectionStack = [];
         this.redoSelectionStack = [];
         this.selection = [];
@@ -367,12 +374,16 @@ export class ActionClipModel {
     _pushUndo(snapshot = this.document, selection = this.selection) {
         if (!snapshot) return;
         this.undoStack.push(cloneActionClipData(snapshot));
+        this.undoOrders.push(recordHistoryEdit());
         this.undoSelectionStack.push(normalizeKeyRefs(selection));
-        if (this.undoStack.length > 100) {
+        if (this.undoStack.length > 500) {
             this.undoStack.shift();
+            this.undoOrders.shift();
             this.undoSelectionStack.shift();
         }
         this.redoStack = [];
+        this.redoOrders = [];
+        this.redoGeneration = 0;
         this.redoSelectionStack = [];
     }
 
@@ -388,7 +399,14 @@ export class ActionClipModel {
 
     undo() {
         if (!this.undoStack.length || !this.document) return false;
+        if (this.redoGeneration !== currentHistoryGeneration()) {
+            this.redoStack = [];
+            this.redoOrders = [];
+            this.redoSelectionStack = [];
+        }
         this.redoStack.push(cloneActionClipData(this.document));
+        this.redoOrders.push(this.undoOrders.pop());
+        this.redoGeneration = currentHistoryGeneration();
         this.redoSelectionStack.push(normalizeKeyRefs(this.selection));
         this.document = this.undoStack.pop();
         this.selection = this.undoSelectionStack.pop() || [];
@@ -397,8 +415,10 @@ export class ActionClipModel {
     }
 
     redo() {
+        if (this.redoGeneration !== currentHistoryGeneration()) return false;
         if (!this.redoStack.length || !this.document) return false;
         this.undoStack.push(cloneActionClipData(this.document));
+        this.undoOrders.push(this.redoOrders.pop());
         this.undoSelectionStack.push(normalizeKeyRefs(this.selection));
         this.document = this.redoStack.pop();
         this.selection = this.redoSelectionStack.pop() || [];

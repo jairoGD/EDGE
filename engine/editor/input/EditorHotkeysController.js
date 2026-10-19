@@ -339,12 +339,17 @@ export function createEditorHotkeysController(options = {}) {
 
         if (key === 'z') {
             event.preventDefault();
-            history.undo();
+            if (event.shiftKey) {
+                if (typeof windowRef.uiActionEditorRedoHistory === 'function') windowRef.uiActionEditorRedoHistory();
+                else history.redo();
+            } else if (typeof windowRef.uiActionEditorUndoHistory === 'function') windowRef.uiActionEditorUndoHistory();
+            else history.undo();
             return true;
         }
         if (key === 'y') {
             event.preventDefault();
-            history.redo();
+            if (typeof windowRef.uiActionEditorRedoHistory === 'function') windowRef.uiActionEditorRedoHistory();
+            else history.redo();
             return true;
         }
         return false;

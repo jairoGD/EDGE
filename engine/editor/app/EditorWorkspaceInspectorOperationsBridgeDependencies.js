@@ -76,7 +76,7 @@ import {
     SelectionCommand,
     SetTransformCommand,
     CompositeCommand
-} from '../history/Commands.js?v=25';
+} from '../history/Commands.js?v=26';
 
 export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
     return {

@@ -722,7 +722,7 @@ test('a constrained element always displays the solved pose, re-applied after an
     scene.controller.dispose();
 });
 
-async function buildCarryScene(THREE, ik) {
+async function buildCarryScene(THREE, ik, history = null) {
     const heroMesh = new THREE.Group();
     const hand = new THREE.Bone();
     hand.name = 'hand_R';
@@ -761,7 +761,7 @@ async function buildCarryScene(THREE, ik) {
         camera: new THREE.PerspectiveCamera()
     };
     const controller = ik.createEditorIKController({
-        windowRef: { markSceneDirty() {} },
+        windowRef: { markSceneDirty() {}, historyRef: history },
         documentRef: {},
         THREE,
         getEngine: () => engine,
@@ -799,6 +799,44 @@ test('Set Inverse and Clear Inverse survive the next update while a proxy is att
     expectPosition(position(ballMesh, THREE), [5, 0, 0]);
     controller.update();
     assert.equal(hero.editorBoneChildOf[0].inverseSpaceKey, setKey);
+    expectPosition(position(ballMesh, THREE), [5, 0, 0]);
+    controller.dispose();
+});
+
+test('Set Inverse and Clear Inverse undo and redo their exact Child Of offsets', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-inverse-history`);
+    const { ActionHistory } = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/editor/history/ActionHistory.js')).href);
+    const history = new ActionHistory();
+    const { hand, ballMesh, hero, controller } = await buildCarryScene(THREE, ik, history);
+    ballMesh.position.set(5, 0, 0);
+    controller.update();
+    hand.position.x = 2;
+    controller.update();
+    const initialInverse = hero.editorBoneChildOf[0].inverseMatrix.slice();
+    const initialSpaceKey = hero.editorBoneChildOf[0].inverseSpaceKey;
+
+    assert.equal(controller.setChildOfInverse(hero, 'ball-follows-hand', true), true);
+    const clearedInverse = hero.editorBoneChildOf[0].inverseMatrix.slice();
+    assert.equal(history.undoStack.length, 1);
+    expectPosition(position(ballMesh, THREE), [7, 1, 0]);
+    history.undo();
+    assert.deepEqual(hero.editorBoneChildOf[0].inverseMatrix, initialInverse);
+    assert.equal(hero.editorBoneChildOf[0].inverseSpaceKey, initialSpaceKey);
+    expectPosition(position(ballMesh, THREE), [7, 0, 0]);
+    history.redo();
+    assert.deepEqual(hero.editorBoneChildOf[0].inverseMatrix, clearedInverse);
+    expectPosition(position(ballMesh, THREE), [7, 1, 0]);
+
+    assert.equal(controller.setChildOfInverse(hero, 'ball-follows-hand', false), true);
+    const setInverse = hero.editorBoneChildOf[0].inverseMatrix.slice();
+    assert.equal(history.undoStack.length, 2);
+    expectPosition(position(ballMesh, THREE), [5, 0, 0]);
+    history.undo();
+    assert.deepEqual(hero.editorBoneChildOf[0].inverseMatrix, clearedInverse);
+    expectPosition(position(ballMesh, THREE), [7, 1, 0]);
+    history.redo();
+    assert.deepEqual(hero.editorBoneChildOf[0].inverseMatrix, setInverse);
     expectPosition(position(ballMesh, THREE), [5, 0, 0]);
     controller.dispose();
 });
