@@ -8393,12 +8393,12 @@ export class Engine {
         // Reset stats at the start of the frame (autoReset is false)
         this.renderer.info.reset();
         const previousRenderCamera = this.camera;
-        const markerPreviewCamera = this.isEditorMode && !this.isPlaying && window.isPilotingCamera
-            ? window.cameraMarkerPreviewTarget?.cameraComponent : null;
-        if (markerPreviewCamera) this.camera = markerPreviewCamera;
+        const viewedCamera = this.isEditorMode && !this.isPlaying && window.isPilotingCamera
+            ? (window.cameraMarkerPreviewTarget || window.pilotCameraTarget)?.cameraComponent : null;
+        if (viewedCamera) this.camera = viewedCamera;
         try {
-        if (this._lastCameraMarkerPreviewCamera !== markerPreviewCamera) {
-            this._lastCameraMarkerPreviewCamera = markerPreviewCamera;
+        if (this._lastEditorViewedCamera !== viewedCamera) {
+            this._lastEditorViewedCamera = viewedCamera;
             this.onResize();
         } else {
             this._ensureRendererViewportSizeCurrent();
@@ -8437,7 +8437,7 @@ export class Engine {
             }
 
             this.renderer.render(this.gizmoScene, this.camera);
-            if (!wasEnabled && (!this.isEditorMode || markerPreviewCamera)) this.camera.layers.disable(GIZMO_LAYER);
+            if (!wasEnabled && (!this.isEditorMode || viewedCamera)) this.camera.layers.disable(GIZMO_LAYER);
         }
         this.stats.render = performance.now() - rStart;
         } finally {
