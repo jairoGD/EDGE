@@ -16,7 +16,7 @@ import {
     updateEditorBoneChildOfSettings
 } from '../../shared/EditorBoneChildOf.js?v=5';
 import { normalizeEditorBoneDampedTrackSettingsList } from '../../shared/EditorBoneDampedTrack.js?v=1';
-import { boneConstraintRank, getBoneConstraintPassOrder } from '../../shared/BoneConstraintOrder.js?v=3';
+import { boneConstraintRank, getBoneConstraintPassOrder } from '../../shared/BoneConstraintOrder.js?v=4';
 import { solveDampedTrackWorldQuaternion } from '../../shared/DampedTrackSolver.js?v=1';
 import {
     buildChildOfInverseKey,

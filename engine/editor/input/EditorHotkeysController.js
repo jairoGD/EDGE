@@ -2,13 +2,15 @@
 
 import {
     copyGameObjectsToClipboard,
+    cutGameObjectsToClipboard,
+    hasCutGameObjectsInClipboard,
     pasteGameObjectsFromClipboard
-} from '../objects/ObjectClipboard.js?v=1';
+} from '../objects/ObjectClipboard.js?v=2';
 import {
     copySelectedBonePoses,
     pasteBonePoses
 } from '../animation/BonePoseClipboard.js?v=2';
-import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=3';
+import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=4';
 
 export function createEditorHotkeysController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -1140,7 +1142,7 @@ export function createEditorHotkeysController(options = {}) {
         if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
 
         const key = String(event.key || '').toLowerCase();
-        if (key !== 'c' && key !== 'v') return false;
+        if (key !== 'c' && key !== 'x' && key !== 'v') return false;
 
         const layoutMgr = getLayoutManager();
         const hoveredType = layoutMgr && layoutMgr.hoveredPanel
@@ -1156,10 +1158,26 @@ export function createEditorHotkeysController(options = {}) {
             if (copiedCount <= 0) return false;
             event.preventDefault();
             event.stopPropagation();
+            refreshOutliner();
             return true;
         }
 
-        const pastedUUIDs = pasteGameObjectsFromClipboard(engine, getHistory());
+        if (key === 'x') {
+            const cutCount = cutGameObjectsToClipboard(engine, getSelectedObjectUUIDs() || []);
+            if (cutCount <= 0) return false;
+            event.preventDefault();
+            event.stopPropagation();
+            refreshOutliner();
+            return true;
+        }
+
+        const selectedTarget = getSelectedObjects().at(-1) || null;
+        const target = hasCutGameObjectsInClipboard()
+            ? (selectedTarget?.isVirtual && selectedTarget.type === 'Bone'
+                ? { parentUUID: selectedTarget.parent?.uuid, boneName: selectedTarget.mesh?.name }
+                : { parentUUID: selectedTarget?.uuid })
+            : {};
+        const pastedUUIDs = pasteGameObjectsFromClipboard(engine, getHistory(), target);
         if (pastedUUIDs.length === 0) return false;
         event.preventDefault();
         event.stopPropagation();
@@ -1170,6 +1188,7 @@ export function createEditorHotkeysController(options = {}) {
         if (!(event.ctrlKey || event.metaKey) || event.altKey || !isViewportPanelHovered()) return false;
         const key = String(event.key || '').toLowerCase();
         if (key !== 'c' && key !== 'v') return false;
+        if (key === 'v' && hasCutGameObjectsInClipboard()) return false;
         const selectedObjects = getSelectedObjects();
         const selectedPoseControls = selectedObjects.filter((object) => (
             object?.isVirtual === true

@@ -29,6 +29,13 @@ import {
     updateEditorBoneDampedTrackSettings
 } from '../shared/EditorBoneDampedTrack.js?v=1';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
+import {
+    addVirtualBoneConstraint,
+    captureVirtualBoneConstraints,
+    normalizeVirtualBoneConstraints,
+    removeVirtualBoneConstraint,
+    syncVirtualBoneConstraints
+} from '../shared/VirtualBoneConstraint.js?v=1';
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -58,6 +65,7 @@ export class GameObject extends SceneObject {
         this.editorBoneChildOf = [];
         this.editorBoneDampedTrack = [];
         this.editorBoneConstraintOrder = {};
+        this.virtualBones = [];
         this.bonePhysics = [];
         this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
         this.activeMaterialSlotIndex = 0; // For UI selection
@@ -257,6 +265,11 @@ export class GameObject extends SceneObject {
     getEditorBoneIKSettings(boneName) {
         return findEditorBoneIKSettings(this, boneName);
     }
+
+    addVirtualBone(boneName) { return addVirtualBoneConstraint(this, boneName); }
+    removeVirtualBone(id) { return removeVirtualBoneConstraint(this, id); }
+    syncVirtualBones() { return syncVirtualBoneConstraints(this); }
+    captureVirtualBones() { this.virtualBones = captureVirtualBoneConstraints(this); return this.virtualBones; }
 
     setEditorBoneIKSettings(boneName, settings = {}) {
         return upsertEditorBoneIKSettings(this, boneName, settings);
@@ -1496,6 +1509,7 @@ export class GameObject extends SceneObject {
             editorBoneChildOf: normalizeEditorBoneChildOfSettingsList(this.editorBoneChildOf),
             editorBoneDampedTrack: normalizeEditorBoneDampedTrackSettingsList(this.editorBoneDampedTrack),
             editorBoneConstraintOrder: this.editorBoneConstraintOrder,
+            virtualBones: captureVirtualBoneConstraints(this),
             bonePhysics: normalizeBonePhysicsSettingsList(this.bonePhysics),
             gpuInstancer: this.gpuInstancer ? this.gpuInstancer.toJSON() : null,
             activeMaterialSlotIndex: this.activeMaterialSlotIndex,
@@ -1632,6 +1646,8 @@ export class GameObject extends SceneObject {
                 .filter(([name, order]) => name && Array.isArray(order))
                 .map(([name, order]) => [name, order.map(String)]))
             : {};
+        this.virtualBones = normalizeVirtualBoneConstraints(data.virtualBones);
+        this.syncVirtualBones();
         this.bonePhysics = normalizeBonePhysicsSettingsList(data.bonePhysics);
         this.resetBonePhysicsRuntime(false);
         if (this.gpuInstancer) this.gpuInstancer.fromJSON(data.gpuInstancer || {});

@@ -1,8 +1,8 @@
-import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=3';
+import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=4';
 import { addEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { addEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
 
-const FIELDS = ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics', 'editorBoneConstraintOrder'];
+const FIELDS = ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics', 'virtualBones', 'boneShapeOverrides', 'editorBoneConstraintOrder'];
 
 const clone = (value) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 
@@ -16,18 +16,41 @@ export function selectedBoneTargets(selectedObjects) {
 export function getCopyableBoneConstraints(owner, boneName) {
     return getOrderedBoneConstraints(owner, boneName).map((entry) => ({
         ...entry,
-        label: ({ inverseKinematics: 'Inverse Kinematics', childOf: 'Child Of', dampedTrack: 'Damped Track', bonePhysics: 'Bone Physics' })[entry.type]
+        label: ({ inverseKinematics: 'Inverse Kinematics', childOf: 'Child Of', dampedTrack: 'Damped Track', bonePhysics: 'Bone Physics', virtualBone: 'Virtual Bone' })[entry.type]
     }));
 }
 
 function snapshot(owner) {
-    return Object.fromEntries(FIELDS.map((field) => [field, clone(owner[field])]));
+    return {
+        ...Object.fromEntries(FIELDS.map((field) => [field, clone(owner[field])])),
+        attachedChildren: (owner.children || []).filter((child) => (
+            child?.mesh?.position?.toArray && child.mesh.quaternion?.toArray && child.mesh.scale?.toArray
+        )).map((child) => ({
+            uuid: child.uuid,
+            parentBoneName: child.parentBoneName || null,
+            position: child.mesh.position.toArray(),
+            quaternion: child.mesh.quaternion.toArray(),
+            scale: child.mesh.scale.toArray()
+        }))
+    };
 }
 
 function restore(owner, state) {
     FIELDS.forEach((field) => {
         if (state[field] === undefined) delete owner[field];
         else owner[field] = clone(state[field]);
+    });
+    owner.syncVirtualBones?.();
+    (state.attachedChildren || []).forEach((saved) => {
+        const child = (owner.children || []).find((item) => item.uuid === saved.uuid);
+        if (!child?.mesh) return;
+        const parent = (saved.parentBoneName && owner.mesh?.getObjectByName?.(saved.parentBoneName)) || owner.mesh;
+        if (!parent) return;
+        parent.add(child.mesh);
+        child.parentBoneName = saved.parentBoneName;
+        child.mesh.position.fromArray(saved.position);
+        child.mesh.quaternion.fromArray(saved.quaternion);
+        child.mesh.scale.fromArray(saved.scale);
     });
 }
 
@@ -53,6 +76,27 @@ function copyConstraint(source, entry, target) {
         const settings = source.owner.editorBoneDampedTrack?.find((item) => item.id === entry.id);
         if (!settings) return false;
         copiedId = addEditorBoneDampedTrackSettings(owner, boneName, { ...clone(settings), id: undefined }).id;
+    } else if (entry.type === 'virtualBone') {
+        const sourceSettings = source.owner.captureVirtualBones?.()
+            || source.owner.virtualBones || [];
+        const settings = sourceSettings.find((item) => item.id === entry.id);
+        if (!settings) return false;
+        const added = owner.addVirtualBone?.(boneName);
+        if (!added) return false;
+        const transform = clone(settings);
+        owner.virtualBones = owner.virtualBones.map((item) => item.id === added.id
+            ? { ...item, position: transform.position, quaternion: transform.quaternion, scale: transform.scale }
+            : item);
+        const bone = owner.mesh?.getObjectByName?.(added.name);
+        if (bone) {
+            bone.position.set(transform.position.x, transform.position.y, transform.position.z);
+            bone.quaternion.set(transform.quaternion.x, transform.quaternion.y, transform.quaternion.z, transform.quaternion.w);
+            bone.scale.set(transform.scale.x, transform.scale.y, transform.scale.z);
+        }
+        const shape = source.owner.boneShapeOverrides?.find((item) => item.boneName === settings.name);
+        if (shape) owner.boneShapeOverrides = owner.boneShapeOverrides.map((item) => item.boneName === added.name
+            ? { ...clone(shape), boneName: added.name } : item);
+        copiedId = added.id;
     } else return false;
 
     owner.editorBoneConstraintOrder ||= {};
@@ -62,13 +106,20 @@ function copyConstraint(source, entry, target) {
 
 function clearConstraints({ owner, boneName }) {
     let changed = false;
-    for (const field of FIELDS.slice(0, 4)) {
+    const removedVirtualNames = new Set((owner.virtualBones || [])
+        .filter((item) => item.boneName === boneName).map((item) => item.name));
+    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics', 'virtualBones']) {
         const list = owner[field];
         if (!Array.isArray(list)) continue;
         const remaining = list.filter((item) => item.boneName !== boneName);
         if (remaining.length === list.length) continue;
         owner[field] = remaining;
         changed = true;
+    }
+    if (changed) owner.syncVirtualBones?.();
+    if (removedVirtualNames.size) {
+        owner.boneShapeOverrides = (owner.boneShapeOverrides || [])
+            .filter((item) => !removedVirtualNames.has(item.boneName));
     }
     if (owner.editorBoneConstraintOrder?.[boneName]) {
         delete owner.editorBoneConstraintOrder[boneName];

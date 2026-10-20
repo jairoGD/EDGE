@@ -6,7 +6,7 @@ import { normalizeBonePhysicsSettingsList } from '../core/BonePhysicsRuntime.js?
 export function hasBoneConstraint(owner, boneName) {
     const name = String(boneName || '').trim();
     if (!owner || !name) return false;
-    return ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics']
+    return ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics', 'virtualBones']
         .some((field) => Array.isArray(owner[field])
             && owner[field].some((entry) => entry?.boneName === name));
 }
@@ -27,6 +27,8 @@ export function getOrderedBoneConstraints(owner, boneName) {
     if (normalizeBonePhysicsSettingsList(owner.bonePhysics).some((item) => item.boneName === name)) {
         entries.push({ type: 'bonePhysics', id: `bonePhysics:${name}` });
     }
+    (owner.virtualBones || []).filter((item) => item.boneName === name)
+        .forEach((item) => entries.push({ type: 'virtualBone', id: item.id }));
     const saved = Array.isArray(owner.editorBoneConstraintOrder?.[name])
         ? owner.editorBoneConstraintOrder[name] : [];
     const index = new Map(saved.map((key, position) => [String(key), position]));
@@ -60,7 +62,8 @@ export function getBoneConstraintPassOrder(owners) {
     const prerequisites = new Map(defaults.map((type) => [type, new Set()]));
     (owners || []).forEach((owner) => {
         Object.keys(owner?.editorBoneConstraintOrder || {}).forEach((boneName) => {
-            const types = [...new Set(getOrderedBoneConstraints(owner, boneName).map((entry) => entry.type))];
+            const types = [...new Set(getOrderedBoneConstraints(owner, boneName)
+                .map((entry) => entry.type).filter((type) => defaults.includes(type)))];
             for (let index = 1; index < types.length; index += 1) {
                 if (types[index] !== types[index - 1]) prerequisites.get(types[index]).add(types[index - 1]);
             }

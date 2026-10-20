@@ -1,10 +1,10 @@
-﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
 import {
     findBoneShapeChild,
     isBoneRelationshipSpatiallyConnected,
     isEditorBoneHidden
-} from '../selection/SelectionController.js?v=24';
+} from '../selection/SelectionController.js?v=25';
 import {
     viewportMarqueeIntersectsMesh,
     viewportMarqueeIntersectingLineSegmentIndices

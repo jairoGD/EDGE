@@ -44,6 +44,7 @@ export function copyGameObjectsToClipboard(engine, objectUUIDs = []) {
     if (roots.length === 0) return 0;
 
     objectClipboard = {
+        operation: 'copy',
         entries: roots.map((object) => ({
             parentUUID: object.parent ? object.parent.uuid : null,
             prefabData: cloneSerializable(
@@ -54,8 +55,27 @@ export function copyGameObjectsToClipboard(engine, objectUUIDs = []) {
     return objectClipboard.entries.length;
 }
 
+export function cutGameObjectsToClipboard(engine, objectUUIDs = []) {
+    const roots = getClipboardRootObjects(engine, objectUUIDs);
+    if (roots.length === 0 || roots.some((object) => object.type === 'Terrain' || object.editorTransformLocked === true)) return 0;
+    objectClipboard = {
+        operation: 'cut',
+        objectUUIDs: roots.map((object) => object.uuid)
+    };
+    return roots.length;
+}
+
+export function hasCutGameObjectsInClipboard() {
+    return objectClipboard?.operation === 'cut' && objectClipboard.objectUUIDs.length > 0;
+}
+
+export function isGameObjectCut(uuid) {
+    return hasCutGameObjectsInClipboard() && objectClipboard.objectUUIDs.includes(uuid);
+}
+
 export function hasGameObjectsInClipboard() {
-    return !!(objectClipboard && Array.isArray(objectClipboard.entries) && objectClipboard.entries.length > 0);
+    return hasCutGameObjectsInClipboard()
+        || !!(objectClipboard && Array.isArray(objectClipboard.entries) && objectClipboard.entries.length > 0);
 }
 
 export function clearGameObjectClipboard() {
@@ -124,9 +144,73 @@ class PasteGameObjectsCommand {
     }
 }
 
-export function pasteGameObjectsFromClipboard(engine, history) {
+class MoveCutGameObjectsCommand {
+    constructor(engine, objectUUIDs, parentUUID, boneName) {
+        this.engine = engine;
+        this.objectUUIDs = [...objectUUIDs];
+        this.parentUUID = parentUUID;
+        this.boneName = boneName;
+        this.previousParents = objectUUIDs.map((uuid) => {
+            const object = getObjectByUUID(engine, uuid);
+            return { uuid, parentUUID: object?.parent?.uuid || null, boneName: object?.parentBoneName || null };
+        });
+    }
+
+    _move(entries) {
+        entries.forEach(({ uuid, parentUUID, boneName }) => {
+            const object = getObjectByUUID(this.engine, uuid);
+            if (!object) return;
+            const previousBoneName = object.parentBoneName;
+            object.parentBoneName = boneName;
+            if (!this.engine.reparentGameObject(object, getObjectByUUID(this.engine, parentUUID), { keepWorldTransform: true })) {
+                object.parentBoneName = previousBoneName;
+            }
+        });
+        const windowRef = globalThis.window;
+        windowRef?.applySelectionState?.(this.objectUUIDs);
+        windowRef?.refreshOutliner?.();
+        windowRef?.refreshInspector?.();
+        windowRef?.markSceneDirty?.();
+    }
+
+    execute() {
+        this._move(this.objectUUIDs.map((uuid) => ({
+            uuid, parentUUID: this.parentUUID, boneName: this.boneName
+        })));
+    }
+
+    undo() {
+        this._move(this.previousParents);
+    }
+}
+
+export function pasteGameObjectsFromClipboard(engine, history, target = {}) {
     const snapshot = getGameObjectClipboardSnapshot();
     if (!snapshot || !engine || !history || typeof history.execute !== 'function') return [];
+
+    if (snapshot.operation === 'cut') {
+        if (typeof engine.reparentGameObject !== 'function') return [];
+        const parentUUID = target.parentUUID || null;
+        const boneName = target.boneName || null;
+        const parent = getObjectByUUID(engine, parentUUID);
+        if (parentUUID && !parent) return [];
+        if (boneName && !parent?.mesh?.getObjectByName?.(boneName)) return [];
+        const roots = snapshot.objectUUIDs.map((uuid) => getObjectByUUID(engine, uuid));
+        if (roots.some((object) => !object || !object.mesh || object.type === 'Terrain' || object.editorTransformLocked === true)) return [];
+        if (parent && !parent.mesh) return [];
+        if (roots.some((object) => {
+            let cursor = parent;
+            while (cursor) {
+                if (cursor === object) return true;
+                cursor = cursor.parent;
+            }
+            return false;
+        })) return [];
+        const command = new MoveCutGameObjectsCommand(engine, snapshot.objectUUIDs, parentUUID, boneName);
+        history.execute(command);
+        clearGameObjectClipboard();
+        return [...snapshot.objectUUIDs];
+    }
 
     const command = new PasteGameObjectsCommand(engine, snapshot);
     history.execute(command);

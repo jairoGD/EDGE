@@ -65,3 +65,49 @@ test('Outliner Delete Selected executes one command for every selected object', 
     deleteItem.action();
     assert.deepEqual(engine.gameObjects, []);
 });
+
+test('Outliner Unparent detaches an object from a bone through history', async () => {
+    const { createOutlinerController } = await loadEsmModuleFromRepo(
+        'engine/editor/outliner/OutlinerController.js'
+    );
+    const owner = { uuid: 'owner', name: 'Rig', children: [] };
+    const camera = { uuid: 'camera', name: 'Camera', parent: owner, parentBoneName: 'VirtualBone', children: [] };
+    owner.children.push(camera);
+    const engine = { gameObjects: [owner, camera] };
+    let menuItems = [];
+    let executedCommand = null;
+    class ReparentCommand {
+        constructor(_engine, uuid, newParentUUID, oldParentUUID, newBoneName, oldBoneName) {
+            Object.assign(this, { uuid, newParentUUID, oldParentUUID, newBoneName, oldBoneName });
+        }
+        execute() {
+            camera.parent = null;
+            camera.parentBoneName = null;
+        }
+        undo() {
+            camera.parent = owner;
+            camera.parentBoneName = this.oldBoneName;
+        }
+    }
+    const windowRef = {
+        engineRef: engine,
+        historyRef: { execute(command) { executedCommand = command; command.execute(); } },
+        hierarchyExpandedState: {},
+        getSelectedObjectUUIDs: () => ['camera'],
+        showContextMenu: (_event, items) => { menuItems = items; }
+    };
+    const controller = createOutlinerController({
+        windowRef, documentRef: { querySelectorAll: () => [] }, ReparentCommand
+    });
+
+    controller.showGameObjectContextMenu({ preventDefault() {} }, camera);
+    const unparent = menuItems.find((item) => item.label === 'Unparent');
+    assert.ok(unparent);
+    assert.equal(unparent.disabled, false);
+    unparent.action();
+    assert.equal(camera.parent, null);
+    assert.equal(camera.parentBoneName, null);
+    executedCommand.undo();
+    assert.equal(camera.parent, owner);
+    assert.equal(camera.parentBoneName, 'VirtualBone');
+});

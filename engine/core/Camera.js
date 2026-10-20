@@ -40,6 +40,7 @@ export class Camera extends SceneObject {
 
         // Parent-child hierarchy
         this.parent = null;
+        this.parentBoneName = null;
         this.children = [];
 
         // Main Container (Invisible)
@@ -609,13 +610,14 @@ export class Camera extends SceneObject {
             if (index > -1) {
                 this.parent.children.splice(index, 1);
             }
-            this.parent.mesh.remove(this.mesh);
+            this.mesh.parent?.remove(this.mesh);
         }
 
         this.parent = newParent;
         if (newParent) {
-            newParent.children.push(this);
-            newParent.mesh.add(this.mesh);
+            if (!newParent.children.includes(this)) newParent.children.push(this);
+            const bone = this.parentBoneName && newParent.mesh.getObjectByName(this.parentBoneName);
+            (bone || newParent.mesh).add(this.mesh);
         } else {
             if (window.engineRef && window.engineRef.scene) {
                 window.engineRef.scene.add(this.mesh);
@@ -632,6 +634,7 @@ export class Camera extends SceneObject {
             editorUnpickable: this.editorUnpickable,
             meshPath: this.meshPath,
             parentUUID: this.parent ? this.parent.uuid : null,
+            parentBoneName: this.parentBoneName,
             projectionType: this.projectionType,
             orthographicSize: this.orthographicSize,
             fisheyeFov: this.fisheyeFov,
@@ -704,6 +707,7 @@ export class Camera extends SceneObject {
 
     fromJSON(data) {
         this.uuid = data.uuid || this.uuid;
+        this.parentBoneName = data.parentBoneName || null;
         this.invisible = data.invisible !== undefined ? data.invisible : false;
         this.editorUnpickable = data.editorUnpickable !== undefined ? data.editorUnpickable : false;
         this.name = data.name || this.name;

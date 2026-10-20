@@ -30,9 +30,9 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=179';
+import { GameObject } from './GameObject.js?v=180';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
-import { Camera } from './Camera.js?v=124';
+import { Camera } from './Camera.js?v=125';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=2';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
@@ -8352,15 +8352,12 @@ export class Engine {
                     window.syncPilotCameraProjection();
                 }
 
-                // To allow piloting the camera with OrbitControls, we let the user move the editor camera normally,
-                // and we force the Scene Camera to match the editor camera. This is correct for "piloting".
-                // HOWEVER, if the user modifies the Scene Camera directly (e.g. via transform gizmos),
-                // we should let the editor camera follow it instead so they don't fight. 
-                // Since this is a "Pilot" mode, the viewport should drive the entity.
-
+                // OrbitControls drives an unparented camera while piloting.
+                // A parented camera inherits its object or bone transform, and
+                // the viewport renders its cameraComponent directly below.
                 if (window.pilotLockFrames && window.pilotLockFrames > 0) {
                     window.pilotLockFrames--;
-                } else {
+                } else if (!go.parent) {
                     // The scene camera has a local 180-degree Y rotation inside its mesh.
                     const flipQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
                     const newQuat = this.camera.quaternion.clone().multiply(flipQuat);
@@ -17468,6 +17465,7 @@ export class Engine {
 
     replaceGameObjectMesh(gameObject, newMesh) {
         if (!gameObject || !newMesh) return;
+        gameObject.captureVirtualBones?.();
         if (typeof gameObject.resetBonePhysicsRuntime === 'function') {
             gameObject.resetBonePhysicsRuntime(true);
         }
@@ -17530,6 +17528,9 @@ export class Engine {
             node.userData = node.userData || {};
             node.userData.gameObject = gameObject;
         });
+
+        // Virtual bones must exist before logical children are rebound to bones.
+        gameObject.syncVirtualBones?.();
 
         if (gameObject.gpuInstancer) {
             gameObject.gpuInstancer.attachToOwner();

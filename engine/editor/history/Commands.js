@@ -407,26 +407,11 @@ export class ReparentCommand {
             parent = this.engine.gameObjects.find(g => g.uuid === parentUUID);
         }
 
-        // Capture world transform before reparenting
-        const worldPos = new THREE.Vector3();
-        go.mesh.getWorldPosition(worldPos);
-
-        // Perform Parenting
+        const previousBoneName = go.parentBoneName;
         go.parentBoneName = boneName;
-        go.setParent(parent);
-
-        // Restore World Position (simplest way to maintain visual consistency)
-        if (parent) {
-            let conversionTarget = parent.mesh;
-            if (boneName) {
-                const bone = parent.mesh.getObjectByName(boneName);
-                if (bone) conversionTarget = bone;
-            }
-            conversionTarget.worldToLocal(worldPos);
-            go.mesh.position.copy(worldPos);
-            // Ideally should handle rotation/scale too, but position is most critical for UX
-        } else {
-            go.mesh.position.copy(worldPos);
+        if (!this.engine.reparentGameObject(go, parent, { keepWorldTransform: true })) {
+            go.parentBoneName = previousBoneName;
+            return;
         }
 
         if (window.refreshOutliner) window.refreshOutliner();

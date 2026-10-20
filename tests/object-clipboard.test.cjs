@@ -6,6 +6,7 @@ function createObject(uuid, name, parent = null, children = []) {
     const object = {
         uuid,
         name,
+        mesh: {},
         parent,
         children,
         toJSON() {
@@ -32,6 +33,14 @@ function createFakeEngine(initialObjects) {
         gameObjects: [...initialObjects],
         getGameObjectByUUID(uuid) {
             return this.gameObjects.find((object) => object.uuid === uuid) || null;
+        },
+        reparentGameObject(object, parent) {
+            if (object.parent) {
+                object.parent.children = object.parent.children.filter((child) => child !== object);
+            }
+            object.parent = parent || null;
+            if (parent) parent.children.push(object);
+            return true;
         },
         instantiatePrefab(data, _position, parent) {
             const instantiate = (nodeData, nodeParent) => {
@@ -67,6 +76,52 @@ test('object clipboard copies a selected hierarchy only once', async () => {
     assert.equal(clipboard.copyGameObjectsToClipboard(engine, ['parent', 'child']), 1);
     assert.equal(clipboard.getGameObjectClipboardSnapshot().entries.length, 1);
     assert.equal(clipboard.getGameObjectClipboardSnapshot().entries[0].prefabData.children.length, 1);
+});
+
+test('cut moves the same objects to another parent and undo restores their original parents', async () => {
+    const clipboard = await loadEsmModuleFromRepo('engine/editor/objects/ObjectClipboard.js');
+    clipboard.clearGameObjectClipboard();
+
+    const sourceParent = createObject('source-parent', 'Source Parent');
+    const destination = createObject('destination', 'Destination');
+    const child = createObject('child', 'Child', sourceParent);
+    sourceParent.children.push(child);
+    child.parentBoneName = 'OldBone';
+    const engine = createFakeEngine([sourceParent, destination, child]);
+    let command = null;
+    const history = { execute(next) { command = next; next.execute(); } };
+
+    assert.equal(clipboard.cutGameObjectsToClipboard(engine, ['child']), 1);
+    assert.equal(clipboard.hasCutGameObjectsInClipboard(), true);
+    assert.deepEqual(clipboard.pasteGameObjectsFromClipboard(engine, history, {
+        parentUUID: destination.uuid
+    }), ['child']);
+    assert.equal(engine.gameObjects.length, 3);
+    assert.equal(child.parent, destination);
+    assert.equal(child.parentBoneName, null);
+    assert.equal(clipboard.hasGameObjectsInClipboard(), false);
+
+    command.undo();
+    assert.equal(child.parent, sourceParent);
+    assert.equal(child.parentBoneName, 'OldBone');
+    command.execute();
+    assert.equal(child.parent, destination);
+});
+
+test('cut cannot move an object into itself or one of its descendants', async () => {
+    const clipboard = await loadEsmModuleFromRepo('engine/editor/objects/ObjectClipboard.js');
+    clipboard.clearGameObjectClipboard();
+    const descendant = createObject('descendant', 'Descendant');
+    const parent = createObject('parent', 'Parent', null, [descendant]);
+    const engine = createFakeEngine([parent, descendant]);
+    let executed = false;
+    const history = { execute() { executed = true; } };
+
+    clipboard.cutGameObjectsToClipboard(engine, ['parent']);
+    assert.deepEqual(clipboard.pasteGameObjectsFromClipboard(engine, history, { parentUUID: descendant.uuid }), []);
+    assert.equal(executed, false);
+    assert.equal(clipboard.hasCutGameObjectsInClipboard(), true);
+    assert.equal(descendant.parent, parent);
 });
 
 test('object clipboard pastes multiple objects as one undoable action', async () => {
@@ -148,4 +203,43 @@ test('viewport Ctrl+V pastes objects instead of an existing asset clipboard', as
 
     assert.equal(assetPasteCount, 0);
     assert.equal(engine.gameObjects.length, 2);
+});
+
+test('Outliner Ctrl+X then Ctrl+V moves an object under the selected bone', async () => {
+    const clipboard = await loadEsmModuleFromRepo('engine/editor/objects/ObjectClipboard.js');
+    clipboard.clearGameObjectClipboard();
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const camera = createObject('camera', 'Camera');
+    const owner = createObject('owner', 'Rig');
+    owner.mesh = { getObjectByName: (name) => name === 'VirtualBone' ? { name } : null };
+    const engine = createFakeEngine([camera, owner]);
+    let selection = [camera];
+    const history = { execute(command) { command.execute(); } };
+    const windowRef = {
+        addEventListener() {}, removeEventListener() {},
+        layoutMgr: { hoveredPanel: { type: 'outliner' } }
+    };
+    const controller = createEditorHotkeysController({
+        windowRef, documentRef: { activeElement: null }, THREE: {},
+        getEngine: () => engine, getHistory: () => history,
+        getLayoutManager: () => windowRef.layoutMgr,
+        getSelectedObjectUUIDs: () => selection.map((object) => object.uuid),
+        getSelectedObjects: () => selection,
+        getSelectedFilePaths: () => []
+    });
+    const keyEvent = (key) => ({
+        key, code: `Key${key.toUpperCase()}`, ctrlKey: true, metaKey: false,
+        altKey: false, shiftKey: false, repeat: false,
+        preventDefault() {}, stopPropagation() {}
+    });
+
+    controller.handleKeyDown(keyEvent('x'));
+    assert.equal(clipboard.hasCutGameObjectsInClipboard(), true);
+    selection = [{ uuid: 'owner_node_VirtualBone', type: 'Bone', isVirtual: true,
+        parent: owner, mesh: { name: 'VirtualBone' } }];
+    controller.handleKeyDown(keyEvent('v'));
+    assert.equal(camera.parent, owner);
+    assert.equal(camera.parentBoneName, 'VirtualBone');
+    assert.equal(engine.gameObjects.length, 2);
+    assert.equal(clipboard.hasGameObjectsInClipboard(), false);
 });

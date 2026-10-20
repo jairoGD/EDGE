@@ -1,5 +1,5 @@
 import { NodeRegistry } from './NodeRegistry.js?v=122';
-import { SnapshotCommand } from '../history/Commands.js?v=18';
+import { SnapshotCommand } from '../history/Commands.js?v=27';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';

@@ -132,6 +132,9 @@ export class DeleteBoneCommand {
             boneShapeOverrides: Array.isArray(owner.boneShapeOverrides)
                 ? owner.boneShapeOverrides.map((entry) => ({ ...entry }))
                 : [],
+            virtualBones: Array.isArray(owner.virtualBones)
+                ? owner.virtualBones.map((entry) => ({ ...entry }))
+                : [],
             editorHiddenBones: Array.isArray(owner.editorHiddenBones) ? [...owner.editorHiddenBones] : []
         };
     }
@@ -193,6 +196,7 @@ export class DeleteBoneCommand {
         });
 
         state.owner.boneShapeOverrides = state.boneShapeOverrides.filter((entry) => entry?.boneName !== state.bone.name);
+        state.owner.virtualBones = state.virtualBones.filter((entry) => entry.id !== state.bone.userData?.edgeVirtualBoneId);
         state.owner.editorHiddenBones = state.editorHiddenBones.filter((name) => name !== state.bone.name);
         this.didDelete = true;
         this.blockedReason = '';
@@ -220,6 +224,7 @@ export class DeleteBoneCommand {
             });
         });
         state.owner.boneShapeOverrides = state.boneShapeOverrides.map((entry) => ({ ...entry }));
+        state.owner.virtualBones = state.virtualBones.map((entry) => ({ ...entry }));
         state.owner.editorHiddenBones = [...state.editorHiddenBones];
         this.didDelete = false;
         refreshEditor(state.owner);

@@ -1,5 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { hasBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=3';
+import { hasBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=4';
+import { computeBoneShapeLayout } from './BoneShapeLayout.js?v=1';
 
 function isScaleRestrictedType(type) {
     return type === 'Camera' || type === 'GlobalLight' || type === 'DirectionalLight';
@@ -72,7 +73,6 @@ export function isBoneRelationshipSpatiallyConnected(parent, child) {
 export function findBoneShapeChild(bone) {
     let bestChild = null;
     let bestOffsetSq = Infinity;
-    const usableBoneChildren = [];
     (Array.isArray(bone?.children) ? bone.children : []).forEach((child) => {
         if (child?.isBone !== true || child.parent !== bone) return;
         const x = Number(child.position?.x);
@@ -81,13 +81,11 @@ export function findBoneShapeChild(bone) {
         if (![x, y, z].every(Number.isFinite)) return;
         const offsetSq = (x * x) + (y * y) + (z * z);
         if (offsetSq <= MIN_BONE_SHAPE_CHILD_OFFSET_SQ) return;
-        usableBoneChildren.push({ child, offsetSq });
         if (!isBoneRelationshipSpatiallyConnected(bone, child) || offsetSq >= bestOffsetSq) return;
         bestOffsetSq = offsetSq;
         bestChild = child;
     });
-    if (bestChild) return bestChild;
-    return usableBoneChildren.length === 1 ? usableBoneChildren[0].child : null;
+    return bestChild;
 }
 
 export function normalizeBoneShapeOverrides(overrides) {
@@ -304,14 +302,13 @@ export function createSelectionController(options = {}) {
     function createBoneShapeFallbackLocalEnd(bone) {
         let localLength = 0.4;
         const storedLength = Number(bone?.userData?.edgeBoneLength);
-        if (Number.isFinite(storedLength) && storedLength > 1e-6) {
-            return new THREERef.Vector3(0, storedLength, 0);
-        }
         const start = bone.getWorldPosition(new THREERef.Vector3());
         if (bone?.parent?.isBone === true && typeof bone.parent.getWorldPosition === 'function') {
             const parentPosition = bone.parent.getWorldPosition(new THREERef.Vector3());
             const worldLength = start.distanceTo(parentPosition);
-            if (worldLength > 1e-6) {
+            if (Number.isFinite(storedLength) && storedLength > 1e-6) {
+                localLength = storedLength;
+            } else if (worldLength > 1e-6) {
                 if (typeof bone.getWorldScale === 'function') {
                     const worldScale = bone.getWorldScale(new THREERef.Vector3());
                     const axisScale = Math.abs(Number(worldScale?.y));
@@ -320,21 +317,20 @@ export function createSelectionController(options = {}) {
                     localLength = worldLength;
                 }
             }
+            if (typeof bone.localToWorld === 'function') {
+                const worldAxis = bone.localToWorld(new THREERef.Vector3(0, 1, 0)).sub(start);
+                const away = start.clone().sub(parentPosition);
+                const alignment = worldAxis.x * away.x + worldAxis.y * away.y + worldAxis.z * away.z;
+                if (alignment < -1e-6) localLength *= -1;
+            }
+        } else if (Number.isFinite(storedLength) && storedLength > 1e-6) {
+            localLength = storedLength;
         }
         return new THREERef.Vector3(0, localLength, 0);
     }
 
     function createTerminalBoneLocalEnd(bone) {
-        const start = bone.getWorldPosition(new THREERef.Vector3());
-        const parentPosition = bone.parent.getWorldPosition(new THREERef.Vector3());
-        const worldLength = start.distanceTo(parentPosition);
-        let localLength = worldLength;
-        if (typeof bone.getWorldScale === 'function') {
-            const worldScale = bone.getWorldScale(new THREERef.Vector3());
-            const axisScale = Math.abs(Number(worldScale?.y));
-            localLength = worldLength / (Number.isFinite(axisScale) && axisScale > 1e-6 ? axisScale : 1);
-        }
-        return new THREERef.Vector3(0, localLength, 0);
+        return createBoneShapeFallbackLocalEnd(bone);
     }
 
     function getBoneShapeSpan(bone, mesh) {
@@ -366,38 +362,26 @@ export function createSelectionController(options = {}) {
         if (!bone || typeof bone.getWorldPosition !== 'function') return;
 
         const { start, end } = getBoneShapeSpan(bone, mesh);
-        const direction = end.clone().sub(start);
-        const baseLength = Math.max(1e-6, direction.length());
-        if (direction.lengthSq() < 1e-8) direction.set(0, 1, 0);
-        else direction.normalize();
-
         const shape = mesh.userData.editorBoneShape;
         const lengthMultiplier = Math.max(0.05, Math.min(10, Number(mesh.userData.editorBoneLength) || 1));
         const thicknessMultiplier = Math.max(0.05, Math.min(10, Number(mesh.userData.editorBoneThickness) || 1));
-        const length = baseLength * lengthMultiplier;
-        const baseThickness = Math.max(1e-6, baseLength * 0.28);
-        const thickness = baseThickness * thicknessMultiplier;
-        const displayEnd = start.clone().add(direction.clone().multiplyScalar(length));
+        const layout = computeBoneShapeLayout(shape, start, end, lengthMultiplier, thicknessMultiplier);
         mesh.quaternion.identity();
-        mesh.position.copy(start).add(displayEnd).multiplyScalar(0.5);
+        mesh.position.copy(layout.position);
         const offset = mesh.userData.editorBoneOffset;
         if (offset && typeof bone.localToWorld === 'function') {
             const worldOffset = bone.localToWorld(new THREERef.Vector3(offset.x, offset.y, offset.z)).sub(start);
             mesh.position.add(worldOffset);
         }
-        mesh.quaternion.setFromUnitVectors(new THREERef.Vector3(0, 1, 0), direction);
+        mesh.quaternion.setFromUnitVectors(new THREERef.Vector3(0, 1, 0), layout.direction);
         if (shape === 'STICK') {
             const stickThickness = Math.max(
                 EDITOR_BONE_STICK_MIN_THICKNESS,
-                baseLength * EDITOR_BONE_STICK_THICKNESS_RATIO * thicknessMultiplier
+                layout.baseLength * EDITOR_BONE_STICK_THICKNESS_RATIO * thicknessMultiplier
             );
-            mesh.scale.set(stickThickness, length, stickThickness);
-        } else if (shape === 'TORUS') {
-            const torusDiameter = 1.24;
-            mesh.scale.set(thickness / torusDiameter, length / torusDiameter, thickness);
+            mesh.scale.set(stickThickness, layout.length, stickThickness);
         } else {
-            const widthScale = shape === 'PRISM' ? thickness * 0.8 : thickness;
-            mesh.scale.set(widthScale, length, widthScale);
+            mesh.scale.set(layout.scale.x, layout.scale.y, layout.scale.z);
         }
         mesh.updateMatrix();
         mesh.updateMatrixWorld(true);

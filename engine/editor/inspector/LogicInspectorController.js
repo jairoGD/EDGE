@@ -11,7 +11,7 @@ import {
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { getEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
-import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=3';
+import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=4';
 import { getSelectedBonePhysicsBones } from './SelectedBonePhysicsStrip.js?v=2';
 
 const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
@@ -46,6 +46,14 @@ const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
         category: 'Physics',
         sectionKey: 'bonePhysics',
         allowMultiple: false
+    }),
+    Object.freeze({
+        type: 'virtualBone',
+        title: 'Virtual Bone',
+        shortTitle: 'Virtual Bone',
+        category: 'Relationship',
+        sectionKey: 'virtualBone',
+        allowMultiple: true
     })
 ]);
 
@@ -439,18 +447,27 @@ export function createLogicInspectorController(options = {}) {
             const boneName = String(obj.name || '').trim();
             const hasIK = !!findEditorBoneIKSettings(owner, boneName);
             const hasBonePhysics = !!findBonePhysicsSettings(owner, boneName);
+            const virtualBones = (owner?.virtualBones || []).filter((item) => item.boneName === boneName);
             const childOfSettings = getEditorBoneChildOfSettings(owner, boneName);
             const dampedTrackSettings = getEditorBoneDampedTrackSettings(owner, boneName);
             const activeTypes = new Set([
                 ...(hasIK ? ['inverseKinematics'] : []),
                 ...(childOfSettings.length ? ['childOf'] : []),
                 ...(dampedTrackSettings.length ? ['dampedTrack'] : []),
-                ...(hasBonePhysics ? ['bonePhysics'] : [])
+                ...(hasBonePhysics ? ['bonePhysics'] : []),
+                ...(virtualBones.length ? ['virtualBone'] : [])
             ]);
             const ordered = getOrderedBoneConstraints(owner, boneName);
             const constraints = ordered.map((entry, orderIndex) => {
                 if (entry.type === 'inverseKinematics') return buildBoneIKInspectorContent(obj, orderIndex, ordered.length);
                 if (entry.type === 'bonePhysics') return buildBonePhysicsInspectorContent(obj, orderIndex, ordered.length);
+                if (entry.type === 'virtualBone') {
+                    const setting = virtualBones.find((item) => item.id === entry.id);
+                    if (!setting) return '';
+                    const definition = BONE_CONSTRAINT_DEFINITIONS.find((item) => item.type === 'virtualBone');
+                    const content = `<div style="padding:8px 10px; font-size:11px;">Bone: <strong>${escapeHtml(setting.name)}</strong><br><span style="color:var(--editor-text-soft);">Select this bone in the Outliner to animate or parent objects to it.</span></div>`;
+                    return buildBoneConstraintSection(definition, content, setting.id, `virtualBone:${setting.id}`, orderIndex, ordered.length);
+                }
                 if (entry.type === 'childOf') {
                     const index = childOfSettings.findIndex((item) => item.id === entry.id);
                     return buildBoneChildOfInspectorContent(obj, childOfSettings[index], index, orderIndex, ordered.length);

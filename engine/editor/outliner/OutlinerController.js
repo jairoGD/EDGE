@@ -3,14 +3,19 @@
 import {
     createOutlinerModelFilterContext,
     isRenderableOutlinerModelNode,
+    outlinerModelNodeMatchesFilters,
     OUTLINER_BONE_PHYSICS_FILTER,
     outlinerModelSubtreeMatchesFilters
 } from './OutlinerModelFilter.js?v=3';
+import { createOutlinerSelectedOnlyFilter } from './OutlinerSelectedOnlyFilter.js?v=1';
 import {
     copyGameObjectsToClipboard,
+    cutGameObjectsToClipboard,
+    hasCutGameObjectsInClipboard,
     hasGameObjectsInClipboard,
+    isGameObjectCut,
     pasteGameObjectsFromClipboard
-} from '../objects/ObjectClipboard.js?v=1';
+} from '../objects/ObjectClipboard.js?v=2';
 import { exportGameObjectGeometry } from '../objects/GeometryExportController.js?v=2';
 import {
     copyWorldTransform,
@@ -270,6 +275,15 @@ export function createOutlinerController(options = {}) {
         ];
 
         if (isBone) {
+            if (hasCutGameObjectsInClipboard()) {
+                transformItems.unshift({
+                    label: 'Paste Cut Here (Ctrl+V)',
+                    action: () => pasteGameObjectsFromClipboard(engine, windowRef.historyRef, {
+                        parentUUID: go.parent.uuid,
+                        boneName: go.mesh.name
+                    })
+                }, { separator: true });
+            }
             const selectedObjects = windowRef.getSelectedObjects?.() || [];
             const selected = selectedBoneTargets(selectedObjects);
             const source = selected.at(-1) || null;
@@ -362,16 +376,34 @@ export function createOutlinerController(options = {}) {
             label: targetCount > 1 ? 'Copy Selected (Ctrl+C)' : 'Copy (Ctrl+C)',
             action: () => {
                 copyGameObjectsToClipboard(windowRef.engineRef, targets.map((target) => target.uuid));
+                refreshOutliner();
             }
+        });
+
+        menuItems.push({
+            label: targetCount > 1 ? 'Cut Selected (Ctrl+X)' : 'Cut (Ctrl+X)',
+            disabled: targets.some((target) => target.type === 'Terrain' || target.editorTransformLocked === true),
+            action: () => {
+                cutGameObjectsToClipboard(engine, targets.map((target) => target.uuid));
+                refreshOutliner();
+            }
+        });
+
+        menuItems.push({
+            label: targetCount > 1 ? 'Unparent Selected' : 'Unparent',
+            disabled: !targets.some((target) => target.parent),
+            action: () => executeReparentObjects(
+                engine, targets.filter((target) => target.parent), null, null, 'Unparent Selected Objects'
+            )
         });
 
         menuItems.push({ separator: true }, ...transformItems);
 
         if (hasGameObjectsInClipboard()) {
             menuItems.push({
-                label: 'Paste (Ctrl+V)',
+                label: hasCutGameObjectsInClipboard() ? 'Paste Cut Here (Ctrl+V)' : 'Paste (Ctrl+V)',
                 action: () => {
-                    pasteGameObjectsFromClipboard(windowRef.engineRef, windowRef.historyRef);
+                    pasteGameObjectsFromClipboard(engine, windowRef.historyRef, { parentUUID: go.uuid });
                 }
             });
         }
@@ -608,6 +640,23 @@ export function createOutlinerController(options = {}) {
         });
     }
 
+    function renderOutlinerSelectedOnlyButton(button) {
+        if (!button) return;
+        const enabled = windowRef.__outlinerSelectedOnly === true;
+        button.title = enabled ? 'Show all objects' : 'Show selected objects and bones only';
+        button.setAttribute('aria-label', 'Show selected objects and bones only');
+        button.setAttribute('aria-pressed', String(enabled));
+        button.style.background = enabled ? 'var(--editor-accent-bg)' : 'var(--editor-input-bg)';
+        button.style.color = enabled ? 'var(--editor-accent)' : 'var(--editor-text)';
+        button.style.borderColor = enabled ? 'var(--editor-accent)' : 'var(--editor-border-strong)';
+    }
+
+    function setOutlinerSelectedOnly(enabled) {
+        windowRef.__outlinerSelectedOnly = enabled === true;
+        documentRef.querySelectorAll('.outliner-selected-only-button').forEach(renderOutlinerSelectedOnlyButton);
+        refreshOutliner();
+    }
+
     function setOutlinerTypeFilter(value) {
         windowRef.__outlinerTypeFilter = getTypeFilterOption(value).value;
         syncOutlinerTypeFilterButtons();
@@ -733,6 +782,22 @@ export function createOutlinerController(options = {}) {
             if (!menuOpen) openOutlinerTypeMenu(searchBar, typeButton);
         };
 
+        const selectedOnlyButton = documentRef.createElement('button');
+        selectedOnlyButton.type = 'button';
+        selectedOnlyButton.className = 'outliner-selected-only-button';
+        selectedOnlyButton.innerHTML = createOutlinerTypeIconHtml('cursor-select.svg', 16);
+        Object.assign(selectedOnlyButton.style, {
+            width: '28px', height: '26px', flex: '0 0 28px',
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            border: '1px solid var(--editor-border-strong)', borderRadius: '4px',
+            cursor: 'pointer', padding: '0'
+        });
+        renderOutlinerSelectedOnlyButton(selectedOnlyButton);
+        selectedOnlyButton.onclick = (event) => {
+            event.stopPropagation();
+            setOutlinerSelectedOnly(windowRef.__outlinerSelectedOnly !== true);
+        };
+
         const input = documentRef.createElement('input');
         input.type = 'text';
         input.className = 'outliner-search-input';
@@ -755,6 +820,7 @@ export function createOutlinerController(options = {}) {
 
         searchBar.appendChild(input);
         searchBar.appendChild(typeButton);
+        searchBar.appendChild(selectedOnlyButton);
         container.insertBefore(searchBar, contentDiv);
     }
 
@@ -798,8 +864,16 @@ export function createOutlinerController(options = {}) {
                 const hasSearchQuery = searchQuery.length > 0;
                 const typeFilter = getOutlinerTypeFilter();
                 const hasTypeFilter = typeFilter !== 'All';
-                const hasActiveFilter = hasSearchQuery || hasTypeFilter;
+                const selectedOnly = windowRef.__outlinerSelectedOnly === true;
+                const hasActiveFilter = hasSearchQuery || hasTypeFilter || selectedOnly;
                 const modelFilterContexts = new Map();
+                const selectionFilter = selectedOnly
+                    ? createOutlinerSelectedOnlyFilter(
+                        getSelectedObjectUUIDs(),
+                        (go) => gameObjectMatchesSearch(go) && gameObjectMatchesTypeFilter(go, typeFilter),
+                        (node, ownerGo) => outlinerModelNodeMatchesFilters(node, getModelFilterContext(ownerGo))
+                    )
+                    : null;
                 let renderedObjectCount = 0;
                 const visibleObjectUUIDs = [];
 
@@ -870,16 +944,18 @@ export function createOutlinerController(options = {}) {
                 }
 
                 function canModelNodesMatchActiveFilters() {
-                    return typeFilter === OUTLINER_BONE_PHYSICS_FILTER || (hasSearchQuery && !hasTypeFilter);
+                    return selectedOnly || typeFilter === OUTLINER_BONE_PHYSICS_FILTER || (hasSearchQuery && !hasTypeFilter);
                 }
 
                 function modelNodeSubtreeMatchesFilters(node, ownerGo) {
                     if (!canModelNodesMatchActiveFilters()) return false;
+                    if (selectionFilter) return selectionFilter.nodeSubtreeMatches(node, ownerGo);
                     return outlinerModelSubtreeMatchesFilters(node, getModelFilterContext(ownerGo));
                 }
 
                 function gameObjectModelSubtreeMatchesFilters(go) {
-                    return !!(go && go.type === 'GameObject' && go.mesh && modelNodeSubtreeMatchesFilters(go.mesh, go));
+                    return !!(go && (go.type === 'GameObject' || selectedOnly)
+                        && go.mesh && modelNodeSubtreeMatchesFilters(go.mesh, go));
                 }
 
                 function hasRenderableModelChildren(node, ownerGo) {
@@ -919,10 +995,12 @@ export function createOutlinerController(options = {}) {
                 }
 
                 function gameObjectMatchesActiveFilters(go) {
+                    if (selectionFilter) return selectionFilter.objectMatches(go);
                     return gameObjectMatchesSearch(go) && gameObjectMatchesTypeFilter(go, typeFilter);
                 }
 
                 function gameObjectSubtreeMatchesFilters(go) {
+                    if (selectionFilter) return selectionFilter.objectSubtreeMatches(go);
                     if (!hasActiveFilter) return true;
                     if (gameObjectMatchesActiveFilters(go)) return true;
                     if (gameObjectModelSubtreeMatchesFilters(go)) return true;
@@ -935,7 +1013,7 @@ export function createOutlinerController(options = {}) {
 
                     const selfMatchesActiveFilters = gameObjectMatchesActiveFilters(go);
                     const modelSubtreeMatches = gameObjectModelSubtreeMatchesFilters(go);
-                    if (hasTypeFilter && !selfMatchesActiveFilters && !modelSubtreeMatches) {
+                    if ((hasTypeFilter || selectedOnly) && !selfMatchesActiveFilters && !modelSubtreeMatches) {
                         const promotedChildren = go.children
                             ? go.children.filter(child => gameObjectSubtreeMatchesFilters(child))
                             : [];
@@ -946,6 +1024,7 @@ export function createOutlinerController(options = {}) {
                     const el = document.createElement('div');
                     el.className = 'outliner-item';
                     if (windowRef.isObjectSelected(go.uuid)) el.classList.add('selected');
+                    if (isGameObjectCut(go.uuid)) el.style.opacity = '0.5';
                     el.setAttribute('data-uuid', go.uuid);
                     el.setAttribute('draggable', 'true');
                     el.style.paddingLeft = (depth * 20 + 10) + 'px';
@@ -955,7 +1034,7 @@ export function createOutlinerController(options = {}) {
                     const itemTextStyle = go.invisible ? 'color:var(--editor-text-muted); opacity:0.58;' : '';
 
                     // Refinement: Only standard GameObjects show their model hierarchy if it has renderable nodes
-                    const isStandardGO = go.type === 'GameObject';
+                    const isStandardGO = go.type === 'GameObject' || selectedOnly;
                     const hasModel = isStandardGO && go.mesh && hasRenderableModelChildren(go.mesh, go);
                     const filterVisibleChildren = hasActiveFilter && go.children
                         ? go.children.filter(child => gameObjectSubtreeMatchesFilters(child))
@@ -1074,13 +1153,17 @@ export function createOutlinerController(options = {}) {
                         executeReparentObjects(engine, targets, go.uuid, null, 'Reparent Selected Objects');
                     };
 
-                    contentDiv.appendChild(el);
-                    renderedObjectCount += 1;
-                    visibleObjectUUIDs.push(go.uuid);
+                    const showObjectRow = !selectedOnly || selfMatchesActiveFilters;
+                    if (showObjectRow) {
+                        contentDiv.appendChild(el);
+                        renderedObjectCount += 1;
+                        visibleObjectUUIDs.push(go.uuid);
+                    }
 
                     function renderModelNode(node, ownerGo, d) {
                         if (hasActiveFilter && !modelNodeSubtreeMatchesFilters(node, ownerGo)) return;
-                        const shouldRender = checkNodeShouldRender(node, ownerGo);
+                        const shouldRender = checkNodeShouldRender(node, ownerGo)
+                            && (!selectionFilter || selectionFilter.nodeMatches(node, ownerGo));
 
                         if (shouldRender) {
                             const nodeId = ownerGo.uuid + "_node_" + node.name;
@@ -1181,6 +1264,7 @@ export function createOutlinerController(options = {}) {
                             }
 
                             contentDiv.appendChild(nodeEl);
+                            if (selectedOnly) renderedObjectCount += 1;
 
                             if (node.children && node.children.length > 0) {
                                 const isExpanded = hasActiveFilter || windowRef.hierarchyExpandedState[nodeId] === true;
@@ -1201,6 +1285,11 @@ export function createOutlinerController(options = {}) {
                             if (node.children) {
                                 node.children.forEach(child => renderModelNode(child, ownerGo, d));
                             }
+                            if (selectedOnly && node.isBone) {
+                                ownerGo.children?.filter((child) => child.parentBoneName === node.name
+                                    && gameObjectSubtreeMatchesFilters(child))
+                                    .forEach((child) => renderGameObject(child, d));
+                            }
                         }
                     }
 
@@ -1208,13 +1297,16 @@ export function createOutlinerController(options = {}) {
                     if (isExpanded) {
                         if (go.children && go.children.length > 0) {
                             // Only render children that are NOT parented to bones (those will be rendered by renderModelNode)
-                            const directChildren = hasActiveFilter
+                            const directChildren = selectedOnly
+                                ? filterVisibleChildren.filter((child) => !child.parentBoneName
+                                    || !go.mesh?.getObjectByName?.(child.parentBoneName))
+                                : hasActiveFilter
                                 ? filterVisibleChildren
                                 : go.children.filter(c => !c.parentBoneName);
-                            directChildren.forEach(child => renderGameObject(child, depth + 1));
+                            directChildren.forEach(child => renderGameObject(child, depth + (showObjectRow ? 1 : 0)));
                         }
                         if (hasModel && (!hasActiveFilter || modelSubtreeMatches)) {
-                            go.mesh.children.forEach(child => renderModelNode(child, go, depth + 1));
+                            go.mesh.children.forEach(child => renderModelNode(child, go, depth + (showObjectRow ? 1 : 0)));
                         }
                     }
                 }
@@ -1228,7 +1320,7 @@ export function createOutlinerController(options = {}) {
                     empty.style.padding = '14px 12px';
                     empty.style.color = 'var(--editor-text-muted)';
                     empty.style.fontSize = '12px';
-                    empty.textContent = 'No objects found';
+                    empty.textContent = selectedOnly ? 'No selected objects or bones' : 'No objects found';
                     contentDiv.appendChild(empty);
                 }
 

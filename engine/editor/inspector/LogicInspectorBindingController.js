@@ -1,6 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { enhanceInspectorSearchableSelect } from './InspectorSearchableSelect.js?v=2';
-import { moveBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=3';
+import { moveBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=4';
 import { applySelectedBoneConstraintPatch } from './SelectedBoneConstraintEnabled.js?v=3';
 import { getSelectedBonePhysicsBones } from './SelectedBonePhysicsStrip.js?v=2';
 import {
@@ -516,6 +516,10 @@ export function createLogicInspectorBindingController(options = {}) {
             } else if (type === 'dampedTrack') {
                 if (typeof owner.addEditorBoneDampedTrackSettings === 'function') owner.addEditorBoneDampedTrackSettings(boneName, {});
                 else addEditorBoneDampedTrackSettings(owner, boneName, {});
+            } else if (type === 'virtualBone') {
+                if (!owner.addVirtualBone?.(boneName)) return;
+                windowRef.refreshOutliner?.();
+                windowRef.refreshEditorBoneHelpers?.();
             } else {
                 return;
             }
@@ -584,6 +588,12 @@ export function createLogicInspectorBindingController(options = {}) {
                         ? owner.removeEditorBoneDampedTrackSettings(id)
                         : removeEditorBoneDampedTrackSettings(owner, id);
                     if (removed) windowRef.editorIKController?.notifySettingsChanged?.(owner, boneName);
+                } else if (type === 'virtualBone') {
+                    removed = owner.removeVirtualBone?.(String(button.dataset.constraintInstanceId || '')) === true;
+                    if (removed) {
+                        windowRef.refreshOutliner?.();
+                        windowRef.refreshEditorBoneHelpers?.();
+                    }
                 }
                 if (!removed) return;
                 markSceneDirty();

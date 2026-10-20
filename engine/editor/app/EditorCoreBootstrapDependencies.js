@@ -26,7 +26,7 @@ import {
 } from '../state/SelectionStore.js?v=1';
 import { createProjectTitleController } from '../project/ProjectTitleController.js?v=1';
 import { createTransformGizmoController } from '../gizmos/TransformGizmoController.js?v=21';
-import { SetTransformCommand, CompositeCommand } from '../history/Commands.js?v=26';
+import { SetTransformCommand, CompositeCommand } from '../history/Commands.js?v=27';
 
 export function getEditorCoreBootstrapDependencies() {
     return {
