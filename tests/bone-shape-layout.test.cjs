@@ -39,3 +39,31 @@ test('a lateral control child cannot define its parent bone shape span', async (
     assert.equal(findBoneShapeChild(hipsControl), null);
     assert.equal(findBoneShapeChild(scabbard), weapon);
 });
+
+test('a terminal bone keeps its local forward shape direction across animation poses', async () => {
+    const THREE = await import(pathToFileURL(path.join(__dirname, '../engine/Runtime.js')).href);
+    const { computeBoneShapeFallbackLocalEnd } = await loadEsmModuleFromRepo(
+        'engine/editor/selection/BoneShapeLayout.js'
+    );
+    const parent = new THREE.Bone();
+    const bone = new THREE.Bone();
+    parent.add(bone);
+    bone.position.set(0.1604096, -0.0783657, -0.0269639);
+
+    bone.rotation.z = -0.395;
+    const idleAlignment = bone.localToWorld(new THREE.Vector3(0, 1, 0))
+        .sub(bone.getWorldPosition(new THREE.Vector3())).dot(bone.position);
+    const idleEnd = computeBoneShapeFallbackLocalEnd(bone, THREE.Vector3);
+    bone.rotation.z = -0.6;
+    const runAlignment = bone.localToWorld(new THREE.Vector3(0, 1, 0))
+        .sub(bone.getWorldPosition(new THREE.Vector3())).dot(bone.position);
+    const runEnd = computeBoneShapeFallbackLocalEnd(bone, THREE.Vector3);
+
+    assert.ok(idleAlignment < 0);
+    assert.ok(runAlignment > 0);
+    assert.ok(idleEnd.y > 0);
+    assert.ok(runEnd.y > 0);
+    assert.ok(idleEnd.distanceTo(runEnd) < 1e-9);
+    bone.userData.edgeBoneLength = 0.25;
+    assert.equal(computeBoneShapeFallbackLocalEnd(bone, THREE.Vector3).y, 0.25);
+});

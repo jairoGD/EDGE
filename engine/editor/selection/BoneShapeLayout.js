@@ -26,3 +26,27 @@ export function computeBoneShapeLayout(shape, start, end, lengthMultiplier = 1, 
 
     return { position, direction, baseLength, length, thickness, scale };
 }
+
+export function computeBoneShapeFallbackLocalEnd(bone, Vector3) {
+    const storedLength = Number(bone?.userData?.edgeBoneLength);
+    if (Number.isFinite(storedLength) && storedLength > 1e-6) {
+        return new Vector3(0, storedLength, 0);
+    }
+
+    let localLength = 0.4;
+    if (bone?.parent?.isBone === true && typeof bone.parent.getWorldPosition === 'function') {
+        const start = bone.getWorldPosition(new Vector3());
+        const parentPosition = bone.parent.getWorldPosition(new Vector3());
+        const worldLength = start.distanceTo(parentPosition);
+        if (worldLength > 1e-6) {
+            if (typeof bone.getWorldScale === 'function') {
+                const worldScale = bone.getWorldScale(new Vector3());
+                const axisScale = Math.abs(Number(worldScale?.y));
+                localLength = worldLength / (Number.isFinite(axisScale) && axisScale > 1e-6 ? axisScale : 1);
+            } else {
+                localLength = worldLength;
+            }
+        }
+    }
+    return new Vector3(0, localLength, 0);
+}

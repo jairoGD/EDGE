@@ -1,6 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { hasBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=4';
-import { computeBoneShapeLayout } from './BoneShapeLayout.js?v=1';
+import { computeBoneShapeLayout, computeBoneShapeFallbackLocalEnd } from './BoneShapeLayout.js?v=2';
 
 function isScaleRestrictedType(type) {
     return type === 'Camera' || type === 'GlobalLight' || type === 'DirectionalLight';
@@ -300,33 +300,7 @@ export function createSelectionController(options = {}) {
     }
 
     function createBoneShapeFallbackLocalEnd(bone) {
-        let localLength = 0.4;
-        const storedLength = Number(bone?.userData?.edgeBoneLength);
-        const start = bone.getWorldPosition(new THREERef.Vector3());
-        if (bone?.parent?.isBone === true && typeof bone.parent.getWorldPosition === 'function') {
-            const parentPosition = bone.parent.getWorldPosition(new THREERef.Vector3());
-            const worldLength = start.distanceTo(parentPosition);
-            if (Number.isFinite(storedLength) && storedLength > 1e-6) {
-                localLength = storedLength;
-            } else if (worldLength > 1e-6) {
-                if (typeof bone.getWorldScale === 'function') {
-                    const worldScale = bone.getWorldScale(new THREERef.Vector3());
-                    const axisScale = Math.abs(Number(worldScale?.y));
-                    localLength = worldLength / (Number.isFinite(axisScale) && axisScale > 1e-6 ? axisScale : 1);
-                } else {
-                    localLength = worldLength;
-                }
-            }
-            if (typeof bone.localToWorld === 'function') {
-                const worldAxis = bone.localToWorld(new THREERef.Vector3(0, 1, 0)).sub(start);
-                const away = start.clone().sub(parentPosition);
-                const alignment = worldAxis.x * away.x + worldAxis.y * away.y + worldAxis.z * away.z;
-                if (alignment < -1e-6) localLength *= -1;
-            }
-        } else if (Number.isFinite(storedLength) && storedLength > 1e-6) {
-            localLength = storedLength;
-        }
-        return new THREERef.Vector3(0, localLength, 0);
+        return computeBoneShapeFallbackLocalEnd(bone, THREERef.Vector3);
     }
 
     function createTerminalBoneLocalEnd(bone) {

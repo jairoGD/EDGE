@@ -4,7 +4,7 @@ import {
     findBoneShapeChild,
     isBoneRelationshipSpatiallyConnected,
     isEditorBoneHidden
-} from '../selection/SelectionController.js?v=25';
+} from '../selection/SelectionController.js?v=26';
 import {
     viewportMarqueeIntersectsMesh,
     viewportMarqueeIntersectingLineSegmentIndices
