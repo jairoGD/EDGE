@@ -2,6 +2,7 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { enhanceInspectorSearchableSelect } from './InspectorSearchableSelect.js?v=2';
 import { moveBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=4';
 import { applySelectedBoneConstraintPatch } from './SelectedBoneConstraintEnabled.js?v=3';
+import { removeDeletedIKConstraintTracks } from '../animation/ActionIKConstraintLifecycle.js?v=1';
 import { getSelectedBonePhysicsBones } from './SelectedBonePhysicsStrip.js?v=2';
 import {
     createBonePhysicsPresetSettings,
@@ -560,7 +561,7 @@ export function createLogicInspectorBindingController(options = {}) {
         });
 
         constraintRoot.querySelectorAll('[data-bone-constraint-remove]').forEach((button) => {
-            button.addEventListener('click', () => {
+            button.addEventListener('click', async () => {
                 const type = String(button.dataset.boneConstraintRemove || '');
                 let removed = false;
                 if (type === 'inverseKinematics') {
@@ -598,6 +599,14 @@ export function createLogicInspectorBindingController(options = {}) {
                 if (!removed) return;
                 markSceneDirty();
                 refreshInspector();
+                if (type === 'inverseKinematics') {
+                    try {
+                        await removeDeletedIKConstraintTracks(owner, boneName, { windowRef });
+                    } catch (error) {
+                        console.error('[ActionEditor] Could not remove deleted IK animation:', error);
+                        windowRef.showToast?.('Could not remove the IK animation from the Action Source.', 'error');
+                    }
+                }
             });
         });
     }

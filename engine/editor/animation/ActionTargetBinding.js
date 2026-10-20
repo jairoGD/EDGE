@@ -90,6 +90,11 @@ function getIKHandleTrackName(handle, property) {
     return `.ik[${boneName}][${type}].${property}`;
 }
 
+export function parseIKHandleTrackName(trackName) {
+    const match = /^\.ik\[([^\]]+)\]\[(target|pole)\]\.(position|quaternion)$/.exec(String(trackName || ''));
+    return match ? { boneName: match[1], handleType: match[2], property: match[3] } : null;
+}
+
 export function filterActionTargetKeyingChannels(channels, keyingSet = 'location_rotation_scale', targetLabels = []) {
     const source = Array.isArray(channels) ? channels : [];
     if (keyingSet === 'available') return source.slice();
@@ -413,6 +418,33 @@ function buildObjectChannels(descriptor, clip) {
     (clip?.tracks || []).forEach((track) => {
         const resolved = resolveObjectTrackSource(descriptor, track.name, ikHandles);
         if (resolved) addExact(track.name, resolved.definition, resolved.source, resolved.targetLabel, resolved.ikHandle);
+        else {
+            const ikTrack = parseIKHandleTrackName(track.name);
+            const configured = ikTrack && bones.some((bone) => normalizeName(bone.name) === ikTrack.boneName)
+                && (descriptor.object?.editorBoneIK || [])
+                .some((settings) => normalizeName(settings?.boneName) === ikTrack.boneName);
+            if (!configured || usedNames.has(track.name)) return;
+            const definition = OBJECT_PROPERTIES.find((entry) => entry.property === ikTrack.property);
+            const targetLabel = `${ikTrack.boneName} IK ${ikTrack.handleType === 'pole' ? 'Pole' : 'Target'}`;
+            const channel = makeChannel(track.name, definition.label, definition.type, root,
+                definition.property, targetLabel);
+            channel.read = () => {
+                const settings = (descriptor.object?.editorBoneIK || [])
+                    .find((entry) => normalizeName(entry?.boneName) === ikTrack.boneName);
+                const value = ikTrack.property === 'quaternion'
+                    ? (ikTrack.handleType === 'target' ? settings?.targetRotation : null)
+                    : (ikTrack.handleType === 'target' ? settings?.targetPosition : settings?.polePosition);
+                return ikTrack.property === 'quaternion'
+                    ? [finiteNumber(value?.x), finiteNumber(value?.y), finiteNumber(value?.z), finiteNumber(value?.w, 1)]
+                    : [finiteNumber(value?.x), finiteNumber(value?.y), finiteNumber(value?.z)];
+            };
+            channel.write = () => false;
+            channel.inactiveIK = true;
+            channel.hierarchyLabel = `${targetLabel} · ${definition.label}`;
+            if (armatureLabel) channel.groupLabel = armatureLabel;
+            channels.push(channel);
+            usedNames.add(track.name);
+        }
     });
     OBJECT_PROPERTIES.forEach((definition) => addGenerated(
         `.${definition.property}`,

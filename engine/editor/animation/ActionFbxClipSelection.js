@@ -1,6 +1,6 @@
 import { ActionClipModel, calculateActionDuration } from './ActionClipModel.js?v=20';
-import { ActionSourceModel, buildActionSourceBindingClip, isActionSourceData } from './ActionSourceModel.js?v=28';
-import { buildActionTargetChannels, validateActionTargetCompatibility } from './ActionTargetBinding.js?v=22';
+import { ActionSourceModel, buildActionSourceBindingClip, isActionSourceData } from './ActionSourceModel.js?v=30';
+import { buildActionTargetChannels, validateActionTargetCompatibility } from './ActionTargetBinding.js?v=23';
 import { calculateActionFbxContentEnd } from './ActionFbxExport.js?v=10';
 
 const normalizePath = (value) => String(value || '').replace(/\\/g, '/');

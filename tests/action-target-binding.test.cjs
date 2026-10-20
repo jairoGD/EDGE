@@ -86,11 +86,22 @@ test('a disabled IK constraint does not prevent its rig action from being assign
     });
     const channels = buildActionTargetChannels(descriptor, clip);
     assert.ok(channels.some((channel) => channel.name === 'foot_L.position'));
-    assert.ok(!channels.some((channel) => channel.name === '.ik[foot_L][target].position'));
+    const inactiveIKChannel = channels.find((channel) => channel.name === '.ik[foot_L][target].position');
+    assert.equal(inactiveIKChannel?.inactiveIK, true);
+    assert.equal(inactiveIKChannel?.write([4, 5, 6]), false);
+
+    descriptor.object.editorBoneIK[0].enabled = true;
+    descriptor.getEditorIKHandles = () => [{
+        uuid: 'foot-handle', isEditorIKHandle: true, editorIKBoneName: 'foot_L',
+        editorIKHandleType: 'target', mesh: transformNode('FootIKTarget')
+    }];
+    assert.equal(buildActionTargetChannels(descriptor, clip)
+        .find((channel) => channel.name === '.ik[foot_L][target].position')?.inactiveIK, undefined);
 
     const wrongRig = {
         ...descriptor,
-        object: { mesh: withTraverse(transformNode('OtherRig')), editorBoneIK: descriptor.object.editorBoneIK }
+        object: { mesh: withTraverse(transformNode('OtherRig')), editorBoneIK: descriptor.object.editorBoneIK },
+        getEditorIKHandles: () => []
     };
     assert.deepEqual(validateActionTargetCompatibility(clip, wrongRig).missingTracks, [
         'foot_L.position',

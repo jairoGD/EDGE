@@ -67,6 +67,32 @@ test('ActionSource normalizes non-destructive layers and builds a binding clip',
     assert.deepEqual(defaultModes, ['override', 'combine']);
 });
 
+test('IK keys survive a disabled constraint and are removed only with the constraint', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = makeSource();
+    for (const layer of source.layers) {
+        layer.clip.tracks.push({
+            name: '.ik[foot_L][target].position', type: 'vector', times: [0, 1],
+            values: [1, 2, 3, 4, 5, 6]
+        });
+        layer.clip.tracks.push({
+            name: '.ik[foot_R][pole].position', type: 'vector', times: [0], values: [7, 8, 9]
+        });
+    }
+    const model = new ActionSourceModel(source);
+    const savedWhileDisabled = new ActionSourceModel(JSON.parse(model.serialize()));
+    assert.equal(savedWhileDisabled.layers.every((layer) => layer.clip.tracks
+        .some((track) => track.name === '.ik[foot_L][target].position')), true);
+
+    assert.equal(savedWhileDisabled.removeIKTracks('foot_L'), true);
+    const reloaded = new ActionSourceModel(JSON.parse(savedWhileDisabled.serialize()));
+    assert.equal(reloaded.layers.every((layer) => layer.clip.tracks
+        .every((track) => track.name !== '.ik[foot_L][target].position')), true);
+    assert.equal(reloaded.layers.every((layer) => layer.clip.tracks
+        .some((track) => track.name === '.ik[foot_R][pole].position')), true);
+    assert.equal(savedWhileDisabled.removeIKTracks('foot_L'), false);
+});
+
 test('ActionSource evaluates override and additive layers together', async () => {
     const { evaluateActionSource, normalizeActionSourceData } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const source = normalizeActionSourceData(makeSource());

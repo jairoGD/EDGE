@@ -8,6 +8,7 @@ import {
     outlinerModelSubtreeMatchesFilters
 } from './OutlinerModelFilter.js?v=3';
 import { createOutlinerSelectedOnlyFilter } from './OutlinerSelectedOnlyFilter.js?v=1';
+import { removeDeletedIKConstraintTracks } from '../animation/ActionIKConstraintLifecycle.js?v=1';
 import {
     copyGameObjectsToClipboard,
     cutGameObjectsToClipboard,
@@ -292,6 +293,9 @@ export function createOutlinerController(options = {}) {
                 ? getCopyableBoneConstraints(source.owner, source.boneName) : [];
             const hasSelectedConstraints = selected.some((bone) =>
                 getCopyableBoneConstraints(bone.owner, bone.boneName).length > 0);
+            const ikConstraintsToClear = selected.filter((bone) => (
+                (bone.owner.editorBoneIK || []).some((settings) => settings.boneName === bone.boneName)
+            ));
             const runConstraintCommand = (command) => {
                 if (!command) return;
                 if (windowRef.historyRef) windowRef.historyRef.execute(command);
@@ -304,6 +308,17 @@ export function createOutlinerController(options = {}) {
                 windowRef.markSceneDirty?.();
                 refreshInspectorValues();
                 refreshOutliner();
+            };
+            const onConstraintsCleared = (bones) => {
+                onConstraintsChanged(bones);
+                ikConstraintsToClear.forEach((bone) => {
+                    if ((bone.owner.editorBoneIK || []).some((settings) => settings.boneName === bone.boneName)) return;
+                    removeDeletedIKConstraintTracks(bone.owner, bone.boneName, { windowRef })
+                        .catch((error) => {
+                            console.error('[ActionEditor] Could not remove deleted IK animation:', error);
+                            windowRef.showToast?.('Could not remove the IK animation from the Action Source.', 'error');
+                        });
+                });
             };
             transformItems.push({
                 label: 'Contraints',
@@ -323,7 +338,7 @@ export function createOutlinerController(options = {}) {
                         label: 'Clear',
                         disabled: !hasSelectedConstraints,
                         action: () => runConstraintCommand(createBoneConstraintCommand({
-                            targets: selected, clear: true, onChange: onConstraintsChanged
+                            targets: selected, clear: true, onChange: onConstraintsCleared
                         }))
                     }
                 ]

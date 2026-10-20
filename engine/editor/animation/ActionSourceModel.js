@@ -5,7 +5,7 @@ import {
     getTrackStride,
     normalizeActionClipData
 } from './ActionClipModel.js?v=21';
-import { sampleActionTrack } from './ActionTargetBinding.js?v=22';
+import { parseIKHandleTrackName, sampleActionTrack } from './ActionTargetBinding.js?v=23';
 import { currentHistoryGeneration, recordHistoryEdit } from '../history/HistoryOrder.js?v=1';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
@@ -1309,6 +1309,41 @@ export class ActionSourceModel {
 
     deleteKeys(refs = this.selection) {
         return this._commitClipMutation(() => this.clipModel.deleteKeys(refs));
+    }
+
+    removeIKTracks(boneName) {
+        const name = String(boneName || '').trim();
+        if (!name || !this.sourceDocument || this.transaction || this.propertyStripTransaction) return false;
+        this._syncActiveClip();
+        const before = clone(this.sourceDocument);
+        let removed = false;
+        const belongsToConstraint = (trackName) => parseIKHandleTrackName(trackName)?.boneName === name;
+        this.sourceDocument.layers.forEach((layer) => {
+            const tracks = layer.clip?.tracks || [];
+            const kept = tracks.filter((track) => !belongsToConstraint(track.name));
+            if (kept.length !== tracks.length) {
+                layer.clip.tracks = kept;
+                layer.clip.duration = calculateActionDuration(layer.clip);
+                removed = true;
+            }
+            if (Array.isArray(layer.mask?.channels)) {
+                const keptChannels = layer.mask.channels.filter((trackName) => !belongsToConstraint(trackName));
+                if (keptChannels.length !== layer.mask.channels.length) removed = true;
+                layer.mask.channels = keptChannels;
+            }
+            if (layer.referencePose && typeof layer.referencePose === 'object') {
+                Object.keys(layer.referencePose).filter(belongsToConstraint)
+                    .forEach((trackName) => {
+                        delete layer.referencePose[trackName];
+                        removed = true;
+                    });
+            }
+        });
+        if (!removed) return false;
+        this.sourceDocument.duration = calculateActionSourceDuration(this.sourceDocument);
+        this._loadActiveClip();
+        this._pushUndo(before);
+        return true;
     }
 
     removeConsecutiveDuplicateKeys(trackIndices, options = {}) {

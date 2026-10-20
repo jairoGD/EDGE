@@ -16,7 +16,7 @@ import { createAssetFileOperationsController } from '../assets/AssetFileOperatio
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=9';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
-import { createOutlinerController } from '../outliner/OutlinerController.js?v=35';
+import { createOutlinerController } from '../outliner/OutlinerController.js?v=36';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=12';
 import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=26';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=11';
@@ -31,7 +31,7 @@ import { createModelMaterialRenderInspectorController } from '../inspector/Model
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=2';
 import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=34';
-import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=33';
+import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=34';
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';

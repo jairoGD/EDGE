@@ -15,10 +15,10 @@ import {
     normalizeActionSourceData,
     remapActionSourceCombineKeyframes,
     simplifyBakedTrack
-} from './ActionSourceModel.js?v=29';
+} from './ActionSourceModel.js?v=30';
 import { chooseRedoHistory, chooseUndoHistory } from '../history/HistoryOrder.js?v=1';
-import { createPoseBreakdownContext, samplePoseBreakdown } from './PoseBreakdowner.js?v=1';
-import { applyAnimOffsetPlan, animOffsetWeight, isAnimOffsetDelta, makeAnimOffsetDelta, planAnimOffset } from './AnimOffset.js?v=1';
+import { createPoseBreakdownContext, samplePoseBreakdown } from './PoseBreakdowner.js?v=2';
+import { applyAnimOffsetPlan, animOffsetWeight, isAnimOffsetDelta, makeAnimOffsetDelta, planAnimOffset } from './AnimOffset.js?v=2';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
@@ -38,7 +38,7 @@ import {
     restoreActionTargetState,
     sampleActionTrack,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=22';
+} from './ActionTargetBinding.js?v=23';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { createActionEditorActionPicker } from './ActionEditorActionPicker.js?v=3';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
@@ -53,13 +53,13 @@ import {
     suggestBonePhysicsWarmupCycles,
     withFreshBonePhysicsBakeRuntimes
 } from './ActionBonePhysicsBake.js?v=7';
-import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=7';
+import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=8';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
-import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=2';
-import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=2';
+import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=3';
+import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=3';
 import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=10';
 import { showActionFbxExportDialog } from './ActionFbxExportDialog.js?v=3';
-import { loadActionFbxClip } from './ActionFbxClipSelection.js?v=2';
+import { loadActionFbxClip } from './ActionFbxClipSelection.js?v=3';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
@@ -4048,6 +4048,20 @@ export function createActionEditorPanelContent(panel) {
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('edge-editor-history-changed', updateUi);
     window.addEventListener('edge-animation-transform-commit', onAnimOffsetTransformCommit);
+    const onIKActionTracksRemoved = (event) => {
+        const path = normalizePath(event?.detail?.actionPath).toLowerCase();
+        if (!path) return;
+        sceneActionCache.delete(path);
+        if (path === normalizePath(currentPath).toLowerCase()) {
+            refreshBoundTargetChannels(false);
+            timelineView?.render();
+            updateUi();
+        }
+        refreshScenePreviewBindings({ force: true }).catch((error) => {
+            console.error('[ActionEditor] Could not refresh IK animation preview:', error);
+        });
+    };
+    window.addEventListener('edge-ik-action-tracks-removed', onIKActionTracksRemoved);
 
     const loadHandler = (path) => {
         const normalizedPath = normalizePath(path);
@@ -4194,6 +4208,7 @@ export function createActionEditorPanelContent(panel) {
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('edge-editor-history-changed', updateUi);
         window.removeEventListener('edge-animation-transform-commit', onAnimOffsetTransformCommit);
+        window.removeEventListener('edge-ik-action-tracks-removed', onIKActionTracksRemoved);
         if (window.uiActionEditorUndoHistory === undoEditorChange) delete window.uiActionEditorUndoHistory;
         if (window.uiActionEditorRedoHistory === redoEditorChange) delete window.uiActionEditorRedoHistory;
         window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
