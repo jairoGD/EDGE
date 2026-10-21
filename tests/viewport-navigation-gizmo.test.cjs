@@ -31,7 +31,7 @@ function element(tag) {
     };
 }
 
-test('navigation gizmo projects EDGE Y-up axes and switches axis clicks to orthographic views', async () => {
+test('navigation gizmo switches axis views and returns to perspective when clicking the active axis', async () => {
     const { createViewportNavigationGizmoController, projectViewportNavigationAxes } = await loadGizmo();
     const axes = projectViewportNavigationAxes({ x: 0, y: 0, z: 0, w: 1 });
     assert.equal(axes.find((axis) => axis.key === '+Y').screenY, -1);
@@ -60,9 +60,10 @@ test('navigation gizmo projects EDGE Y-up axes and switches axis clicks to ortho
         setAxisView(view) {
             views.push(view);
             camera.position = view === 'front' ? new Vec(0, 0, 10) : new Vec(0, 0, -10);
+            if (!camera.isOrthographicCamera) this.toggleProjection();
             return true;
         },
-        toggleProjection() { camera.isOrthographicCamera = true; return true; }
+        toggleProjection() { camera.isOrthographicCamera = !camera.isOrthographicCamera; return true; }
     };
     const engine = { isEditorMode: true, isPlaying: false, camera, editorCamera };
     const controller = createViewportNavigationGizmoController({ windowRef, documentRef, getEngine: () => engine, getViewportHost: () => host });
@@ -75,7 +76,15 @@ test('navigation gizmo projects EDGE Y-up axes and switches axis clicks to ortho
     assert.deepEqual(views, ['front']);
     assert.equal(camera.isOrthographicCamera, true);
     frontButton.listeners.click(click);
-    assert.deepEqual(views, ['front', 'back']);
+    assert.deepEqual(views, ['front']);
+    assert.equal(camera.isOrthographicCamera, false);
+    frontButton.listeners.click(click);
+    assert.deepEqual(views, ['front', 'front']);
+    assert.equal(camera.isOrthographicCamera, true);
+    const backButton = createdButtons.find((button) => button.title.startsWith('-Z'));
+    backButton.listeners.click(click);
+    assert.deepEqual(views, ['front', 'front', 'back']);
+    assert.equal(camera.isOrthographicCamera, true);
 
     engine.isPlaying = true;
     controller.render();

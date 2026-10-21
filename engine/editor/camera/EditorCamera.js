@@ -296,6 +296,7 @@ export class EditorCamera {
         this._perspectiveCamera = camera && camera.isPerspectiveCamera ? camera : null;
         this._orthographicCamera = camera && camera.isOrthographicCamera ? camera : null;
         this._orthographicHalfHeight = 1;
+        this.projectionMode = camera && camera.isOrthographicCamera ? 'orthographic' : 'perspective';
 
         // Current State (Rendered)
         this.target = new THREE.Vector3(0, 0, 0);
@@ -457,6 +458,7 @@ export class EditorCamera {
             this.spherical.radius = this.sphericalEnd.radius;
             this.update(0);
             next.updateProjectionMatrix();
+            this.projectionMode = 'perspective';
             return true;
         }
 
@@ -483,6 +485,7 @@ export class EditorCamera {
         if (!this._replaceCamera(next)) return false;
         this._stopLookNavigation();
         this.setProjectionAspect(aspect);
+        this.projectionMode = 'orthographic';
         return true;
     }
 

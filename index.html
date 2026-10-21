@@ -4547,6 +4547,10 @@
             cursor: default !important;
         }
 
+        .menu-input-row[hidden] {
+            display: none !important;
+        }
+
         .menu-check-row {
             display: flex !important;
             align-items: center;
@@ -5362,7 +5366,7 @@
                 </div>
             </div>
             <!-- DISPLAY MENU -->
-            <div class="dropdown" id="menu-display">
+            <div class="dropdown" id="menu-display" onmouseenter="window.refreshDebugPanel?.()">
                 <button class="tool-btn">Display &#x25BE;</button>
                 <div class="dropdown-content">
                     <a class="menu-check-row" onclick="document.getElementById('chk-pilot').click()">
@@ -5386,6 +5390,16 @@
                             <option value="wireframe">Wireframe</option>
                         </select>
                     </a>
+                    <a class="menu-input-row" onclick="event.stopPropagation()">
+                        <span class="menu-input-label">View</span>
+                        <select id="sel-viewport-projection-mode" class="toolbar-select-input"
+                            aria-label="3D View projection mode"
+                            onchange="window.setViewportProjectionMode(this.value)">
+                            <option value="perspective" selected>Perspective</option>
+                            <option value="orthographic">Orthographic</option>
+                            <option value="fisheye">Fish Eye</option>
+                        </select>
+                    </a>
                     <a class="menu-check-row"
                         onclick="document.getElementById('chk-show-engine-stats').click()">
                         <input type="checkbox" id="chk-show-engine-stats" onchange="window.toggleShowFPS()"
@@ -5399,6 +5413,12 @@
                             max="150"
                             onchange="if(window.engineRef && window.engineRef.camera) { window.engineRef.camera.fov = parseFloat(this.value); window.engineRef.camera.updateProjectionMatrix(); }"
                             oninput="if(window.engineRef && window.engineRef.camera) { window.engineRef.camera.fov = parseFloat(this.value); window.engineRef.camera.updateProjectionMatrix(); }">
+                    </a>
+                    <a id="row-viewport-fisheye-zoom" class="menu-input-row" hidden onclick="event.stopPropagation()">
+                        <span class="menu-input-label">Lens Zoom</span>
+                        <input type="number" id="inp-viewport-fisheye-zoom" class="toolbar-number-input"
+                            aria-label="3D View Fish Eye lens zoom" value="1" min="0.1" max="4" step="0.05"
+                            onchange="window.setViewportFisheyeZoom(this.value)">
                     </a>
                 </div>
             </div>

@@ -553,6 +553,28 @@ export function createDebugDisplayController(options = {}) {
         return normalizedMode;
     }
 
+    function setViewportProjectionMode(mode) {
+        const engine = getEngine();
+        const normalizedMode = engine && typeof engine.setEditorViewportProjectionMode === 'function'
+            ? engine.setEditorViewportProjectionMode(mode)
+            : 'perspective';
+        const select = documentRef.getElementById('sel-viewport-projection-mode');
+        if (select) select.value = normalizedMode;
+        const zoomRow = documentRef.getElementById('row-viewport-fisheye-zoom');
+        if (zoomRow) zoomRow.hidden = normalizedMode !== 'fisheye';
+        return normalizedMode;
+    }
+
+    function setViewportFisheyeZoom(value) {
+        const engine = getEngine();
+        const zoom = engine && typeof engine.setEditorViewportFisheyeZoom === 'function'
+            ? engine.setEditorViewportFisheyeZoom(value)
+            : 1;
+        const input = documentRef.getElementById('inp-viewport-fisheye-zoom');
+        if (input) input.value = String(zoom);
+        return zoom;
+    }
+
     function toggleShowFPS() {
         const engine = getEngine();
         if (!engine) return;
@@ -594,6 +616,8 @@ export function createDebugDisplayController(options = {}) {
         windowRef.stopEditorSimulation = stopEditorSimulation;
         windowRef.togglePhysicsDebug = togglePhysicsDebug;
         windowRef.setViewportDisplayMode = setViewportDisplayMode;
+        windowRef.setViewportProjectionMode = setViewportProjectionMode;
+        windowRef.setViewportFisheyeZoom = setViewportFisheyeZoom;
         windowRef.toggleShowFPS = toggleShowFPS;
         windowRef.updateWindowsMenu = updateWindowsMenu;
     }
@@ -605,6 +629,8 @@ export function createDebugDisplayController(options = {}) {
         toggleSimulation,
         togglePhysicsDebug,
         setViewportDisplayMode,
+        setViewportProjectionMode,
+        setViewportFisheyeZoom,
         toggleShowFPS,
         updateWindowsMenu,
         syncMainPlayButtonState,

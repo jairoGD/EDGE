@@ -658,6 +658,22 @@ const refreshDebugPanel = () => {
             : 'shaded';
     }
 
+    const viewportProjectionSelect = document.getElementById('sel-viewport-projection-mode');
+    if (viewportProjectionSelect) {
+        viewportProjectionSelect.value = window.engineRef && typeof window.engineRef.getEditorViewportProjectionMode === 'function'
+            ? window.engineRef.getEditorViewportProjectionMode()
+            : 'perspective';
+    }
+
+    const fisheyeZoomRow = document.getElementById('row-viewport-fisheye-zoom');
+    if (fisheyeZoomRow) fisheyeZoomRow.hidden = viewportProjectionSelect?.value !== 'fisheye';
+    const fisheyeZoomInput = document.getElementById('inp-viewport-fisheye-zoom');
+    if (fisheyeZoomInput) {
+        fisheyeZoomInput.value = String(window.engineRef && typeof window.engineRef.getEditorViewportFisheyeZoom === 'function'
+            ? window.engineRef.getEditorViewportFisheyeZoom()
+            : 1);
+    }
+
     const statsToggle = document.getElementById('chk-show-engine-stats');
     if (statsToggle) statsToggle.checked = !!(window.engineRef && window.engineRef.showFPS);
 };

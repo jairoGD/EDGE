@@ -7404,6 +7404,11 @@ export class Engine {
     }
 
     _getActiveFisheyeCameraObject() {
+        if (this.isEditorMode && !this.isPlaying && this.editorCamera
+            && this.camera === this.editorCamera.camera
+            && this.editorCamera.projectionMode === 'fisheye') {
+            return this._getEditorViewportFisheyeSettings();
+        }
         const linkedObject = this.camera && this.camera.userData && this.camera.userData.gameObject;
         if (linkedObject && linkedObject.projectionType === 'fisheye') return linkedObject;
         const cameraObject = this.resolveCameraGameObject(this.camera, { allowTagLookup: false });
@@ -8243,6 +8248,47 @@ export class Engine {
 
     getEditorViewportDisplayMode() {
         return this._normalizeEditorViewportDisplayMode(this.editorViewportDisplayMode);
+    }
+
+    setEditorViewportProjectionMode(mode) {
+        const editorCamera = this.editorCamera;
+        if (!editorCamera) return 'perspective';
+        const requested = ['perspective', 'orthographic', 'fisheye'].includes(mode) ? mode : 'perspective';
+        const isOrthographic = !!editorCamera.camera.isOrthographicCamera;
+        if ((requested === 'orthographic') !== isOrthographic && !editorCamera.toggleProjection()) {
+            return this.getEditorViewportProjectionMode();
+        }
+        editorCamera.projectionMode = requested;
+        return requested;
+    }
+
+    getEditorViewportProjectionMode() {
+        if (!this.editorCamera) return 'perspective';
+        return this.editorCamera.projectionMode === 'fisheye'
+            ? 'fisheye'
+            : (this.editorCamera.camera.isOrthographicCamera ? 'orthographic' : 'perspective');
+    }
+
+    _getEditorViewportFisheyeSettings() {
+        return this._editorViewportFisheyeSettings || (this._editorViewportFisheyeSettings = {
+            projectionType: 'fisheye',
+            fisheyeFov: 180,
+            fisheyeZoom: 1,
+            fisheyeEdgeFeather: 0.015,
+            fisheyeResolution: 512
+        });
+    }
+
+    setEditorViewportFisheyeZoom(value) {
+        const settings = this._getEditorViewportFisheyeSettings();
+        if (String(value ?? '').trim() === '') return settings.fisheyeZoom;
+        const zoom = Number(value);
+        if (Number.isFinite(zoom)) settings.fisheyeZoom = THREE.MathUtils.clamp(zoom, 0.1, 4);
+        return settings.fisheyeZoom;
+    }
+
+    getEditorViewportFisheyeZoom() {
+        return this._getEditorViewportFisheyeSettings().fisheyeZoom;
     }
 
     _createProceduralEditorMatcapTexture(size = 128) {

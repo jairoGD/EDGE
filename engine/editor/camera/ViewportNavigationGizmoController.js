@@ -1,10 +1,10 @@
 const AXES = Object.freeze([
-    { key: '+X', x: 1, y: 0, z: 0, color: '#ed5365', view: 'right', opposite: 'left', label: 'X' },
-    { key: '-X', x: -1, y: 0, z: 0, color: '#ed5365', view: 'left', opposite: 'right', label: '' },
-    { key: '+Y', x: 0, y: 1, z: 0, color: '#84bb31', view: 'top', opposite: 'bottom', label: 'Y' },
-    { key: '-Y', x: 0, y: -1, z: 0, color: '#84bb31', view: 'bottom', opposite: 'top', label: '' },
-    { key: '+Z', x: 0, y: 0, z: 1, color: '#478ee9', view: 'front', opposite: 'back', label: 'Z' },
-    { key: '-Z', x: 0, y: 0, z: -1, color: '#478ee9', view: 'back', opposite: 'front', label: '' }
+    { key: '+X', x: 1, y: 0, z: 0, color: '#ed5365', view: 'right', label: 'X' },
+    { key: '-X', x: -1, y: 0, z: 0, color: '#ed5365', view: 'left', label: '' },
+    { key: '+Y', x: 0, y: 1, z: 0, color: '#84bb31', view: 'top', label: 'Y' },
+    { key: '-Y', x: 0, y: -1, z: 0, color: '#84bb31', view: 'bottom', label: '' },
+    { key: '+Z', x: 0, y: 0, z: 1, color: '#478ee9', view: 'front', label: 'Z' },
+    { key: '-Z', x: 0, y: 0, z: -1, color: '#478ee9', view: 'back', label: '' }
 ]);
 
 const STYLE_ID = 'viewport-navigation-gizmo-styles';
@@ -110,9 +110,9 @@ export function createViewportNavigationGizmoController(options = {}) {
             if (!engine || engine.isPlaying || engine.camera !== editorCamera?.camera) return;
             const offset = editorCamera.camera.position.clone().sub(editorCamera.target);
             const sameSide = offset.lengthSq() > 0 && offset.normalize().dot({ x: axis.x, y: axis.y, z: axis.z }) > 0.999;
-            const view = sameSide && editorCamera.camera.isOrthographicCamera ? axis.opposite : axis.view;
-            if (editorCamera.setAxisView(view) !== true) return;
-            if (!editorCamera.camera.isOrthographicCamera) editorCamera.toggleProjection();
+            if (sameSide && editorCamera.camera.isOrthographicCamera) {
+                if (editorCamera.toggleProjection() !== true) return;
+            } else if (editorCamera.setAxisView(axis.view) !== true) return;
             render();
         });
         root.appendChild(button);
