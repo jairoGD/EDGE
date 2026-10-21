@@ -2941,6 +2941,8 @@
             --editor-text-soft: #888888;
             --editor-accent: #7c7c7c;
             --editor-accent-strong: #565656;
+            --editor-toggle-active: #2563eb;
+            --editor-toggle-active-text: #f6f7fb;
             --editor-accent-bg: rgba(124, 124, 124, 0.14);
             --editor-play: #357bd0;
             --editor-keyframe: #bfbfbf;
@@ -3057,6 +3059,14 @@
             background: var(--editor-button-active);
             color: var(--editor-button-active-text);
             border-color: var(--editor-accent-strong);
+        }
+
+        #btn-snap.active,
+        #btn-local-space.active,
+        #btn-dynamic.active {
+            background: var(--editor-toggle-active);
+            color: var(--editor-toggle-active-text);
+            border-color: var(--editor-toggle-active);
         }
 
         .editor-panel-surface {

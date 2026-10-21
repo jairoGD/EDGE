@@ -490,8 +490,8 @@ test('terrain Geometry inspector groups sculpt, volume, LOD, physics, and asset 
     const sculptToggle = html.match(/<button[^>]+id="terrain-brush-toggle"[\s\S]*?<\/button>/)?.[0] || '';
     assert.match(sculptToggle, /sculpt_edit\.svg/);
     assert.doesNotMatch(sculptToggle, /sculpt_sphere\.svg/);
-    assert.match(html, /#terrain-brush-toggle\.is-active \.terrain-masked-icon\s*\{[\s\S]*?background:var\(--editor-success\)/);
-    assert.match(html, /#terrain-brush-toggle\.is-active \.terrain-masked-icon\s*\{[\s\S]*?drop-shadow\([\s\S]*?var\(--editor-success\)/);
+    assert.match(html, /\.terrain-brush-button\.is-active\s*\{[^}]*background:var\(--editor-toggle-active\)/);
+    assert.match(html, /#terrain-brush-toggle\.is-active \.terrain-masked-icon\s*\{[^}]*background:currentColor/);
     assert.match(html, /data-terrain-brush-mode="add"/);
     assert.match(html, /data-terrain-brush-mode="roof"/);
     assert.doesNotMatch(html, /data-terrain-brush-mode="remove"/);

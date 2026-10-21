@@ -41,7 +41,7 @@ test('Action targets expose reusable root transform channels for simple objects'
     assert.deepEqual(channels.find((channel) => channel.name === '.position').read(), [1, 2, 3]);
 });
 
-test('Action targets require matching bone channels for armature actions', async () => {
+test('Action targets match bone channels by name and report unmatched tracks', async () => {
     const { buildActionTargetChannels, validateActionTargetCompatibility } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
     const head = transformNode('Head', { isBone: true });
     const armature = withTraverse(transformNode('Armature', { children: [head] }));
@@ -58,6 +58,31 @@ test('Action targets require matching bone channels for armature actions', async
         compatible: false,
         missingTracks: ['.bones[Head].quaternion']
     });
+});
+
+test('armature actions apply matching bones and ignore extra bone tracks', async () => {
+    const {
+        applyActionTargetPreview,
+        buildActionTargetChannels,
+        validateActionTargetCompatibility
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const head = transformNode('Head', { isBone: true });
+    const armature = withTraverse(transformNode('Armature', { children: [head] }));
+    const descriptor = { kind: 'object', label: 'Hero', object: { mesh: armature } };
+    const clip = { tracks: [
+        { name: 'Head.position', type: 'vector', times: [0], values: [4, 5, 6] },
+        { name: 'neutral_bone.position', type: 'vector', times: [0], values: [7, 8, 9] },
+        { name: 'neutral_bone.quaternion', type: 'quaternion', times: [0], values: [0, 0, 0, 1] },
+        { name: 'neutral_bone.scale', type: 'vector', times: [0], values: [1, 1, 1] }
+    ] };
+
+    assert.deepEqual(validateActionTargetCompatibility(clip, descriptor), {
+        compatible: true,
+        missingTracks: ['neutral_bone.position', 'neutral_bone.quaternion', 'neutral_bone.scale']
+    });
+    const applied = applyActionTargetPreview(clip, buildActionTargetChannels(descriptor, clip));
+    assert.deepEqual(applied.map((channel) => channel.name), ['Head.position']);
+    assert.deepEqual(head.position, { x: 4, y: 5, z: 6 });
 });
 
 test('a disabled IK constraint does not prevent its rig action from being assigned and keyed', async () => {

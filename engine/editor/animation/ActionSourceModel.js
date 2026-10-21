@@ -1307,8 +1307,8 @@ export class ActionSourceModel {
         return result;
     }
 
-    deleteKeys(refs = this.selection) {
-        return this._commitClipMutation(() => this.clipModel.deleteKeys(refs));
+    deleteKeys(refs = this.selection, options = {}) {
+        return this._commitClipMutation(() => this.clipModel.deleteKeys(refs, options));
     }
 
     removeIKTracks(boneName) {

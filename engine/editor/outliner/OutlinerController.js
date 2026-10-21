@@ -658,12 +658,12 @@ export function createOutlinerController(options = {}) {
     function renderOutlinerSelectedOnlyButton(button) {
         if (!button) return;
         const enabled = windowRef.__outlinerSelectedOnly === true;
-        button.title = enabled ? 'Show all objects' : 'Show selected objects and bones only';
-        button.setAttribute('aria-label', 'Show selected objects and bones only');
+        button.title = enabled ? 'Show all objects' : 'Show selected objects';
+        button.setAttribute('aria-label', 'Show selected objects');
         button.setAttribute('aria-pressed', String(enabled));
-        button.style.background = enabled ? 'var(--editor-accent-bg)' : 'var(--editor-input-bg)';
-        button.style.color = enabled ? 'var(--editor-accent)' : 'var(--editor-text)';
-        button.style.borderColor = enabled ? 'var(--editor-accent)' : 'var(--editor-border-strong)';
+        button.style.background = enabled ? 'var(--editor-toggle-active)' : 'var(--editor-input-bg)';
+        button.style.color = enabled ? 'var(--editor-toggle-active-text)' : 'var(--editor-text)';
+        button.style.borderColor = enabled ? 'var(--editor-toggle-active)' : 'var(--editor-border-strong)';
     }
 
     function setOutlinerSelectedOnly(enabled) {

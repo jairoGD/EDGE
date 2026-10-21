@@ -119,6 +119,32 @@ test('Action curve handles install matching runtime interpolants', async () => {
     assert.ok(interpolant.interpolate_(1, 0, 0.5, 1)[0] > 0.8);
 });
 
+test('runtime interpolation keeps unselected vector axes at their original times', async () => {
+    const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
+    class Interpolant {
+        constructor(parameterPositions, sampleValues, valueSize, resultBuffer) {
+            this.parameterPositions = parameterPositions;
+            this.sampleValues = sampleValues;
+            this.resultBuffer = resultBuffer || new Float32Array(valueSize);
+        }
+    }
+    const sourceTrack = {
+        name: 'Arm.position', type: 'vector', times: [0, 0.5, 0.75, 1],
+        values: [0, 0, 0, 0, 2, 3, 1, 2, 3, 4, 5, 6],
+        edgeComponentKeyMask: [
+            [true, true, true], [false, true, true], [true, false, false], [true, true, true]
+        ]
+    };
+    const runtimeTrack = {
+        times: new Float32Array(sourceTrack.times),
+        values: new Float32Array(sourceTrack.values),
+        getValueSize: () => 3
+    };
+    applyActionCurveHandlesToClip({ Interpolant }, { tracks: [runtimeTrack] }, { tracks: [sourceTrack] });
+    const sample = runtimeTrack.createInterpolant().interpolate_(3, 0.75, 0.75, 1);
+    assert.deepEqual(Array.from(sample), [1, 3.5, 4.5]);
+});
+
 test('Action curve runtime installs default Bezier interpolation and normalizes quaternions', async () => {
     const { applyActionCurveHandlesToClip } = await loadEsmModuleFromRepo('engine/shared/ActionCurveHandles.js');
     class Interpolant {

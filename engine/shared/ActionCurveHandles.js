@@ -43,6 +43,18 @@ function getTrackStride(track) {
     return times.length > 0 ? Math.max(1, Math.floor(values.length / times.length)) : 1;
 }
 
+export function isActionComponentKey(track, keyIndex, componentIndex) {
+    return track?.edgeComponentKeyMask?.[keyIndex]?.[componentIndex] !== false;
+}
+
+export function findActionComponentKeyIndex(track, componentIndex, startIndex, direction) {
+    const times = track?.times || [];
+    for (let index = startIndex; index >= 0 && index < times.length; index += direction) {
+        if (isActionComponentKey(track, index, componentIndex)) return index;
+    }
+    return -1;
+}
+
 function flipQuaternionCurveHandles(track, keyIndex) {
     const entry = track?.edgeBezierHandles?.[keyIndex];
     if (!entry || typeof entry !== 'object') return;
@@ -63,6 +75,7 @@ function flipQuaternionCurveHandles(track, keyIndex) {
  */
 export function stabilizeActionQuaternionTrack(track) {
     if (String(track?.type || '').toLowerCase() !== 'quaternion') return false;
+    if (Array.isArray(track?.edgeComponentKeyMask)) return false;
     const times = track?.times || [];
     const values = track?.values || [];
     const stride = getTrackStride(track);
@@ -127,12 +140,12 @@ function clampAutomaticHandleValue(value, adjacentDelta) {
 
 export function getAutomaticActionCurveSlope(track, keyIndex, componentIndex) {
     const times = track?.times || [];
-    const keyCount = times.length;
-    if (keyCount < 3 || keyIndex < 0 || keyIndex >= keyCount) return 0;
-    if (keyIndex > 0 && keyIndex < keyCount - 1) {
+    const previousIndex = findActionComponentKeyIndex(track, componentIndex, keyIndex - 1, -1);
+    const nextIndex = findActionComponentKeyIndex(track, componentIndex, keyIndex + 1, 1);
+    if (previousIndex >= 0 && nextIndex >= 0) {
         return autoClampedSlope(
-            getSecant(track, keyIndex - 1, keyIndex, componentIndex),
-            getSecant(track, keyIndex, keyIndex + 1, componentIndex)
+            getSecant(track, previousIndex, keyIndex, componentIndex),
+            getSecant(track, keyIndex, nextIndex, componentIndex)
         );
     }
 
@@ -148,37 +161,39 @@ export function getActionCurveHandleOffset(track, keyIndex, componentIndex, dire
     if (stored) return stored;
     const times = track?.times || [];
     const keyTime = finiteNumber(times[keyIndex]);
+    const previousIndex = findActionComponentKeyIndex(track, componentIndex, keyIndex - 1, -1);
+    const nextIndex = findActionComponentKeyIndex(track, componentIndex, keyIndex + 1, 1);
     if (direction === 'in') {
-        const previousTime = finiteNumber(times[keyIndex - 1], keyTime);
+        const previousTime = finiteNumber(times[previousIndex], keyTime);
         const previousDuration = keyTime - previousTime;
-        const nextDuration = finiteNumber(times[keyIndex + 1], keyTime) - keyTime;
-        const handleDuration = keyIndex < times.length - 1
+        const nextDuration = finiteNumber(times[nextIndex], keyTime) - keyTime;
+        const handleDuration = nextIndex >= 0
             ? Math.min(previousDuration, 5 * nextDuration)
             : previousDuration;
         const time = -handleDuration / 2.5614;
         const keyValue = getComponentValue(track, keyIndex, componentIndex);
-        const previousValue = getComponentValue(track, keyIndex - 1, componentIndex);
+        const previousValue = getComponentValue(track, previousIndex, componentIndex);
         const value = getAutomaticActionCurveSlope(track, keyIndex, componentIndex) * time;
         return {
             time,
-            value: keyIndex > 0
+            value: previousIndex >= 0
                 ? clampAutomaticHandleValue(value, previousValue - keyValue)
                 : value
         };
     }
-    const nextTime = finiteNumber(times[keyIndex + 1], keyTime);
+    const nextTime = finiteNumber(times[nextIndex], keyTime);
     const nextDuration = nextTime - keyTime;
-    const previousDuration = keyTime - finiteNumber(times[keyIndex - 1], keyTime);
-    const handleDuration = keyIndex > 0
+    const previousDuration = keyTime - finiteNumber(times[previousIndex], keyTime);
+    const handleDuration = previousIndex >= 0
         ? Math.min(nextDuration, 5 * previousDuration)
         : nextDuration;
     const time = handleDuration / 2.5614;
     const keyValue = getComponentValue(track, keyIndex, componentIndex);
-    const nextValue = getComponentValue(track, keyIndex + 1, componentIndex);
+    const nextValue = getComponentValue(track, nextIndex, componentIndex);
     const value = getAutomaticActionCurveSlope(track, keyIndex, componentIndex) * time;
     return {
         time,
-        value: keyIndex < times.length - 1
+        value: nextIndex >= 0
             ? clampAutomaticHandleValue(value, nextValue - keyValue)
             : value
     };
@@ -191,12 +206,14 @@ export function getActionCurveControlPoint(track, keyIndex, componentIndex, dire
     const keyTime = finiteNumber(times[keyIndex]);
     const keyValue = finiteNumber(values[keyIndex * stride + componentIndex]);
     const offset = getActionCurveHandleOffset(track, keyIndex, componentIndex, direction);
+    const adjacentIndex = findActionComponentKeyIndex(track, componentIndex,
+        keyIndex + (direction === 'in' ? -1 : 1), direction === 'in' ? -1 : 1);
     const minimumTime = direction === 'in'
-        ? finiteNumber(times[keyIndex - 1], keyTime)
+        ? finiteNumber(times[adjacentIndex], keyTime)
         : keyTime;
     const maximumTime = direction === 'in'
         ? keyTime
-        : finiteNumber(times[keyIndex + 1], keyTime);
+        : finiteNumber(times[adjacentIndex], keyTime);
     const offsetTime = finiteNumber(offset.time);
     const controlTime = Math.max(minimumTime, Math.min(maximumTime, keyTime + offsetTime));
     // Blender shortens a handle that reaches past the neighboring key by
@@ -251,6 +268,33 @@ export function sampleActionCurveSegment(track, lowerIndex, upperIndex, time, co
     return cubic(startValue, controlA.value, controlB.value, endValue, alpha);
 }
 
+export function sampleActionComponent(track, time, componentIndex) {
+    const times = track?.times || [];
+    if (!times.length) return 0;
+    const stride = getTrackStride(track);
+    const sampleTime = finiteNumber(time);
+    let left = 0;
+    let right = times.length;
+    while (left < right) {
+        const middle = Math.floor((left + right) / 2);
+        if (finiteNumber(times[middle]) <= sampleTime) left = middle + 1;
+        else right = middle;
+    }
+    const lowerIndex = findActionComponentKeyIndex(track, componentIndex, left - 1, -1);
+    const upperIndex = findActionComponentKeyIndex(track, componentIndex, left, 1);
+    if (lowerIndex < 0 && upperIndex < 0) return 0;
+    if (lowerIndex < 0) return finiteNumber(track.values[upperIndex * stride + componentIndex]);
+    if (upperIndex < 0) return finiteNumber(track.values[lowerIndex * stride + componentIndex]);
+    const start = finiteNumber(track.values[lowerIndex * stride + componentIndex]);
+    const end = finiteNumber(track.values[upperIndex * stride + componentIndex], start);
+    const interpolation = getActionKeyInterpolation(track, lowerIndex);
+    if (interpolation === 'constant') return start;
+    if (interpolation === 'smooth') return sampleActionCurveSegment(track, lowerIndex, upperIndex, sampleTime, componentIndex);
+    const span = finiteNumber(times[upperIndex]) - finiteNumber(times[lowerIndex]);
+    return start + (end - start) * Math.max(0, Math.min(1,
+        (sampleTime - finiteNumber(times[lowerIndex])) / Math.max(1e-8, span)));
+}
+
 function sampleLinearQuaternion(sampleValues, lowerIndex, upperIndex, alpha, resultBuffer) {
     const start = Array.from({ length: 4 }, (_entry, componentIndex) => (
         finiteNumber(sampleValues[lowerIndex * 4 + componentIndex], componentIndex === 3 ? 1 : 0)
@@ -301,7 +345,8 @@ export function applyActionCurveHandlesToClip(THREERef, clip, sourceData) {
         }
         const hasKeyInterpolation = Array.isArray(stabilizedSourceTrack?.edgeKeyInterpolations)
             && stabilizedSourceTrack.edgeKeyInterpolations.some((value) => normalizeActionKeyInterpolation(value) !== null);
-        if (!stabilizedSourceTrack || (Number(stabilizedSourceTrack.interpolation) !== INTERPOLATION_SMOOTH && !hasKeyInterpolation)) return;
+        if (!stabilizedSourceTrack || (Number(stabilizedSourceTrack.interpolation) !== INTERPOLATION_SMOOTH
+            && !hasKeyInterpolation && !Array.isArray(stabilizedSourceTrack.edgeComponentKeyMask))) return;
         const handles = Array.isArray(stabilizedSourceTrack.edgeBezierHandles)
             ? JSON.parse(JSON.stringify(stabilizedSourceTrack.edgeBezierHandles))
             : [];
@@ -320,9 +365,22 @@ export function applyActionCurveHandlesToClip(THREERef, clip, sourceData) {
                 times: this.times,
                 values: this.values,
                 edgeBezierHandles: handles,
-                edgeKeyInterpolations: keyInterpolations
+                edgeKeyInterpolations: keyInterpolations,
+                edgeComponentKeyMask: stabilizedSourceTrack.edgeComponentKeyMask
             };
             interpolant.interpolate_ = function interpolateEdgeBezier(index, _timeBefore, time) {
+                if (sampleTrack.edgeComponentKeyMask) {
+                    for (let componentIndex = 0; componentIndex < valueSize; componentIndex += 1) {
+                        this.resultBuffer[componentIndex] = sampleActionComponent(sampleTrack, time, componentIndex);
+                    }
+                    if (normalizeQuaternion && valueSize === 4) {
+                        const length = Math.hypot(...Array.from(this.resultBuffer).slice(0, 4));
+                        if (length > 1e-8) {
+                            for (let componentIndex = 0; componentIndex < 4; componentIndex += 1) this.resultBuffer[componentIndex] /= length;
+                        }
+                    }
+                    return this.resultBuffer;
+                }
                 const lowerIndex = Math.max(0, index - 1);
                 const upperIndex = Math.min(this.parameterPositions.length - 1, index);
                 const interpolation = getActionKeyInterpolation(sampleTrack, lowerIndex);

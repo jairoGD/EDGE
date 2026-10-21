@@ -50,6 +50,44 @@ test('ActionClipModel moves keys transactionally and supports undo', async () =>
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
 });
 
+test('Graph Editor moves one vector component without moving the other axes', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { sampleActionTrack } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const model = new ActionClipModel(makeClip());
+    const ref = { trackIndex: 0, keyIndex: 1, componentIndex: 0 };
+    model.beginTransaction();
+    let selection = [];
+    model.previewTransaction((clip) => {
+        selection = model.moveKeys([ref], 0.25, { independentComponents: true }, clip);
+        model.setSelection(selection);
+    });
+    model.commitTransaction();
+
+    const track = model.document.tracks[0];
+    assert.deepEqual(track.times, [0, 0.5, 0.75, 1]);
+    assert.deepEqual(track.edgeComponentKeyMask, [
+        [true, true, true], [false, true, true], [true, false, false], [true, true, true]
+    ]);
+    assert.deepEqual(model.selection, [{ trackIndex: 0, keyIndex: 2, componentIndex: 0 }]);
+    assert.deepEqual(sampleActionTrack(track, 0.5), [2 / 3, 2, 3]);
+    assert.deepEqual(sampleActionTrack(track, 0.75), [1, 3.5, 4.5]);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+});
+
+test('Graph Editor deletes one component key while preserving the other axes', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const { sampleActionTrack } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const model = new ActionClipModel(makeClip());
+    assert.equal(model.deleteKeys([{ trackIndex: 0, keyIndex: 1, componentIndex: 0 }], {
+        independentComponents: true
+    }), true);
+    const track = model.document.tracks[0];
+    assert.deepEqual(track.times, [0, 0.5, 1]);
+    assert.deepEqual(track.edgeComponentKeyMask[1], [false, true, true]);
+    assert.deepEqual(sampleActionTrack(track, 0.5), [2, 2, 3]);
+});
+
 test('ActionClipModel restores selected key indices on undo and redo after reordering', async () => {
     const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const model = new ActionClipModel({
@@ -202,7 +240,7 @@ test('ActionClipModel shrinks duration when the final keyframe moves earlier', a
     assert.equal(model.document.duration, 1);
 });
 
-test('ActionClipModel copies, pastes, and deletes complete key values', async () => {
+test('ActionClipModel copies and pastes only the selected graph component', async () => {
     const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const model = new ActionClipModel(makeClip());
     model.setSelection([{ trackIndex: 0, keyIndex: 1, componentIndex: 0 }]);
@@ -210,9 +248,28 @@ test('ActionClipModel copies, pastes, and deletes complete key values', async ()
     model.copyKeys();
     assert.equal(model.pasteKeys(1.5), true);
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1, 1.5]);
-    assert.deepEqual(model.document.tracks[0].values.slice(-3), [1, 2, 3]);
+    assert.deepEqual(model.document.tracks[0].values.slice(-3), [1, 5, 6]);
+    assert.deepEqual(model.document.tracks[0].edgeComponentKeyMask.at(-1), [true, false, false]);
+    model.setSelection([{ trackIndex: 0, keyIndex: 0, componentIndex: 1 }]);
+    model.copyKeys();
+    assert.equal(model.pasteKeys(1.5), true);
+    assert.deepEqual(model.document.tracks[0].edgeComponentKeyMask.at(-1), [true, true, false]);
+    assert.deepEqual(model.document.tracks[0].values.slice(-3), [1, 0, 6]);
     assert.equal(model.deleteKeys(), true);
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+});
+
+test('keying a complete vector after a graph edit keeps component masks aligned', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+    model.moveKeys([{ trackIndex: 0, keyIndex: 1, componentIndex: 0 }], 0.25, {
+        independentComponents: true
+    });
+    assert.equal(model.insertKeyframes([{ name: 'Arm.position', values: [7, 8, 9] }], 0.6), true);
+    const track = model.document.tracks[0];
+    const insertedIndex = track.times.indexOf(0.6);
+    assert.deepEqual(track.edgeComponentKeyMask[insertedIndex], [true, true, true]);
+    assert.deepEqual(track.values.slice(insertedIndex * 3, insertedIndex * 3 + 3), [7, 8, 9]);
 });
 
 test('ActionClipModel Mix paste replaces the shared frame of repeated Bezier cycles', async () => {

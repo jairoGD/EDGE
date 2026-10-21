@@ -46,6 +46,20 @@ export function isAnimOffsetDelta(type, delta) {
     return delta.some((value) => Math.abs(value) > EPSILON);
 }
 
+export function collectAnimOffsetDeltas(channels, targetLabels, tracks, readBefore, readAfter) {
+    const deltas = new Map();
+    for (const channel of channels || []) {
+        if (!channel?.isTransformChannel || !targetLabels.has(channel.targetLabel)) continue;
+        const track = tracks.get(channel.name);
+        if (!track?.times?.length) continue;
+        const before = readBefore(channel, track);
+        if (!before?.length) continue;
+        const delta = makeAnimOffsetDelta(channel.type, before, readAfter(channel));
+        if (isAnimOffsetDelta(channel.type, delta)) deltas.set(channel.name, delta);
+    }
+    return deltas;
+}
+
 export function applyAnimOffsetDelta(type, values, delta, amount) {
     if (type === 'quaternion') {
         const result = multiply(slerpIdentity(delta, amount), values);

@@ -129,12 +129,9 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
                 color:var(--editor-text-soft); transition:background .15s, border-color .15s, color .15s;
             }
             .terrain-brush-button:hover { background:var(--editor-button-hover); color:var(--editor-text); }
-            .terrain-brush-button.is-active { border-color:var(--editor-accent); color:var(--editor-accent); }
+            .terrain-brush-button.is-active { border-color:var(--editor-toggle-active); background:var(--editor-toggle-active); color:var(--editor-toggle-active-text); }
             #terrain-brush-toggle.is-active .terrain-masked-icon {
-                background:var(--editor-success);
-                filter:
-                    drop-shadow(0 0 3px color-mix(in srgb, var(--editor-success) 95%, transparent))
-                    drop-shadow(0 0 7px color-mix(in srgb, var(--editor-success) 65%, transparent));
+                background:currentColor;
             }
             .terrain-masked-icon {
                 width:16px; height:16px; display:block; background:currentColor;
@@ -145,7 +142,7 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
             .terrain-brush-title { font-size:10px; color:var(--editor-text); }
             .terrain-brush-subtitle { font-size:9px; font-weight:normal; color:var(--editor-text-soft); }
             .terrain-brush-state { font-size:9px; letter-spacing:.5px; color:var(--editor-text-soft); }
-            .terrain-sculpt-topbar:has(.terrain-brush-button.is-active) .terrain-brush-state { color:var(--editor-accent); }
+            .terrain-sculpt-topbar:has(.terrain-brush-button.is-active) .terrain-brush-state { color:var(--editor-toggle-active); }
             .terrain-tool-grid { display:grid; grid-template-columns:repeat(5, 1fr); gap:4px; }
             .terrain-tool-button {
                 min-width:0; height:31px; display:grid; place-items:center; padding:0; border:1px solid var(--editor-border);
@@ -154,8 +151,8 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
             }
             .terrain-tool-button:hover { background:var(--editor-button-hover); color:var(--editor-text); }
             .terrain-tool-button.is-active {
-                border-color:var(--editor-accent); color:var(--editor-accent);
-                background:color-mix(in srgb, var(--editor-accent) 14%, var(--editor-input-bg));
+                border-color:var(--editor-toggle-active); color:var(--editor-toggle-active-text);
+                background:var(--editor-toggle-active);
             }
             .terrain-tool-button .terrain-masked-icon { width:18px; height:18px; }
             .terrain-active-tool { display:flex; align-items:baseline; gap:6px; min-width:0; margin-top:-2px; }

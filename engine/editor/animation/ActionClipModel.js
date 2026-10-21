@@ -2,6 +2,7 @@ import {
     getActionKeyInterpolation,
     normalizeActionCurveHandle,
     normalizeActionKeyInterpolation,
+    sampleActionComponent,
     stabilizeActionQuaternionTrack
 } from '../../shared/ActionCurveHandles.js?v=6';
 import { mirrorActionClipboardEntry } from './ActionMirroredPaste.js?v=1';
@@ -45,6 +46,16 @@ function normalizeTrack(track) {
     normalized.times = normalized.times.slice(0, keyCount);
     normalized.values = normalized.values.slice(0, keyCount * stride);
     sortTrackKeys(normalized);
+    if (Array.isArray(normalized.edgeComponentKeyMask)) {
+        normalized.edgeComponentKeyMask = Array.from({ length: keyCount }, (_entry, keyIndex) => (
+            Array.from({ length: stride }, (_component, componentIndex) => (
+                normalized.edgeComponentKeyMask[keyIndex]?.[componentIndex] !== false
+            ))
+        ));
+        if (normalized.edgeComponentKeyMask.every((mask) => mask.every(Boolean))) {
+            delete normalized.edgeComponentKeyMask;
+        }
+    }
     if (Array.isArray(normalized.edgeBezierHandles)) {
         normalized.edgeBezierHandles = Array.from({ length: keyCount }, (_entry, keyIndex) => {
             const source = normalized.edgeBezierHandles[keyIndex];
@@ -67,7 +78,7 @@ function normalizeTrack(track) {
             delete normalized.edgeKeyInterpolations;
         }
     }
-    stabilizeActionQuaternionTrack(normalized);
+    if (!normalized.edgeComponentKeyMask) stabilizeActionQuaternionTrack(normalized);
     return normalized;
 }
 
@@ -251,6 +262,7 @@ function sortTrackKeys(track) {
         values: track.values.slice(index * stride, (index + 1) * stride),
         handles: Array.isArray(track.edgeBezierHandles) ? track.edgeBezierHandles[index] : undefined,
         keyInterpolation: Array.isArray(track.edgeKeyInterpolations) ? track.edgeKeyInterpolations[index] : undefined,
+        componentMask: Array.isArray(track.edgeComponentKeyMask) ? track.edgeComponentKeyMask[index] : undefined,
         order: index
     }));
     entries.sort((left, right) => left.time - right.time || left.order - right.order);
@@ -261,6 +273,9 @@ function sortTrackKeys(track) {
     }
     if (Array.isArray(track.edgeKeyInterpolations)) {
         track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation ?? null);
+    }
+    if (Array.isArray(track.edgeComponentKeyMask)) {
+        track.edgeComponentKeyMask = entries.map((entry) => entry.componentMask);
     }
 }
 
@@ -275,6 +290,82 @@ function resolveOverlappingEditedKeys(entries) {
         index = end;
     }
     return resolved;
+}
+
+function transformIndependentComponentKeys(track, refs, transform) {
+    const stride = getTrackStride(track);
+    const selected = new Set();
+    refs.forEach((ref) => {
+        if (ref.componentIndex == null) {
+            for (let componentIndex = 0; componentIndex < stride; componentIndex += 1) {
+                selected.add(`${ref.keyIndex}:${componentIndex}`);
+            }
+        } else selected.add(`${ref.keyIndex}:${ref.componentIndex}`);
+    });
+    const componentEntries = Array.from({ length: stride }, () => []);
+    track.times.forEach((time, keyIndex) => {
+        for (let componentIndex = 0; componentIndex < stride; componentIndex += 1) {
+            if (track.edgeComponentKeyMask?.[keyIndex]?.[componentIndex] === false) continue;
+            const isSelected = selected.has(`${keyIndex}:${componentIndex}`);
+            const original = {
+                time: finiteNumber(time),
+                value: track.values[keyIndex * stride + componentIndex],
+                inHandle: cloneActionClipData(track.edgeBezierHandles?.[keyIndex]?.in?.[componentIndex] ?? null),
+                outHandle: cloneActionClipData(track.edgeBezierHandles?.[keyIndex]?.out?.[componentIndex] ?? null),
+                interpolation: track.edgeKeyInterpolations?.[keyIndex] ?? null,
+                originalIndex: keyIndex,
+                componentIndex,
+                selected: isSelected
+            };
+            componentEntries[componentIndex].push(isSelected ? { ...original, ...transform(original) } : original);
+        }
+    });
+    const entries = componentEntries.flat().sort((left, right) => left.time - right.time || left.originalIndex - right.originalIndex);
+    const groups = [];
+    entries.forEach((entry) => {
+        const group = groups[groups.length - 1];
+        if (!group || Math.abs(entry.time - group.time) > TIME_EPSILON) {
+            groups.push({ time: entry.time, entries: [entry] });
+        } else group.entries.push(entry);
+    });
+    const hasHandles = Array.isArray(track.edgeBezierHandles);
+    const hasInterpolations = Array.isArray(track.edgeKeyInterpolations);
+    const nextSelection = [];
+    track.times = groups.map((group) => group.time);
+    track.values = [];
+    track.edgeComponentKeyMask = [];
+    if (hasHandles) track.edgeBezierHandles = [];
+    if (hasInterpolations) track.edgeKeyInterpolations = [];
+    groups.forEach((group, keyIndex) => {
+        const mask = Array(stride).fill(false);
+        const values = Array(stride).fill(0);
+        const handles = { in: Array(stride).fill(null), out: Array(stride).fill(null) };
+        let interpolation = null;
+        for (let componentIndex = 0; componentIndex < stride; componentIndex += 1) {
+            const candidates = group.entries.filter((entry) => entry.componentIndex === componentIndex);
+            const entry = candidates.findLast((candidate) => candidate.selected) || candidates[candidates.length - 1];
+            if (!entry) continue;
+            mask[componentIndex] = true;
+            values[componentIndex] = entry.value;
+            handles.in[componentIndex] = entry.inHandle;
+            handles.out[componentIndex] = entry.outHandle;
+            interpolation ??= entry.interpolation;
+            if (entry.selected) nextSelection.push({ keyIndex, componentIndex });
+        }
+        for (let componentIndex = 0; componentIndex < stride; componentIndex += 1) {
+            if (mask[componentIndex]) continue;
+            const keys = componentEntries[componentIndex].slice().sort((left, right) => left.time - right.time);
+            const previous = keys.filter((entry) => entry.time <= group.time).at(-1);
+            const next = keys.find((entry) => entry.time >= group.time);
+            values[componentIndex] = previous?.value ?? next?.value ?? 0;
+        }
+        track.values.push(...values);
+        track.edgeComponentKeyMask.push(mask);
+        if (hasHandles) track.edgeBezierHandles.push(handles);
+        if (hasInterpolations) track.edgeKeyInterpolations.push(interpolation);
+    });
+    if (track.edgeComponentKeyMask.every((mask) => mask.every(Boolean))) delete track.edgeComponentKeyMask;
+    return nextSelection;
 }
 
 function areTrackKeyValuesEqual(track, leftKeyIndex, rightKeyIndex, tolerance = 1e-6) {
@@ -484,6 +575,15 @@ export class ActionClipModel {
             const track = clip.tracks[trackIndex];
             if (!track) return;
             const stride = getTrackStride(track);
+            if (stride > 1 && (options.independentComponents === true || Array.isArray(track.edgeComponentKeyMask))) {
+                const moved = transformIndependentComponentKeys(track, trackRefs, (entry) => {
+                    let time = entry.time + finiteNumber(deltaTime);
+                    if (shouldSnap) time = Math.round(time / snapInterval) * snapInterval;
+                    return { time, value: typeof entry.value === 'number' ? entry.value + valueDelta : entry.value };
+                });
+                moved.forEach((ref) => nextSelection.push({ trackIndex, ...ref }));
+                return;
+            }
             const selectedIndices = new Set(trackRefs.map((ref) => ref.keyIndex));
             const entries = track.times.map((time, keyIndex) => {
                 const selected = selectedIndices.has(keyIndex);
@@ -567,6 +667,9 @@ export class ActionClipModel {
                     keyInterpolation: Array.isArray(track.edgeKeyInterpolations)
                         ? track.edgeKeyInterpolations[keyIndex]
                         : undefined,
+                    componentMask: Array.isArray(track.edgeComponentKeyMask)
+                        ? track.edgeComponentKeyMask[keyIndex]?.slice()
+                        : undefined,
                     originalIndex: keyIndex,
                     duplicate: false,
                     order: keyIndex * 2
@@ -578,6 +681,7 @@ export class ActionClipModel {
                     values: source.values.slice(),
                     handles: source.handles === undefined ? undefined : cloneActionClipData(source.handles),
                     keyInterpolation: source.keyInterpolation,
+                    componentMask: source.componentMask?.slice(),
                     duplicate: true,
                     order: keyIndex * 2 + 1
                 });
@@ -590,6 +694,9 @@ export class ActionClipModel {
             }
             if (Array.isArray(track.edgeKeyInterpolations)) {
                 track.edgeKeyInterpolations = entries.map((entry) => entry.keyInterpolation ?? null);
+            }
+            if (Array.isArray(track.edgeComponentKeyMask)) {
+                track.edgeComponentKeyMask = entries.map((entry) => entry.componentMask);
             }
             entries.forEach((entry, keyIndex) => {
                 if (!entry.duplicate) return;
@@ -624,6 +731,27 @@ export class ActionClipModel {
             const track = clip.tracks[trackIndex];
             if (!track) return;
             const stride = getTrackStride(track);
+            if (stride > 1 && (options.independentComponents === true || Array.isArray(track.edgeComponentKeyMask))) {
+                const scaled = transformIndependentComponentKeys(track, trackRefs, (entry) => {
+                    let time = pivot + (entry.time - pivot) * factor;
+                    if (shouldSnap) time = Math.round(time / snapInterval) * snapInterval;
+                    const value = !['bool', 'boolean', 'string'].includes(String(track.type || '').toLowerCase())
+                        ? pivotValue + (Number(entry.value) - pivotValue) * valueFactor
+                        : entry.value;
+                    const scaleHandle = (handle) => handle && ({
+                        time: Number(handle.time) * factor,
+                        value: Number(handle.value) * valueFactor
+                    });
+                    return {
+                        time,
+                        value,
+                        inHandle: factor < 0 ? scaleHandle(entry.outHandle) : scaleHandle(entry.inHandle),
+                        outHandle: factor < 0 ? scaleHandle(entry.inHandle) : scaleHandle(entry.outHandle)
+                    };
+                });
+                scaled.forEach((ref) => nextSelection.push({ trackIndex, ...ref }));
+                return;
+            }
             const scalableValues = !['bool', 'boolean', 'string'].includes(String(track.type || '').toLowerCase());
             const selectedIndices = new Set(trackRefs.map((ref) => ref.keyIndex));
             const selectedComponents = new Map();
@@ -726,26 +854,41 @@ export class ActionClipModel {
         return true;
     }
 
-    deleteKeys(refs = this.selection) {
+    deleteKeys(refs = this.selection, options = {}) {
         const refsByTrack = new Map();
         normalizeKeyRefs(refs).forEach((ref) => {
-            if (!refsByTrack.has(ref.trackIndex)) refsByTrack.set(ref.trackIndex, new Set());
-            refsByTrack.get(ref.trackIndex).add(ref.keyIndex);
+            if (!refsByTrack.has(ref.trackIndex)) refsByTrack.set(ref.trackIndex, []);
+            refsByTrack.get(ref.trackIndex).push(ref);
         });
         const changed = this.mutate((clip) => {
             Array.from(refsByTrack.keys()).sort((left, right) => right - left).forEach((trackIndex) => {
                 const track = clip.tracks[trackIndex];
                 if (!track) return;
-                const removed = refsByTrack.get(trackIndex);
+                const removedRefs = refsByTrack.get(trackIndex);
                 const stride = getTrackStride(track);
+                const removeAll = new Set(removedRefs.filter((ref) => ref.componentIndex == null || options.independentComponents !== true)
+                    .map((ref) => ref.keyIndex));
+                const removedComponents = new Map();
+                if (options.independentComponents === true) removedRefs.forEach((ref) => {
+                    if (ref.componentIndex == null) return;
+                    if (!removedComponents.has(ref.keyIndex)) removedComponents.set(ref.keyIndex, new Set());
+                    removedComponents.get(ref.keyIndex).add(ref.componentIndex);
+                });
                 const remainingTimes = [];
                 const remainingValues = [];
                 const remainingHandles = [];
                 const remainingKeyInterpolations = [];
+                const remainingMasks = [];
                 track.times.forEach((time, keyIndex) => {
-                    if (removed.has(keyIndex)) return;
+                    if (removeAll.has(keyIndex)) return;
+                    const mask = Array.from({ length: stride }, (_entry, componentIndex) => (
+                        track.edgeComponentKeyMask?.[keyIndex]?.[componentIndex] !== false
+                        && !removedComponents.get(keyIndex)?.has(componentIndex)
+                    ));
+                    if (!mask.some(Boolean)) return;
                     remainingTimes.push(time);
                     remainingValues.push(...track.values.slice(keyIndex * stride, (keyIndex + 1) * stride));
+                    remainingMasks.push(mask);
                     if (Array.isArray(track.edgeBezierHandles)) remainingHandles.push(track.edgeBezierHandles[keyIndex] || null);
                     if (Array.isArray(track.edgeKeyInterpolations)) remainingKeyInterpolations.push(track.edgeKeyInterpolations[keyIndex] ?? null);
                 });
@@ -757,6 +900,8 @@ export class ActionClipModel {
                 track.values = remainingValues;
                 if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles = remainingHandles;
                 if (Array.isArray(track.edgeKeyInterpolations)) track.edgeKeyInterpolations = remainingKeyInterpolations;
+                if (remainingMasks.some((mask) => mask.some((keyed) => !keyed))) track.edgeComponentKeyMask = remainingMasks;
+                else delete track.edgeComponentKeyMask;
             });
             clip.duration = calculateActionDuration(clip);
         });
@@ -778,8 +923,10 @@ export class ActionClipModel {
                 const track = clip.tracks[trackIndex];
                 if (!track || track.times.length < 2) return;
                 const stride = getTrackStride(track);
+                const masks = track.edgeComponentKeyMask;
                 const remainingTimes = [track.times[0]];
                 const remainingValues = track.values.slice(0, stride);
+                const remainingMasks = masks ? [masks[0]] : null;
                 const remainingHandles = Array.isArray(track.edgeBezierHandles)
                     ? [track.edgeBezierHandles[0] || null]
                     : null;
@@ -789,12 +936,16 @@ export class ActionClipModel {
                 let previousKeptIndex = 0;
 
                 for (let keyIndex = 1; keyIndex < track.times.length; keyIndex += 1) {
-                    if (areTrackKeyValuesEqual(track, previousKeptIndex, keyIndex, tolerance)) {
+                    const matchingMask = !masks || masks[keyIndex].every((keyed, componentIndex) => (
+                        keyed === masks[previousKeptIndex][componentIndex]
+                    ));
+                    if (matchingMask && areTrackKeyValuesEqual(track, previousKeptIndex, keyIndex, tolerance)) {
                         removedCount += 1;
                         continue;
                     }
                     remainingTimes.push(track.times[keyIndex]);
                     remainingValues.push(...track.values.slice(keyIndex * stride, (keyIndex + 1) * stride));
+                    if (remainingMasks) remainingMasks.push(masks[keyIndex]);
                     if (remainingHandles) remainingHandles.push(track.edgeBezierHandles[keyIndex] || null);
                     if (remainingKeyInterpolations) remainingKeyInterpolations.push(track.edgeKeyInterpolations[keyIndex] ?? null);
                     previousKeptIndex = keyIndex;
@@ -802,6 +953,7 @@ export class ActionClipModel {
 
                 track.times = remainingTimes;
                 track.values = remainingValues;
+                if (remainingMasks) track.edgeComponentKeyMask = remainingMasks;
                 if (remainingHandles) track.edgeBezierHandles = remainingHandles;
                 if (remainingKeyInterpolations) track.edgeKeyInterpolations = remainingKeyInterpolations;
             });
@@ -818,12 +970,23 @@ export class ActionClipModel {
             .filter((channel) => channel?.transformTargetKind === 'bone' || channel?.transformTargetKind === 'ik-handler')
             .map((channel) => channel.name));
         const uniqueKeys = new Map();
-        normalizedRefs.forEach((ref) => uniqueKeys.set(`${ref.trackIndex}:${ref.keyIndex}`, ref));
+        normalizedRefs.forEach((ref) => {
+            const key = `${ref.trackIndex}:${ref.keyIndex}`;
+            const existing = uniqueKeys.get(key) || { ...ref, components: new Set() };
+            if (ref.componentIndex == null) existing.allComponents = true;
+            else existing.components.add(ref.componentIndex);
+            uniqueKeys.set(key, existing);
+        });
         const entries = [];
         uniqueKeys.forEach((ref) => {
             const track = this.document.tracks[ref.trackIndex];
             if (!track || ref.keyIndex >= track.times.length) return;
             const stride = getTrackStride(track);
+            const componentMask = Array.from({ length: stride }, (_item, componentIndex) => (
+                track.edgeComponentKeyMask?.[ref.keyIndex]?.[componentIndex] !== false
+                && (ref.allComponents || ref.components.has(componentIndex))
+            ));
+            if (!componentMask.some(Boolean)) return;
             entries.push({
                 trackName: track.name,
                 trackType: track.type,
@@ -834,6 +997,7 @@ export class ActionClipModel {
                     : undefined,
                 time: track.times[ref.keyIndex],
                 values: track.values.slice(ref.keyIndex * stride, (ref.keyIndex + 1) * stride),
+                componentMask,
                 handles: Array.isArray(track.edgeBezierHandles)
                     ? cloneActionClipData(track.edgeBezierHandles[ref.keyIndex] || null)
                     : null
@@ -880,22 +1044,55 @@ export class ActionClipModel {
                 const track = clip.tracks[trackIndex];
                 const nextTime = finiteNumber(atTime) + finiteNumber(entry.offset);
                 const stride = getTrackStride(track);
+                const copiedMask = Array.from({ length: stride }, (_item, componentIndex) => (
+                    entry.componentMask?.[componentIndex] !== false
+                ));
                 // Blender's Mix paste replaces a key at the destination frame.
                 // Keeping both keys creates a zero-length segment and makes the
                 // automatic handles on either side of a repeated cycle disagree.
                 const existingIndex = track.times.findIndex((time) => Math.abs(time - nextTime) <= TIME_EPSILON);
                 const keyIndex = existingIndex >= 0 ? existingIndex : track.times.length;
+                const previousValues = existingIndex >= 0
+                    ? track.values.slice(keyIndex * stride, (keyIndex + 1) * stride)
+                    : Array.from({ length: stride }, (_item, componentIndex) => (
+                        track.times.length ? sampleActionComponent(track, nextTime, componentIndex) : entry.values[componentIndex]
+                    ));
+                const previousMask = existingIndex >= 0
+                    ? Array.from({ length: stride }, (_item, componentIndex) => (
+                        track.edgeComponentKeyMask?.[keyIndex]?.[componentIndex] !== false
+                    ))
+                    : Array(stride).fill(false);
+                const nextValues = previousValues.map((value, componentIndex) => (
+                    copiedMask[componentIndex] ? entry.values[componentIndex] : value
+                ));
+                const nextMask = previousMask.map((keyed, componentIndex) => keyed || copiedMask[componentIndex]);
                 if (existingIndex < 0) track.times.push(nextTime);
                 else track.times[keyIndex] = nextTime;
-                track.values.splice(keyIndex * stride, existingIndex >= 0 ? stride : 0, ...entry.values);
+                track.values.splice(keyIndex * stride, existingIndex >= 0 ? stride : 0, ...nextValues);
+                if (Array.isArray(track.edgeComponentKeyMask) || nextMask.some((keyed) => !keyed)) {
+                    if (!Array.isArray(track.edgeComponentKeyMask)) {
+                        track.edgeComponentKeyMask = Array.from({ length: track.times.length - (existingIndex < 0 ? 1 : 0) }, () => Array(stride).fill(true));
+                    }
+                    if (existingIndex >= 0) track.edgeComponentKeyMask[keyIndex] = nextMask;
+                    else track.edgeComponentKeyMask.push(nextMask);
+                }
                 if (entry.handles || Array.isArray(track.edgeBezierHandles)) {
                     if (!Array.isArray(track.edgeBezierHandles)) {
                         track.edgeBezierHandles = Array.from({
                             length: track.times.length - (existingIndex < 0 ? 1 : 0)
                         }, () => null);
                     }
-                    if (existingIndex >= 0) track.edgeBezierHandles[keyIndex] = cloneActionClipData(entry.handles || null);
-                    else track.edgeBezierHandles.push(cloneActionClipData(entry.handles || null));
+                    const previousHandles = existingIndex >= 0 ? track.edgeBezierHandles[keyIndex] : null;
+                    const nextHandles = { in: Array(stride).fill(null), out: Array(stride).fill(null) };
+                    for (let componentIndex = 0; componentIndex < stride; componentIndex += 1) {
+                        for (const direction of ['in', 'out']) {
+                            nextHandles[direction][componentIndex] = cloneActionClipData(
+                                (copiedMask[componentIndex] ? entry.handles : previousHandles)?.[direction]?.[componentIndex] ?? null
+                            );
+                        }
+                    }
+                    if (existingIndex >= 0) track.edgeBezierHandles[keyIndex] = nextHandles;
+                    else track.edgeBezierHandles.push(nextHandles);
                 }
                 const copiedMode = normalizeActionKeyInterpolation(entry.keyInterpolation)
                     ?? normalizeActionKeyInterpolation(entry.interpolation);
@@ -952,6 +1149,9 @@ export class ActionClipModel {
                 const existingIndex = track.times.findIndex((time) => Math.abs(Number(time) - nextTime) <= TIME_EPSILON);
                 if (existingIndex >= 0) {
                     track.values.splice(existingIndex * stride, stride, ...entry.values);
+                    if (Array.isArray(track.edgeComponentKeyMask)) {
+                        track.edgeComponentKeyMask[existingIndex] = Array(stride).fill(true);
+                    }
                 } else {
                     const trackType = String(track.type || '').toLowerCase();
                     const precedingIndex = track.times.reduce((best, time, index) => (
@@ -972,6 +1172,9 @@ export class ActionClipModel {
                     }
                     track.times.push(nextTime);
                     track.values.push(...entry.values);
+                    if (Array.isArray(track.edgeComponentKeyMask)) {
+                        track.edgeComponentKeyMask.push(Array(stride).fill(true));
+                    }
                     if (Array.isArray(track.edgeBezierHandles)) track.edgeBezierHandles.push(null);
                     if (Array.isArray(track.edgeKeyInterpolations)) {
                         track.edgeKeyInterpolations.push(inheritedInterpolation);

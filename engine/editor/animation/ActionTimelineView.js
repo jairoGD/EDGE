@@ -7,7 +7,9 @@ import {
 } from './ActionClipModel.js?v=20';
 import {
     getActionCurveControlPoint,
-    hasActionCurveHandles
+    hasActionCurveHandles,
+    isActionComponentKey,
+    findActionComponentKeyIndex
 } from '../../shared/ActionCurveHandles.js?v=6';
 
 const ROW_HEIGHT = 24;
@@ -788,7 +790,9 @@ export class ActionTimelineView {
             }
             return changed;
         }
-        const changed = this.model.deleteKeys() === true;
+        const changed = this.model.deleteKeys(this.model.selection, {
+            independentComponents: this.mode === 'graph'
+        }) === true;
         if (changed) {
             this.onChange({ kind: 'key-delete' });
             this.render();
@@ -1185,7 +1189,8 @@ export class ActionTimelineView {
                     snapInterval: this._getSnapInterval(),
                     snap: this.snap && numericFactor === null && horizontalFactor !== 1,
                     valueScaleFactor: verticalFactor,
-                    pivotValue: operation.valuePivot
+                    pivotValue: operation.valuePivot,
+                    independentComponents: this.mode === 'graph'
                 }, clip);
             });
         } else if (operation.kind === 'duplicate') {
@@ -1207,7 +1212,8 @@ export class ActionTimelineView {
                 nextSelection = this.model.moveKeys(operation.refs, deltaTime, {
                     snapInterval: this._getSnapInterval(),
                     snap: this.snap,
-                    valueDelta
+                    valueDelta,
+                    independentComponents: this.mode === 'graph'
                 }, clip);
             });
         }
@@ -2193,6 +2199,7 @@ export class ActionTimelineView {
             if (!track) return;
             track.times.forEach((time, keyIndex) => {
                 const componentIndex = row.kind === 'component' ? row.componentIndex : null;
+                if (componentIndex !== null && !isActionComponentKey(track, keyIndex, componentIndex)) return;
                 const ref = { trackIndex: row.trackIndex, keyIndex, componentIndex };
                 const isSelected = selected.has(selectionKey(ref))
                     || selected.has(selectionKey({ ...ref, componentIndex: null }));
@@ -2285,11 +2292,16 @@ export class ActionTimelineView {
         channels.forEach(({ track, componentIndex }) => {
             const stride = getTrackStride(track);
             track.times.forEach((_time, keyIndex) => {
+                if (!isActionComponentKey(track, keyIndex, componentIndex)) return;
                 const value = Number(track.values[keyIndex * stride + componentIndex]);
                 if (Number.isFinite(value)) values.push(value);
                 if (!hasActionCurveHandles(track)) return;
-                if (keyIndex > 0) values.push(getActionCurveControlPoint(track, keyIndex, componentIndex, 'in').value);
-                if (keyIndex < track.times.length - 1) values.push(getActionCurveControlPoint(track, keyIndex, componentIndex, 'out').value);
+                if (findActionComponentKeyIndex(track, componentIndex, keyIndex - 1, -1) >= 0) {
+                    values.push(getActionCurveControlPoint(track, keyIndex, componentIndex, 'in').value);
+                }
+                if (findActionComponentKeyIndex(track, componentIndex, keyIndex + 1, 1) >= 0) {
+                    values.push(getActionCurveControlPoint(track, keyIndex, componentIndex, 'out').value);
+                }
             });
         });
         if (!values.length) return { minimum: -1, maximum: 1, scale: this.canvas.height / 2 };
@@ -2350,7 +2362,7 @@ export class ActionTimelineView {
                 x: this._timeToX(time),
                 y: this._valueToY(Number(channel.track.values[keyIndex * stride + channel.componentIndex]) || 0),
                 keyIndex
-            }));
+            })).filter((point) => isActionComponentKey(channel.track, point.keyIndex, channel.componentIndex));
             if (!points.length) return;
             context.strokeStyle = color;
             context.lineWidth = 2;
@@ -2359,13 +2371,13 @@ export class ActionTimelineView {
             for (let index = 1; index < points.length; index += 1) {
                 const previous = points[index - 1];
                 const point = points[index];
-                const interpolation = getKeyframeInterpolation(channel.track, index - 1);
+                const interpolation = getKeyframeInterpolation(channel.track, previous.keyIndex);
                 if (interpolation === 'constant') {
                     context.lineTo(point.x, previous.y);
                     context.lineTo(point.x, point.y);
                 } else if (interpolation === 'smooth') {
-                    const controlA = getActionCurveControlPoint(channel.track, index - 1, channel.componentIndex, 'out');
-                    const controlB = getActionCurveControlPoint(channel.track, index, channel.componentIndex, 'in');
+                    const controlA = getActionCurveControlPoint(channel.track, previous.keyIndex, channel.componentIndex, 'out');
+                    const controlB = getActionCurveControlPoint(channel.track, point.keyIndex, channel.componentIndex, 'in');
                     context.bezierCurveTo(
                         this._timeToX(controlA.time),
                         this._valueToY(controlA.value),
@@ -2386,10 +2398,10 @@ export class ActionTimelineView {
                     || selected.has(selectionKey({ ...ref, componentIndex: null }));
                 if (!keyIsSelected) return;
                 ['in', 'out'].forEach((direction) => {
-                    const segmentKeyIndex = direction === 'in' ? point.keyIndex - 1 : point.keyIndex;
-                    const visible = segmentKeyIndex >= 0
-                        && segmentKeyIndex < points.length - 1
-                        && getKeyframeInterpolation(channel.track, segmentKeyIndex) === 'smooth';
+                    const adjacent = findActionComponentKeyIndex(channel.track, channel.componentIndex,
+                        point.keyIndex + (direction === 'in' ? -1 : 1), direction === 'in' ? -1 : 1);
+                    const segmentKeyIndex = direction === 'in' ? adjacent : point.keyIndex;
+                    const visible = adjacent >= 0 && getKeyframeInterpolation(channel.track, segmentKeyIndex) === 'smooth';
                     if (!visible) return;
                     const control = getActionCurveControlPoint(channel.track, point.keyIndex, channel.componentIndex, direction);
                     const handleX = this._timeToX(control.time);
@@ -2489,6 +2501,7 @@ export class ActionTimelineView {
         if (!track) return null;
         let best = null;
         track.times.forEach((time, keyIndex) => {
+            if (row.kind === 'component' && !isActionComponentKey(track, keyIndex, row.componentIndex)) return;
             const distance = Math.abs(point.x - this._timeToX(time));
             if (distance <= KEY_HIT_RADIUS && (!best || distance < best.distance)) {
                 best = {
@@ -2509,6 +2522,7 @@ export class ActionTimelineView {
         this._getGraphChannels().forEach((channel) => {
             const stride = getTrackStride(channel.track);
             channel.track.times.forEach((time, keyIndex) => {
+                if (!isActionComponentKey(channel.track, keyIndex, channel.componentIndex)) return;
                 const x = this._timeToX(time);
                 const value = Number(channel.track.values[keyIndex * stride + channel.componentIndex]) || 0;
                 const y = this._valueToY(value);
@@ -2646,6 +2660,7 @@ export class ActionTimelineView {
             this._getGraphChannels().forEach((channel) => {
                 const stride = getTrackStride(channel.track);
                 channel.track.times.forEach((time, keyIndex) => {
+                    if (!isActionComponentKey(channel.track, keyIndex, channel.componentIndex)) return;
                     const x = this._timeToX(time);
                     const value = Number(channel.track.values[keyIndex * stride + channel.componentIndex]) || 0;
                     const y = this._valueToY(value);
@@ -2736,14 +2751,15 @@ export class ActionTimelineView {
         const selected = new Set((this.model.selection || []).map(selectionKey));
         this._getGraphChannels().forEach((channel) => {
             channel.track.times.forEach((_time, keyIndex) => {
+                if (!isActionComponentKey(channel.track, keyIndex, channel.componentIndex)) return;
                 const ref = { trackIndex: channel.trackIndex, keyIndex, componentIndex: channel.componentIndex };
                 if (!selected.has(selectionKey(ref))
                     && !selected.has(selectionKey({ ...ref, componentIndex: null }))) return;
                 ['in', 'out'].forEach((direction) => {
-                    const segmentKeyIndex = direction === 'in' ? keyIndex - 1 : keyIndex;
-                    const visible = segmentKeyIndex >= 0
-                        && segmentKeyIndex < channel.track.times.length - 1
-                        && getKeyframeInterpolation(channel.track, segmentKeyIndex) === 'smooth';
+                    const adjacent = findActionComponentKeyIndex(channel.track, channel.componentIndex,
+                        keyIndex + (direction === 'in' ? -1 : 1), direction === 'in' ? -1 : 1);
+                    const segmentKeyIndex = direction === 'in' ? adjacent : keyIndex;
+                    const visible = adjacent >= 0 && getKeyframeInterpolation(channel.track, segmentKeyIndex) === 'smooth';
                     if (!visible) return;
                     const control = getActionCurveControlPoint(channel.track, keyIndex, channel.componentIndex, direction);
                     callback({ ref, direction, point: {
@@ -2935,12 +2951,14 @@ export class ActionTimelineView {
                 const keyTime = Number(sourceTrack.times[keyIndex]) || 0;
                 const keyValue = Number(sourceTrack.values[keyIndex * stride + ref.componentIndex]) || 0;
                 const control = getActionCurveControlPoint(sourceTrack, keyIndex, ref.componentIndex, direction);
+                const adjacent = findActionComponentKeyIndex(sourceTrack, ref.componentIndex,
+                    keyIndex + (direction === 'in' ? -1 : 1), direction === 'in' ? -1 : 1);
                 const minimumTime = direction === 'in'
-                    ? Number(sourceTrack.times[keyIndex - 1] ?? keyTime)
+                    ? Number(sourceTrack.times[adjacent] ?? keyTime)
                     : keyTime;
                 const maximumTime = direction === 'in'
                     ? keyTime
-                    : Number(sourceTrack.times[keyIndex + 1] ?? keyTime);
+                    : Number(sourceTrack.times[adjacent] ?? keyTime);
                 const time = clamp(control.time + deltaTime, minimumTime, maximumTime);
                 this.model.setCurveHandle(ref, direction, {
                     time: time - keyTime,
@@ -3066,7 +3084,8 @@ export class ActionTimelineView {
             nextSelection = this.model.moveKeys(this.drag.refs, deltaTime, {
                 snapInterval: this._getSnapInterval(),
                 snap: this.snap,
-                valueDelta
+                valueDelta,
+                independentComponents: this.mode === 'graph'
             }, clip);
         });
         this._setKeySelection(nextSelection);

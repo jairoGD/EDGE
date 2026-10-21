@@ -67,6 +67,22 @@ test('ActionSource normalizes non-destructive layers and builds a binding clip',
     assert.deepEqual(defaultModes, ['override', 'combine']);
 });
 
+test('ActionSource saves and evaluates independent component key times', async () => {
+    const { ActionSourceModel, evaluateActionSource } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const source = makeSource();
+    source.layers = [source.layers[0]];
+    source.layers[0].clip.tracks[0] = {
+        name: 'Object.position', type: 'vector', times: [0, 0.5, 0.75, 1],
+        values: [0, 0, 0, 0, 2, 3, 1, 2, 3, 4, 5, 6],
+        edgeComponentKeyMask: [
+            [true, true, true], [false, true, true], [true, false, false], [true, true, true]
+        ]
+    };
+    const reloaded = new ActionSourceModel(JSON.parse(new ActionSourceModel(source).serialize()));
+    assert.deepEqual(reloaded.sourceDocument.layers[0].clip.tracks[0].edgeComponentKeyMask[2], [true, false, false]);
+    assert.deepEqual(evaluateActionSource(reloaded.sourceDocument, 0.75).get('Object.position'), [1, 3.5, 4.5]);
+});
+
 test('IK keys survive a disabled constraint and are removed only with the constraint', async () => {
     const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const source = makeSource();

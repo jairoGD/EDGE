@@ -18,7 +18,7 @@ import {
 } from './ActionSourceModel.js?v=30';
 import { chooseRedoHistory, chooseUndoHistory } from '../history/HistoryOrder.js?v=1';
 import { createPoseBreakdownContext, samplePoseBreakdown } from './PoseBreakdowner.js?v=2';
-import { applyAnimOffsetPlan, animOffsetWeight, isAnimOffsetDelta, makeAnimOffsetDelta, planAnimOffset } from './AnimOffset.js?v=2';
+import { applyAnimOffsetPlan, animOffsetWeight, collectAnimOffsetDeltas, planAnimOffset } from './AnimOffset.js?v=3';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
@@ -189,7 +189,7 @@ function ensureStyles() {
         .action-editor-toolbar { display:flex; align-items:center; gap:6px; min-height:34px; padding:4px 7px; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-bottom:1px solid var(--editor-border, #3a3d43); flex-wrap:wrap; }
         .action-editor-toolbar .gc-btn-small { min-height:24px; }
         .action-editor-selection-filter { width:26px; min-width:26px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
-        .action-editor-selection-filter.is-active { color:#fff; background:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); }
+        .action-editor-selection-filter.is-active { color:var(--editor-toggle-active-text, #fff); background:var(--editor-toggle-active, #2563eb); border-color:var(--editor-toggle-active, #2563eb); }
         .action-editor-selection-filter-icon { width:14px; height:14px; display:block; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/cursor-select.svg') center/contain no-repeat; mask:url('engine/editor/ui/icons/cursor-select.svg') center/contain no-repeat; }
         .action-editor-file { min-width:130px; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; margin-left:auto; }
         .action-editor-separator { width:1px; height:20px; background:var(--editor-border, #444); margin:0 2px; }
@@ -201,13 +201,15 @@ function ensureStyles() {
         .action-editor-toolbar-menu-item:hover:not(:disabled), .action-editor-toolbar-menu-item:focus-visible:not(:disabled) { background:#373a41; outline:none; }
         .action-editor-toolbar-menu-item:disabled { color:var(--editor-text-muted, #777); cursor:default; opacity:.55; }
         .action-editor-field { display:inline-flex; align-items:center; gap:4px; color:var(--editor-text-muted, #aaa); white-space:nowrap; }
+        .action-editor-root input[type="checkbox"] { accent-color:var(--editor-toggle-active, #2563eb); }
+        .action-editor-toolbar .gc-btn-small.is-active { color:var(--editor-toggle-active-text, #fff); background:var(--editor-toggle-active, #2563eb); border-color:var(--editor-toggle-active, #2563eb); }
         .action-editor-field input[type="number"] { width:68px; height:24px; box-sizing:border-box; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; padding:2px 5px; }
         .action-editor-preview-range { display:inline-flex; align-items:center; gap:5px; }
         .action-editor-preview-toggle { width:25px; height:24px; padding:3px; border:1px solid var(--editor-border, #444); border-radius:3px; background:var(--editor-surface-1, #191b20); color:var(--editor-text-muted, #999); cursor:pointer; }
-        .action-editor-preview-toggle.is-active { color:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); background:var(--editor-accent-bg, #2d3b53); }
+        .action-editor-preview-toggle.is-active { color:var(--editor-toggle-active-text, #fff); border-color:var(--editor-toggle-active, #2563eb); background:var(--editor-toggle-active, #2563eb); }
         .action-editor-preview-icon { display:block; width:16px; height:16px; background:currentColor; -webkit-mask:url('engine/editor/ui/icons/clock.svg') center / contain no-repeat; mask:url('engine/editor/ui/icons/clock.svg') center / contain no-repeat; }
         .action-editor-offset-toggle { min-width:72px; height:24px; padding:0 7px; border:1px solid var(--editor-border, #444); border-radius:3px; background:var(--editor-surface-1, #191b20); color:var(--editor-text-muted, #999); cursor:pointer; font:inherit; }
-        .action-editor-offset-toggle.is-active { color:var(--editor-accent, #568bd8); border-color:var(--editor-accent, #568bd8); background:var(--editor-accent-bg, #2d3b53); }
+        .action-editor-offset-toggle.is-active { color:var(--editor-toggle-active-text, #fff); border-color:var(--editor-toggle-active, #2563eb); background:var(--editor-toggle-active, #2563eb); }
         .action-editor-offset-fade-status { color:var(--editor-accent, #568bd8); font-size:11px; white-space:nowrap; }
         .action-editor-preview-field input[type="number"] { width:57px; }
         .action-editor-field select { height:24px; min-width:96px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; }
@@ -280,7 +282,7 @@ function ensureStyles() {
         .action-layer-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; font-weight:700; }
         .action-layer-controls { display:flex; align-items:center; gap:3px; min-width:0; }
         .action-layer-mini { width:23px; min-width:23px; height:21px; padding:0; border:1px solid #454a54; border-radius:3px; background:#202329; color:#aeb4bf; cursor:pointer; font-size:9px; font-weight:700; }
-        .action-layer-mini.is-active { color:#fff; background:#7855a6; border-color:#9b72ce; }
+        .action-layer-mini.is-active { color:var(--editor-toggle-active-text, #fff); background:var(--editor-toggle-active, #2563eb); border-color:var(--editor-toggle-active, #2563eb); }
         .action-layer-blend { min-width:70px; flex:1 1 auto; height:22px; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
         .action-layer-weight { width:48px; height:22px; box-sizing:border-box; color:#d9dce1; background:#191b20; border:1px solid #454a54; border-radius:3px; font-size:10px; }
         .action-editor-timeline-host { flex:1 1 auto; min-width:0; min-height:0; }
@@ -306,7 +308,7 @@ function ensureStyles() {
         .action-timeline-tree-row.is-graph-selected { box-shadow:inset 2px 0 var(--editor-accent, #568bd8); background:rgba(86,139,216,.32); }
         .action-timeline-disclosure { width:11px; flex:0 0 11px; color:#aeb4bf; text-align:center; }
         .action-timeline-channel-toggle { width:13px; height:13px; flex:0 0 13px; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid #69717e; border-radius:3px; background:#15171b; color:#fff; font:10px/1 Arial,sans-serif; }
-        .action-timeline-channel-toggle.is-checked { border-color:var(--editor-accent, #568bd8); background:var(--editor-accent, #568bd8); }
+        .action-timeline-channel-toggle.is-checked { color:var(--editor-toggle-active-text, #fff); border-color:var(--editor-toggle-active, #2563eb); background:var(--editor-toggle-active, #2563eb); }
         .action-timeline-channel-toggle.is-partial { border-color:#7d9dc8; background:rgba(86,139,216,.35); }
         .action-timeline-row-label { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
         .action-timeline-interpolation-badge { flex:0 0 auto; font:8px ui-monospace,Consolas,monospace; color:#7f8794; }
@@ -314,7 +316,7 @@ function ensureStyles() {
         .action-timeline-graph-button { width:17px; height:17px; padding:2px; border:1px solid transparent; border-radius:3px; background:transparent; color:#8e98a8; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
         .action-timeline-graph-button:hover { color:#fff; border-color:#566174; background:#343b47; }
         .action-timeline-graph-button:focus-visible { outline:1px solid var(--editor-accent, #79a9ee); outline-offset:1px; }
-        .action-timeline-graph-button.is-star.is-active { color:#f7c45c; }
+        .action-timeline-graph-button.is-star.is-active { color:var(--editor-toggle-active, #2563eb); }
         .action-timeline-graph-button.is-eye.is-hidden { color:#646b77; }
         .action-timeline-graph-button.is-eye.is-partial { color:#ad9161; }
         .action-timeline-graph-icon { display:block; width:12px; height:12px; flex:0 0 12px; background:currentColor; }
@@ -843,7 +845,7 @@ export function createActionEditorPanelContent(panel) {
     animOffsetToggle.type = 'button';
     animOffsetToggle.className = 'action-editor-offset-toggle';
     animOffsetToggle.textContent = 'Anim Offset';
-    animOffsetToggle.title = 'Offset keyed transforms while moving bones. Preview Range limits the effect; Ctrl-drag a range edge to set its fade.';
+    animOffsetToggle.title = 'Offset all keyed transforms of selected objects or bones. When Preview Range is active, it limits the effect; Ctrl-drag a range edge to set its fade.';
     animOffsetToggle.setAttribute('aria-pressed', 'false');
     const animOffsetFadeStatus = document.createElement('span');
     animOffsetFadeStatus.className = 'action-editor-offset-fade-status';
@@ -2950,18 +2952,11 @@ export function createActionEditorPanelContent(panel) {
         const tracks = new Map((clip.tracks || []).map((track) => [track.name, track]));
         const baseValues = getBoundTargetBaseValues();
         const composed = sourceMode ? evaluateActionSource(model.sourceDocument, time, baseValues) : null;
-        const deltas = new Map();
-        for (const channel of availableChannels) {
-            if (!labels.has(channel.targetLabel) || !channel.isTransformChannel
-                || (channel.transformTargetKind !== 'bone' && channel.transformTargetKind !== 'ik-handler')) continue;
-            const track = tracks.get(channel.name);
-            if (!track?.times?.length) continue;
-            const before = sourceMode ? composed.get(channel.name) : sampleActionTrack(track, time);
-            if (!before?.length) continue;
-            const after = readKeyingValues(channel);
-            const delta = makeAnimOffsetDelta(channel.type, before, after);
-            if (isAnimOffsetDelta(channel.type, delta)) deltas.set(channel.name, delta);
-        }
+        const deltas = collectAnimOffsetDeltas(
+            availableChannels, labels, tracks,
+            (channel, track) => sourceMode ? composed.get(channel.name) : sampleActionTrack(track, time),
+            readKeyingValues
+        );
         if (!deltas.size) return;
         if (sourceMode && !model.beginTransaction()) return;
         const plans = planAnimOffset(model.document, deltas, {

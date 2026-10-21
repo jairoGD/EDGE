@@ -1,6 +1,7 @@
 import { getKeyframeInterpolation, getTrackStride } from './ActionClipModel.js?v=20';
 import {
     sampleActionCurveSegment,
+    sampleActionComponent,
     stabilizeActionQuaternionTrack
 } from '../../shared/ActionCurveHandles.js?v=6';
 
@@ -534,7 +535,9 @@ export function validateActionTargetCompatibility(clip, descriptor) {
         if (ikTrack && bones.has(ikTrack[1]) && configuredIKBones.has(ikTrack[1])) return false;
         return true;
     });
-    return { compatible: missingTracks.length === 0, missingTracks };
+    // Extra tracks are ignored by preview and playback; one matching channel
+    // is enough to bind an action to a target.
+    return { compatible: missingTracks.length < tracks.length, missingTracks };
 }
 
 function readTrackKey(track, keyIndex, stride) {
@@ -568,6 +571,14 @@ function slerpQuaternion(start, end, alpha) {
 }
 
 export function sampleActionTrack(track, time = 0) {
+    if (Array.isArray(track?.edgeComponentKeyMask)) {
+        const stride = getTrackStride(track);
+        const values = Array.from({ length: stride }, (_entry, componentIndex) => (
+            sampleActionComponent(track, time, componentIndex)
+        ));
+        return String(track.type || '').toLowerCase() === 'quaternion' && stride === 4
+            ? normalizeQuaternion(values) : values;
+    }
     stabilizeActionQuaternionTrack(track);
     const times = track?.times || [];
     const stride = getTrackStride(track);

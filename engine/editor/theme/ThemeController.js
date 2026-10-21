@@ -101,6 +101,7 @@ export function buildDerivedThemeVariables(presetId, colors) {
         '--editor-button-active': colors['editor-accent'],
         '--editor-button-text': colors['editor-text'],
         '--editor-button-active-text': getContrastTextColor(colors['editor-accent']),
+        '--editor-toggle-active-text': getContrastTextColor(colors['editor-toggle-active']),
         '--editor-gradient-button': `linear-gradient(135deg, ${colors['editor-accent']}, ${colors['editor-accent-strong']})`,
         '--editor-gradient-button-hover': `linear-gradient(135deg, ${mixHexColors(colors['editor-accent'], '#ffffff', 0.15)}, ${mixHexColors(colors['editor-accent-strong'], '#ffffff', 0.12)})`,
         '--editor-play-button-bg': `linear-gradient(135deg, ${playColor}, ${playStrong})`,

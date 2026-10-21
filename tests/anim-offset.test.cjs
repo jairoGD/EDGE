@@ -2,6 +2,34 @@ const assert = require('node:assert/strict');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
+test('Anim Offset applies a gizmo change to a simple object without bones', async () => {
+    const { buildActionTargetChannels, getActionKeyingTargetLabelsForSelection, sampleActionTrack } =
+        await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    const { collectAnimOffsetDeltas, planAnimOffset, applyAnimOffsetPlan } =
+        await loadEsmModuleFromRepo('engine/editor/animation/AnimOffset.js');
+    const root = {
+        uuid: 'cube-mesh', name: 'Cube', type: 'Mesh', children: [],
+        position: { x: 4, y: 2, z: 3 },
+        quaternion: { x: 0, y: 0, z: 0, w: 1 },
+        scale: { x: 1, y: 1, z: 1 }
+    };
+    const descriptor = { kind: 'object', label: 'Cube', object: { uuid: 'cube-object', mesh: root } };
+    const clip = { tracks: [{
+        name: '.position', type: 'vector', times: [0, 1], values: [1, 2, 3, 2, 2, 3]
+    }] };
+    const channels = buildActionTargetChannels(descriptor, clip);
+    const labels = new Set(getActionKeyingTargetLabelsForSelection(descriptor, ['cube-object']));
+    const tracks = new Map(clip.tracks.map((track) => [track.name, track]));
+    const deltas = collectAnimOffsetDeltas(
+        channels, labels, tracks,
+        (_channel, track) => sampleActionTrack(track, 0),
+        (channel) => channel.read()
+    );
+    assert.deepEqual(deltas.get('.position'), [3, 0, 0]);
+    applyAnimOffsetPlan(clip, planAnimOffset(clip, deltas));
+    assert.deepEqual(clip.tracks[0].values, [4, 2, 3, 5, 2, 3]);
+});
+
 test('Anim Offset shifts keyed vectors and respects a smooth Preview Range fade', async () => {
     const { planAnimOffset, applyAnimOffsetPlan, animOffsetWeight } = await loadEsmModuleFromRepo('engine/editor/animation/AnimOffset.js');
     const clip = { tracks: [{ name: 'Bone.position', type: 'vector', times: [0, 0.5, 1, 1.5, 2],
@@ -12,6 +40,26 @@ test('Anim Offset shifts keyed vectors and respects a smooth Preview Range fade'
     assert.equal(animOffsetWeight(0, range, 60), 0);
     assert.ok(Math.abs(animOffsetWeight(0.5, range, 60) - 0.5) < 1e-9);
     assert.deepEqual([0, 3, 6, 9, 12].map((index) => clip.tracks[0].values[index]), [0, 2, 4, 4, 4]);
+});
+
+test('Anim Offset reaches every key of a selected bone when Preview Range is disabled', async () => {
+    const { planAnimOffset, applyAnimOffsetPlan, animOffsetWeight } =
+        await loadEsmModuleFromRepo('engine/editor/animation/AnimOffset.js');
+    const clip = { tracks: [
+        { name: 'Selected.position', type: 'vector', times: [0, 1, 2],
+            values: [0, 0, 0, 1, 0, 0, 2, 0, 0] },
+        { name: 'Other.position', type: 'vector', times: [0, 1, 2],
+            values: [4, 0, 0, 5, 0, 0, 6, 0, 0] }
+    ] };
+    const range = { enabled: false, startFrame: 40, endFrame: 50, fadeInFrames: 5, fadeOutFrames: 5 };
+    assert.equal(animOffsetWeight(0, range, 60), 1);
+    assert.equal(animOffsetWeight(2, range, 60), 1);
+    const plans = planAnimOffset(clip, new Map([['Selected.position', [3, 0, 0]]]), {
+        range, fps: 60, currentTime: 1
+    });
+    applyAnimOffsetPlan(clip, plans);
+    assert.deepEqual(clip.tracks[0].values, [3, 0, 0, 4, 0, 0, 5, 0, 0]);
+    assert.deepEqual(clip.tracks[1].values, [4, 0, 0, 5, 0, 0, 6, 0, 0]);
 });
 
 test('Anim Offset uses quaternion rotation deltas instead of component addition', async () => {

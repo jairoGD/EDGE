@@ -32,7 +32,7 @@ export async function loadActionFbxClip({ path, currentPath = '', currentDocumen
     if (!documentData) throw new Error(`${filename(normalized)} is not a valid animation.`);
     const bindingClip = sourceFile ? buildActionSourceBindingClip(documentData) : documentData;
     const compatibility = validateActionTargetCompatibility(bindingClip, boundTarget);
-    if (!compatibility.compatible) {
+    if ((bindingClip.tracks || []).length > 0) {
         const trackNames = new Set((bindingClip.tracks || []).map((track) => track.name));
         const hasBoundBoneTrack = buildActionTargetChannels(boundTarget, bindingClip).some((channel) =>
             trackNames.has(channel.name)

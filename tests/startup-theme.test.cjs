@@ -71,6 +71,29 @@ test('Editor themes expose configurable normal and selected keyframe colors', as
     assert.match(indexSource, /--editor-keyframe-selected:\s*#ffb84d;/i);
 });
 
+test('every theme exposes a contrasting Active Toggle color used by the Action Editor', async () => {
+    const [preloadSource, panelSource, themeModule] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/theme/ThemePreload.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/animation/ActionEditorPanel.js'), 'utf8'),
+        loadEsmModuleFromRepo('engine/editor/ui/EditorThemes.js')
+    ]);
+    assert.ok(themeModule.EDITOR_THEME_FIELDS.some((field) => field.key === 'editor-toggle-active'));
+    for (const [presetId, preset] of Object.entries(themeModule.EDITOR_THEME_PRESETS)) {
+        const root = createStyleTarget();
+        vm.runInNewContext(preloadSource, {
+            document: { documentElement: root.target, body: null, readyState: 'complete' },
+            localStorage: { getItem(key) {
+                return key === 'EDGE_editor_prefs' ? JSON.stringify({ themePreset: presetId }) : null;
+            } }
+        });
+        assert.equal(root.values.get('--editor-toggle-active'), preset.colors['editor-toggle-active'], presetId);
+        assert.equal(root.values.get('--editor-toggle-active-text'), '#f6f7fb', presetId);
+    }
+    assert.match(panelSource, /\.action-editor-offset-toggle\.is-active[^\n]*var\(--editor-toggle-active/);
+    assert.match(panelSource, /\.action-editor-preview-toggle\.is-active[^\n]*var\(--editor-toggle-active/);
+    assert.match(panelSource, /\.action-editor-root input\[type="checkbox"\][^\n]*var\(--editor-toggle-active/);
+});
+
 test('Startup panel keeps only the EDGE title and a full-width progress bar', async () => {
     const [indexSource, bridgeSource, orchestratorSource] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'index.html'), 'utf8'),
