@@ -1,6 +1,6 @@
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
-import { ActionSourceModel } from './ActionSourceModel.js?v=30';
+import { ActionSourceModel } from './ActionSourceModel.js?v=32';
 
 const pendingByPath = new Map();
 

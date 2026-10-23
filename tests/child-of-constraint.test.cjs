@@ -722,7 +722,7 @@ test('a constrained element always displays the solved pose, re-applied after an
     scene.controller.dispose();
 });
 
-async function buildCarryScene(THREE, ik, history = null) {
+async function buildCarryScene(THREE, ik, history = null, recordInverse = null) {
     const heroMesh = new THREE.Group();
     const hand = new THREE.Bone();
     hand.name = 'hand_R';
@@ -761,7 +761,7 @@ async function buildCarryScene(THREE, ik, history = null) {
         camera: new THREE.PerspectiveCamera()
     };
     const controller = ik.createEditorIKController({
-        windowRef: { markSceneDirty() {}, historyRef: history },
+        windowRef: { markSceneDirty() {}, historyRef: history, uiActionEditorRecordChildOfInverse: recordInverse },
         documentRef: {},
         THREE,
         getEngine: () => engine,
@@ -841,6 +841,26 @@ test('Set Inverse and Clear Inverse undo and redo their exact Child Of offsets',
     controller.dispose();
 });
 
+test('Set Inverse writes to the active Action Source without adding scene history', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-action-source-inverse`);
+    const { ActionHistory } = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/editor/history/ActionHistory.js')).href);
+    const history = new ActionHistory();
+    const recorded = [];
+    const { hero, controller } = await buildCarryScene(THREE, ik, history, (owner, constraintId, inverse) => {
+        recorded.push({ owner, constraintId, inverse });
+        return true;
+    });
+    controller.update();
+    assert.equal(controller.setChildOfInverse(hero, 'ball-follows-hand', true), true);
+    assert.equal(history.undoStack.length, 0);
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0].owner, hero);
+    assert.equal(recorded[0].constraintId, 'ball-follows-hand');
+    assert.deepEqual(recorded[0].inverse.inverseMatrix, hero.editorBoneChildOf[0].inverseMatrix);
+    controller.dispose();
+});
+
 test('a saved inverse survives transient mesh and Scene UUID changes on project reload', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-reloaded-inverse`);
@@ -894,6 +914,45 @@ test('a bone Child Of keeps its saved inverse when the model bones are recreated
     reloaded.controller.update();
     expectPosition(position(hand, THREE), [2, 1, 0], 'the saved offset must survive a new bone UUID');
     assert.deepEqual(reloaded.rig.editorBoneChildOf[0].inverseMatrix, saved[0].inverseMatrix);
+    reloaded.controller.dispose();
+});
+
+test('an IK handle Child Of keeps its saved inverse when its reference bone is recreated', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const ik = await import(`${pathToFileURL(path.join(REPO_ROOT, 'engine/editor/constraints/EditorIKController.js')).href}?child-of-reloaded-ik-reference`);
+    const options = {
+        bones: [
+            { name: 'Hip', position: [0, 1, 0] },
+            { name: 'Arm', position: [0, 1, 0] },
+            { name: 'Hand', position: [0, 1, 0] }
+        ],
+        targets: [],
+        constraints: [{
+            id: 'hand-follows-hip', boneName: 'Hand', enabled: true,
+            direction: 'ownerFollowsTarget', affect: 'auto',
+            targetObjectId: 'rig-under-test', targetBoneName: 'Hip', influence: 1
+        }]
+    };
+    const first = await createRigScene(THREE, ik, options);
+    first.rig.editorBoneIK = [{
+        boneName: 'Hand', enabled: true, parentDepth: 2, referenceBoneName: 'Root'
+    }];
+    first.controller.update();
+    const saved = JSON.parse(JSON.stringify(first.rig.editorBoneChildOf));
+    const oldKey = saved[0].inverseSpaceKey.split('|');
+    assert.match(oldKey[5], /^ik-handle:/);
+    oldKey[5] = first.rigRoot.uuid;
+    oldKey[8] = 'rig-under-test';
+    saved[0].inverseSpaceKey = oldKey.join('|');
+    first.controller.dispose();
+
+    const reloaded = await createRigScene(THREE, ik, { ...options, constraints: saved });
+    reloaded.rig.editorBoneIK = first.rig.editorBoneIK;
+    assert.notEqual(reloaded.rigRoot.uuid, first.rigRoot.uuid);
+    reloaded.controller.update();
+    assert.deepEqual(reloaded.rig.editorBoneChildOf[0].inverseMatrix, saved[0].inverseMatrix);
+    assert.match(reloaded.rig.editorBoneChildOf[0].inverseSpaceKey,
+        /\|ik-handle:rig-under-test:Hand\|rig-under-test\|Hip\|ik-reference:rig-under-test:Root$/);
     reloaded.controller.dispose();
 });
 

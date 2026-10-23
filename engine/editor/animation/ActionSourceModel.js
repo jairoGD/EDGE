@@ -7,6 +7,7 @@ import {
 } from './ActionClipModel.js?v=21';
 import { parseIKHandleTrackName, sampleActionTrack } from './ActionTargetBinding.js?v=23';
 import { currentHistoryGeneration, recordHistoryEdit } from '../history/HistoryOrder.js?v=1';
+import { normalizeActionChildOfInverses } from './ActionChildOfInverse.js?v=2';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
 const ACTION_SOURCE_VERSION = 1;
@@ -196,6 +197,7 @@ export function normalizeActionSourceData(data) {
     source.constraints = Array.isArray(source.constraints)
         ? source.constraints.map((constraint, index) => normalizeSourceConstraint(constraint, index))
         : [];
+    source.childOfInverses = normalizeActionChildOfInverses(source.childOfInverses);
     source.markers = Array.isArray(source.markers) ? source.markers.map((marker) => clone(marker)) : [];
     source.duration = calculateActionSourceDuration(source);
     return source;
@@ -1042,6 +1044,21 @@ export class ActionSourceModel {
         this._syncActiveClip();
         this.original = clone(this.sourceDocument);
         this.savedSignature = signature(this.sourceDocument);
+    }
+
+    setChildOfInverse(constraintId, inverse) {
+        if (!this.sourceDocument || this.transaction || this.propertyStripTransaction) return false;
+        const normalized = normalizeActionChildOfInverses([{ constraintId, ...inverse }])[0];
+        if (!normalized) return false;
+        this._syncActiveClip();
+        const before = clone(this.sourceDocument);
+        this.sourceDocument.childOfInverses = normalizeActionChildOfInverses([
+            ...(this.sourceDocument.childOfInverses || []).filter((entry) => entry.constraintId !== normalized.constraintId),
+            normalized
+        ]);
+        if (signature(before) === signature(this.sourceDocument)) return false;
+        this._pushUndo(before);
+        return true;
     }
 
     restoreOriginal() {

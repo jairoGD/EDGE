@@ -4,7 +4,7 @@ import {
     evaluateActionSourcePropertyStrips,
     isActionSourceData,
     normalizeActionSourceData
-} from './ActionSourceModel.js?v=30';
+} from './ActionSourceModel.js?v=32';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=8';
 import {
@@ -19,6 +19,7 @@ import {
 } from './BoneConstraintPropertyRegistry.js?v=8';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
+import { applyActionChildOfInverses, getActionChildOfInverseBaselines } from './ActionChildOfInverse.js?v=2';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
@@ -69,6 +70,17 @@ export function createActionEditorSceneAnimationService(options = {}) {
     const bindings = new Map();
     const actionCache = new Map();
     const propertySnapshots = new Map();
+    const childOfInverseBaselines = getActionChildOfInverseBaselines(windowRef);
+    function syncChildOfInverses(binding, source = binding?.sourceFile ? binding.data : null) {
+        const owner = binding?.descriptor?.kind === 'object' ? binding.object : null;
+        if (!owner || !Array.isArray(owner.editorBoneChildOf)) return false;
+        let baseline = childOfInverseBaselines.get(owner);
+        if (!baseline) {
+            baseline = new Map();
+            childOfInverseBaselines.set(owner, baseline);
+        }
+        return applyActionChildOfInverses(source, owner, baseline);
+    }
     // Saved layouts can create the Action Editor before this service exists.
     // In that case the panel has already registered itself on the shared
     // timeline state and must own preview evaluation from the first frame.
@@ -121,6 +133,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
     function prepareForGameplay() {
         if (gameplayPrepared) return;
         bindings.forEach(restoreBinding);
+        bindings.forEach((binding) => syncChildOfInverses(binding, null));
         restorePropertySnapshots();
         gameplayPrepared = true;
         getEngine()?.render?.();
@@ -264,6 +277,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
                 if (!nextBindings.has(objectId)) {
                     restoreBinding(binding);
                     restorePropertySnapshot(binding.object);
+                    syncChildOfInverses(binding, null);
                 }
             });
             bindings.clear();
@@ -290,6 +304,10 @@ export function createActionEditorSceneAnimationService(options = {}) {
             channels: binding.channels,
             snapshot: binding.snapshot
         }));
+        let changedInverse = false;
+        bindings.forEach((binding) => {
+            if (syncChildOfInverses(binding)) changedInverse = true;
+        });
         const controller = windowRef.editorIKController;
         const canMarkAuthoredWrite = typeof controller?.beginAuthoredWrite === 'function';
         if (canMarkAuthoredWrite) controller.beginAuthoredWrite();
@@ -304,11 +322,11 @@ export function createActionEditorSceneAnimationService(options = {}) {
             // Solve inside the authored-write window: outside it the values just
             // written by the timeline are mistaken for viewport edits and the
             // constraint cancels itself out.
-            if (result.appliedChannels || result.appliedProperties) controller?.update?.();
+            if (result.appliedChannels || result.appliedProperties || changedInverse) controller?.update?.();
         } finally {
             if (canMarkAuthoredWrite) controller.endAuthoredWrite();
         }
-        if (result.appliedChannels || result.appliedProperties) {
+        if (result.appliedChannels || result.appliedProperties || changedInverse) {
             bindings.forEach((binding) => {
                 if (binding.descriptor?.kind !== 'widget') return;
                 const properties = binding.channels.map((channel) => channel.property).filter(Boolean);
@@ -325,7 +343,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
             });
             engine?.render?.();
         }
-        return result.appliedChannels > 0 || result.appliedProperties > 0;
+        return result.appliedChannels > 0 || result.appliedProperties > 0 || changedInverse;
     }
 
     function setPanelActive(active) {
@@ -362,6 +380,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
             disposed = true;
             if (animationFrame != null) windowRef.cancelAnimationFrame?.(animationFrame);
             bindings.forEach(restoreBinding);
+            bindings.forEach((binding) => syncChildOfInverses(binding, null));
             bindings.clear();
             restorePropertySnapshots();
             if (windowRef.__actionEditorSceneAnimationService === service) {

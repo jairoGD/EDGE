@@ -84,6 +84,18 @@ export function buildChildOfInverseKey(parts = {}) {
     ].map((value) => String(value ?? '').trim()).join('|');
 }
 
+/** An older IK-handle key used the recreated reference bone UUID as its identity. */
+export function isLegacyIKHandleInverseKey(storedKey, currentKey) {
+    const stored = String(storedKey || '').split('|');
+    const current = String(currentKey || '').split('|');
+    return stored.length === 9 && current.length === 9
+        && stored[0] === 'v2' && current[0] === 'v2'
+        && current[5].startsWith('ik-handle:')
+        && current[8].startsWith('ik-reference:')
+        && !stored[5].startsWith('ik-handle:')
+        && [0, 1, 2, 3, 4, 6, 7].every((index) => stored[index] === current[index]);
+}
+
 /**
  * Compares matrices with a relative tolerance so a decompose/compose round trip
  * is never mistaken for an external edit.

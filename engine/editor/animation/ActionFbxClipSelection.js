@@ -1,5 +1,5 @@
 import { ActionClipModel, calculateActionDuration } from './ActionClipModel.js?v=20';
-import { ActionSourceModel, buildActionSourceBindingClip, isActionSourceData } from './ActionSourceModel.js?v=30';
+import { ActionSourceModel, buildActionSourceBindingClip, isActionSourceData } from './ActionSourceModel.js?v=32';
 import { buildActionTargetChannels, validateActionTargetCompatibility } from './ActionTargetBinding.js?v=23';
 import { calculateActionFbxContentEnd } from './ActionFbxExport.js?v=10';
 

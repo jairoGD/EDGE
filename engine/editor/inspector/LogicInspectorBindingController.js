@@ -416,14 +416,12 @@ export function createLogicInspectorBindingController(options = {}) {
                     windowRef.showToast?.('Enable IK and choose a valid target before setting the inverse.', 'warning');
                     return;
                 }
-                markSceneDirty();
             });
             panel.querySelector('.bone-child-of-clear-inverse')?.addEventListener('click', () => {
                 if (!windowRef.editorIKController?.setChildOfInverse?.(owner, constraintId, true)) {
                     windowRef.showToast?.('Choose a valid target before clearing the inverse.', 'warning');
                     return;
                 }
-                markSceneDirty();
             });
         });
     }

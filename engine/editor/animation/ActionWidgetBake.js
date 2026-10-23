@@ -3,7 +3,7 @@ import {
     buildActionSourceBindingClip,
     calculateActionSourceDuration,
     evaluateActionSource
-} from './ActionSourceModel.js?v=30';
+} from './ActionSourceModel.js?v=32';
 
 export function bakeWidgetActionSource(source, options = {}) {
     const fps = Math.max(1, Math.min(240, Math.round(Number(options.fps) || Number(source?.fps) || 60)));

@@ -15,7 +15,7 @@ import {
     normalizeActionSourceData,
     remapActionSourceCombineKeyframes,
     simplifyBakedTrack
-} from './ActionSourceModel.js?v=30';
+} from './ActionSourceModel.js?v=32';
 import { chooseRedoHistory, chooseUndoHistory } from '../history/HistoryOrder.js?v=1';
 import { createPoseBreakdownContext, samplePoseBreakdown } from './PoseBreakdowner.js?v=2';
 import { applyAnimOffsetPlan, animOffsetWeight, collectAnimOffsetDeltas, planAnimOffset } from './AnimOffset.js?v=3';
@@ -55,6 +55,7 @@ import {
 } from './ActionBonePhysicsBake.js?v=7';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=8';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
+import { applyActionChildOfInverses, getActionChildOfInverseBaselines } from './ActionChildOfInverse.js?v=2';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=3';
 import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=3';
 import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=10';
@@ -416,6 +417,16 @@ export function createActionEditorPanelContent(panel) {
     let loadingSerial = 0;
     let boundTargetKey = '';
     let boundTarget = null;
+    const childOfInverseBaselines = getActionChildOfInverseBaselines(window);
+    function syncChildOfInverses(owner, source) {
+        if (!owner || !Array.isArray(owner.editorBoneChildOf)) return false;
+        let baseline = childOfInverseBaselines.get(owner);
+        if (!baseline) {
+            baseline = new Map();
+            childOfInverseBaselines.set(owner, baseline);
+        }
+        return applyActionChildOfInverses(source, owner, baseline);
+    }
     let boundTargetPreviewSnapshot = null;
     let objectPreviewRenderFrame = null;
     let playbackFrame = null;
@@ -1910,17 +1921,24 @@ export function createActionEditorPanelContent(panel) {
             restorePropertyPreviews();
             return false;
         }
+        let changedInverse = false;
+        if (boundTarget?.kind === 'object') {
+            changedInverse = syncChildOfInverses(boundTarget.object, isSourceMode() ? model.sourceDocument : null);
+        }
         const evaluatedObjects = new Set();
         const previewBindings = [];
         scenePreviewBindings.forEach((binding) => {
             if (binding.descriptor?.kind === 'widget' && binding.object === resolveBoundTargetWidget()) return;
-            const usesOpenAction = currentPath
-                && normalizePath(binding.path).toLowerCase() === normalizePath(currentPath).toLowerCase();
+            const usesOpenAction = currentPath && (
+                binding.object === boundTarget?.object
+                || normalizePath(binding.path).toLowerCase() === normalizePath(currentPath).toLowerCase()
+            );
             const sourceFile = usesOpenAction ? isSourceMode() : binding.sourceFile;
             const data = usesOpenAction
                 ? (sourceFile ? model.sourceDocument : model.document)
                 : binding.data;
             if (!data) return;
+            if (syncChildOfInverses(binding.object, sourceFile ? data : null)) changedInverse = true;
             const bindingClip = sourceFile ? buildActionSourceBindingClip(data) : data;
             const isBoundObject = binding.object === boundTarget?.object;
             const channels = isBoundObject && usesOpenAction
@@ -1972,7 +1990,7 @@ export function createActionEditorPanelContent(panel) {
             // transforms. Solving outside the window makes them look like viewport
             // edits, which then cancels the constraint (the animation appeared to
             // override the parenting).
-            if (applied || constraintOptions?.forceUpdate === true) controller?.update?.(constraintOptions || undefined);
+            if (applied || changedInverse || constraintOptions?.forceUpdate === true) controller?.update?.(constraintOptions || undefined);
         } finally {
             if (canMarkAuthoredWrite) controller.endAuthoredWrite();
         }
@@ -1987,10 +2005,10 @@ export function createActionEditorPanelContent(panel) {
                 ));
             });
         }
-        if (applied) {
+        if (applied || changedInverse) {
             scheduleObjectPreviewRender();
         }
-        return applied;
+        return applied || changedInverse;
     }
 
     function refreshTargetOptions(options = {}) {
@@ -4109,6 +4127,14 @@ export function createActionEditorPanelContent(panel) {
         ));
         if (affectsCurrent) updateUi();
     });
+    const recordChildOfInverse = (owner, constraintId, inverse) => {
+        if (!isSourceMode() || !currentPath || owner !== boundTarget?.object) return false;
+        if (model.transaction || model.propertyStripTransaction) return false;
+        model.setChildOfInverse(constraintId, inverse);
+        updateUi();
+        return true;
+    };
+    window.uiActionEditorRecordChildOfInverse = recordChildOfInverse;
     window.uiActionEditorLoad = loadHandler;
     window.uiActionEditorSetPropertyStrip = setAnimationPropertyStrip;
     const getAnimationRenderRange = () => {
@@ -4213,6 +4239,9 @@ export function createActionEditorPanelContent(panel) {
         markerEngine?.cameraMarkerListeners?.delete(onCameraMarkersChanged);
         markerEngine?.timelineMarkerListeners?.delete(onTimelineMarkersChanged);
         unsubscribeWorkingSet();
+        if (window.uiActionEditorRecordChildOfInverse === recordChildOfInverse) {
+            delete window.uiActionEditorRecordChildOfInverse;
+        }
         globalTimelineState.listeners.delete(onGlobalTimelineTime);
         globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);
         actionPicker.destroy();

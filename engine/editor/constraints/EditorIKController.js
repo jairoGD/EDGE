@@ -24,12 +24,13 @@ import {
     clampChildOfInfluence,
     computeChildOfInverseMatrix,
     evaluateChildOfLocalMatrix,
+    isLegacyIKHandleInverseKey,
     matrixAlmostEqual,
     normalizeChildOfDirection,
     resolveChildOfAffect,
     toSpaceLocalMatrix,
     toSpaceWorldMatrix
-} from '../../shared/ChildOfSolver.js?v=1';
+} from '../../shared/ChildOfSolver.js?v=2';
 
 const IK_HANDLE_LAYER = 1;
 const IK_SOLVER_ITERATIONS = 12;
@@ -791,7 +792,7 @@ export function createEditorIKController(options = {}) {
                 new THREE.Vector3(1, 1, 1)
             ),
             localMatrix: context.resolveTargetLocalMatrix().clone(),
-            ...(stableIdentity ? ikHandleIdentity(owner, settings) : {})
+            ...ikHandleIdentity(owner, settings)
         };
     }
 
@@ -1068,6 +1069,7 @@ export function createEditorIKController(options = {}) {
     }
 
     function isLegacyChildOfInverseKey(storedKey, currentKey) {
+        if (isLegacyIKHandleInverseKey(storedKey, currentKey)) return true;
         const storedParts = String(storedKey || '').split('|');
         const currentParts = String(currentKey || '').split('|');
         if (storedParts.length === 9 && currentParts.length === 9
@@ -1185,7 +1187,7 @@ export function createEditorIKController(options = {}) {
             const controlled = {
                 kind: 'matrix',
                 spaceParentObject: reference,
-                ...(stableIdentity ? ikHandleIdentity(state.owner, state.settings) : {})
+                ...ikHandleIdentity(state.owner, state.settings)
             };
             const spaceKey = buildChildOfEntrySpaceKey(owner, constraint, controlled);
             const driverLocalMatrix = toSpaceLocalMatrix(THREE, driverWorld, spaceParentWorld);
@@ -2370,16 +2372,19 @@ export function createEditorIKController(options = {}) {
             key: spaceKey,
             matrix: inverseMatrix.clone()
         });
-        windowRef.markSceneDirty?.();
         update();
         const nextConstraint = findEditorBoneChildOfSettings(owner, constraint.id);
         const nextInverse = {
             inverseMatrix: nextConstraint?.inverseMatrix?.slice() || null,
             inverseSpaceKey: nextConstraint?.inverseSpaceKey || ''
         };
+        const savedInActionSource = windowRef.uiActionEditorRecordChildOfInverse?.(
+            owner, constraint.id, nextInverse
+        ) === true;
+        if (!savedInActionSource) windowRef.markSceneDirty?.();
         if (JSON.stringify(previousInverse) !== JSON.stringify(nextInverse)) {
             const history = typeof options.getHistory === 'function' ? options.getHistory() : windowRef.historyRef;
-            if (history?.execute) {
+            if (!savedInActionSource && history?.execute) {
                 const cacheId = `${String(owner?.uuid || owner?.id || '')}|${constraint.id}`;
                 const restore = (snapshot) => {
                     if (!findEditorBoneChildOfSettings(owner, constraint.id)) return;
