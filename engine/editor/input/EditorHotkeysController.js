@@ -9,7 +9,7 @@ import {
 import {
     copySelectedBonePoses,
     pasteBonePoses
-} from '../animation/BonePoseClipboard.js?v=2';
+} from '../animation/BonePoseClipboard.js?v=3';
 import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=4';
 
 export function createEditorHotkeysController(options = {}) {
@@ -1213,7 +1213,12 @@ export function createEditorHotkeysController(options = {}) {
             getEditorIKSelectionObjectsForOwner: windowRef.getEditorIKSelectionObjectsForOwner,
             captureTransform,
             SetTransformCommand,
-            CompositeCommand
+            CompositeCommand,
+            onTransformCommit: (objects) => {
+                const detail = { objects, handled: false };
+                windowRef.dispatchEvent(new CustomEvent('edge-animation-transform-commit', { detail }));
+                return detail.handled;
+            }
         });
         if (count <= 0) return false;
         event.preventDefault();

@@ -122,6 +122,40 @@ test('bone pose clipboard matches names and mirrors common left/right suffixes',
     assert.deepEqual([right.position.x, right.position.y, right.position.z], [0, 0, 0]);
 });
 
+test('pasted bones reach the transform commit handler before history is recorded', async () => {
+    const clipboard = await loadEsmModuleFromRepo('engine/editor/animation/BonePoseClipboard.js');
+    clipboard.clearBonePoseClipboard();
+    const sourceBones = [createBone('arm'), createBone('leg')];
+    sourceBones[0].position.set(2, 0, 0);
+    sourceBones[1].position.set(0, 3, 0);
+    const sourceOwner = createOwner('source', sourceBones);
+    const targetBones = [createBone('arm'), createBone('leg')];
+    const targetOwner = createOwner('target', targetBones);
+    assert.equal(clipboard.copySelectedBonePoses(sourceBones.map((bone) => wrapper(sourceOwner, bone))), 2);
+
+    const history = { commands: [], execute(command) { this.commands.push(command); } };
+    let received = [];
+    const count = clipboard.pasteBonePoses({
+        engine: { gameObjects: [targetOwner] },
+        history,
+        selectedObjects: [wrapper(targetOwner, targetBones[0])],
+        captureTransform,
+        SetTransformCommand,
+        CompositeCommand,
+        onTransformCommit(objects) {
+            received = objects.map((object) => object.uuid);
+            assert.deepEqual(history.commands, []);
+            return true;
+        }
+    });
+
+    assert.equal(count, 2);
+    assert.deepEqual(received, ['target_node_arm', 'target_node_leg']);
+    assert.deepEqual(history.commands, []);
+    assert.equal(targetBones[0].position.x, 2);
+    assert.equal(targetBones[1].position.y, 3);
+});
+
 test('IK handles copy, paste, and mirror by effector bone name and handle type', async () => {
     const clipboard = await loadEsmModuleFromRepo('engine/editor/animation/BonePoseClipboard.js');
     clipboard.clearBonePoseClipboard();

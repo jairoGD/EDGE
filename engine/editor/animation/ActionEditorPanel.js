@@ -56,6 +56,12 @@ import {
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=8';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { applyActionChildOfInverses, getActionChildOfInverseBaselines } from './ActionChildOfInverse.js?v=2';
+import {
+    collectActiveActionConstraintTypes,
+    resolveActionConstraintBakeTypes,
+    withActionConstraintBakeSelection
+} from './ActionConstraintBake.js?v=1';
+import { showActionConstraintBakeDialog } from './ActionConstraintBakeDialog.js?v=2';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=3';
 import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=3';
 import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=10';
@@ -464,6 +470,7 @@ export function createActionEditorPanelContent(panel) {
     };
     let bakeMotionPopup = null;
     let bakeSelectionPopup = null;
+    const constraintBakeDialogAbort = new AbortController();
     let startupRequestedPath = normalizePath(
         panel?.options?.openActionPath || panel?.state?.openActionPath || ''
     );
@@ -1054,6 +1061,12 @@ export function createActionEditorPanelContent(panel) {
             if (applyPropertyStripValue(owner, entry)) applied += 1;
         });
         return applied;
+    }
+
+    function applyBakePropertyStrips(source, time, owner) {
+        evaluateActionSourcePropertyStrips(source, time).forEach((entry) => {
+            applyBoneConstraintAnimatedProperty(owner, entry.target, entry.value);
+        });
     }
 
     function getBindingClip() {
@@ -3568,6 +3581,11 @@ export function createActionEditorPanelContent(panel) {
             window.showToast?.('Select or bind an armature before baking the Action Source.', 'warning');
             return false;
         }
+        const activeConstraintTypes = collectActiveActionConstraintTypes(boundTarget.object, bones);
+        const selectedConstraintTypes = activeConstraintTypes.length
+            ? await showActionConstraintBakeDialog(activeConstraintTypes, document, constraintBakeDialogAbort.signal)
+            : new Set();
+        if (selectedConstraintTypes === null) return false;
         const outputPath = await chooseBakedActionPath();
         if (!outputPath) return false;
 
@@ -3577,29 +3595,41 @@ export function createActionEditorPanelContent(panel) {
         ensureBoundTargetPreviewSnapshot();
         const baseSnapshot = boundTargetPreviewSnapshot || captureActionTargetState(availableChannels);
         const visiblePoseSnapshot = captureActionTargetState(availableChannels);
+        const bakeChannels = availableChannels.map((channel) => ({ ...channel, afterBatchWrite: null }));
+        const bakeBaseSnapshot = baseSnapshot.map((entry) => ({
+            ...entry, channel: { ...entry.channel, afterBatchWrite: null }
+        }));
+        const effectiveConstraintTypes = resolveActionConstraintBakeTypes(
+            boundTarget.object, selectedConstraintTypes
+        );
         bakeActionButton.disabled = true;
         let bakedAction;
         try {
-            bakedAction = bakeActionSourceBones({
-                name: getFilename(outputPath).replace(/\.action$/i, ''),
-                duration,
-                fps,
-                bones,
-                // One key is retained for every constant transform channel so
-                // the runtime clip always produces a complete skeleton pose.
-                includeConstantTrack: () => true,
-                createUuid: () => window.THREE?.MathUtils?.generateUUID?.(),
-                sampleAtTime: (time) => {
-                    restoreActionTargetState(baseSnapshot);
-                    applyActionSourceTargetPreview(
-                        model.sourceDocument,
-                        availableChannels,
-                        time,
-                        baseSnapshot
-                    );
-                    applySourcePropertyStrips(model.sourceDocument, time, boundTarget?.object);
-                    boundTarget.object?.mesh?.updateMatrixWorld?.(true);
-                }
+            bakedAction = withActionConstraintBakeSelection(boundTarget.object, effectiveConstraintTypes, (mask) => {
+                const bake = () => bakeActionSourceBones({
+                    name: getFilename(outputPath).replace(/\.action$/i, ''),
+                    duration,
+                    fps,
+                    bones,
+                    // Constant channels make the exported pose self-contained.
+                    includeConstantTrack: () => true,
+                    createUuid: () => window.THREE?.MathUtils?.generateUUID?.(),
+                    sampleAtTime: (time) => {
+                        restoreActionTargetState(bakeBaseSnapshot);
+                        applyActionSourceTargetPreview(model.sourceDocument, bakeChannels, time, bakeBaseSnapshot);
+                        applyBakePropertyStrips(model.sourceDocument, time, boundTarget.object);
+                        mask();
+                        window.editorIKController?.update?.({
+                            skipBonePhysics: !effectiveConstraintTypes.has('bonePhysics'),
+                            bonePhysicsPlaying: effectiveConstraintTypes.has('bonePhysics'),
+                            bonePhysicsDeltaTime: 1 / fps
+                        });
+                        boundTarget.object?.mesh?.updateMatrixWorld?.(true);
+                    }
+                });
+                return effectiveConstraintTypes.has('bonePhysics')
+                    ? withFreshBonePhysicsBakeRuntimes(getEditorEngine(), window.THREE, bake)
+                    : bake();
             });
         } catch (error) {
             console.error('[ActionEditor] Failed to evaluate baked action:', error);
@@ -3612,6 +3642,7 @@ export function createActionEditorPanelContent(panel) {
                 Number(timelineView?.currentTime) || 0,
                 boundTarget?.object
             );
+            window.editorIKController?.update?.({ skipBonePhysics: true });
             scheduleObjectPreviewRender();
             bakeActionButton.disabled = false;
         }
@@ -4214,6 +4245,7 @@ export function createActionEditorPanelContent(panel) {
     }, 0);
 
     root._panelCleanup = () => {
+        constraintBakeDialogAbort.abort();
         finishPoseBreakdown(false);
         stopPlayback();
         if (objectPreviewRenderFrame !== null && typeof window.cancelAnimationFrame === 'function') {

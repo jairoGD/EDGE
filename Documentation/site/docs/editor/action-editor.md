@@ -388,7 +388,7 @@ The `File` menu provides:
 - `Reload`: discards unsaved edits and reloads it from disk.
 - `Revert`: restores the last saved state.
 
-When editing an armature or widget `.actionsrc`, use **Save As Action** to bake its layers into a separate `.action` file for runtime use. Saving a baked widget Action also associates it with the selected widget in the editor.
+When editing an armature `.actionsrc`, **Save As Action** first lists the active IK, Child Of, Damped Track, and Bone Physics constraint types on its bones. Check the types whose solved poses should be baked into the `.action`, then choose the output path. Leave every box unchecked to save only the authored animation. Child Of constraints that drive IK targets also evaluate IK. The source `.actionsrc` and the scene's constraint settings are restored after sampling. A widget `.actionsrc` saves directly as an Action and associates the baked file with the selected widget.
 
 For an armature `.action` or `.actionsrc`, **File > Save As FBX** opens a clip list. Add compatible `.action` and `.actionsrc` files from the project, remove clips, change their order with the arrow buttons, and edit each take name. Click **Export** to choose the FBX file. Each clip becomes a separate animation take in one binary FBX 7.4 file. Clip names must be unique. The editor checks track compatibility with the bound armature before adding a file. The save dialog then starts in the project's `actions` folder and can navigate elsewhere. Blender's FBX importer prefixes imported Action names with the armature name, so a take named `Idle` appears there as `Armature|Idle` when the armature is named `Armature`.
 

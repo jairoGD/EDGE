@@ -141,6 +141,7 @@ export function pasteBonePoses(options = {}) {
 
     const mirrored = options.mirrored === true;
     const commands = [];
+    const pastedObjects = [];
     owners.forEach((owner) => {
         const bonesByName = new Map();
         owner.mesh?.traverse?.((node) => {
@@ -181,11 +182,13 @@ export function pasteBonePoses(options = {}) {
             const after = captureTransform(object);
             if (!after) return;
             commands.push(new SetTransformCommand(options.engine, object.uuid, before, after));
+            pastedObjects.push(object);
         });
         owner.mesh?.updateMatrixWorld?.(true);
     });
 
     if (commands.length === 0) return 0;
+    if (options.onTransformCommit?.(pastedObjects) === true) return commands.length;
     if (commands.length === 1 || !options.CompositeCommand) {
         commands.forEach((command) => history.execute(command));
     } else {
