@@ -12,6 +12,8 @@ async function read(relativePath) {
 async function loadTransformControllerForHistoryTest() {
     const source = (await read('engine/editor/gizmos/TransformGizmoController.js'))
         .replace(/^import[\s\S]*?;\s*/gm, '');
+    const commitSource = (await read('engine/editor/animation/DirectTransformCommit.js'))
+        .replace(/^export /gm, '');
     const stubs = `
 class TransformControls {
     constructor(camera, domElement) {
@@ -36,7 +38,7 @@ class TransformControls {
 class CustomEvent { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } }
 function setEditorContextValue() {}
 `;
-    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${source}`)}`);
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${commitSource}\n${source}`)}`);
 }
 
 test('scene gizmos use the official three.js TransformControls', async () => {

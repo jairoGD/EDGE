@@ -9,6 +9,7 @@ import {
     viewportMarqueeIntersectsMesh,
     viewportMarqueeIntersectingLineSegmentIndices
 } from './ViewportBoneMarqueeHitTest.js?v=1';
+import { notifyDirectTransformCommit } from '../animation/DirectTransformCommit.js?v=1';
 
 const EDITOR_BONE_SHAPE_PICK_WIDTH_SCALE = 1.08;
 const EDITOR_BONE_SHAPE_PICK_LENGTH_SCALE = 1.2;
@@ -2292,9 +2293,9 @@ export function createViewportInteractionController(options = {}) {
                             }
                         });
                         if (commands.length > 0) {
-                            const detail = { objects: selected, handled: false };
-                            window.dispatchEvent(new CustomEvent('edge-animation-transform-commit', { detail }));
-                            if (!detail.handled) window.historyRef.execute(new CompositeCommand('Multi-Transform', commands));
+                            if (!notifyDirectTransformCommit(window, selected)) {
+                                window.historyRef.execute(new CompositeCommand('Multi-Transform', commands));
+                            }
                         }
                     }
                 } else {
@@ -2306,9 +2307,7 @@ export function createViewportInteractionController(options = {}) {
                             || !window.startTransform.rotation.equals(endTransform.rotation)
                             || !window.startTransform.scale.equals(endTransform.scale)) {
                             const cmd = new SetTransformCommand(window.engineRef, obj.uuid, window.startTransform, endTransform);
-                            const detail = { objects: [obj], handled: false };
-                            window.dispatchEvent(new CustomEvent('edge-animation-transform-commit', { detail }));
-                            if (!detail.handled) window.historyRef.execute(cmd);
+                            if (!notifyDirectTransformCommit(window, [obj])) window.historyRef.execute(cmd);
                             if (!obj.isVirtual
                                 && !window.startTransform.scale.equals(endTransform.scale)
                                 && obj.physicsType !== 'NONE'

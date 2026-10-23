@@ -7,6 +7,7 @@ import {
     OUTLINER_BONE_PHYSICS_FILTER,
     outlinerModelSubtreeMatchesFilters
 } from './OutlinerModelFilter.js?v=3';
+import { notifyDirectTransformCommit } from '../animation/DirectTransformCommit.js?v=1';
 import { createOutlinerSelectedOnlyFilter } from './OutlinerSelectedOnlyFilter.js?v=1';
 import { removeDeletedIKConstraintTracks } from '../animation/ActionIKConstraintLifecycle.js?v=1';
 import {
@@ -244,7 +245,8 @@ export function createOutlinerController(options = {}) {
                         rotation: target.rotation.clone(),
                         scale: target.scale.clone()
                     };
-                    if (isBone) {
+                    const handled = notifyDirectTransformCommit(windowRef, [go]);
+                    if (isBone && !handled) {
                         const apply = (state) => {
                             target.position.copy(state.position);
                             target.rotation.copy(state.rotation);
@@ -261,7 +263,7 @@ export function createOutlinerController(options = {}) {
                                 undo: () => apply(before)
                             });
                         }
-                    } else {
+                    } else if (!handled) {
                         if (windowRef.historyRef && SetTransformCommand) {
                             windowRef.historyRef.execute(new SetTransformCommand(engine, go.uuid, before, after));
                         } else {

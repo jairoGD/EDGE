@@ -10,6 +10,7 @@ import {
     copySelectedBonePoses,
     pasteBonePoses
 } from '../animation/BonePoseClipboard.js?v=3';
+import { notifyDirectTransformCommit } from '../animation/DirectTransformCommit.js?v=1';
 import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=4';
 
 export function createEditorHotkeysController(options = {}) {
@@ -1214,11 +1215,7 @@ export function createEditorHotkeysController(options = {}) {
             captureTransform,
             SetTransformCommand,
             CompositeCommand,
-            onTransformCommit: (objects) => {
-                const detail = { objects, handled: false };
-                windowRef.dispatchEvent(new CustomEvent('edge-animation-transform-commit', { detail }));
-                return detail.handled;
-            }
+            onTransformCommit: (objects) => notifyDirectTransformCommit(windowRef, objects)
         });
         if (count <= 0) return false;
         event.preventDefault();
@@ -1422,6 +1419,7 @@ export function createEditorHotkeysController(options = {}) {
 
         const restTransforms = captureSelectedBoneRestTransforms(entries.map((entry) => entry.object));
         const commands = [];
+        const changedObjects = [];
         const boneOwners = new Set();
         entries.forEach(({ object, before }) => {
             const target = object.mesh || object;
@@ -1447,15 +1445,18 @@ export function createEditorHotkeysController(options = {}) {
             const after = captureTransform(object);
             if (!after || transformsMatch(before, after)) return;
             commands.push(new SetTransformCommand(engine, object.uuid, before, after));
+            changedObjects.push(object);
         });
         boneOwners.forEach((ownerMesh) => ownerMesh.updateMatrixWorld?.(true));
 
-        if (commands.length === 1) {
-            history.execute(commands[0]);
-        } else if (commands.length > 1 && CompositeCommand) {
-            history.execute(new CompositeCommand('Reset Multiple Transforms', commands));
-        } else {
-            commands.forEach((command) => history.execute(command));
+        if (!notifyDirectTransformCommit(windowRef, changedObjects)) {
+            if (commands.length === 1) {
+                history.execute(commands[0]);
+            } else if (commands.length > 1 && CompositeCommand) {
+                history.execute(new CompositeCommand('Reset Multiple Transforms', commands));
+            } else {
+                commands.forEach((command) => history.execute(command));
+            }
         }
 
         const activeGizmo = getActiveGizmo();

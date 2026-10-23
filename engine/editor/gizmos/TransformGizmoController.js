@@ -1,5 +1,6 @@
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { notifyDirectTransformCommit } from '../animation/DirectTransformCommit.js?v=1';
 
 const CONTEXT_ACTION_SHOW_EVENT = 'editor-context-action';
 const GIZMO_LAYER = 1;
@@ -739,11 +740,7 @@ export function createTransformGizmoController(options = {}) {
             commands.push(new SetTransformCommand(engine, entry.object.uuid, entry.startTransform, endTransform));
         });
 
-        if (commands.length && typeof windowRef.dispatchEvent === 'function') {
-            const detail = { objects: session.entries.map((entry) => entry.object), handled: false };
-            windowRef.dispatchEvent(new CustomEvent('edge-animation-transform-commit', { detail }));
-            if (detail.handled) return;
-        }
+        if (commands.length && notifyDirectTransformCommit(windowRef, session.entries.map((entry) => entry.object))) return;
 
         if (commands.length === 1) {
             history.execute(commands[0]);

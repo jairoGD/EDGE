@@ -166,7 +166,7 @@ Enable the preview-range toggle and enter **Start** and **End** in frames to lim
 
 ### Anim Offset
 
-Click **Anim Offset** beside the Preview Range toggle, then move or rotate a selected bone or IK Handler in the 3D View. EDGE applies the pose change to that target's existing keys in the open Action. It does not create a new animation layer or new keys. One drag creates one undo step. Click the toggle again to return to ordinary pose editing.
+Click **Anim Offset** beside the Preview Range toggle, then directly edit a selected bone or IK Handler. Gizmo moves, pose paste, position/rotation/scale reset, Inspector transform values, and Outliner Paste Transform all recalculate the target's existing keys in the open Action. Constraint and Bone Physics evaluation do not trigger Anim Offset. It does not create a new animation layer or new keys. One edit creates one undo step. Click the toggle again to return to ordinary pose editing.
 
 When Preview Range is enabled, only keys within its Start and End frames are affected. Hold `Ctrl` and drag inside the preview interval on the timeline ruler; the nearest edge gains a smooth fade. You can also Ctrl-drag near either edge on the timeline canvas. Drag toward the middle to increase the fade or back toward the edge to remove it. Colored bands and `IN`/`OUT` frame labels show the fade widths while dragging. Without Preview Range, Anim Offset applies to all existing keys on the moved channels.
 

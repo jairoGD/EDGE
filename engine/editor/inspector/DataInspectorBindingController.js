@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { notifyDirectTransformCommit } from '../animation/DirectTransformCommit.js?v=1';
 
 export function createDataInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -141,7 +142,7 @@ export function createDataInspectorBindingController(options = {}) {
                 || !startTransform.rotation.equals(endTransform.rotation)
                 || !startTransform.scale.equals(endTransform.scale);
 
-            if (changed && !isVirtual) {
+            if (changed && !notifyDirectTransformCommit(windowRef, [obj]) && !isVirtual) {
                 const history = getHistory();
                 const engine = getEngine();
                 if (history && engine) {

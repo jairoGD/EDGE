@@ -404,6 +404,51 @@ test('Dynamic Alt+G/R/S resets IK handles through their bone-like reset transfor
     assert.ok(syncCount >= 6);
 });
 
+test('direct bone resets notify Anim Offset and skip transform history when handled', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const mesh = {
+        position: new Vector3(4, 5, 6),
+        rotation: new Euler(0.2, 0.3, 0.4),
+        scale: new Vector3(2, 3, 4),
+        updateMatrixWorld() {}
+    };
+    const owner = { uuid: 'hero', mesh: { updateMatrixWorld() {} } };
+    const bone = { uuid: 'hero_node_arm', type: 'Bone', isVirtual: true, parent: owner, mesh };
+    const events = [];
+    const history = { commands: [], execute(command) { this.commands.push(command); } };
+    const harness = createHotkeyHarness({ windowRef: {
+        isDynamicTransformMode: true,
+        dispatchEvent(event) {
+            events.push({ type: event.type, objects: event.detail.objects.map((object) => object.uuid) });
+            event.detail.handled = true;
+        }
+    } });
+    createEditorHotkeysController({
+        windowRef: harness.windowRef,
+        documentRef: harness.documentRef,
+        THREE: {},
+        getEngine: () => ({ gameObjects: [owner] }),
+        getHistory: () => history,
+        getSelectedObjects: () => [bone],
+        captureTransform: (object) => ({
+            position: object.mesh.position.clone(),
+            rotation: object.mesh.rotation.clone(),
+            scale: object.mesh.scale.clone()
+        }),
+        SetTransformCommand: class {}
+    });
+
+    const keydown = harness.getKeydown();
+    keydown(createKeyEvent('KeyG', 100, { altKey: true }));
+    keydown(createKeyEvent('KeyR', 200, { altKey: true }));
+    keydown(createKeyEvent('KeyS', 300, { altKey: true }));
+    assert.deepEqual(events, Array.from({ length: 3 }, () => ({
+        type: 'edge-animation-transform-commit', objects: ['hero_node_arm']
+    })));
+    assert.deepEqual(history.commands, []);
+    assert.deepEqual([mesh.position.x, mesh.rotation.x, mesh.scale.x], [0, 0, 1]);
+});
+
 test('cursor-bound modal transforms keep using viewport drag math with standard gizmos installed', async () => {
     const source = await fs.readFile(
         path.join(REPO_ROOT, 'engine/editor/gizmos/ViewportInteractionController.js'),
