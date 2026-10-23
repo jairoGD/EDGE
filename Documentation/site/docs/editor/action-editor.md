@@ -174,6 +174,12 @@ Turning **Anim Offset** off clears both fade widths and removes their bands and 
 
 In an Action Source, Anim Offset edits only the active layer and accounts for its blend mode and weight and the visible layers above it. Locked, muted, or visually masked layers cannot receive the offset. Save the Action or Action Source to keep the changed keys.
 
+### Animator
+
+Create an **Animator** asset in the Actions library or open **Window > Animator**. Every graph has a permanent **Start** node pointing to its default animation state. Each animation state references one `.action` clip. Right-click a state and choose **Make Transition**, then click the destination state. You can also Shift-drag between states. A state can have multiple incoming and outgoing transitions, including multiple transitions to the same destination. Right-click a state to make it the default, or select **Start** to choose its destination. Select a transition arrow to edit its blend overlap, duration, destination offset, exit time, and conditions in the right sidebar. Conditions use the object's local variables or existing Game Controller global variables. Local references accept a name and bool, int, or float type; global references are selected from the project's matching variables. Save the graph as `.anmtr`.
+
+Assign a saved `.anmtr` to a GameObject through **Inspector > Render > Geometry > Animator**. During gameplay, **Start** selects the first state. The Animator plays each state's `.action` and chooses transitions from Exit Time and conditions. Local conditions read variables on that GameObject; global conditions read Game Controller variables. Transition duration, offset, and blend curve control the change between clips. A Character Controller with Root Motion Bone set extracts movement from that bone while the Animator plays or blends its actions.
+
 ## Playback
 
 Set `FPS`, choose a starting frame, and click `Play`.

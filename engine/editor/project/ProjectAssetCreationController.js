@@ -2,6 +2,7 @@
 
 import { getScriptTemplate, getScriptTemplates } from '../templates/ScriptTemplateCatalog.js?v=2';
 import { serializeDatabaseDocument } from '../../shared/DatabaseDocument.js?v=1';
+import { createAnimatorDocument } from '../animation/AnimatorDocument.js?v=1';
 
 export function createProjectAssetCreationController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -378,6 +379,39 @@ export function createProjectAssetCreationController(options = {}) {
         }
     }
 
+    async function uiAddAnimator(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return false;
+        }
+        const editorModal = getEditorModal();
+        const requested = await editorModal?.prompt?.('Animator Name:', 'NewAnimator');
+        const name = String(requested || '').trim().replace(/\.anmtr$/i, '').replace(/[\\/]/g, '_');
+        if (!name) return false;
+        const parentPath = targetDir || `${projectRoot.replace(/\\/g, '/')}/actions`;
+        const fullPath = `${parentPath.replace(/\/$/, '')}/${name}.anmtr`;
+        try {
+            const existing = await windowRef.fetch(`/fs/read?path=${encodeURIComponent(fullPath)}`);
+            if (existing.ok) throw new Error(`Animator already exists: ${name}.anmtr`);
+            if (existing.status !== 404) throw new Error('Could not check the Animator destination.');
+            const response = await windowRef.fetch('/api/save', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: fullPath, content: JSON.stringify(createAnimatorDocument(name)) })
+            });
+            if (!response.ok) throw new Error(await response.text());
+            showToast(`Animator created: ${name}.anmtr`, 'success');
+            loadDirectory(parentPath);
+            windowRef.layoutMgr?.openPanel?.('animatoreditor', { openAnimatorPath: fullPath });
+            windowRef.uiAnimatorEditorLoad?.(fullPath);
+            return true;
+        } catch (error) {
+            console.error('Error creating Animator:', error);
+            alertUser(error.message || String(error));
+            return false;
+        }
+    }
+
     async function uiAddScriptAsset(targetDir) {
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
@@ -613,6 +647,7 @@ def update():
         uiAddMaterial,
         uiAddAction,
         uiAddActionSource,
+        uiAddAnimator,
         uiAddScriptAsset,
         uiAddPythonScriptAsset,
         uiCreateScriptTemplate,
@@ -624,6 +659,7 @@ def update():
             windowRef.uiAddMaterial = uiAddMaterial;
             windowRef.uiAddAction = uiAddAction;
             windowRef.uiAddActionSource = uiAddActionSource;
+            windowRef.uiAddAnimator = uiAddAnimator;
             windowRef.uiAddScriptAsset = uiAddScriptAsset;
             windowRef.uiAddPythonScriptAsset = uiAddPythonScriptAsset;
             windowRef.uiCreateScriptTemplate = uiCreateScriptTemplate;

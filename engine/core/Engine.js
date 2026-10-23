@@ -30,7 +30,8 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=180';
+import { GameObject } from './GameObject.js?v=183';
+import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=4';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=125';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=2';
@@ -52,13 +53,13 @@ import { Speaker } from './Speaker.js?v=9';
 import { Text3D } from './Text3D.js?v=21';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
 import { Terrain } from './Terrain.js?v=39';
-import { LogicRunner } from './LogicRunner.js?v=274';
+import { LogicRunner } from './LogicRunner.js?v=275';
 import {
     consumeCharacterRootMotion,
     hasCharacterRootMotion,
     sampleCharacterRootMotion,
     setCharacterRootMotionBone
-} from './character/CharacterRootMotion.js?v=2';
+} from './character/CharacterRootMotion.js?v=5';
 import { AssetPreloader } from './AssetPreloader.js?v=8';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=3';
@@ -393,6 +394,7 @@ export class Engine {
         this._expandPrefabsPromise = null; // Avoid concurrent prefab expansion runs
         this.logicRunner = new LogicRunner(this);
         this.preloader = new AssetPreloader(this);
+        this.animatorRuntime = new AnimatorRuntime(this, THREE);
         this.runtimeLoadingScreen = new RuntimeLoadingScreen(this);
         this._activeCameraSwitchSerial = 0;
         this._activeCameraSwitchInfo = {
@@ -1358,6 +1360,7 @@ export class Engine {
             await this._prepareGlobalScriptsForPlay(true);
             advanceLoading(0.5);
             await this.preloadRuntimeScriptsBeforeLoop();
+            await this.animatorRuntime.prepareAll(this.gameObjects);
             advanceLoading(0.65);
             if (this.guiManager && typeof this.guiManager.applyAllPropertyBindings === 'function') {
                 this.guiManager.applyAllPropertyBindings();
@@ -1818,6 +1821,7 @@ export class Engine {
 
     stop() {
         this._cancelSpawnPrefabWarmupTask();
+        this.animatorRuntime.reset();
         this.logic?._car?.clear();
         this.runtimeLoadingScreen?.hide();
         this._editorGamePointerCaptureActive = false;
@@ -3546,11 +3550,12 @@ export class Engine {
 
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
+                const hasAnimator = !!go.animatorPath;
                 if (typeof go.beginActionPlaybackFrame === 'function') {
                     go.beginActionPlaybackFrame(animationIntentFrame);
                 }
                 // Update Animation Mixer
-                if (go.mixer) {
+                if (go.mixer && !hasAnimator) {
                     const aStart = performance.now();
                     go.mixer.update(deltaTime);
                     aTime += (performance.now() - aStart);
@@ -3575,7 +3580,13 @@ export class Engine {
                 }
 
                 if (typeof go.finalizeActionPlaybackFrame === 'function') {
+                    this.animatorRuntime.update(go, deltaTime);
                     go.finalizeActionPlaybackFrame(animationIntentFrame);
+                }
+                if (go.mixer && hasAnimator) {
+                    const aStart = performance.now();
+                    go.mixer.update(deltaTime);
+                    aTime += (performance.now() - aStart);
                 }
                 sampleCharacterRootMotion(go);
                 if (typeof go.updateBonePhysics === 'function') {

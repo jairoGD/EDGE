@@ -168,6 +168,38 @@ export class ActionNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _handleGetAnimatorState(node, runtime) {
+        const targetName = runtime.resolveData(node, 'targetName');
+        const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
+        const animator = target?.animator;
+        const filter = String(runtime.resolveData(node, 'stateName') || '').trim();
+        if (!node.data) node.data = {};
+        Object.assign(node.data, {
+            state: animator?.state || '', fromState: animator?.fromState || '',
+            normalizedTime: animator?.normalizedTime || 0,
+            isBlending: animator?.isBlending === true,
+            speed: animator?.speed || 0,
+            justStarted: animator?.justStarted(filter) || false,
+            justFinished: animator?.justFinished(filter) || false,
+            justLooped: animator?.justLooped(filter) || false,
+            blendFinished: animator?.justFinishedBlend() || false
+        });
+        return { handled: true, stop: true };
+    }
+
+    _handleSetAnimatorSpeed(node, runtime) {
+        const targetName = runtime.resolveData(node, 'targetName');
+        const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
+        const stateName = String(runtime.resolveData(node, 'stateName') || '').trim();
+        const speed = Number(runtime.resolveData(node, 'speed'));
+        if (Number.isFinite(speed) && target?.animator) {
+            if (stateName) target.animator.setSpeed(stateName, speed);
+            else target.animator.setSpeed(speed);
+        }
+        if (!runtime.skipFollow) runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _handleSetActionLoop(node, runtime) {
         const targetName = runtime.resolveData(node, 'targetName');
         const actionName = runtime.resolveData(node, 'actionName');
@@ -207,6 +239,8 @@ export class ActionNodeExecutionService {
         if (node.type === 'EDGE-play-action') return this._handlePlayAction(node, runtime);
         if (node.type === 'EDGE-stop-action') return this._handleStopAction(node, runtime);
         if (node.type === 'EDGE-set-action-speed') return this._handleSetActionSpeed(node, runtime);
+        if (node.type === 'EDGE-get-animator-state') return this._handleGetAnimatorState(node, runtime);
+        if (node.type === 'EDGE-set-animator-speed') return this._handleSetAnimatorSpeed(node, runtime);
         if (node.type === 'EDGE-set-action-loop') return this._handleSetActionLoop(node, runtime);
         if (node.type === 'EDGE-set-action-playback') return this._handleSetActionPlayback(node, runtime);
         return { handled: false, stop: false };

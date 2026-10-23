@@ -94,3 +94,37 @@ test('Action source creation saves an editable layered .actionsrc document', asy
     assert.deepEqual(source.constraints, []);
     assert.deepEqual(loadedActions, ['C:/Project/actions/CinematicMove.actionsrc']);
 });
+
+test('Animator creation saves an .anmtr asset in Actions and opens its editor', async () => {
+    const { createProjectAssetCreationController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectAssetCreationController.js');
+    const saved = [];
+    const opened = [];
+    const loaded = [];
+    const windowRef = {
+        projectRoot: 'C:/Project',
+        EditorModal: { prompt: async () => 'Movement' },
+        fetch: async (url, options) => {
+            if (url.startsWith('/fs/read')) return { ok: false, status: 404 };
+            saved.push({ url, options });
+            return { ok: true, text: async () => '' };
+        },
+        layoutMgr: { openPanel: (...args) => opened.push(args) },
+        uiAnimatorEditorLoad: (path) => loaded.push(path)
+    };
+    const controller = createProjectAssetCreationController({
+        windowRef,
+        THREE: { MathUtils: { generateUUID: () => 'uuid' } },
+        loadDirectory: () => {},
+        showToast: () => {}
+    });
+
+    assert.equal(await controller.uiAddAnimator(), true);
+    const body = JSON.parse(saved[0].options.body);
+    assert.equal(body.path, 'C:/Project/actions/Movement.anmtr');
+    assert.deepEqual(JSON.parse(body.content), {
+        assetType: 'edge-animator', version: 1, name: 'Movement',
+        start: { x: 40, y: 130 }, defaultStateId: null, parameters: [], states: [], transitions: []
+    });
+    assert.deepEqual(opened, [['animatoreditor', { openAnimatorPath: body.path }]]);
+    assert.deepEqual(loaded, [body.path]);
+});

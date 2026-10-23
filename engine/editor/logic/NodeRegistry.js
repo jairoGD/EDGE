@@ -25,6 +25,8 @@ const SELF_FALLBACK_INPUTS = Object.freeze({
     'EDGE-play-action': ['targetName'],
     'EDGE-stop-action': ['targetName'],
     'EDGE-set-action-speed': ['targetName'],
+    'EDGE-get-animator-state': ['targetName'],
+    'EDGE-set-animator-speed': ['targetName'],
     'EDGE-set-action-loop': ['targetName'],
     'EDGE-set-action-playback': ['targetName'],
     'EDGE-get-current-action': ['targetName'],
@@ -519,6 +521,36 @@ export class NodeRegistry {
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
+            },
+            'EDGE-get-animator-state': {
+                type: 'EDGE-get-animator-state', title: 'GET ANIMATOR STATE',
+                category: 'Animation', color: '#d35400',
+                inputs: [
+                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'stateName', label: 'Filter State', type: 'string', inline: true, placeholder: 'Optional', description: 'Leave empty for events from any state. Enter a state name to filter Started, Finished, and Looped. State always shows the current state.' }
+                ],
+                outputs: [
+                    { id: 'state', label: 'State', type: 'string' },
+                    { id: 'fromState', label: 'From State', type: 'string' },
+                    { id: 'normalizedTime', label: 'Progress', type: 'float' },
+                    { id: 'speed', label: 'Speed', type: 'float' },
+                    { id: 'isBlending', label: 'Blending', type: 'boolean' },
+                    { id: 'justStarted', label: 'Started', type: 'boolean' },
+                    { id: 'justFinished', label: 'Finished', type: 'boolean' },
+                    { id: 'justLooped', label: 'Looped', type: 'boolean' },
+                    { id: 'blendFinished', label: 'Blend Finished', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-animator-speed': {
+                type: 'EDGE-set-animator-speed', title: 'SET ANIMATOR SPEED',
+                category: 'Animation', color: '#d35400',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'stateName', label: 'State', type: 'string', inline: true, placeholder: 'Current if empty' },
+                    { id: 'speed', label: 'Speed', type: 'float', inline: true, defaultValue: 1, min: 0, max: 10, step: 0.1 }
+                ],
+                outputs: [{ id: 'execOut', label: '', type: 'exec' }]
             },
             'EDGE-set-action-loop': {
                 type: 'EDGE-set-action-loop',

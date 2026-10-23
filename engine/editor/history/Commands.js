@@ -459,6 +459,7 @@ export class PropertyChangeCommand {
 
         // Apply Value
         target[lastPart] = val;
+        if (this.propertyPath === 'animatorPath' && window.refreshInspector) window.refreshInspector();
 
         // --- Handle Side Effects ---
 

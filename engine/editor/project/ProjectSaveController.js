@@ -103,6 +103,17 @@ export function createProjectSaveController(options = {}) {
             return;
         }
 
+        if (typeof windowRef.uiAnimatorEditorSave === 'function') {
+            try {
+                const saved = await windowRef.uiAnimatorEditorSave({ silentToast: true, onlyIfDirty: true });
+                if (saved === false) return;
+            } catch (error) {
+                console.error('[SaveProject] Failed to auto-save Animator:', error);
+                showToast('Error saving Animator: ' + error.message, 'error');
+                return;
+            }
+        }
+
         const actionSaveResult = await getActionEditorWorkingSet(windowRef).saveAll(
             windowRef.fetch.bind(windowRef),
             { projectRoot }

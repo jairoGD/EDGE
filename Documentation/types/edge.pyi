@@ -560,10 +560,26 @@ class EdgeWidgetScriptOwner(Protocol):
     def getVariableNames(self) -> List[str]: ...
 
 
+class EdgeAnimator(Protocol):
+    state: str
+    fromState: str
+    normalizedTime: float
+    isBlending: bool
+    speed: float
+
+    def isInState(self, name: str) -> bool: ...
+    def justStarted(self, name: str = ...) -> bool: ...
+    def justFinished(self, name: str = ...) -> bool: ...
+    def justLooped(self, name: str = ...) -> bool: ...
+    def justFinishedBlend(self) -> bool: ...
+    def setSpeed(self, stateOrSpeed: Union[str, float], speed: float = ...) -> bool: ...
+
+
 class EdgeGameObject(Protocol):
     uuid: Optional[str]
     name: Optional[str]
     type: Optional[str]
+    animator: Optional[EdgeAnimator]
     enabled: Optional[bool]
     invisible: Optional[bool]
     runtimeInvisible: Optional[bool]

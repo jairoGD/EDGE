@@ -70,6 +70,34 @@ test('root motion includes displacement from the first animation sample', async 
     assert.equal(bone.position.z, 0);
 });
 
+test('root motion does not turn an Animator transition offset into character movement', async () => {
+    const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
+    const { character, action } = makeCharacter();
+    action.time = 0.5;
+    action._edgeRootMotionInitialTime = 0.5;
+    rootMotion.setCharacterRootMotionBone(character, 'Root');
+    rootMotion.sampleCharacterRootMotion(character);
+    const desiredMove = { x: 0, y: 0, z: 0 };
+    rootMotion.consumeCharacterRootMotion(character, desiredMove);
+    assert.equal(desiredMove.z, 0);
+    action.time = 0.6;
+    rootMotion.sampleCharacterRootMotion(character);
+    rootMotion.consumeCharacterRootMotion(character, desiredMove);
+    assert.ok(Math.abs(desiredMove.z - 0.2) < 1e-9);
+});
+
+test('root motion keeps movement after the Animator transition offset in its first frame', async () => {
+    const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
+    const { character, action } = makeCharacter();
+    action.time = 0.6;
+    action._edgeRootMotionInitialTime = 0.5;
+    rootMotion.setCharacterRootMotionBone(character, 'Root');
+    rootMotion.sampleCharacterRootMotion(character);
+    const desiredMove = { x: 0, y: 0, z: 0 };
+    rootMotion.consumeCharacterRootMotion(character, desiredMove);
+    assert.ok(Math.abs(desiredMove.z - 0.2) < 1e-9);
+});
+
 test('root motion preserves forward travel across animation loops and follows parent rotation', async () => {
     const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
     const { character, bone, parent, action } = makeCharacter();
@@ -131,6 +159,53 @@ test('root motion blends the displacement of two moving actions', async () => {
     const desiredMove = { x: 0, y: 0, z: 0 };
     rootMotion.consumeCharacterRootMotion(character, desiredMove);
     assert.ok(Math.abs(desiredMove.z - 0.625) < 1e-9);
+});
+
+test('root motion extracts the last step of a clamped one-shot and clears its distant bone pose', async () => {
+    const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
+    const { character, bone, action } = makeCharacter();
+    rootMotion.setCharacterRootMotionBone(character, 'Root');
+    action.time = 0.9;
+    bone.position.z = 1.8;
+    rootMotion.sampleCharacterRootMotion(character);
+    rootMotion.consumeCharacterRootMotion(character, { x: 0, y: 0, z: 0 });
+
+    action.time = 1;
+    action.paused = true;
+    action.enabled = true;
+    action.clampWhenFinished = true;
+    action.isRunning = () => false;
+    action.isScheduled = () => true;
+    bone.position.z = 2;
+    assert.equal(rootMotion.sampleCharacterRootMotion(character), true);
+    assert.equal(bone.position.z, 0);
+    const lastMove = { x: 0, y: 0, z: 0 };
+    rootMotion.consumeCharacterRootMotion(character, lastMove);
+    assert.ok(Math.abs(lastMove.z - 0.2) < 1e-9);
+    assert.equal(rootMotion.sampleCharacterRootMotion(character), true);
+    const heldMove = { x: 0, y: 0, z: 0 };
+    rootMotion.consumeCharacterRootMotion(character, heldMove);
+    assert.equal(heldMove.z, 0);
+});
+
+test('root motion follows Animator transition weights throughout the blend', async () => {
+    const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
+    const { character, action } = makeCharacter();
+    action.getEffectiveWeight = () => 0;
+    character._animatorRootMotionWeights = new Map([['Walk', 0.25]]);
+    rootMotion.setCharacterRootMotionBone(character, 'Root');
+    rootMotion.sampleCharacterRootMotion(character);
+    action.time = 0.5;
+    rootMotion.sampleCharacterRootMotion(character);
+    const desiredMove = { x: 0, y: 0, z: 0 };
+    rootMotion.consumeCharacterRootMotion(character, desiredMove);
+    assert.ok(Math.abs(desiredMove.z - 0.25) < 1e-9);
+
+    character._animatorRootMotionWeights.set('Walk', 0.75);
+    action.time = 1;
+    rootMotion.sampleCharacterRootMotion(character);
+    rootMotion.consumeCharacterRootMotion(character, desiredMove);
+    assert.ok(Math.abs(desiredMove.z - 1) < 1e-9);
 });
 
 test('root motion is optional and ignores missing bone tracks', async () => {

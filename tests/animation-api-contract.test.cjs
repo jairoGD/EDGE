@@ -184,6 +184,73 @@ test('Instant replace cuts the previous action and samples the new pose immediat
     assert.equal(object._actionRuntime.get('next').blendIn, 0);
 });
 
+test('Animator speed zero pauses and resumes an action without restarting its clip', async () => {
+    const { GameObject } = await loadGameObjectForAnimationTest();
+    const events = [];
+    const action = makeAction('run', events);
+    action.enabled = true;
+    action.timeScale = 0;
+    action.paused = false;
+    action.isRunning = () => action.timeScale !== 0;
+    action.isScheduled = () => true;
+    action.setEffectiveTimeScale = (speed) => { action.timeScale = speed; return action; };
+    const object = Object.create(GameObject.prototype);
+    object.actions = { run: action };
+    object._actionRuntime = new Map();
+    object._actionRequestFrameSerial = 1;
+    object._actionRequestCount = 0;
+    object._heldAnimationPose = null;
+    object._heldAnimationPoseActionName = '';
+    object._applyActionIntent('run', 'repeat', 0, 0, 0, 1, 'replace', 'smooth', 0, 1);
+    object._applyActionIntent('run', 'repeat', 1, 0, 0, 1, 'replace', 'smooth', 0, 1);
+    assert.equal(events.includes('run:reset'), false);
+    assert.equal(action.timeScale, 1);
+});
+
+test('a clamped one-shot stays on its last frame while Animator awaits its exit condition', async () => {
+    const { GameObject } = await loadGameObjectForAnimationTest();
+    const events = [];
+    const action = makeAction('roll', events);
+    action.enabled = true;
+    action.paused = true;
+    action.timeScale = 0;
+    action.loop = 'once';
+    action.clampWhenFinished = true;
+    action.isScheduled = () => true;
+    action.isRunning = () => false;
+    const object = Object.create(GameObject.prototype);
+    object.actions = { roll: action };
+    object._actionRuntime = new Map();
+    object._actionRequestFrameSerial = 1;
+    object._actionRequestCount = 0;
+    object._heldAnimationPose = null;
+    object._heldAnimationPoseActionName = '';
+    object._applyActionIntent('roll', 'once', 1, 0, 0, 1, 'replace', 'smooth', 0, 1);
+    assert.equal(events.includes('roll:reset'), false);
+    assert.equal(action.paused, true);
+});
+
+test('Animator prepares clip bindings without starting playback', async () => {
+    const { GameObject } = await loadGameObjectForAnimationTest();
+    const object = Object.create(GameObject.prototype);
+    const calls = [];
+    object.mesh = {};
+    object.actions = {};
+    object._actionRuntime = new Map();
+    object._ensureMixerEventHooks = () => {};
+    object.mixer = {
+        clipAction(clip) {
+            calls.push(clip.name);
+            return { getMixer: () => object.mixer, stop: () => calls.push('stop') };
+        }
+    };
+    const clip = { name: 'roll', duration: 0.6, tracks: [], blendMode: 0 };
+    assert.equal(object.primeAnimatorAction('roll.action', clip), true);
+    assert.equal(object.primeAnimatorAction('roll.action', clip), true);
+    assert.deepEqual(calls, ['roll.action']);
+    assert.equal(object.actions['roll.action']._edgeSourceClip, clip);
+});
+
 test('Python keyword arguments reach the native playAction parameters', async () => {
     const { GameObject } = await loadGameObjectForAnimationTest();
     const events = [];

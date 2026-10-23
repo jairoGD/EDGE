@@ -203,3 +203,32 @@ test('Project save includes the current workspace layout before reporting succes
     await controller.saveProject();
     assert.deepEqual(events, ['layout:C:/project', 'clean', 'Project Saved']);
 });
+
+test('Project save includes the dirty Animator without its dedicated success toast', async () => {
+    const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
+    const events = [];
+    const windowRef = {
+        projectRoot: 'C:/project',
+        currentScenePath: 'C:/project/scenes/main.scene',
+        engineRef: {
+            gameObjects: [], materialCache: new Map(),
+            toJSON: () => ({ metadata: { type: 'EDGEScene', version: 1 }, objects: [] })
+        },
+        async uiAnimatorEditorSave(options) { events.push(['animator', options]); return true; },
+        fetch: async (url) => String(url).startsWith('/fs/read')
+            ? { ok: false, status: 404 }
+            : { ok: true },
+        showToast: (message) => events.push(message),
+        markSceneClean: () => {}
+    };
+    const controller = createProjectSaveController({
+        windowRef,
+        saveGameControllerData: async () => {},
+        saveProjectGUI: async () => {}
+    });
+    await controller.saveProject();
+    assert.deepEqual(events, [
+        ['animator', { silentToast: true, onlyIfDirty: true }],
+        'Project Saved'
+    ]);
+});

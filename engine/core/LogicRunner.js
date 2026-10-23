@@ -13,7 +13,7 @@ import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecu
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=2';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=2';
-import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
+import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=7';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=11';
@@ -2502,7 +2502,9 @@ export class LogicRunner {
             'EDGE-set-angular-velocity',
             'EDGE-apply-impulse',
             'EDGE-add-force',
-            'EDGE-rotate'
+            'EDGE-rotate',
+            'EDGE-get-animator-state',
+            'EDGE-set-animator-speed'
         ]);
         if (this.engine && this.engine.isEditorMode) {
             jitUnsupportedTypes.add('EDGE-get-object');
@@ -5380,7 +5382,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',
-                        'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-state', 'EDGE-get-global-state', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-owner',
+                        'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-state', 'EDGE-get-global-state', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-animator-state', 'EDGE-get-owner',
                         'EDGE-gui-sprite',
                         'EDGE-gui-progress-bar',
                         'EDGE-gui-switch',

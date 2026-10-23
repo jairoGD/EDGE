@@ -1415,12 +1415,29 @@ interface EdgeBlendShapeMap {
   [name: string]: number | null;
 }
 
+interface EdgeAnimator {
+  readonly state: string;
+  readonly fromState: string;
+  readonly normalizedTime: number;
+  readonly isBlending: boolean;
+  readonly speed: number;
+  isInState(name: string): boolean;
+  justStarted(name?: string): boolean;
+  justFinished(name?: string): boolean;
+  justLooped(name?: string): boolean;
+  justFinishedBlend(): boolean;
+  setSpeed(speed: number): boolean;
+  setSpeed(stateName: string, speed: number): boolean;
+}
+
 interface EdgeGameObject {
   /** Inspector variables support direct indexed access: `self['Health'] += 1` or `logic.getObject('Player')['Health'] = 100`. */
   [variableName: string]: any;
   uuid?: string;
   name?: string;
   type?: string;
+  /** Runtime controller for the assigned .anmtr, when available. */
+  readonly animator: EdgeAnimator | null;
   /** Enables or disables runtime processing, physics, scripts, and rendering. */
   enabled?: boolean;
   invisible?: boolean;

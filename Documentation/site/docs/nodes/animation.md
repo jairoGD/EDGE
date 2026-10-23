@@ -2,9 +2,40 @@
 
 This page covers the available 3D animation nodes.
 
-Total on this page: **15** nodes.
+Total on this page: **8** nodes.
 
 ## Animation
+
+### `GET ANIMATOR STATE` (`EDGE-get-animator-state`)
+
+Reads the `.anmtr` assigned to an object. Leave **Filter State** empty to receive events from any state, or enter a state name such as `Attack` to filter the **Started**, **Finished**, and **Looped** outputs. **State** always reports the current state, even when a filter is set. During a blend, **State** is the destination and **From State** is the source.
+
+Parameters:
+
+- `Object` (id: `targetName`, type: `object`) — defaults to the Logic owner's object.
+- `Filter State` (id: `stateName`, type: `string`) — optional event filter.
+
+Data outputs:
+
+- `State` (id: `state`, type: `string`)
+- `From State` (id: `fromState`, type: `string`)
+- `Progress` (id: `normalizedTime`, type: `float`) — current clip time from 0 to 1; wraps for looping states.
+- `Speed` (id: `speed`, type: `float`)
+- `Blending` (id: `isBlending`, type: `boolean`)
+- `Started` (id: `justStarted`, type: `boolean`) — true for one update after entering a state.
+- `Finished` (id: `justFinished`, type: `boolean`) — true for one update when a non-looping state reaches the end of its clip. An early transition does not count.
+- `Looped` (id: `justLooped`, type: `boolean`) — true for one update when a looping clip wraps.
+- `Blend Finished` (id: `blendFinished`, type: `boolean`) — true for one update when the transition blend completes; unaffected by Filter State.
+
+### `SET ANIMATOR SPEED` (`EDGE-set-animator-speed`)
+
+Sets playback speed on the object's Animator. Leave **State** empty to change the current state, or enter a state name to configure it before entering it. The speed remains in effect during that gameplay run, including while the state is part of a blend. `0` pauses playback.
+
+Parameters:
+
+- `Object` (id: `targetName`, type: `object`) — defaults to the Logic owner's object.
+- `State` (id: `stateName`, type: `string`) — optional state name.
+- `Speed` (id: `speed`, type: `float`) — nonnegative playback speed.
 
 ### `GET CURRENT ACTION` (`EDGE-get-current-action`)
 

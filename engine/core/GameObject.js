@@ -41,6 +41,10 @@ import { GPUInstancer } from './GPUInstancer.js?v=8';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 
 export class GameObject extends SceneObject {
+    get animator() {
+        return this.animatorPath ? this._engine?.animatorRuntime?.controller(this) || null : null;
+    }
+
     constructor(name = 'GameObject', uuid = null) {
         super();
         this.name = name;
@@ -53,6 +57,7 @@ export class GameObject extends SceneObject {
         this.editorRenderMode = 'Shaded';
         this.editorUnpickable = false;
         this.meshPath = null; // Path to the 3D model file (e.g., .fbx)
+        this.animatorPath = null; // Assigned .anmtr asset
         this.meshAssetUUID = null; // UUID of the source asset file (for rescue)
         this.materialPath = null; // DEPRECATED: Use materialSlots[0]
         this.materialSlots = []; // Array of material paths (.mat)
@@ -346,7 +351,7 @@ export class GameObject extends SceneObject {
 
     _resolveAnimationFrameSerial() {
         const logic = (typeof window !== 'undefined' && window.logic) ? window.logic : null;
-        const engine = logic && logic.engine ? logic.engine : null;
+        const engine = this._engine || (logic && logic.engine ? logic.engine : null);
         const serial = Number(engine && engine._animationIntentFrame);
         if (Number.isFinite(serial) && serial > 0) return Math.floor(serial);
         this._manualActionFrameSerial = (Number(this._manualActionFrameSerial) || 0) + 1;
@@ -591,6 +596,28 @@ export class GameObject extends SceneObject {
         return runtimeClip;
     }
 
+    primeAnimatorAction(name, sourceClip) {
+        if (!name || !sourceClip || !this.mesh || this._isMeshLoading) return false;
+        if (!this.mixer) {
+            this.mixer = new THREE.AnimationMixer(this.mesh);
+            this.actions = {};
+            this._mixerFinishedHandler = null;
+            this._mixerLoopHandler = null;
+        }
+        this._ensureMixerEventHooks();
+        const existing = this.actions?.[name];
+        if (existing?._edgeSourceClip === sourceClip && existing.getMixer?.() === this.mixer) return true;
+        if (existing) {
+            existing.stop?.();
+            this._actionRuntime.delete(name);
+        }
+        const clip = this._createRuntimeActionClip(sourceClip, name);
+        const action = this.mixer.clipAction(clip, undefined, THREE.NormalAnimationBlendMode);
+        action._edgeSourceClip = sourceClip;
+        this.actions[name] = action;
+        return true;
+    }
+
     async playAction(name, speed = 1.0, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace') {
         const resolvedArguments = resolveActionPlaybackArguments(arguments);
         name = resolvedArguments.actionName === undefined ? name : resolvedArguments.actionName;
@@ -654,12 +681,19 @@ export class GameObject extends SceneObject {
             if (this._loadingActions.has(resolvedName)) return null;
             this._loadingActions.add(resolvedName);
 
-            const engine = window.logic ? window.logic.engine : null;
+            const engine = this._engine || (typeof window !== 'undefined' ? window.logic?.engine : null);
             const engineRoot = engine && engine.projectRoot ? String(engine.projectRoot) : '';
             const windowRoot = (typeof window !== 'undefined' && window.projectRoot) ? String(window.projectRoot) : '';
             const projectRoot = (windowRoot || engineRoot).replace(/\\/g, '/').replace(/\/+$/, '');
             if (projectRoot) {
-                const actionPath = projectRoot + '/actions/' + resolvedName + '.action';
+                const requestedPath = resolvedName.replace(/\\/g, '/');
+                const alreadyInProject = requestedPath.toLowerCase().startsWith(`${projectRoot.toLowerCase()}/`);
+                const actionPath = /\.action$/i.test(requestedPath)
+                    ? (/^(?:[a-zA-Z]:\/|\/\/)/.test(requestedPath) || alreadyInProject
+                        ? requestedPath
+                        : engine?.absolutizePath?.(requestedPath.includes('/') ? requestedPath : `actions/${requestedPath}`)
+                            || `${projectRoot}/${requestedPath.includes('/') ? requestedPath : `actions/${requestedPath}`}`)
+                    : `${projectRoot}/actions/${requestedPath}.action`;
 
                 // --- ASSET PRELOADER (SYNC FAST PATH) ---
                 if (engine && engine.preloader) {
@@ -761,7 +795,11 @@ export class GameObject extends SceneObject {
 
         const runtime = this._getOrCreateActionRuntime(name);
         const wasExiting = !!runtime.exiting;
-        const wasRunning = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+        const wasRunning = ((typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled)
+            || (action.isScheduled?.() === true && (
+                (action.timeScale === 0 && !action.paused)
+                || (action.paused && action.clampWhenFinished && action.loop === THREE.LoopOnce)
+            ));
         const isWeightFading = action._weightInterpolant !== null;
         const isInstant = finalInterruptMode === 'instant';
         const effectiveBlendIn = isInstant ? 0 : finalBlendIn;
@@ -1493,6 +1531,7 @@ export class GameObject extends SceneObject {
             editorUnpickable: this.editorUnpickable,
             parentUUID: this.parent ? this.parent.uuid : null,
             meshPath: this.meshPath,
+            animatorPath: this.animatorPath,
             meshAssetUUID: this.meshAssetUUID,
             materialPath: this.materialPath, // Persist for backward compatibility
             materialSlots: this.materialSlots, // Save slots
@@ -1603,6 +1642,7 @@ export class GameObject extends SceneObject {
         this.editorRenderMode = data.editorRenderMode || 'Shaded';
         this.editorUnpickable = data.editorUnpickable !== undefined ? data.editorUnpickable : false;
         this.meshPath = data.meshPath || null;
+        this.animatorPath = data.animatorPath || null;
         this.meshAssetUUID = data.meshAssetUUID || null;
         this.materialPath = data.materialPath || null;
         this.materialSlots = data.materialSlots || [];

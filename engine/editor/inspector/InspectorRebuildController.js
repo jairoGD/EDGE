@@ -14,6 +14,7 @@ import {
     buildGPUInstancerInspectorContent
 } from './GPUInstancerInspectorController.js?v=8';
 import { syncGPUInstanceViewportEditor } from '../instances/GPUInstanceViewportController.js?v=1';
+import { bindAnimatorInspectorControls, buildAnimatorInspectorContent } from './AnimatorInspectorController.js?v=1';
 
 export function resolveInspectorBoneSelection(selectedObjects = [], selectedCount = null) {
     const objects = Array.isArray(selectedObjects) ? selectedObjects : [];
@@ -446,6 +447,7 @@ export function createInspectorRebuildController(options = {}) {
 
                             if (activeRenderSubTab === 'model') {
                                 html += modelSectionHtml;
+                                html += buildAnimatorInspectorContent(obj, createInspectorSection);
                                 html += buildGPUInstancerInspectorContent(obj, { createInspectorSection });
                             }
 
@@ -531,6 +533,20 @@ export function createInspectorRebuildController(options = {}) {
                             engine,
                             rebuildInspector,
                             markSceneDirty: window.markSceneDirty
+                        });
+                    }
+                    if (window.inspectorTab === 'render' && activeGeometrySubTab === 'model' && obj.type === 'GameObject') {
+                        bindAnimatorInspectorControls(obj, {
+                            windowRef: window,
+                            documentRef: document,
+                            getProjectRoot: options.getProjectRoot,
+                            relativizePath: options.relativizePath,
+                            showPicker: options.showPicker,
+                            getEngine: options.getEngine,
+                            getHistory: options.getHistory,
+                            PropertyChangeCommand: options.PropertyChangeCommand,
+                            markSceneDirty: options.markSceneDirty,
+                            refreshInspector: rebuildInspector
                         });
                     }
 

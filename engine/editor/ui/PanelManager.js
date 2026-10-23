@@ -9,6 +9,7 @@ const FLOATING_PANEL_DEFAULT_SIZES = Object.freeze({
     logiceditor: Object.freeze({ width: 1000, height: 600 }),
     shadereditor: Object.freeze({ width: 1000, height: 620 }),
     actioneditor: Object.freeze({ width: 1120, height: 680 }),
+    animatoreditor: Object.freeze({ width: 1120, height: 680 }),
     databaseeditor: Object.freeze({ width: 920, height: 640 }),
     dialogueeditor: Object.freeze({ width: 940, height: 640 }),
     databasefields: Object.freeze({ width: 520, height: 360 }),
@@ -20,6 +21,12 @@ const FLOATING_PANEL_Z_INDEX_MIN = 6000;
 const FLOATING_PANEL_Z_INDEX_MAX = 9400;
 export const PANEL_DEFAULT_OPEN_PLACEMENTS = Object.freeze({
     actioneditor: Object.freeze({
+        tabTarget: 'files',
+        fallbacks: Object.freeze([
+            Object.freeze({ mode: 'workspace', direction: 'vertical', zone: 'workspace-bottom' })
+        ])
+    }),
+    animatoreditor: Object.freeze({
         tabTarget: 'files',
         fallbacks: Object.freeze([
             Object.freeze({ mode: 'workspace', direction: 'vertical', zone: 'workspace-bottom' })
@@ -45,6 +52,7 @@ const PANEL_ICON_NAMES = Object.freeze({
     logiceditor: 'logiceditor',
     shadereditor: 'node',
     actioneditor: 'action',
+    animatoreditor: 'animator',
     console: 'console',
     profiler: 'profiler',
     databaseeditor: 'databaseeditor',
@@ -63,6 +71,7 @@ const PANEL_DISPLAY_NAMES = Object.freeze({
     logiceditor: 'Logic Editor',
     shadereditor: 'Shader Editor',
     actioneditor: 'Action Editor',
+    animatoreditor: 'Animator',
     databaseeditor: 'Database Editor',
     dialogueeditor: 'Dialogue Editor',
     databasefields: 'Database Fields',

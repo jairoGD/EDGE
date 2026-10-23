@@ -92,10 +92,14 @@ export function sampleCharacterRootMotion(gameObject) {
     let baseWeight = -1;
     const loopVersion = Number(gameObject._actionLoopVersion) || 0;
     Object.entries(gameObject.actions || {}).forEach(([actionName, action]) => {
-        if (!action?.isRunning?.()) return;
+        const running = action?.isRunning?.() === true;
+        const heldPose = action?.enabled !== false && action?.isScheduled?.() === true
+            && (action.paused === true || action.timeScale === 0);
+        if (!running && !heldPose) return;
         const track = findPositionTrack(action.getClip?.(), name);
         if (!track?.times?.length || !track.values) return;
-        const weight = actionWeight(action);
+        const animatorWeight = gameObject._animatorRootMotionWeights?.get(actionName);
+        const weight = animatorWeight === undefined ? actionWeight(action) : animatorWeight;
         const first = positionAt(track, 0);
         if (weight > baseWeight) {
             base = first;
@@ -109,7 +113,12 @@ export function sampleCharacterRootMotion(gameObject) {
         let deltaZ = 0;
         const looped = previous?.track === track && previous.loopVersion !== loopVersion
             && gameObject._lastLoopedActionName === actionName;
-        if (previous?.track === track) {
+        if (Number.isFinite(action._edgeRootMotionInitialTime)) {
+            const initialPosition = sampleTrack(track, action._edgeRootMotionInitialTime, state);
+            deltaX = position.x - initialPosition.x;
+            deltaZ = position.z - initialPosition.z;
+            delete action._edgeRootMotionInitialTime;
+        } else if (previous?.track === track) {
             if (looped || time >= previous.time) {
                 deltaX = position.x - previous.position.x;
                 deltaZ = position.z - previous.position.z;

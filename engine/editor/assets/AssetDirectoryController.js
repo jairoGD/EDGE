@@ -1532,6 +1532,10 @@ export function createAssetDirectoryController(options = {}) {
         if (normalizedCategory === 'actions') {
             return [
                 {
+                    label: 'New Animator',
+                    action: `window.uiAddAnimator && window.uiAddAnimator('${escapedTargetPath}')`
+                },
+                {
                     label: 'New Action Source',
                     action: `window.uiAddActionSource && window.uiAddActionSource('${escapedTargetPath}')`
                 },
@@ -1556,6 +1560,7 @@ export function createAssetDirectoryController(options = {}) {
         } else if (normalizedCategory === 'logics') {
             menuItems.push({ label: 'New Logic', action: () => windowRef.uiAddLogic && windowRef.uiAddLogic(targetPath) });
         } else if (normalizedCategory === 'actions') {
+            menuItems.push({ label: 'New Animator', action: () => windowRef.uiAddAnimator && windowRef.uiAddAnimator(targetPath) });
             menuItems.push({ label: 'New Action Source', action: () => windowRef.uiAddActionSource && windowRef.uiAddActionSource(targetPath) });
             menuItems.push({ label: 'New Action', action: () => windowRef.uiAddAction && windowRef.uiAddAction(targetPath) });
         } else if (normalizedCategory === 'scripts') {
@@ -1677,7 +1682,7 @@ export function createAssetDirectoryController(options = {}) {
         if (ext === 'mat') return 'materials';
         if (ext === 'scene') return 'scenes';
         if (ext === 'prefab') return 'prefabs';
-        if (ext === 'action' || ext === 'actionsrc') return 'actions';
+        if (ext === 'action' || ext === 'actionsrc' || ext === 'anmtr') return 'actions';
         if (ext === 'model' || MODEL_SOURCE_EXTENSIONS.has(ext)) return 'models';
         return 'others';
     }
@@ -2445,6 +2450,7 @@ export function createAssetDirectoryController(options = {}) {
                     const customIcons = {
                         action: 'engine/editor/ui/icons/action.svg',
                         actionsrc: 'engine/editor/ui/icons/actionsrc.svg',
+                        anmtr: 'engine/editor/ui/icons/animator.svg',
                         scene: 'engine/editor/ui/icons/scene.svg',
                         prefab: 'engine/editor/ui/icons/prefab.svg',
                         logic: 'engine/editor/ui/icons/node.svg',
@@ -2498,7 +2504,10 @@ export function createAssetDirectoryController(options = {}) {
                         }
                     }
 
-                    if (ext === 'action' || ext === 'actionsrc') {
+                    if (ext === 'anmtr') {
+                        windowRef.layoutMgr?.openPanel?.('animatoreditor', { openAnimatorPath: filePath });
+                        windowRef.uiAnimatorEditorLoad?.(filePath);
+                    } else if (ext === 'action' || ext === 'actionsrc') {
                         if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
                             windowRef.layoutMgr.openPanel('actioneditor', {
                                 fixedTitle: 'Action Editor',

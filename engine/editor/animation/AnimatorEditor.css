@@ -1,0 +1,57 @@
+.animator-editor { display:flex; flex-direction:column; width:100%; height:100%; min-width:0; min-height:0; color:var(--editor-text); background:var(--editor-surface-1); }
+.animator-toolbar { display:flex; align-items:center; gap:7px; flex:0 0 auto; padding:6px 8px; border-bottom:1px solid var(--editor-border); background:var(--editor-surface-3); }
+.animator-toolbar button { white-space:nowrap; }
+.animator-file-select { min-width:170px; max-width:260px; }
+.animator-status { margin-left:auto; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:11px; color:var(--editor-text-muted); }
+.animator-workspace { display:flex; flex:1 1 auto; min-height:0; min-width:0; }
+.animator-graph-host { flex:1 1 auto; min-width:200px; position:relative; overflow:hidden; background:var(--editor-bg-elevated); }
+.animator-graph { display:block; width:100%; height:100%; touch-action:none; user-select:none; cursor:grab; }
+.animator-graph.is-connecting { cursor:crosshair; }
+.animator-grid-line { stroke:var(--editor-border); stroke-width:1; opacity:.6; }
+.animator-state-node { cursor:move; }
+.animator-graph.is-connecting .animator-state-node { cursor:crosshair; }
+.animator-node-body { fill:var(--editor-surface-3); stroke:var(--editor-border-strong); stroke-width:1.5; }
+.animator-state-node.is-default .animator-node-body { fill:color-mix(in srgb, var(--editor-keyframe-selected) 38%, var(--editor-surface-3)); stroke:var(--editor-keyframe-selected); }
+.animator-start-node .animator-node-body { fill:color-mix(in srgb, var(--editor-success) 42%, var(--editor-surface-3)); stroke:var(--editor-success); }
+.animator-state-node.is-selected .animator-node-body, .animator-state-node.is-connecting .animator-node-body { stroke:var(--editor-selection-outline); stroke-width:2.5; }
+.animator-node-title { fill:var(--editor-text); font-size:13px; font-weight:600; pointer-events:none; }
+.animator-node-action { fill:var(--editor-text-muted); font-size:10px; pointer-events:none; }
+.animator-transition { cursor:pointer; }
+.animator-link-hit { fill:none; stroke:transparent; stroke-width:18; }
+.animator-link-line { fill:none; stroke:var(--editor-text-soft); stroke-width:2; pointer-events:none; }
+.animator-arrow-head { fill:var(--editor-text-soft); }
+.animator-transition.is-selected .animator-link-line { stroke:var(--editor-selection-outline); stroke-width:3; }
+.animator-entry-link .animator-link-line { stroke:var(--editor-success); }
+.animator-link-preview { fill:none; stroke:var(--editor-selection-outline); stroke-width:2; stroke-dasharray:5 4; }
+.animator-sidebar { flex:0 0 332px; box-sizing:border-box; overflow:auto; padding:14px; background:var(--editor-surface-2); border-left:1px solid var(--editor-border); }
+.animator-sidebar h3 { margin:18px 0 10px; padding-bottom:7px; border-bottom:1px solid var(--editor-border); color:var(--editor-text); font-size:12px; font-weight:700; }
+.animator-sidebar > h3:first-child { margin-top:0; }
+.animator-sidebar > .gc-btn-small { margin:5px 6px 8px 0; }
+.animator-field { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:27px; margin:7px 0; font-size:11px; }
+.animator-field > span:first-child { flex:0 0 112px; color:var(--editor-text-muted); }
+.animator-value { flex:1; color:var(--editor-text); }
+.animator-field input:not([type=checkbox]), .animator-field select { flex:1 1 auto; min-width:0; }
+.animator-sidebar input:not([type=checkbox]), .animator-sidebar select, .animator-file-select { box-sizing:border-box; padding:5px 6px; border:1px solid var(--editor-border-strong); border-radius:3px; color:var(--editor-text); background:var(--editor-input-bg); font:inherit; font-size:11px; }
+.animator-sidebar input[type=checkbox] { margin-right:auto; }
+.animator-section-heading { display:flex; align-items:center; gap:5px; margin-top:18px; border-bottom:1px solid var(--editor-border); }
+.animator-section-heading h3 { flex:1; margin:0; border:0; }
+.animator-section-heading .gc-btn-small { min-width:24px; margin:0 0 6px; }
+.animator-variable-card { margin:9px 0; padding:9px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); }
+.animator-variable-card .animator-field:last-child { margin-bottom:0; }
+.animator-variable-header { display:flex; align-items:center; gap:6px; }
+.animator-variable-header select { flex:1; min-width:0; }
+.animator-variable-header button { min-width:24px; padding:2px; }
+.animator-variable-type { min-width:34px; color:var(--editor-text-muted); font-size:10px; text-transform:uppercase; text-align:center; }
+.animator-blend-preview { position:relative; height:77px; margin:8px 0 4px; overflow:hidden; border:1px solid var(--editor-border-strong); border-radius:3px; background:repeating-linear-gradient(90deg,var(--editor-surface-1) 0,var(--editor-surface-1) 19px,var(--editor-border) 20px); }
+.animator-strip { position:absolute; box-sizing:border-box; left:3%; width:69%; height:25px; padding:4px 6px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; border-radius:3px; font-size:11px; color:var(--editor-text); }
+.animator-strip-source { top:9px; background:color-mix(in srgb, var(--editor-play) 55%, var(--editor-surface-3)); }
+.animator-strip-target { top:43px; width:69%; background:color-mix(in srgb, var(--editor-keyframe-selected) 55%, var(--editor-surface-3)); }
+.animator-strip-overlap { position:absolute; top:36px; height:7px; background:linear-gradient(90deg,var(--editor-play),var(--editor-keyframe-selected)); border-left:1px solid var(--editor-text); border-right:1px solid var(--editor-text); pointer-events:none; }
+.animator-strip-handle { position:absolute; top:32px; width:9px; height:15px; margin-left:-4px; border:1px solid var(--editor-border-strong); border-radius:2px; background:var(--editor-keyframe-selected); cursor:ew-resize; touch-action:none; }
+.animator-blend-caption { color:var(--editor-text-muted); font-size:10px; text-align:right; }
+.animator-condition { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0; padding:8px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); }
+.animator-condition select:first-child { flex:1 1 100%; min-width:0; }
+.animator-condition select:not(:first-child) { flex:1; min-width:0; }
+.animator-condition input { width:70px; }
+.animator-condition button { flex:0 0 24px; min-width:24px; padding:2px; }
+@media (max-width:700px) { .animator-sidebar { flex-basis:260px; } .animator-file-select { min-width:110px; } }

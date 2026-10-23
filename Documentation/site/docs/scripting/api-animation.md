@@ -28,6 +28,31 @@ function update() {
 - `self.playAction(...)` is called directly on the current script owner.
 - Control methods like `stopAction`, `setActionSpeed`, `setActionLoop`, and `setActionPlayback` run on the target itself.
 
+## Animator state machine
+
+For an object with a `.anmtr` assigned, use `self.animator` (or `logic.getObject('Player').animator`):
+
+```js
+function update() {
+  const animator = self.animator;
+  if (!animator) return;
+  if (animator.justFinished('Attack')) self.setVariable('Attacking', false);
+  if (animator.isInState('Run')) animator.setSpeed('Run', 1.5);
+}
+```
+
+`state` is the current destination state; `fromState` names the source while blending. `normalizedTime` runs from 0 to 1 and wraps on loops. `isBlending` and `speed` report the current transition and playback speed. `justStarted(name?)`, `justFinished(name?)`, `justLooped(name?)`, and `justFinishedBlend()` are true for one update after their respective event. An omitted name matches any state. `justFinished` applies only to non-looping clips that reached their end; leaving early does not count.
+
+Call `setSpeed(speed)` for the current state or `setSpeed(stateName, speed)` for a named state. The value persists during the gameplay run and applies to both source and destination clips during a blend. Speed `0` pauses. Use this method for `.anmtr` states; `setActionSpeed` controls standalone actions and is overwritten by Animator playback.
+
+The same calls work in Python scripts:
+
+```python
+def update():
+    if self.animator and self.animator.justFinished("Attack"):
+        self.setVariable("Attacking", False)
+```
+
 ## How Blending Works in Practice
 
 - `blendIn`: how long the new action takes to reach target weight.
