@@ -23,20 +23,24 @@ test('directional normal bias and smoothness survive scene serialization', async
         assert.equal(light.shadowNormalBias, 0.02);
         assert.equal(light.shadowRadius, 0);
         assert.equal(light.shadowResolution, 2048);
+        assert.equal(light.shadowMapType, 'pcf');
         assert.equal(light.shadowStaticCache, true);
         assert.equal(light.shadowCasterCulling, true);
         assert.equal(light.castShadow, false);
         assert.equal(light.enabled, true);
         light.shadowNormalBias = 0.025;
         light.shadowRadius = 0.5;
+        light.shadowMapType = 'basic';
         const saved = light.toJSON();
         assert.equal(saved.shadowNormalBias, 0.025);
         assert.equal(saved.shadowRadius, 0.5);
+        assert.equal(saved.shadowMapType, 'basic');
 
         const restored = new DirectionalLight();
         restored.fromJSON(saved);
         assert.equal(restored.sunComponent.shadow.normalBias, 0.025);
         assert.equal(restored.sunComponent.shadow.radius, 0.5);
+        assert.equal(restored.shadowMapType, 'basic');
     } finally {
         global.window = previousWindow;
     }

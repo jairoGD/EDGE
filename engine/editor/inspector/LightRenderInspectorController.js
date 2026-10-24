@@ -74,6 +74,10 @@ export function createLightRenderInspectorController(options = {}) {
                 ${lightSpecificContent}
 
                 ${ui.header('Shadow Settings')}
+                ${obj.type === 'DirectionalLight' ? ui.row('Shadow Map', ui.select('inspector-light-shadow-map-type', [
+                    { value: 'pcf', label: 'PCF (Soft)' },
+                    { value: 'basic', label: 'Basic (Hard)' }
+                ], obj.shadowMapType || 'pcf')) : ''}
                 ${ui.row('Bias', ui.input('inspector-light-shadow-bias', (obj.shadowBias || 0).toFixed(5), 'number', 'step="0.00001"'))}
                 ${obj.type === 'DirectionalLight' ? ui.row('Normal Bias', ui.input('inspector-light-shadow-normal-bias', Number(obj.shadowNormalBias ?? 0).toFixed(4), 'number', 'step="0.0001" min="0"')) : ''}
                 ${ui.row('Smoothness', ui.input('inspector-light-shadow-radius', Number(obj.shadowRadius ?? 1).toFixed(1), 'number', 'step="0.1" min="0"'))}

@@ -44,6 +44,7 @@ export class DirectionalLight extends SceneObject {
         this.shadowCascades = 3;
         this.shadowStaticCache = true;
         this.shadowCasterCulling = true;
+        this.shadowMapType = 'pcf';
 
         this.sunComponent.target.position.set(0, -1, 0);
 
@@ -208,6 +209,7 @@ export class DirectionalLight extends SceneObject {
             shadowNormalBias: this.shadowNormalBias,
             shadowRadius: this.shadowRadius,
             shadowResolution: this.shadowResolution,
+            shadowMapType: this.shadowMapType,
             shadowSize: this.shadowSize,
             shadowNear: this.shadowNear,
             shadowFar: this.shadowFar,
@@ -281,6 +283,7 @@ export class DirectionalLight extends SceneObject {
         if (data.shadowNormalBias !== undefined) this.shadowNormalBias = data.shadowNormalBias;
         if (data.shadowRadius !== undefined) this.shadowRadius = data.shadowRadius;
         if (data.shadowResolution !== undefined) this.shadowResolution = data.shadowResolution;
+        if (data.shadowMapType !== undefined) this.shadowMapType = data.shadowMapType === 'basic' ? 'basic' : 'pcf';
         if (data.shadowSize !== undefined) this.shadowSize = data.shadowSize;
         if (data.shadowNear !== undefined) this.shadowNear = data.shadowNear;
         if (data.shadowFar !== undefined) this.shadowFar = data.shadowFar;

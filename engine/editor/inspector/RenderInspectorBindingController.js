@@ -397,6 +397,13 @@ export function createRenderInspectorBindingController(options = {}) {
         }
 
         const shadowBiasInput = document.getElementById('inspector-light-shadow-bias');
+        const shadowMapTypeInput = document.getElementById('inspector-light-shadow-map-type');
+        if (shadowMapTypeInput) {
+            shadowMapTypeInput.addEventListener('change', (event) => {
+                obj.shadowMapType = event.target.value === 'basic' ? 'basic' : 'pcf';
+                markSceneDirty();
+            });
+        }
         if (shadowBiasInput) {
             shadowBiasInput.addEventListener('input', (event) => {
                 const value = parseFloat(event.target.value);

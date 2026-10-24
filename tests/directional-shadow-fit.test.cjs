@@ -14,6 +14,35 @@ async function loadOptimizer() {
     return { THREE, DirectionalShadowOptimizer: optimizer.DirectionalShadowOptimizer };
 }
 
+test('primary directional light selects Basic or PCF shadow maps and restores the default', async () => {
+    const { THREE, DirectionalShadowOptimizer } = await loadOptimizer();
+    const primary = {
+        type: 'DirectionalLight',
+        enabled: true,
+        castShadow: true,
+        shadowMapType: 'basic',
+        sunComponent: new THREE.DirectionalLight()
+    };
+    const engine = {
+        scene: new THREE.Scene(),
+        gameObjects: [primary],
+        renderer: { shadowMap: { type: THREE.PCFShadowMap } }
+    };
+    const optimizer = new DirectionalShadowOptimizer(engine);
+    optimizer._syncShadowMapType(optimizer._findPrimaryDirectionalLight());
+    assert.equal(engine.renderer.shadowMap.type, THREE.BasicShadowMap);
+
+    primary.shadowMapType = 'pcf';
+    optimizer._syncShadowMapType(optimizer._findPrimaryDirectionalLight());
+    assert.equal(engine.renderer.shadowMap.type, THREE.PCFShadowMap);
+
+    primary.shadowMapType = 'basic';
+    optimizer._syncShadowMapType(optimizer._findPrimaryDirectionalLight());
+    primary.castShadow = false;
+    optimizer._syncShadowMapType(optimizer._findPrimaryDirectionalLight());
+    assert.equal(engine.renderer.shadowMap.type, THREE.PCFShadowMap);
+});
+
 test('directional shadow fit uses camera-space perspective corners at their true depth', async () => {
     const { THREE, DirectionalShadowOptimizer } = await loadOptimizer();
     const optimizer = new DirectionalShadowOptimizer({ scene: new THREE.Scene(), gameObjects: [] });

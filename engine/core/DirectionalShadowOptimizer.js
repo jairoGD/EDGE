@@ -35,6 +35,7 @@ export class DirectionalShadowOptimizer {
         this.engine.scene.updateMatrixWorld(true);
 
         const primary = this._findPrimaryDirectionalLight();
+        this._syncShadowMapType(primary);
         this._syncDirectionalLightModes(primary);
         this._syncCSMShaderDefines(false);
 
@@ -87,6 +88,13 @@ export class DirectionalShadowOptimizer {
         );
 
         return directionals.find((go) => go.enabled !== false && go.castShadow === true) || null;
+    }
+
+    _syncShadowMapType(primary) {
+        const shadowMap = this.engine?.renderer?.shadowMap;
+        if (!shadowMap) return;
+        const desiredType = primary?.shadowMapType === 'basic' ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+        if (shadowMap.type !== desiredType) shadowMap.type = desiredType;
     }
 
     _syncDirectionalLightModes(primary) {
