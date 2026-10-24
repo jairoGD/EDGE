@@ -643,7 +643,8 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function startBoxSelect() {
-            if (modalTransformState.active || window.engineRef?.isPlaying === true) return false;
+            if (modalTransformState.active || window.engineRef?.isPlaying === true
+                || window.__terrainViewportEditingController?.isSculptModeActive?.() === true) return false;
             resetMarqueeSelectionState();
             const host = getViewportHostElement();
             if (!host) return false;
@@ -2618,6 +2619,10 @@ export function createViewportInteractionController(options = {}) {
         }, true);
 
         const handleCtrlLeftMouseMarqueeStart = (event) => {
+            if (window.__terrainViewportEditingController?.isSculptModeActive?.() === true) {
+                if (marqueeSelectionState.armed || marqueeSelectionState.pending) resetMarqueeSelectionState();
+                return;
+            }
             if (marqueeSelectionState.armed) {
                 if (!isEventInsideViewport(event)) {
                     resetMarqueeSelectionState();

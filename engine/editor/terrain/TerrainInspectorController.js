@@ -1,4 +1,4 @@
-import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=11';
+import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=12';
 import { TerrainDensityCommand } from './TerrainEditingHistory.js?v=4';
 
 const TERRAIN_BRUSH_TOOLS = Object.freeze([

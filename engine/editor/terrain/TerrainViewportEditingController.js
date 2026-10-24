@@ -99,6 +99,10 @@ export function createTerrainViewportEditingController(options = {}) {
             && terrain.surfaceMesh && engine && !engine.isPlaying);
     }
 
+    function isSculptModeActive() {
+        return isEditing() && terrain.terrainEditEnabled === true;
+    }
+
     function isTexturePainting() {
         return !!(terrain?.terrainTexturePaintEnabled && terrain?.terrainTextureLayers?.length);
     }
@@ -673,7 +677,7 @@ export function createTerrainViewportEditingController(options = {}) {
     windowRef.addEventListener('keydown', onKeyDown, true);
     windowRef.addEventListener('keyup', onKeyUp, true);
     bindCanvas();
-    const controller = { setTerrain, hidePreview, dispose, isEditing };
+    const controller = { setTerrain, hidePreview, dispose, isEditing, isSculptModeActive };
     windowRef.__terrainViewportEditingController = controller;
     return controller;
 }

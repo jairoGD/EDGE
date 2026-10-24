@@ -1,5 +1,5 @@
 import { MAX_TERRAIN_TEXTURE_LAYERS } from '../../core/terrain/TerrainTexturePaint.js?v=5';
-import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=11';
+import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=12';
 
 const REGION_LABELS = Object.freeze({ top: 'Top / Upward', side: 'Sides', bottom: 'Bottom / Downward' });
 

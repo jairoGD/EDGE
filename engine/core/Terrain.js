@@ -95,7 +95,7 @@ export class Terrain extends GameObject {
         this.lodUpdateInterval = 0.2;
         this.maxLodChunkRebuildsPerFrame = 2;
         this.collisionEnabled = true;
-        this.collisionLod = 1;
+        this.collisionLod = 0;
         this.physicsType = 'STATIC';
         this.colliderType = 'MESH';
         this.friction = 1;
@@ -1414,7 +1414,7 @@ export class Terrain extends GameObject {
         this.lodHysteresis = clamp(Number.isFinite(Number(lod.hysteresis)) ? Number(lod.hysteresis) : 0.12, 0, 0.45);
         const collision = terrain.collision || {};
         this.collisionEnabled = collision.enabled !== false;
-        this.collisionLod = clamp(Math.floor(Number.isFinite(Number(collision.lod)) ? Number(collision.lod) : 1), 0, 2);
+        this.collisionLod = clamp(Math.floor(Number.isFinite(Number(collision.lod)) ? Number(collision.lod) : 0), 0, 2);
         this.physicsType = this.collisionEnabled ? 'STATIC' : 'NONE';
         this.colliderType = 'MESH';
         this.friction = Number.isFinite(Number(collision.friction)) ? Number(collision.friction) : 1;

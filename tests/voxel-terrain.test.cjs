@@ -268,8 +268,9 @@ test('terrain viewport begins collider deferral on press and ends it on release'
         history: { execute: (command) => command.execute() }
     });
     controller.setTerrain(terrain);
+    assert.equal(controller.isSculptModeActive(), true);
     const event = {
-        button: 0, buttons: 1, clientX: 50, clientY: 50,
+        button: 0, buttons: 1, clientX: 50, clientY: 50, ctrlKey: true,
         preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}
     };
 
@@ -681,7 +682,7 @@ test('terrain scenes reference external model assets with batched rendering and 
     assert.match(terrainSource, /batch\.perObjectFrustumCulled = true/);
     assert.match(terrainSource, /batch\.sortObjects = false/);
     assert.match(terrainSource, /metalness: 0, side: THREE\.FrontSide/);
-    assert.match(terrainSource, /this\.collisionLod = 1/);
+    assert.match(terrainSource, /this\.collisionLod = 0/);
     assert.match(terrainSource, /this\._buildChunkGeometry\(record, collisionLod, false\)/);
     assert.match(terrainSource, /record\.desiredLod = isTerrainLateralBoundaryChunk/);
     assert.match(terrainSource, /const collisionLod = this\._isBaked \|\| isTerrainLateralBoundaryChunk/);
