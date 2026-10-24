@@ -684,7 +684,7 @@ test('terrain scenes reference external model assets with batched rendering and 
     assert.match(terrainSource, /this\.collisionLod = 1/);
     assert.match(terrainSource, /this\._buildChunkGeometry\(record, collisionLod, false\)/);
     assert.match(terrainSource, /record\.desiredLod = isTerrainLateralBoundaryChunk/);
-    assert.match(terrainSource, /const collisionLod = isTerrainLateralBoundaryChunk/);
+    assert.match(terrainSource, /const collisionLod = this\._isBaked \|\| isTerrainLateralBoundaryChunk/);
     assert.doesNotMatch(terrainSource, /descriptor\.setActiveEvents/);
     assert.match(terrainSource, /TriMeshFlags/);
     assert.match(terrainSource, /FIX_INTERNAL_EDGES/);
@@ -831,6 +831,38 @@ test('terrain texture layers preserve optional PBR maps and normalized top/side/
     assert.equal(uvLayer.multiTexture, false);
 });
 
+test('terrain MultiTexture preserves independent mapping, tiling and blend for each direction', async () => {
+    const { normalizeTerrainTextureLayers } = await loadEsmModuleFromRepo('engine/core/terrain/TerrainTexturePaint.js');
+    const { syncTerrainPaintMaterialGraph } = await loadEsmModuleFromRepo('engine/core/terrain/TerrainMaterialGraph.js');
+    const { compileMaterialShaderGraph, compileMaterialShaderGraphGpuProgram } = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const [layer] = normalizeTerrainTextureLayers([{
+        texturePath: 'top.png', mapping: 'triplanar', multiTexture: true, tiling: 4, triplanarBlend: 1,
+        subLayers: [
+            { region: 'top', texturePath: 'top.png', mapping: 'triplanar', tiling: 2, triplanarBlend: 2 },
+            { region: 'side', texturePath: 'side.png', mapping: 'uv', tiling: 6, triplanarBlend: 4 },
+            { region: 'bottom', texturePath: 'bottom.png', mapping: 'triplanar', tiling: 10, triplanarBlend: 8 }
+        ]
+    }]);
+    assert.deepEqual(layer.subLayers.map(({ mapping, tiling, triplanarBlend }) => ({ mapping, tiling, triplanarBlend })), [
+        { mapping: 'triplanar', tiling: 2, triplanarBlend: 2 },
+        { mapping: 'uv', tiling: 6, triplanarBlend: 4 },
+        { mapping: 'triplanar', tiling: 10, triplanarBlend: 8 }
+    ]);
+    const graph = syncTerrainPaintMaterialGraph({ userData: {}, color: '#ffffff' }, [layer], { skipApply: true });
+    assert.deepEqual(['top', 'side', 'bottom'].map((region) => {
+        const texture = graph.nodes.find((node) => node.id === `terrain-paint-albedo-0-${region}`);
+        const mapping = graph.nodes.find((node) => node.id === `terrain-paint-mapping-0-${region}`);
+        const blend = graph.nodes.find((node) => node.id === `terrain-paint-region-sharp-0-${region}`);
+        assert.ok(graph.links.some((link) => link.from === mapping.id && link.to === texture.id));
+        return { mapping: mapping.mappingType, tiling: texture.tiling[0], blend: blend.valueB };
+    }), [
+        { mapping: 'Triplanar', tiling: 2, blend: 2 },
+        { mapping: 'Linear / UV', tiling: 6, blend: 4 },
+        { mapping: 'Triplanar', tiling: 10, blend: 8 }
+    ]);
+    assert.equal(compileMaterialShaderGraphGpuProgram(compileMaterialShaderGraph(graph)).supported, true);
+});
+
 test('terrain texture paint supports erase/smooth history and persistent byte encoding', async () => {
     const { encodeTerrainBytes, decodeTerrainBytes } = await loadEsmModuleFromRepo(
         'engine/core/terrain/TerrainDensityCodec.js'
@@ -890,6 +922,9 @@ test('terrain Render inspector exposes texture layers, brush controls, mapping a
     assert.match(html, /Top \/ Upward/);
     assert.match(html, /Sides/);
     assert.match(html, /Bottom \/ Downward/);
+    assert.equal((html.match(/class="ins-input terrain-paint-mapping"/g) || []).length, 3);
+    assert.equal((html.match(/class="ins-input terrain-paint-tiling"/g) || []).length, 3);
+    assert.equal((html.match(/class="terrain-paint-blend-slider"/g) || []).length, 3);
     assert.doesNotMatch(html, /<div class="terrain-layer-map-grid">/);
     assert.match(html, /Fill Selected/);
     assert.match(html, /Edit Shader Nodes/);

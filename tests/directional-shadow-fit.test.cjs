@@ -69,3 +69,78 @@ test('large terrain does not spread the directional shadow map over its full bou
     assert.ok(fit.right - fit.left < 100, `shadow width was ${fit.right - fit.left}`);
     assert.ok(fit.top - fit.bottom < 100, `shadow height was ${fit.top - fit.bottom}`);
 });
+
+test('focused directional shadow follows a gameplay camera far from the world origin', async () => {
+    const { THREE, DirectionalShadowOptimizer } = await loadOptimizer();
+    const scene = new THREE.Scene();
+    const ground = new THREE.Mesh(new THREE.BoxGeometry(30, 1, 30), new THREE.MeshStandardMaterial());
+    ground.position.set(1000, -0.5, 0);
+    ground.receiveShadow = true;
+    scene.add(ground);
+    const caster = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 2), new THREE.MeshStandardMaterial());
+    caster.position.set(1000, 2, 0);
+    caster.castShadow = true;
+    scene.add(caster);
+    const rig = new THREE.Group();
+    rig.rotation.set(-Math.PI / 4, Math.PI / 4, 0);
+    const sun = new THREE.DirectionalLight(0xffffff, 1);
+    sun.castShadow = true;
+    sun.target.position.set(0, -1, 0);
+    rig.add(sun, sun.target);
+    scene.add(rig);
+    const playerAtOrigin = { mesh: new THREE.Group(), tags: ['player'], physicsType: 'CHARACTER' };
+    scene.add(playerAtOrigin.mesh);
+    scene.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+    camera.position.set(1000, 8, 12);
+    camera.lookAt(1000, 0, 0);
+    camera.updateMatrixWorld(true);
+    const farReceiver = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial());
+    farReceiver.position.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(55));
+    farReceiver.receiveShadow = true;
+    scene.add(farReceiver);
+    const light = {
+        uuid: 'sun', type: 'DirectionalLight', mesh: rig, sunComponent: sun,
+        castShadow: true, enabled: true, shadowDistance: 60,
+        shadowResolution: 2048, shadowStaticCache: true, shadowCasterCulling: true
+    };
+    const engine = { scene, gameObjects: [light, playerAtOrigin], renderer: { shadowMap: {} } };
+    const optimizer = new DirectionalShadowOptimizer(engine);
+    const previousCamera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+    previousCamera.position.set(0, 8, 12);
+    previousCamera.lookAt(0, 0, 0);
+    optimizer.update(previousCamera);
+    optimizer.update(camera);
+    sun.updateMatrixWorld(true);
+    assert.ok(Math.abs(sun.getWorldPosition(new THREE.Vector3()).x - 1000) < 150);
+    assert.equal(ground.receiveShadow, true);
+    assert.equal(farReceiver.receiveShadow, true);
+    assert.equal(caster.castShadow, true);
+    sun.shadow.updateMatrices(sun);
+    const projected = new THREE.Vector3(1000, 0, 0).applyMatrix4(sun.shadow.matrix);
+    assert.ok(projected.x > 0 && projected.x < 1, `shadow map x=${projected.x}`);
+    assert.ok(projected.y > 0 && projected.y < 1, `shadow map y=${projected.y}`);
+    assert.ok(projected.z > 0 && projected.z < 1, `shadow map z=${projected.z}`);
+    const farProjected = farReceiver.position.clone().applyMatrix4(sun.shadow.matrix);
+    assert.ok(farProjected.x > 0 && farProjected.x < 1, `far receiver shadow x=${farProjected.x}`);
+    assert.ok(farProjected.y > 0 && farProjected.y < 1, `far receiver shadow y=${farProjected.y}`);
+    assert.ok(farProjected.z > 0 && farProjected.z < 1, `far receiver shadow z=${farProjected.z}`);
+});
+
+test('a player left at the origin cannot pull the active camera shadow focus away', async () => {
+    const { THREE, DirectionalShadowOptimizer } = await loadOptimizer();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+    camera.position.set(1000, 8, 12);
+    camera.lookAt(1000, 0, 0);
+    camera.updateMatrixWorld(true);
+    const player = { mesh: new THREE.Group(), tags: ['player'], physicsType: 'CHARACTER' };
+    scene.add(player.mesh);
+    const optimizer = new DirectionalShadowOptimizer({ scene, gameObjects: [player] });
+    const focus = optimizer._computeShadowFocus(camera, 60);
+    assert.ok(Math.abs(focus.center.x - 1000) < 30, `focus x=${focus.center.x}`);
+
+    player.mesh.position.set(1010, 0, 0);
+    const nearbyPlayerFocus = optimizer._computeShadowFocus(camera, 60);
+    assert.ok(nearbyPlayerFocus.center.distanceTo(focus.center) < 0.000001);
+});

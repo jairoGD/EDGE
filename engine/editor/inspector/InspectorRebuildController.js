@@ -15,6 +15,7 @@ import {
 } from './GPUInstancerInspectorController.js?v=8';
 import { syncGPUInstanceViewportEditor } from '../instances/GPUInstanceViewportController.js?v=1';
 import { bindAnimatorInspectorControls, buildAnimatorInspectorContent } from './AnimatorInspectorController.js?v=1';
+import { buildTrailRendererInspectorContent } from './TrailRendererInspector.js?v=1';
 
 export function resolveInspectorBoneSelection(selectedObjects = [], selectedCount = null) {
     const objects = Array.isArray(selectedObjects) ? selectedObjects : [];
@@ -475,6 +476,9 @@ export function createInspectorRebuildController(options = {}) {
                         // 7. PARTICLE EMITTER
                         if (obj.type === 'ParticleEmitter') {
                             html += buildParticleEmitterRenderInspectorContent(obj);
+                        }
+                        if (obj.type === 'TrailRenderer') {
+                            html += buildTrailRendererInspectorContent(obj, createInspectorSection, windowRef.editorUI);
                         }
                     }
 

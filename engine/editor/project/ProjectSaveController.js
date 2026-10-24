@@ -59,11 +59,11 @@ export function createProjectSaveController(options = {}) {
         if (typeof windowRef.alert === 'function') windowRef.alert(message);
     }
 
-    async function saveProject() {
+    async function saveProject({ silentToast = false } = {}) {
         const engine = getEngine();
         if (!engine) {
             alertUser('Engine not ready');
-            return;
+            return false;
         }
 
         const logicSystem = getLogicSystem();
@@ -94,23 +94,23 @@ export function createProjectSaveController(options = {}) {
                     showToast('Error saving prefab: ' + error, 'error');
                 }
             }
-            return;
+            return false;
         }
 
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
             alertUser('No project open!');
-            return;
+            return false;
         }
 
         if (typeof windowRef.uiAnimatorEditorSave === 'function') {
             try {
                 const saved = await windowRef.uiAnimatorEditorSave({ silentToast: true, onlyIfDirty: true });
-                if (saved === false) return;
+                if (saved === false) return false;
             } catch (error) {
                 console.error('[SaveProject] Failed to auto-save Animator:', error);
                 showToast('Error saving Animator: ' + error.message, 'error');
-                return;
+                return false;
             }
         }
 
@@ -122,7 +122,7 @@ export function createProjectSaveController(options = {}) {
             const firstFailure = actionSaveResult.failed[0];
             console.error('[SaveProject] Failed to auto-save Action:', firstFailure.error);
             showToast(`Error saving Action: ${firstFailure.entry.path}`, 'error');
-            return;
+            return false;
         }
         if (actionSaveResult.saved.length > 0) {
             console.log(`[SaveProject] Auto-saved ${actionSaveResult.saved.length} Action asset(s).`);
@@ -160,7 +160,7 @@ export function createProjectSaveController(options = {}) {
             } catch (error) {
                 console.error('[SaveProject] Failed to save Terrain asset:', error);
                 showToast('Error saving Terrain asset: ' + error.message, 'error');
-                return;
+                return false;
             }
         }
 
@@ -242,10 +242,12 @@ export function createProjectSaveController(options = {}) {
             }
             console.log('[SaveProject] SUCCESSFUL save to: ' + savePath);
             markSceneClean();
-            showToast('Project Saved');
+            if (!silentToast) showToast('Project Saved');
+            return true;
         } catch (error) {
             console.error(error);
             showToast('Error saving: ' + error);
+            return false;
         }
     }
 

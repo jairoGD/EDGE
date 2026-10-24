@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameObject } from './GameObject.js?v=183';
+import { GameObject } from './GameObject.js?v=184';
 import {
     TERRAIN_LOD_STEPS,
     buildTerrainChunkGeometry,
@@ -27,6 +27,7 @@ import {
     resizeTerrainPaintWeights
 } from './terrain/TerrainTexturePaint.js?v=5';
 import { syncTerrainPaintMaterialGraph } from './terrain/TerrainMaterialGraph.js?v=10';
+import { decodeBakedTerrainChunk } from './terrain/TerrainBakedMesh.js?v=1';
 
 const MIN_AXIS_CELLS = 2;
 const MAX_TERRAIN_SIZE = 1000;
@@ -57,7 +58,7 @@ const safeAssetName = (value) => String(value || 'Terrain')
     .replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Terrain';
 
 export class Terrain extends GameObject {
-    constructor(name = 'Terrain', uuid = null) {
+    constructor(name = 'Terrain', uuid = null, baked = false) {
         super(name, uuid);
         this.type = 'Terrain';
         this.editorTransformLocked = true;
@@ -102,8 +103,9 @@ export class Terrain extends GameObject {
 
         this.terrainAssetPath = `models/${safeAssetName(name)}_${String(this.uuid).slice(0, 8)}.terrain.model`;
         this._terrainAssetDirty = true;
-        this._density = new Float32Array(this._sampleCount());
-        this._terrainPaintWeights = createTerrainPaintWeights(this._getResolution());
+        this._isBaked = !!baked;
+        this._density = baked ? new Float32Array(0) : new Float32Array(this._sampleCount());
+        this._terrainPaintWeights = baked ? new Uint8Array(0) : createTerrainPaintWeights(this._getResolution());
         this._terrainChunks = new Map();
         this._terrainChunkDescriptors = [];
         this._dirtyChunkKeys = new Set();
@@ -133,7 +135,7 @@ export class Terrain extends GameObject {
         this.surfaceMesh.userData.gameObject = this;
         this.surfaceMesh.userData.isTerrainSurface = true;
         this.mesh.add(this.surfaceMesh);
-        this.resetFlat();
+        if (!baked) this.resetFlat();
     }
 
     _enforceFixedTransform() {
@@ -429,6 +431,7 @@ export class Terrain extends GameObject {
     }
 
     resetFlat() {
+        if (this._isBaked) return false;
         this._invalidateLodDensityCaches();
         const resolution = this._getResolution();
         for (let z = 0; z <= resolution.z; z += 1) {
@@ -444,6 +447,7 @@ export class Terrain extends GameObject {
     }
 
     rebuildGeometry() {
+        if (this._isBaked) return false;
         this._enforceFixedTransform();
         this._invalidateLodDensityCaches();
         this._createChunkRecords();
@@ -557,6 +561,7 @@ export class Terrain extends GameObject {
     }
 
     setVoxelCellSize(value) {
+        if (this._isBaked) return false;
         const nextCellSize = normalizeCellSize(value, this.voxelCellSize);
         if (Math.abs(nextCellSize - this.voxelCellSize) < 1e-8) return false;
         const previousResolution = this._getResolution();
@@ -608,6 +613,7 @@ export class Terrain extends GameObject {
     }
 
     setTerrainSize(x, y, z) {
+        if (this._isBaked) return false;
         const previousResolution = this._getResolution();
         const previousSize = this.terrainSize.clone();
         const previousDensity = this._density;
@@ -829,6 +835,7 @@ export class Terrain extends GameObject {
 
     updateTerrainRuntime(camera, deltaTime = 1 / 60) {
         this._enforceFixedTransform();
+        if (this._isBaked) return;
         if (!camera || !this._terrainChunks.size) return;
         this._lodElapsed += Math.max(0, Number(deltaTime) || 0);
         const cameraPosition = camera.getWorldPosition
@@ -887,6 +894,7 @@ export class Terrain extends GameObject {
     }
 
     sculptLocalPoint(localPoint, mode = this.brushMode, radius = this.brushRadius, strength = this.brushStrength, options = {}) {
+        if (this._isBaked) return false;
         if (!localPoint) return false;
         const resolution = this._getResolution();
         const safeRadius = Math.max(0.05, Number(radius) || 0.05);
@@ -1011,6 +1019,7 @@ export class Terrain extends GameObject {
     }
 
     paintTextureLocalPoint(localPoint, mode = 'paint', radius = this.textureBrushRadius, strength = this.textureBrushStrength) {
+        if (this._isBaked) return false;
         const bounds = paintTerrainTextureWeights({
             weights: this._terrainPaintWeights,
             density: this._density,
@@ -1135,15 +1144,9 @@ export class Terrain extends GameObject {
         const engine = this._engine;
         const RAPIERRef = globalThis.RAPIER;
         if (!engine?.physicsWorld || !this.body || !RAPIERRef || !record) return null;
-        const collisionLod = isTerrainLateralBoundaryChunk(
-            record.descriptor,
-            this._getResolution()
-        ) ? 0 : clamp(
-            Math.floor(Number(this.collisionLod) || 0),
-            0,
-            TERRAIN_LOD_STEPS.length - 1
-        );
-        const usesVisualGeometry = record.lod === collisionLod && !record.seamSignature;
+        const collisionLod = this._isBaked || isTerrainLateralBoundaryChunk(record.descriptor, this._getResolution())
+            ? 0 : clamp(Math.floor(Number(this.collisionLod) || 0), 0, TERRAIN_LOD_STEPS.length - 1);
+        const usesVisualGeometry = this._isBaked || (record.lod === collisionLod && !record.seamSignature);
         const geometry = usesVisualGeometry
             ? record.mesh.geometry
             : this._buildChunkGeometry(record, collisionLod, false);
@@ -1227,6 +1230,8 @@ export class Terrain extends GameObject {
             resolution: this.voxelResolution,
             gridResolution: { ...this._getResolution() },
             cellSize: this.voxelCellSize,
+            isoLevel: this.isoLevel,
+            chunkCells: this.chunkCells,
             size: { x: this.terrainSize.x, y: this.terrainSize.y, z: this.terrainSize.z },
             densityEncoding: 'float32-base64',
             density: encodeTerrainDensity(this._density),
@@ -1253,6 +1258,40 @@ export class Terrain extends GameObject {
         const response = await fetchRef('/fs/read?path=' + encodeURIComponent(path), { cache: 'no-store' });
         if (!response.ok) throw new Error(`Terrain asset not found: ${this.terrainAssetPath}`);
         const asset = JSON.parse(await response.text());
+        if (asset?.metadata?.type === 'EDGEBakedTerrain') {
+            this._disposeChunkRecords();
+            this._isBaked = true;
+            this._density = new Float32Array(0);
+            this._terrainPaintWeights = new Uint8Array(0);
+            this.voxelGridResolution = { ...asset.gridResolution };
+            this.voxelResolution = asset.gridResolution.x;
+            this.voxelCellSize = Number(asset.cellSize) || this.voxelCellSize;
+            this.terrainSize.set(asset.size.x, asset.size.y, asset.size.z);
+            this.terrainTextureLayers = normalizeTerrainTextureLayers(asset.texturePaint?.layers);
+            for (const chunk of asset.chunks || []) {
+                const geometry = decodeBakedTerrainChunk(chunk, THREE);
+                const mesh = new THREE.Mesh(geometry, this._terrainMaterial);
+                mesh.name = `${this.name}_Chunk_${chunk.descriptor.key}`;
+                mesh.position.fromArray(chunk.center);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                mesh.userData.gameObject = this;
+                mesh.userData.isTerrainSurface = true;
+                mesh.userData.terrainChunkKey = chunk.descriptor.key;
+                if (typeof THREE.BatchedMesh !== 'function') this.surfaceMesh.add(mesh);
+                const index = geometry.getIndex();
+                this._terrainChunks.set(chunk.descriptor.key, {
+                    descriptor: chunk.descriptor, mesh, lod: 0, desiredLod: 0, seamSignature: '',
+                    triangles: index ? Math.floor(index.count / 3) : Math.floor(geometry.getAttribute('position').count / 3)
+                });
+            }
+            this._rebuildRenderBatch();
+            this.gpuInstancer?.notifySurfaceChanged?.([...this._terrainChunks.keys()]);
+            if (this.body && this.collisionEnabled) this.initPhysicsBody(engine);
+            this._terrainAssetDirty = false;
+            this.syncTerrainTextureMaterialGraph(engine);
+            return true;
+        }
         if (asset?.metadata?.type !== 'EDGEVoxelTerrain') throw new Error(`Invalid terrain asset: ${this.terrainAssetPath}`);
         const version = Number(asset.metadata.version) || 1;
         let decoded = null;
@@ -1314,6 +1353,7 @@ export class Terrain extends GameObject {
         data.terrain = {
             version: 2,
             assetPath: this.terrainAssetPath,
+            baked: this._isBaked,
             isoLevel: this.isoLevel,
             color: this.terrainColor,
             materialPath: this.terrainMaterialPath,
@@ -1357,6 +1397,7 @@ export class Terrain extends GameObject {
         this.type = 'Terrain';
         this.editorTransformLocked = true;
         const terrain = data?.terrain || {};
+        this._isBaked = terrain.baked === true;
         this.terrainAssetPath = String(terrain.assetPath || this.terrainAssetPath);
         this.isoLevel = Number(terrain.isoLevel) || 0;
         this.setTerrainColor(terrain.color || '#71865a');

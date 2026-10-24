@@ -5,6 +5,7 @@ import { outlinePostProcessEffect } from './effects/outlineEffect.js';
 import { toonLinePostProcessEffect } from './effects/toonLineEffect.js?v=10';
 import { mosaicPostProcessEffect } from './effects/mosaicEffect.js?v=4';
 import { monochromePostProcessEffect } from './effects/monochromeEffect.js';
+import { colorAdjustmentsPostProcessEffect } from './effects/colorAdjustmentsEffect.js';
 import { solidColorPostProcessEffect } from './effects/solidColorEffect.js';
 import { invertColorPostProcessEffect } from './effects/invertColorEffect.js';
 
@@ -16,6 +17,7 @@ const EFFECTS = [
     toonLinePostProcessEffect,
     mosaicPostProcessEffect,
     monochromePostProcessEffect,
+    colorAdjustmentsPostProcessEffect,
     solidColorPostProcessEffect,
     invertColorPostProcessEffect
 ];

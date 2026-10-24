@@ -206,7 +206,7 @@ test('Web and Windows builds expose optional packaging without removing normal e
     assert.match(windowsBuildSource, /if \(dialogData\.packageProject\)/);
     assert.match(
         windowsBuildSource,
-        /buildProjectEdgePack\(\s*projectRoot,\s*joinPath\(gameBuildRoot,\s*'project\.edgepack'\)/
+        /buildBakedProjectEdgePack\(\s*projectRoot,\s*gameBuildRoot,\s*joinPath\(gameBuildRoot,\s*'project\.edgepack'\)/
     );
     assert.match(
         windowsBuildSource,

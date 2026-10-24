@@ -276,6 +276,19 @@ export function createSceneInspectorController(options = {}) {
                     const stepAttr = field.step !== undefined ? ` step="${field.step}"` : ' step="0.01"';
                     return `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" value="${formatPPNumber(rawValue, fallback, decimals)}"${minAttr}${maxAttr}${stepAttr} style="${inputStyle}">`;
                 }
+                if (type === 'slider') {
+                    const fallback = (definition.defaults && definition.defaults[fieldKey] !== undefined) ? definition.defaults[fieldKey] : 0;
+                    const decimals = Number.isFinite(Number(field.decimals)) ? Number(field.decimals) : 2;
+                    const value = formatPPNumber(rawValue, fallback, decimals);
+                    const minAttr = field.min !== undefined ? ` min="${field.min}"` : '';
+                    const maxAttr = field.max !== undefined ? ` max="${field.max}"` : '';
+                    const stepAttr = field.step !== undefined ? ` step="${field.step}"` : ' step="0.01"';
+                    const attrs = `class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" value="${value}"${minAttr}${maxAttr}${stepAttr}`;
+                    return `<div style="display:flex; align-items:center; gap:6px; min-width:0;">
+                        <input type="range" ${attrs} style="flex:1; min-width:0; accent-color:var(--editor-accent);">
+                        <input type="number" ${attrs} style="${inputStyle} width:58px; flex:0 0 58px;">
+                    </div>`;
+                }
                 if (type === 'color') {
                     const fallbackColor = (definition.defaults && definition.defaults[fieldKey] !== undefined) ? definition.defaults[fieldKey] : '#ffffff';
                     return `<input type="color" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" value="${toColorHex(rawValue, fallbackColor)}" style="width:100%; height:24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">`;
@@ -1651,10 +1664,19 @@ export function createSceneInspectorController(options = {}) {
 
             if (field === 'enabled') {
                 entry.enabled = !!target.checked;
-            } else if (postProcessFieldTypeMap.get(field) === 'number') {
+            } else if (postProcessFieldTypeMap.get(field) === 'number' || postProcessFieldTypeMap.get(field) === 'slider') {
                 const value = parseFloat(target.value);
-                if (Number.isNaN(value)) return;
-                entry[field] = value;
+                if (!Number.isFinite(value)) return;
+                if (postProcessFieldTypeMap.get(field) === 'slider') {
+                    const min = Number(target.min);
+                    const max = Number(target.max);
+                    entry[field] = Math.min(max, Math.max(min, value));
+                    target.closest('div')?.querySelectorAll('.scene-pp-field').forEach((control) => {
+                        if (control !== target) control.value = String(entry[field]);
+                    });
+                } else {
+                    entry[field] = value;
+                }
             } else if (postProcessFieldTypeMap.get(field) === 'color') {
                 entry[field] = String(target.value || '');
             } else if (postProcessFieldTypeMap.get(field) === 'checkbox' || postProcessFieldTypeMap.get(field) === 'boolean') {

@@ -16,7 +16,7 @@ import { MovementNodeExecutionService } from './services/MovementNodeExecutionSe
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=7';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
-import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=11';
+import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=12';
 import { CarNodeExecutionService } from './services/CarNodeExecutionService.js?v=1';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
@@ -4488,12 +4488,14 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     // Lock Y rotation only when actually moving
     if (moveVector.lengthSq() > 0.001) { ctrlGo._rotationLockYRequested = true; }
 
+    const moveSpeedValue = parseFloat(${speed});
+    const moveSpeed = Number.isFinite(moveSpeedValue) ? moveSpeedValue : 5.0;
     // KCC intent update
     if (!ctrlGo._kccDesiredVelocity) ctrlGo._kccDesiredVelocity = new THREE.Vector3();
     ctrlGo._kccDesiredVelocity.set(
-        moveVector.x * parseFloat(${speed}),
+        moveVector.x * moveSpeed,
         0,
-        moveVector.z * parseFloat(${speed})
+        moveVector.z * moveSpeed
     );
 
     // Character Rotation Logic

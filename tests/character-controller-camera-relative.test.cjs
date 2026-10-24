@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
@@ -89,6 +90,25 @@ function createControllerFixture() {
     const engine = { time: { deltaTime: 1 / 60 } };
     return { character, activeCamera, engine };
 }
+
+test('Character Controller logic node accepts zero Move Speed during root motion', async () => {
+    const { ControllerCameraNodeExecutionService } = await loadEsmModuleFromRepo(
+        'engine/core/services/ControllerCameraNodeExecutionService.js'
+    );
+    const { character } = createControllerFixture();
+    const values = { target: character, rootMotionBone: 'Root', horizontal: 1, vertical: 0,
+        moveSpeed: 0, relativeBy: '', forwardAxis: '+Z', turnSpeed: 10 };
+    const engine = { time: { deltaTime: 1 / 60 }, logic: { _character: { setRootMotionBone() {} } } };
+    const runtime = {
+        three: { Vector3: FakeVector3 },
+        resolveData: (_node, key) => values[key],
+        resolveTargetFromInput: (_node, key, value) => key === 'target' ? character : null,
+        followExec() {}
+    };
+    new ControllerCameraNodeExecutionService(engine).handleNode({ type: 'EDGE-character-controller' }, runtime);
+    assert.equal(Math.abs(character._kccDesiredVelocity.x), 0);
+    assert.equal(Math.abs(character._kccDesiredVelocity.z), 0);
+});
 
 test('camera-relative character controls preserve forward, backward, left, and right directions', async () => {
     const { CharacterAPI } = await loadCharacterAPI();

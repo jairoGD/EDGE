@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 import { getCameraCollisionService } from "../services/CameraCollisionService.js?v=3";
-import { setCharacterRootMotionBone } from '../character/CharacterRootMotion.js?v=3';
+import { setCharacterRootMotionBone } from '../character/CharacterRootMotion.js?v=8';
 
 export class CharacterAPI {
     constructor(engine) {

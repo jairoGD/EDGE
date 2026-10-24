@@ -25,7 +25,8 @@ export class ControllerCameraNodeExecutionService {
             hAx = parseFloat(hAx) || 0;
             vAx = parseFloat(vAx) || 0;
 
-            const speed = parseFloat(runtime.resolveData(node, 'moveSpeed')) || 5.0;
+            const speedValue = parseFloat(runtime.resolveData(node, 'moveSpeed'));
+            const speed = Number.isFinite(speedValue) ? speedValue : 5.0;
             const fwdAxis = runtime.resolveData(node, 'forwardAxis') || '+Z';
 
             const moveVector = new THREERef.Vector3();

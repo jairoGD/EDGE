@@ -1,5 +1,6 @@
 
 import * as THREE from 'three';
+import { syncCharacterKinematicPose } from './character/CharacterTeleport.js?v=1';
 import { SceneObject } from './SceneObject.js?v=19';
 import {
     BonePhysicsRuntime,
@@ -1431,19 +1432,12 @@ export class GameObject extends SceneObject {
         const isPlaying = !!(engine && engine.isPlaying);
 
         if (this.physicsType === 'CHARACTER' && typeof this.body.setNextKinematicTranslation === 'function') {
-            // In Play mode, keep Rapier's kinematic pipeline (next-step transform).
-            // In Editor mode, apply immediately so debug colliders follow gizmo/object moves without waiting for a step.
-            if (isPlaying) {
-                this.body.setNextKinematicTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z });
-                if (typeof this.body.setNextKinematicRotation === 'function') {
-                    this.body.setNextKinematicRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w });
-                } else {
-                    this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
-                }
-            } else {
-                this.body.setTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z }, true);
-                this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
-            }
+            syncCharacterKinematicPose(
+                this.body,
+                { x: physicsPos.x, y: physicsPos.y, z: physicsPos.z },
+                { x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w },
+                isPlaying
+            );
         } else {
             this.body.setTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z }, true);
             this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);

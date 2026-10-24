@@ -97,7 +97,7 @@ function addTextureNode(graph, options) {
     return { nodeId: id, socket: 'Color' };
 }
 
-function addRegionWeightNodes(graph, layerIndex, blendSharpness) {
+function addRegionWeightNodes(graph, layerIndex, subLayers) {
     const geometryId = `${GENERATED_PREFIX}region-geometry-${layerIndex}`;
     const separateId = `${GENERATED_PREFIX}region-separate-${layerIndex}`;
     graph.nodes.push({
@@ -149,7 +149,7 @@ function addRegionWeightNodes(graph, layerIndex, blendSharpness) {
         sharpenedIds[region] = id;
         graph.nodes.push({
             id, type: 'math', title: `${region} Blend Sharpness`, operation: 'Power',
-            valueA: 0, valueB: blendSharpness, x: -480, y: 560 + index * 95,
+            valueA: 0, valueB: subLayers[index].triplanarBlend, x: -480, y: 560 + index * 95,
             inputs: ['Value A', 'Value B', 'Value C'], outputs: ['Value'], terrainPaintGenerated: true
         });
         graph.links.push({ from: rawIds[region], fromSocket: 'Value', to: id, toSocket: 'Value A' });
@@ -213,7 +213,7 @@ function addWeightedColorChain(graph, prefix, sources, factors, x, y) {
     return previous;
 }
 
-function addLayerMapSource(graph, layer, layerIndex, field, mappingId, regionWeights, fallbackColor) {
+function addLayerMapSource(graph, layer, layerIndex, field, mappingIds, regionWeights, fallbackColor) {
     const kind = field === 'texturePath' ? 'albedo' : field === 'normalPath' ? 'normal' : 'roughness';
     const mapProp = field === 'texturePath' ? 'map' : field === 'normalPath' ? 'normalMap' : 'roughnessMap';
     const paths = getLayerMapPaths(layer, field);
@@ -224,20 +224,22 @@ function addLayerMapSource(graph, layer, layerIndex, field, mappingId, regionWei
         return addTextureNode(graph, {
             id: `${GENERATED_PREFIX}${kind}-${layerIndex}`,
             title: `${layer.name} ${kind}`,
-            mapProp, path: paths[0], mappingId, tiling: layer.tiling, triplanarBlend: layer.triplanarBlend,
+            mapProp, path: paths[0], mappingId: mappingIds, tiling: layer.tiling, triplanarBlend: layer.triplanarBlend,
             x: -560, y: layerIndex * 250, layerId: layer.id
         });
     }
 
     const sources = TRIPLANAR_REGIONS.map((region, regionIndex) => {
         const path = paths[regionIndex];
+        const subLayer = layer.subLayers[regionIndex];
         if (!path) {
             return addRgbNode(graph, `${GENERATED_PREFIX}${kind}-${layerIndex}-${region}-fallback`, `${layer.name} ${region} ${kind}`, fallbackColor, -560, layerIndex * 300 + regionIndex * 82);
         }
         return addTextureNode(graph, {
             id: `${GENERATED_PREFIX}${kind}-${layerIndex}-${region}`,
             title: `${layer.name} ${region} ${kind}`,
-            mapProp, path, mappingId, tiling: layer.tiling, axis: region, triplanarBlend: layer.triplanarBlend,
+            mapProp, path, mappingId: mappingIds[regionIndex], tiling: subLayer.tiling,
+            axis: subLayer.mapping === 'uv' ? '' : region, triplanarBlend: subLayer.triplanarBlend,
             x: -560, y: layerIndex * 300 + regionIndex * 82, layerId: layer.id
         });
     });
@@ -286,9 +288,15 @@ export function syncTerrainPaintMaterialGraph(material, layers, options = {}) {
     const paintFactors = normalizedLayers.map((_layer, index) => ({ nodeId: weightsId, socket: WEIGHT_SOCKETS[index] }));
     const regionWeightsByLayer = new Map();
     normalizedLayers.forEach((layer, index) => {
-        if (layer.multiTexture) regionWeightsByLayer.set(index, addRegionWeightNodes(graph, index, layer.triplanarBlend));
+        if (layer.multiTexture) regionWeightsByLayer.set(index, addRegionWeightNodes(graph, index, layer.subLayers));
     });
     const mappingIds = normalizedLayers.map((layer, index) => {
+        if (layer.multiTexture) return layer.subLayers.map((subLayer, regionIndex) => {
+            const region = TRIPLANAR_REGIONS[regionIndex];
+            const id = `${GENERATED_PREFIX}mapping-${index}-${region}`;
+            graph.nodes.push({ id, type: 'mapping', title: `${layer.name} ${region} Mapping`, mappingType: subLayer.mapping === 'uv' ? 'Linear / UV' : 'Triplanar', location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], x: -880, y: index * 280 + regionIndex * 82, outputs: ['Vector'], terrainPaintGenerated: true, terrainLayerId: layer.id });
+            return id;
+        });
         const id = `${GENERATED_PREFIX}mapping-${index}`;
         graph.nodes.push({ id, type: 'mapping', title: `${layer.name} Mapping`, mappingType: layer.mapping === 'uv' ? 'Linear / UV' : 'Triplanar', location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], x: -880, y: index * 280, outputs: ['Vector'], terrainPaintGenerated: true, terrainLayerId: layer.id });
         return id;

@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { bakeTerrainAssetsInBuildProject } from './TerrainBuildBakeController.js?v=1';
 
 export function createProjectWorkflowBootstrapController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -498,6 +499,21 @@ export function createProjectWorkflowBootstrapController(options = {}) {
             xorKey
         });
         return response.json();
+    }
+
+    async function bakeProjectTerrains(buildProjectRoot) {
+        return bakeTerrainAssetsInBuildProject(buildProjectRoot, windowRef.fetch.bind(windowRef), THREE);
+    }
+
+    async function buildBakedProjectEdgePack(projectRoot, outputRoot, destinationPath, xorKey) {
+        const stagingRoot = joinPath(outputRoot, '.edge-terrain-bake-staging');
+        try {
+            await copyProjectContentsForWebBuild(projectRoot, stagingRoot);
+            await bakeProjectTerrains(stagingRoot);
+            return await buildProjectEdgePack(stagingRoot, destinationPath, xorKey);
+        } finally {
+            await deletePathIfExists(stagingRoot);
+        }
     }
 
     async function createWebBuildLauncher(buildRoot, gameName, iconPath) {
@@ -2827,9 +2843,10 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         }
 
         try {
-            await projectSaveController.saveProject();
+            if (await projectSaveController.saveProject({ silentToast: true }) === false) return;
         } catch (error) {
-            console.warn('Auto-save failed before web build:', error);
+            notifyUser('Save the project before building for Web: ' + resolveErrorMessage(error), 'error');
+            return;
         }
 
         const projectData = await readJsonFile(joinPath(projectRoot, 'projectData.vv'), {});
@@ -2920,8 +2937,9 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 notifyUser('Packing project files...');
                 updateBuildProgress(24, 'Packing project files...', 'Creating project.edgepack');
                 const xorKey = createLightweightXorKey();
-                const packageResult = await buildProjectEdgePack(
+                const packageResult = await buildBakedProjectEdgePack(
                     projectRoot,
+                    finalBuildRoot,
                     joinPath(finalBuildRoot, 'project.edgepack'),
                     xorKey
                 );
@@ -2963,6 +2981,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                         updateBuildProgress(percent, 'Copying project files...', detail);
                     }
                 });
+                await bakeProjectTerrains(joinPath(finalBuildRoot, 'project'));
                 updateBuildProgress(76, 'Project copy complete', `Files ${projectCopyStats.fileCount} | Folders ${projectCopyStats.directoryCount}`);
             }
             notifyUser('Packaging runtime files...');
@@ -3072,9 +3091,10 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         }
 
         try {
-            await projectSaveController.saveProject();
+            if (await projectSaveController.saveProject({ silentToast: true }) === false) return;
         } catch (error) {
-            console.warn('Auto-save failed before Windows build:', error);
+            notifyUser('Save the project before building for Windows: ' + resolveErrorMessage(error), 'error');
+            return;
         }
 
         const projectData = await readJsonFile(joinPath(projectRoot, 'projectData.vv'), {});
@@ -3204,8 +3224,9 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 notifyUser('Packing project files...');
                 updateBuildProgress(24, 'Packing project files...', 'Creating resources/app/game/project.edgepack');
                 const xorKey = createLightweightXorKey();
-                const packageResult = await buildProjectEdgePack(
+                const packageResult = await buildBakedProjectEdgePack(
                     projectRoot,
+                    gameBuildRoot,
                     joinPath(gameBuildRoot, 'project.edgepack'),
                     xorKey
                 );
@@ -3247,6 +3268,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                         updateBuildProgress(percent, 'Copying project files...', detail);
                     }
                 });
+                await bakeProjectTerrains(joinPath(gameBuildRoot, 'project'));
                 updateBuildProgress(70, 'Project copy complete', `Files ${projectCopyStats.fileCount} | Folders ${projectCopyStats.directoryCount}`);
             }
 
@@ -3332,9 +3354,10 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         }
 
         try {
-            await projectSaveController.saveProject();
+            if (await projectSaveController.saveProject({ silentToast: true }) === false) return;
         } catch (error) {
-            console.warn('Auto-save failed before Android build:', error);
+            notifyUser('Save the project before building for Android: ' + resolveErrorMessage(error), 'error');
+            return;
         }
 
         const projectData = await readJsonFile(joinPath(projectRoot, 'projectData.vv'), {});
@@ -3433,8 +3456,9 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             if (dialogData.packageProject) {
                 updateBuildProgress(18, 'Packing project files...', 'Creating project.edgepack');
                 const xorKey = createLightweightXorKey();
-                const packageResult = await buildProjectEdgePack(
+                const packageResult = await buildBakedProjectEdgePack(
                     projectRoot,
+                    payloadRoot,
                     joinPath(payloadRoot, 'project.edgepack'),
                     xorKey
                 );
@@ -3465,6 +3489,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                         }
                     }
                 );
+                await bakeProjectTerrains(joinPath(payloadRoot, 'project'));
                 updateBuildProgress(58, 'Project copy complete', `${projectCopyStats.fileCount} files`);
             }
 

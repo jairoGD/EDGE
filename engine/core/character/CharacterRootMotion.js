@@ -1,3 +1,5 @@
+const planarMotionCache = new WeakMap();
+
 function findBone(root, name) {
     let match = null;
     root?.traverse?.((object) => {
@@ -24,6 +26,21 @@ function positionAt(track, keyIndex) {
         y: Number(track.values[offset + 1]) || 0,
         z: Number(track.values[offset + 2]) || 0
     };
+}
+
+function hasPlanarMotion(track) {
+    if (!track?.times || track.times.length < 2 || !track.values) return false;
+    if (planarMotionCache.has(track)) return planarMotionCache.get(track);
+    const first = positionAt(track, 0);
+    for (let index = 1; index < track.times.length; index++) {
+        const position = positionAt(track, index);
+        if (Math.abs(position.x - first.x) > 1e-6 || Math.abs(position.z - first.z) > 1e-6) {
+            planarMotionCache.set(track, true);
+            return true;
+        }
+    }
+    planarMotionCache.set(track, false);
+    return false;
 }
 
 function sampleTrack(track, time, state) {
@@ -54,31 +71,92 @@ function actionWeight(action) {
     return Number.isFinite(weight) ? Math.max(0, weight) : 1;
 }
 
-export function setCharacterRootMotionBone(gameObject, name) {
-    if (!gameObject) return;
-    const nextName = String(name || '').trim();
+function applyRootMotionBone(gameObject, nextName) {
     if (gameObject._rootMotionBoneName === nextName) return;
-    const previous = gameObject._rootMotionState;
-    if (previous?.bone?.position && previous.lastPosition) {
-        previous.bone.position.x = previous.lastPosition.x;
-        previous.bone.position.z = previous.lastPosition.z;
-    }
     gameObject._rootMotionBoneName = nextName;
     gameObject._rootMotionState = null;
     gameObject._kccRootMotionActive = false;
+    gameObject._kccRootMotionWeight = 0;
     if (gameObject._kccRootMotionDelta) {
         gameObject._kccRootMotionDelta.x = 0;
         gameObject._kccRootMotionDelta.z = 0;
     }
 }
 
+export function resetCharacterRootMotionState(gameObject) {
+    if (!gameObject) return;
+    gameObject._rootMotionPoseCorrection = null;
+    gameObject._rootMotionBonePendingClear = false;
+    gameObject._rootMotionBonePendingSamples = 0;
+    gameObject._rootMotionBoneName = '';
+    gameObject._rootMotionState = null;
+    gameObject._kccRootMotionActive = false;
+    gameObject._kccRootMotionWeight = 0;
+    if (gameObject._kccRootMotionDelta) {
+        gameObject._kccRootMotionDelta.x = 0;
+        gameObject._kccRootMotionDelta.z = 0;
+    }
+}
+
+export function setCharacterRootMotionBone(gameObject, name) {
+    if (!gameObject) return;
+    const nextName = String(name || '').trim();
+    if (!nextName && gameObject._rootMotionBoneName && gameObject.animatorPath) {
+        // The Animator may still be fading out a clip that moves this bone.
+        // Defer clearing until its weights have been updated for this frame.
+        if (!gameObject._rootMotionBonePendingClear) gameObject._rootMotionBonePendingSamples = 0;
+        gameObject._rootMotionBonePendingClear = true;
+        return;
+    }
+    gameObject._rootMotionBonePendingClear = false;
+    gameObject._rootMotionBonePendingSamples = 0;
+    applyRootMotionBone(gameObject, nextName);
+}
+
+export function restoreCharacterRootMotionPose(gameObject) {
+    const correction = gameObject?._rootMotionPoseCorrection;
+    if (!correction) return;
+    gameObject._rootMotionPoseCorrection = null;
+    const bone = correction.bone;
+    if (!bone?.position) return;
+    bone.position.x += correction.x;
+    bone.position.z += correction.z;
+    bone.updateMatrix?.();
+    bone.updateMatrixWorld?.(true);
+}
+
 export function sampleCharacterRootMotion(gameObject) {
+    if (gameObject?._rootMotionBonePendingClear) {
+        const weights = gameObject._animatorRootMotionWeights;
+        const movingRootAction = weights instanceof Map
+            && Object.entries(gameObject.actions || {}).some(([actionName, action]) => {
+                const weight = Number(weights.get(actionName)) || 0;
+                return weight > 1e-9 && hasPlanarMotion(findPositionTrack(
+                    action?.getClip?.(), gameObject._rootMotionBoneName
+                ));
+            });
+        const fadingRootAction = movingRootAction && weights.size > 1;
+        const awaitingAnimatorUpdate = movingRootAction && gameObject._rootMotionBonePendingSamples === 0;
+        if (!fadingRootAction && !awaitingAnimatorUpdate) {
+            gameObject._rootMotionBonePendingClear = false;
+            gameObject._rootMotionBonePendingSamples = 0;
+            applyRootMotionBone(gameObject, '');
+        } else gameObject._rootMotionBonePendingSamples += 1;
+    }
     const name = gameObject?._rootMotionBoneName;
-    if (!name || !gameObject?.mixer || !gameObject?.mesh) return false;
+    if (!name || !gameObject?.mixer || !gameObject?.mesh) {
+        if (gameObject) {
+            gameObject._rootMotionState = null;
+            gameObject._kccRootMotionActive = false;
+            gameObject._kccRootMotionWeight = 0;
+        }
+        return false;
+    }
     const bone = findBone(gameObject.mesh, name);
     if (!bone?.position) {
         gameObject._rootMotionState = null;
         gameObject._kccRootMotionActive = false;
+        gameObject._kccRootMotionWeight = 0;
         return false;
     }
     const previousState = gameObject._rootMotionState;
@@ -88,8 +166,10 @@ export function sampleCharacterRootMotion(gameObject) {
     let totalWeight = 0;
     let additiveX = 0;
     let additiveZ = 0;
-    let base = null;
-    let baseWeight = -1;
+    let weightedPoseX = 0;
+    let weightedPoseZ = 0;
+    let additivePoseX = 0;
+    let additivePoseZ = 0;
     const loopVersion = Number(gameObject._actionLoopVersion) || 0;
     Object.entries(gameObject.actions || {}).forEach(([actionName, action]) => {
         const running = action?.isRunning?.() === true;
@@ -97,14 +177,10 @@ export function sampleCharacterRootMotion(gameObject) {
             && (action.paused === true || action.timeScale === 0);
         if (!running && !heldPose) return;
         const track = findPositionTrack(action.getClip?.(), name);
-        if (!track?.times?.length || !track.values) return;
+        if (!track?.times?.length || !track.values || !hasPlanarMotion(track)) return;
         const animatorWeight = gameObject._animatorRootMotionWeights?.get(actionName);
         const weight = animatorWeight === undefined ? actionWeight(action) : animatorWeight;
         const first = positionAt(track, 0);
-        if (weight > baseWeight) {
-            base = first;
-            baseWeight = weight;
-        }
         const time = Number(action.time) || 0;
         const previous = previousState?.samples?.get(action);
         const state = previous?.track === track ? previous : { track, interpolant: null };
@@ -139,27 +215,36 @@ export function sampleCharacterRootMotion(gameObject) {
         if (action.blendMode === 2501) {
             additiveX += deltaX * weight;
             additiveZ += deltaZ * weight;
+            additivePoseX += (position.x - first.x) * weight;
+            additivePoseZ += (position.z - first.z) * weight;
         } else {
             weightedX += deltaX * weight;
             weightedZ += deltaZ * weight;
+            weightedPoseX += (position.x - first.x) * weight;
+            weightedPoseZ += (position.z - first.z) * weight;
             totalWeight += weight;
         }
     });
     if (!samples.size) {
         gameObject._rootMotionState = null;
         gameObject._kccRootMotionActive = false;
+        gameObject._kccRootMotionWeight = 0;
         return false;
     }
-    const position = { x: Number(bone.position.x) || 0, z: Number(bone.position.z) || 0 };
-    gameObject._rootMotionState = { bone, lastPosition: position, samples };
-    gameObject._kccRootMotionActive = true;
-    bone.position.x = base.x;
-    bone.position.z = base.z;
+    const normalization = Math.max(1, totalWeight);
+    const rootWeight = Math.min(1, totalWeight);
+    gameObject._rootMotionState = { bone, samples };
+    gameObject._kccRootMotionWeight = rootWeight;
+    gameObject._kccRootMotionActive = rootWeight > 1e-9;
+    const correctionX = weightedPoseX / normalization + additivePoseX;
+    const correctionZ = weightedPoseZ / normalization + additivePoseZ;
+    gameObject._rootMotionPoseCorrection = { bone, x: correctionX, z: correctionZ };
+    bone.position.x -= correctionX;
+    bone.position.z -= correctionZ;
     bone.parent?.updateWorldMatrix?.(true, false);
     bone.updateMatrix?.();
     bone.updateMatrixWorld?.(true);
 
-    const normalization = Math.max(1, totalWeight);
     const deltaX = weightedX / normalization + additiveX;
     const deltaZ = weightedZ / normalization + additiveZ;
     if (deltaX || deltaZ) {
@@ -177,6 +262,20 @@ export function hasCharacterRootMotion(gameObject) {
     return gameObject?._kccRootMotionActive === true
         || Math.abs(Number(gameObject?._kccRootMotionDelta?.x) || 0) > 1e-9
         || Math.abs(Number(gameObject?._kccRootMotionDelta?.z) || 0) > 1e-9;
+}
+
+export function getCharacterRootMotionWeight(gameObject) {
+    const weight = Number(gameObject?._kccRootMotionWeight);
+    return Number.isFinite(weight) ? Math.max(0, Math.min(1, weight)) : 0;
+}
+
+export function addCharacterHorizontalMotion(gameObject, desiredMove, planarVelocity, deltaTime) {
+    const speedWeight = 1 - getCharacterRootMotionWeight(gameObject);
+    const dt = Math.max(0, Number(deltaTime) || 0);
+    desiredMove.x += (Number(planarVelocity?.x) || 0) * dt * speedWeight;
+    desiredMove.z += (Number(planarVelocity?.z) || 0) * dt * speedWeight;
+    consumeCharacterRootMotion(gameObject, desiredMove);
+    return desiredMove;
 }
 
 export function consumeCharacterRootMotion(gameObject, desiredMove) {

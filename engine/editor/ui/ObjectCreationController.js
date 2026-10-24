@@ -52,7 +52,8 @@ export function createObjectCreationController(options = {}) {
     const OBJECT_TYPE_LABELS = Object.freeze({
         Text3D: '3D Text',
         Terrain: 'Terrain',
-        LightProbeGrid: 'Light Probe Grid'
+        LightProbeGrid: 'Light Probe Grid',
+        TrailRenderer: 'Trail Renderer'
     });
 
     async function uiAddGameObject(type = 'GameObject') {

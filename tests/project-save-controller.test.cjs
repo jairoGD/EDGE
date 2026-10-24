@@ -204,6 +204,39 @@ test('Project save includes the current workspace layout before reporting succes
     assert.deepEqual(events, ['layout:C:/project', 'clean', 'Project Saved']);
 });
 
+test('project autosave writes Terrain before the scene and reports Terrain save failure', async () => {
+    const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
+    const events = [];
+    let failTerrain = false;
+    const terrain = {
+        type: 'Terrain', name: 'Ground', uuid: 'terrain-1',
+        async saveTerrainAsset() {
+            events.push('terrain');
+            if (failTerrain) throw new Error('Disk full');
+            return true;
+        }
+    };
+    const windowRef = {
+        projectRoot: 'C:/project', currentScenePath: 'C:/project/scenes/main.scene',
+        engineRef: { gameObjects: [terrain], materialCache: new Map(), toJSON: () => ({ objects: [] }) },
+        fetch: async (url, options = {}) => {
+            if (url === '/api/save') events.push(`save:${JSON.parse(options.body).path}`);
+            return { ok: !String(url).startsWith('/fs/read') };
+        },
+        showToast: (message) => events.push(`toast:${message}`),
+        markSceneClean: () => events.push('clean')
+    };
+    const save = createProjectSaveController({ windowRef, saveGameControllerData: async () => {}, saveProjectGUI: async () => {} });
+    assert.equal(await save.saveProject({ silentToast: true }), true);
+    assert.deepEqual(events.slice(0, 2), ['terrain', 'save:C:/project/scenes/main.scene']);
+    assert.ok(!events.includes('toast:Project Saved'));
+    events.length = 0;
+    failTerrain = true;
+    assert.equal(await save.saveProject({ silentToast: true }), false);
+    assert.ok(events.includes('terrain'));
+    assert.ok(!events.some((event) => event.startsWith('save:')));
+});
+
 test('Project save includes the dirty Animator without its dedicated success toast', async () => {
     const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
     const events = [];

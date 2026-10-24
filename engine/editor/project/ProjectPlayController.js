@@ -79,6 +79,16 @@ export function createProjectPlayController(options = {}) {
         return false;
     }
 
+    async function saveBeforePlay() {
+        try {
+            return await saveProject({ silentToast: true }) !== false;
+        } catch (error) {
+            console.error('Auto-save before Play failed:', error);
+            showToast('Could not save the project before Play.', 'error');
+            return false;
+        }
+    }
+
     async function playGameExternal() {
         if (blockPlayWhileEditingPrefab()) return;
 
@@ -97,13 +107,7 @@ export function createProjectPlayController(options = {}) {
         clearEditorConsoleOnPlay(windowRef);
         windowRef.uiActionEditorPrepareForGameplay?.();
 
-        // AUTO-SAVE BEFORE PLAY
-        try {
-            await saveProject();
-        } catch (error) {
-            console.error('Auto-save failed:', error);
-            // Continue anyway; save flow itself reports errors/toasts.
-        }
+        if (!await saveBeforePlay()) return;
 
         try {
             if (!await compilePythonScriptsBeforePlay(projectRoot)) return;
@@ -158,6 +162,7 @@ export function createProjectPlayController(options = {}) {
 
         try {
             windowRef.uiActionEditorPrepareForGameplay?.();
+            if (!await saveBeforePlay()) return false;
             if (!await compilePythonScriptsBeforePlay(projectRoot)) return false;
             windowRef.editorIKController?.suspend?.();
             if (typeof windowRef.startEditorSimulation === 'function') {

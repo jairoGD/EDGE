@@ -1,6 +1,7 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { setBlendShape } from '../../core/BlendShapes.js?v=2';
 import { bindLightProbeGridInspector } from './LightProbeGridInspectorBinding.js?v=2';
+import { bindTrailRendererInspectorControls } from './TrailRendererInspector.js?v=1';
 
 export function createRenderInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -932,6 +933,11 @@ export function createRenderInspectorBindingController(options = {}) {
         bindLightControls(obj);
         bindLightProbeGridInspector(obj, { getEngine, markSceneDirty, refreshInspector });
         bindParticleEmitterControls(obj);
+        bindTrailRendererInspectorControls(obj, {
+            documentRef: windowRef.document || globalThis.document,
+            engine: getEngine(), markSceneDirty, refreshInspector, showPicker,
+            projectRoot: getProjectRoot(), relativizePath
+        });
         bindText3DControls(obj);
     }
 

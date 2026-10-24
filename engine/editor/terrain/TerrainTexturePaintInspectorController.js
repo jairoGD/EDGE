@@ -53,6 +53,22 @@ function getSubLayer(layer, region, index) {
     };
 }
 
+function mappingSettingsHtml(settings, layerIndex, region = '') {
+    const data = `data-layer-index="${layerIndex}"${region ? ` data-region="${region}"` : ''}`;
+    const isTriplanar = settings.mapping !== 'uv';
+    const tiling = Number(settings.tiling || 4);
+    const blend = Number(settings.triplanarBlend || 1);
+    return `<label class="terrain-layer-row"><span>Mapping</span><select class="ins-input terrain-paint-mapping" ${data}>
+            <option value="triplanar" ${isTriplanar ? 'selected' : ''}>Triplanar</option>
+            <option value="uv" ${!isTriplanar ? 'selected' : ''}>Planar UV</option>
+        </select></label>
+        <label class="terrain-layer-row"><span>Tiling</span><input class="ins-input terrain-paint-tiling" ${data} type="number" min="0.05" max="128" step="0.25" value="${tiling.toFixed(2)}"></label>
+        ${isTriplanar || region ? `<div class="terrain-layer-blend">
+            <div><span>Blend</span><input class="ins-input terrain-paint-blend-number" ${data} type="number" min="0.25" max="16" step="0.25" value="${blend.toFixed(2)}"></div>
+            <input class="terrain-paint-blend-slider" ${data} type="range" min="0.25" max="16" step="0.25" value="${blend}">
+        </div>` : ''}`;
+}
+
 function subLayersHtml(layer, layerIndex) {
     if (layer.mapping === 'uv' || !layer.multiTexture) return '';
     return `<div class="terrain-multi-sublayers">
@@ -63,6 +79,7 @@ function subLayersHtml(layer, layerIndex) {
                 ${mapPickerHtml({ label: 'Albedo', path: subLayer.texturePath, layerIndex, field: 'texturePath', region, compact: true })}
                 ${mapPickerHtml({ label: 'Normal', path: subLayer.normalPath, layerIndex, field: 'normalPath', region, compact: true })}
                 ${mapPickerHtml({ label: 'Roughness', path: subLayer.roughnessPath, layerIndex, field: 'roughnessPath', region, compact: true })}
+                ${mappingSettingsHtml(subLayer, layerIndex, region)}
             </div>`;
     }).join('')}
     </div>`;
@@ -92,15 +109,7 @@ export function buildTerrainTexturePaintInspectorContent(terrain, options = {}) 
                     ${mapPickerHtml({ label: 'Roughness', path: layer.roughnessPath, layerIndex: index, field: 'roughnessPath' })}
                 </div>`}
                 <button type="button" class="gc-btn-small terrain-paint-remove" data-layer-index="${index}" title="Remove layer">Remove Layer</button>
-                <label class="terrain-layer-row"><span>Mapping</span><select class="ins-input terrain-paint-mapping" data-layer-index="${index}">
-                    <option value="triplanar" ${isTriplanar ? 'selected' : ''}>Triplanar</option>
-                    <option value="uv" ${!isTriplanar ? 'selected' : ''}>Planar UV</option>
-                </select></label>
-                <label class="terrain-layer-row"><span>Tiling</span><input class="ins-input terrain-paint-tiling" data-layer-index="${index}" type="number" min="0.05" max="128" step="0.25" value="${Number(layer.tiling || 4).toFixed(2)}"></label>
-                ${isTriplanar ? `<div class="terrain-layer-blend" title="Lower values create softer surface transitions; higher values make them sharper.">
-                    <div><span>Blend</span><input class="ins-input terrain-paint-blend-number" data-layer-index="${index}" type="number" min="0.25" max="16" step="0.25" value="${Number(layer.triplanarBlend || 1).toFixed(2)}"></div>
-                    <input class="terrain-paint-blend-slider" data-layer-index="${index}" type="range" min="0.25" max="16" step="0.25" value="${Number(layer.triplanarBlend || 1)}">
-                </div>` : ''}
+                ${layer.multiTexture ? '' : mappingSettingsHtml(layer, index)}
                 ${isTriplanar ? `<label class="terrain-multi-toggle"><input class="terrain-paint-multi" data-layer-index="${index}" type="checkbox" ${layer.multiTexture ? 'checked' : ''}><span><strong>MultiTexture</strong><small>Use separate texture sets for top, sides and bottom.</small></span></label>` : ''}
             </div>
         </div>`;
@@ -195,6 +204,22 @@ export function bindTerrainTexturePaintInspectorControls(terrain, options = {}) 
         terrain.updateTerrainTextureLayer(layerIndex, patch, engine);
         await commitLayers();
     };
+    const updateMappingSettings = async (element, patch) => {
+        const layerIndex = Number(element.dataset.layerIndex) || 0;
+        const region = element.dataset.region;
+        if (region) {
+            const layer = terrain.terrainTextureLayers[layerIndex];
+            if (!layer) return;
+            const subLayers = ['top', 'side', 'bottom'].map((currentRegion, index) => {
+                const current = getSubLayer(layer, currentRegion, index);
+                return currentRegion === region ? { ...current, ...patch } : { ...current };
+            });
+            terrain.updateTerrainTextureLayer(layerIndex, { subLayers }, engine);
+        } else {
+            terrain.updateTerrainTextureLayer(layerIndex, patch, engine);
+        }
+        await commitLayers();
+    };
 
     byId('terrain-texture-paint-toggle')?.addEventListener('click', () => {
         terrain.terrainTexturePaintEnabled = !terrain.terrainTexturePaintEnabled;
@@ -239,16 +264,14 @@ export function bindTerrainTexturePaintInspectorControls(terrain, options = {}) 
         await commitLayers();
     }));
     documentRef.querySelectorAll('.terrain-paint-mapping').forEach((select) => select.addEventListener('change', async () => {
-        terrain.updateTerrainTextureLayer(Number(select.dataset.layerIndex) || 0, { mapping: select.value, multiTexture: false }, engine);
-        await commitLayers();
+        await updateMappingSettings(select, select.dataset.region ? { mapping: select.value } : { mapping: select.value, multiTexture: false });
     }));
     documentRef.querySelectorAll('.terrain-paint-tiling').forEach((input) => input.addEventListener('change', async () => {
-        terrain.updateTerrainTextureLayer(Number(input.dataset.layerIndex) || 0, { tiling: Number(input.value) || 4 }, engine);
-        await commitLayers();
+        await updateMappingSettings(input, { tiling: Number(input.value) || 4 });
     }));
     documentRef.querySelectorAll('.terrain-paint-blend-slider').forEach((slider) => {
-        const layerIndex = Number(slider.dataset.layerIndex) || 0;
-        const number = documentRef.querySelector(`.terrain-paint-blend-number[data-layer-index="${layerIndex}"]`);
+        const regionSelector = slider.dataset.region ? `[data-region="${slider.dataset.region}"]` : ':not([data-region])';
+        const number = documentRef.querySelector(`.terrain-paint-blend-number[data-layer-index="${slider.dataset.layerIndex}"]${regionSelector}`);
         const syncDisplay = (raw) => {
             const value = Math.max(0.25, Math.min(16, Number(raw) || 1));
             slider.value = String(value);
@@ -257,12 +280,10 @@ export function bindTerrainTexturePaintInspectorControls(terrain, options = {}) 
         };
         slider.addEventListener('input', () => syncDisplay(slider.value));
         slider.addEventListener('change', async () => {
-            terrain.updateTerrainTextureLayer(layerIndex, { triplanarBlend: syncDisplay(slider.value) }, engine);
-            await commitLayers();
+            await updateMappingSettings(slider, { triplanarBlend: syncDisplay(slider.value) });
         });
         number?.addEventListener('change', async () => {
-            terrain.updateTerrainTextureLayer(layerIndex, { triplanarBlend: syncDisplay(number.value) }, engine);
-            await commitLayers();
+            await updateMappingSettings(slider, { triplanarBlend: syncDisplay(number.value) });
         });
     });
     documentRef.querySelectorAll('.terrain-paint-multi').forEach((input) => input.addEventListener('change', async () => {

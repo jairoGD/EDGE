@@ -73,7 +73,7 @@ function getAvailableInspectorTabsForObject(obj) {
     const tabs = ['scene', 'data', 'logic'];
     if (!obj) return tabs;
 
-    if (obj.type === 'GameObject' || obj.type === 'Terrain' || obj.type === 'Text3D' || obj.type === 'Camera' || obj.type === 'DirectionalLight' || obj.type === 'PointLight' || obj.type === 'SpotLight' || obj.type === 'LightProbeGrid' || obj.type === 'ParticleEmitter') {
+    if (obj.type === 'GameObject' || obj.type === 'Terrain' || obj.type === 'Text3D' || obj.type === 'Camera' || obj.type === 'DirectionalLight' || obj.type === 'PointLight' || obj.type === 'SpotLight' || obj.type === 'LightProbeGrid' || obj.type === 'ParticleEmitter' || obj.type === 'TrailRenderer') {
         tabs.push('render');
     }
 

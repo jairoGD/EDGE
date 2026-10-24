@@ -74,3 +74,50 @@ test('A compilation failure closes the progress toast and prevents Play', async 
     assert.equal(closed, 1);
     assert.deepEqual(messages, ['Syntax error']);
 });
+
+test('in-editor Play waits for project and Terrain autosave before starting', async () => {
+    const { createProjectPlayController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectPlayController.js');
+    const events = [];
+    let finishSave;
+    const windowRef = {
+        projectRoot: 'C:/project',
+        fetch: async () => {
+            events.push('compile');
+            const encoder = new TextEncoder();
+            return { ok: true, body: new ReadableStream({
+                start(controller) {
+                    controller.enqueue(encoder.encode('{"event":"done","result":{"status":"compiled","errors":[]}}\n'));
+                    controller.close();
+                }
+            }) };
+        },
+        startEditorSimulation: async () => { events.push('start'); }
+    };
+    const controller = createProjectPlayController({
+        windowRef,
+        saveProject: (options) => {
+            assert.equal(options.silentToast, true);
+            events.push('save');
+            return new Promise((resolve) => { finishSave = resolve; });
+        }
+    });
+    const play = controller.playGameInEditor();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(events, ['save']);
+    finishSave(true);
+    assert.equal(await play, true);
+    assert.deepEqual(events, ['save', 'compile', 'start']);
+});
+
+test('in-editor Play stops when autosave fails', async () => {
+    const { createProjectPlayController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectPlayController.js');
+    let started = false;
+    const windowRef = {
+        projectRoot: 'C:/project',
+        fetch: async () => { throw new Error('Compilation should not start'); },
+        startEditorSimulation: async () => { started = true; }
+    };
+    const result = await createProjectPlayController({ windowRef, saveProject: async () => false }).playGameInEditor();
+    assert.equal(result, false);
+    assert.equal(started, false);
+});

@@ -30,7 +30,7 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=183';
+import { GameObject } from './GameObject.js?v=184';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=4';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=125';
@@ -39,27 +39,28 @@ import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRendere
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=123';
-import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=106';
+import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=108';
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
 import { LightProbeGrid } from './LightProbeGrid.js?v=2';
 import { ParticleEmitter } from './ParticleEmitter.js?v=18';
+import { TrailRenderer } from './TrailRenderer.js?v=2';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=113';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=86';
+import { LogicAPI } from './api/LogicAPI.js?v=87';
 import { PrefabActor } from './PrefabActor.js?v=111';
 import { Empty } from './Empty.js?v=117';
 import { Speaker } from './Speaker.js?v=9';
 import { Text3D } from './Text3D.js?v=21';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
 import { Terrain } from './Terrain.js?v=39';
-import { LogicRunner } from './LogicRunner.js?v=275';
+import { LogicRunner } from './LogicRunner.js?v=276';
 import {
-    consumeCharacterRootMotion,
-    hasCharacterRootMotion,
-    sampleCharacterRootMotion,
-    setCharacterRootMotionBone
-} from './character/CharacterRootMotion.js?v=5';
+    addCharacterHorizontalMotion,
+    resetCharacterRootMotionState,
+    restoreCharacterRootMotionPose,
+    sampleCharacterRootMotion
+} from './character/CharacterRootMotion.js?v=8';
 import { AssetPreloader } from './AssetPreloader.js?v=8';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=3';
@@ -75,6 +76,7 @@ import {
 } from '../shared/ScriptAttachment.js?v=1';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
+import { COLOR_ADJUSTMENTS_POST_SHADER } from './postprocess/shaders/ColorAdjustmentsPostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
 import { SOLID_COLOR_POST_SHADER } from './postprocess/shaders/SolidColorPostShader.js';
 import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=11';
@@ -86,7 +88,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=14';
+} from './postprocess/PostProcessRegistry.js?v=15';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -533,6 +535,7 @@ export class Engine {
         this.postProcessToonLinePass = null;
         this.postProcessMosaicPass = null;
         this.postProcessMonochromePass = null;
+        this.postProcessColorAdjustmentsPass = null;
         this.postProcessSolidColorPass = null;
         this.postProcessInvertPass = null;
         this.postProcessEffectPasses = [];
@@ -1383,7 +1386,7 @@ export class Engine {
                 go._kccJumpCount = 0;
                 if (!go._kccDesiredVelocity) go._kccDesiredVelocity = new THREE.Vector3();
                 else go._kccDesiredVelocity.set(0, 0, 0);
-                setCharacterRootMotionBone(go, '');
+                resetCharacterRootMotionState(go);
                 if (!go._kccPlanarVelocity) go._kccPlanarVelocity = new THREE.Vector3();
                 else go._kccPlanarVelocity.set(0, 0, 0);
                 go._kccSurfaceFriction = 1.0;
@@ -1412,6 +1415,7 @@ export class Engine {
                 if (go && typeof go.resetParticleEmitterRuntime === 'function') {
                     go.resetParticleEmitterRuntime(true);
                 }
+                go?.clearTrail?.();
             });
         }
         this.time.reset();
@@ -1842,6 +1846,7 @@ export class Engine {
             if (go && typeof go.resetParticleEmitterRuntime === 'function') {
                 go.resetParticleEmitterRuntime(true);
             }
+            go?.clearTrail?.();
         });
         this._clearWidgetLogicRuntime();
         if (this.guiManager && typeof this.guiManager.clearWidgetActionPlayers === 'function') {
@@ -2738,7 +2743,6 @@ export class Engine {
         }
         if (this.editorCamera) this.editorCamera.update(this.time.deltaTime);
         this._updatePointLightShadowScheduling();
-        if (this.directionalShadowOptimizer) this.directionalShadowOptimizer.update(this.camera);
         if (this.guiManager && this.guiManager.update) {
             this.guiManager.update();
         }
@@ -3178,12 +3182,10 @@ export class Engine {
                 if (!collider) return;
 
                 const desiredVelocity = go._kccDesiredVelocity || new THREE.Vector3();
-                const useRootMotion = hasCharacterRootMotion(go);
-                const desiredTargetVelX = useRootMotion ? 0 : Number(desiredVelocity.x) || 0;
-                const desiredTargetVelZ = useRootMotion ? 0 : Number(desiredVelocity.z) || 0;
+                const desiredTargetVelX = Number(desiredVelocity.x) || 0;
+                const desiredTargetVelZ = Number(desiredVelocity.z) || 0;
                 if (!go._kccPlanarVelocity) go._kccPlanarVelocity = new THREE.Vector3();
                 const planarVelocity = go._kccPlanarVelocity;
-                if (useRootMotion) planarVelocity.set(0, 0, 0);
                 const hasMoveInput = (Math.abs(desiredTargetVelX) > 0.0001) || (Math.abs(desiredTargetVelZ) > 0.0001);
                 const hasGroundSupport = !!(go._hadKccGrounded && go._hadPlatformContact && go._standingOn);
 
@@ -3222,12 +3224,9 @@ export class Engine {
                     planarVelocity.set(desiredTargetVelX, 0, desiredTargetVelZ);
                 }
 
-                const desiredMove = new THREE.Vector3(
-                    planarVelocity.x * deltaTime,
-                    0,
-                    planarVelocity.z * deltaTime
+                const desiredMove = addCharacterHorizontalMotion(
+                    go, new THREE.Vector3(), planarVelocity, deltaTime
                 );
-                if (useRootMotion) consumeCharacterRootMotion(go, desiredMove);
                 if (!Number.isFinite(go._kccGroundGraceTime)) go._kccGroundGraceTime = 0;
 
                 // Carry by platform motion from previous contact frame.
@@ -3551,6 +3550,7 @@ export class Engine {
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
                 const hasAnimator = !!go.animatorPath;
+                if (go.mixer) restoreCharacterRootMotionPose(go);
                 if (typeof go.beginActionPlaybackFrame === 'function') {
                     go.beginActionPlaybackFrame(animationIntentFrame);
                 }
@@ -3624,7 +3624,7 @@ export class Engine {
             this.guiManager.clearFrameWidgetEvents();
         }
 
-        // Particle emitters are also previewed in editor mode (not only during Play).
+        // Procedural effects are also previewed in editor mode.
         if (this.isPlaying || this.isEditorMode) {
             const dt = (Number.isFinite(this.time.deltaTime) && this.time.deltaTime > 0)
                 ? this.time.deltaTime
@@ -3638,6 +3638,7 @@ export class Engine {
                         emittersPendingRemoval.push(go);
                     }
                 }
+                if (typeof go.updateTrailRenderer === 'function') go.updateTrailRenderer(dt, this);
             });
             if (emittersPendingRemoval.length > 0) {
                 const uniqueEmitters = [...new Set(emittersPendingRemoval)];
@@ -3736,6 +3737,7 @@ export class Engine {
         }
 
         this._updateShrinkwrapFaceOrientationInScene();
+        if (this.directionalShadowOptimizer) this.directionalShadowOptimizer.update(this.camera);
     }
 
     _hasSelectedScriptFunction(script) {
@@ -7972,6 +7974,7 @@ export class Engine {
             shaders: {
                 vignette: VIGNETTE_POST_SHADER,
                 monochrome: MONOCHROME_POST_SHADER,
+                colorAdjustments: COLOR_ADJUSTMENTS_POST_SHADER,
                 invertColor: INVERT_POST_SHADER,
                 solidColor: SOLID_COLOR_POST_SHADER,
                 toonLine: TOON_LINE_POST_SHADER,
@@ -7999,6 +8002,7 @@ export class Engine {
             shaders: {
                 vignette: VIGNETTE_POST_SHADER,
                 monochrome: MONOCHROME_POST_SHADER,
+                colorAdjustments: COLOR_ADJUSTMENTS_POST_SHADER,
                 invertColor: INVERT_POST_SHADER,
                 solidColor: SOLID_COLOR_POST_SHADER,
                 toonLine: TOON_LINE_POST_SHADER,
@@ -9193,8 +9197,10 @@ export class Engine {
             go = new Text3D(name);
         } else if (prefabData.type === 'ParticleEmitter') {
             go = new ParticleEmitter(name);
+        } else if (prefabData.type === 'TrailRenderer') {
+            go = new TrailRenderer(name);
         } else if (prefabData.type === 'Terrain') {
-            go = new Terrain(name);
+            go = new Terrain(name, null, prefabData?.terrain?.baked === true);
         } else {
             go = new GameObject(name);
         }
@@ -9792,7 +9798,8 @@ export class Engine {
     _supportsEditorEmptyGizmo(go) {
         if (!go || !go.mesh) return false;
         const type = String(go.type || '');
-        return type === 'GameObject' || type === 'Empty' || type === 'PrefabActor';
+        return type === 'GameObject' || type === 'Empty' || type === 'PrefabActor'
+            || type === 'TrailRenderer';
     }
 
     _gameObjectHasOwnRenderableGeometry(go) {
@@ -9903,7 +9910,7 @@ export class Engine {
             ? !!String(go.prefabPath || '').trim()
             : !!String(go.meshPath || '').trim();
         const hasOwnGeometry = hasConfiguredGeometry || this._gameObjectHasOwnRenderableGeometry(go);
-        const shouldShow = supportsHelper && !hasOwnGeometry;
+        const shouldShow = supportsHelper && (type === 'TrailRenderer' || !hasOwnGeometry);
 
         if (!shouldShow) {
             if (existingHelper) existingHelper.visible = false;
@@ -10709,6 +10716,11 @@ export class Engine {
         const uniqueName = this.getUniqueName(name, parent);
         const emitter = new ParticleEmitter(uniqueName, uuid);
         return this._initGameObject(emitter, parent);
+    }
+
+    createTrailRenderer(name, uuid = null, parent = null) {
+        const uniqueName = this.getUniqueName(name, parent);
+        return this._initGameObject(new TrailRenderer(uniqueName, uuid), parent);
     }
 
     createTerrain(name, uuid = null, parent = null) {
@@ -11832,8 +11844,10 @@ export class Engine {
                     go = new Text3D(data.name, data.uuid);
                 } else if (data.type === 'ParticleEmitter') {
                     go = new ParticleEmitter(data.name, data.uuid);
+                } else if (data.type === 'TrailRenderer') {
+                    go = new TrailRenderer(data.name, data.uuid);
                 } else if (data.type === 'Terrain') {
-                    go = new Terrain(data.name, data.uuid);
+                    go = new Terrain(data.name, data.uuid, data?.terrain?.baked === true);
                 } else if (data.type === 'Empty') {
                     go = new Empty(data.name, data.uuid);
                 } else {

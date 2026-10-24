@@ -4,7 +4,6 @@ const MAX_CASCADES = 4;
 const CASCADE_LAMBDA = 0.65;
 const CAMERA_EPSILON = 0.0005;
 const MIN_FOCUS_RADIUS = 6;
-const MAX_LOOK_AHEAD = 14;
 
 export class DirectionalShadowOptimizer {
     constructor(engine) {
@@ -31,6 +30,10 @@ export class DirectionalShadowOptimizer {
     update(camera) {
         if (!camera || !this.engine || !this.engine.scene) return;
 
+        // Culling and shadow fitting need the transforms produced by this frame's
+        // scripts, animation, and physics, before the renderer updates the scene.
+        this.engine.scene.updateMatrixWorld(true);
+
         const primary = this._findPrimaryDirectionalLight();
         this._syncDirectionalLightModes(primary);
         this._syncCSMShaderDefines(false);
@@ -45,7 +48,7 @@ export class DirectionalShadowOptimizer {
 
         this._updateFocusedDirectionalShadow(primary, camera, shadowDistance, focus);
 
-        this._applyShadowDistanceCulling(camera, shadowDistance, primary.shadowCasterCulling !== false, focus);
+        this._applyShadowDistanceCulling(camera, shadowDistance, primary.shadowCasterCulling !== false);
         this._updateShadowCache(primary, camera, shadowDistance, focus);
     }
 
@@ -195,59 +198,20 @@ export class DirectionalShadowOptimizer {
         return Math.min(Math.max(1, distance), Math.max((camera.near || CAMERA_EPSILON) + 1, camera.far || distance));
     }
 
-    _findFocusAnchor(camera, shadowDistance) {
+    _getCameraFocusAnchor(camera, shadowDistance) {
         camera.updateMatrixWorld(true);
         this._cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
         camera.getWorldDirection(this._tempVecA);
-
-        const lookAheadDistance = Math.min(MAX_LOOK_AHEAD, Math.max(4, shadowDistance * 0.2));
-        const focusTarget = this._tempVecB.copy(this._cameraWorldPos).add(this._tempVecA.multiplyScalar(lookAheadDistance));
-
-        let bestPriority = -1;
-        let bestScore = Infinity;
-        let found = false;
-
-        for (let i = 0; i < this.engine.gameObjects.length; i++) {
-            const go = this.engine.gameObjects[i];
-            if (!go || !go.mesh || go.runtimeInvisible || go.invisible) continue;
-
-            let priority = 0;
-            if (Array.isArray(go.tags) && go.tags.some((tag) => String(tag).trim().toLowerCase() === 'player')) {
-                priority = 3;
-            } else if (go.physicsType === 'CHARACTER') {
-                priority = 2;
-            } else if (go.physicsType === 'DYNAMIC') {
-                priority = 1;
-            }
-
-            if (priority === 0) continue;
-
-            go.mesh.updateMatrixWorld(true);
-            this._tempVecC.setFromMatrixPosition(go.mesh.matrixWorld);
-            const distanceToCamera = this._cameraWorldPos.distanceTo(this._tempVecC);
-            if (priority < 3 && distanceToCamera > shadowDistance * 2.0) continue;
-
-            const score = distanceToCamera - priority * shadowDistance * 0.35;
-            if (priority > bestPriority || (priority === bestPriority && score < bestScore)) {
-                bestPriority = priority;
-                bestScore = score;
-                this._lightWorldPos.copy(this._tempVecC);
-                found = true;
-            }
-        }
-
-        if (found) {
-            focusTarget.lerp(this._lightWorldPos, 0.65);
-        }
-
-        return focusTarget.clone();
+        return this._tempVecB.copy(this._cameraWorldPos)
+            .addScaledVector(this._tempVecA, shadowDistance * 0.5)
+            .clone();
     }
 
     _computeShadowFocus(camera, shadowDistance) {
-        const center = this._findFocusAnchor(camera, shadowDistance);
+        const center = this._getCameraFocusAnchor(camera, shadowDistance);
         const receiverRadius = Math.min(shadowDistance, Math.max(MIN_FOCUS_RADIUS, shadowDistance * 0.55));
         const casterRadius = Math.min(shadowDistance, Math.max(receiverRadius + 6, receiverRadius * 1.35));
-        const frustumFar = Math.min(shadowDistance, Math.max(receiverRadius * 0.9, shadowDistance * 0.65));
+        const frustumFar = shadowDistance;
         return {
             center,
             receiverRadius,
@@ -625,19 +589,9 @@ export class DirectionalShadowOptimizer {
         };
     }
 
-    _applyShadowDistanceCulling(camera, shadowDistance, useFrustumCull, focus = null) {
+    _applyShadowDistanceCulling(camera, shadowDistance, useCasterCulling) {
         camera.updateMatrixWorld(true);
         this._cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
-        this._projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-        this._frustum.setFromProjectionMatrix(this._projScreenMatrix, camera.coordinateSystem, camera.reversedDepth);
-
-        const focusCenter = focus && focus.center ? focus.center : this._cameraWorldPos;
-        const receiveLimit = focus && focus.receiverRadius
-            ? Math.min(shadowDistance, Math.max(focus.receiverRadius, shadowDistance * 0.65))
-            : shadowDistance;
-        const castLimit = focus && focus.casterRadius
-            ? Math.min(shadowDistance, Math.max(focus.casterRadius, receiveLimit + 6))
-            : shadowDistance;
 
         this.engine.scene.traverse((node) => {
             if (!node.isMesh && !node.isSkinnedMesh) return;
@@ -655,19 +609,12 @@ export class DirectionalShadowOptimizer {
                 return;
             }
 
-            const distanceToFocus = Math.max(0, focusCenter.distanceTo(sphere.center) - sphere.radius);
             const distanceToCamera = Math.max(0, this._cameraWorldPos.distanceTo(sphere.center) - sphere.radius);
-            const withinReceive = distanceToFocus <= receiveLimit;
-            let allowCast = distanceToFocus <= castLimit;
-
-            if (allowCast && useFrustumCull && distanceToFocus > receiveLimit * 0.85) {
-                this._tempSphere.copy(sphere);
-                const visibleToCamera = this._frustum.intersectsSphere(this._tempSphere);
-                allowCast = visibleToCamera || distanceToCamera <= receiveLimit * 0.7;
-            }
-
-            node.castShadow = baseCast && allowCast;
-            node.receiveShadow = baseReceive && (withinReceive || distanceToCamera <= Math.min(shadowDistance * 0.35, 12));
+            // A receiver may be visible anywhere inside the active camera's
+            // shadow range. Restrict only distant casters; the shadow camera
+            // already limits which receivers can sample the shadow map.
+            node.castShadow = baseCast && (!useCasterCulling || distanceToCamera <= shadowDistance * 1.5);
+            node.receiveShadow = baseReceive;
             node.userData._shadowOptManaged = true;
         });
     }

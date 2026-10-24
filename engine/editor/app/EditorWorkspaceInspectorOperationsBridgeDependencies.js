@@ -16,16 +16,16 @@ import { createAssetFileOperationsController } from '../assets/AssetFileOperatio
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=9';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
-import { createOutlinerController } from '../outliner/OutlinerController.js?v=37';
-import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=12';
-import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=26';
+import { createOutlinerController } from '../outliner/OutlinerController.js?v=38';
+import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=13';
+import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=27';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=11';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=10';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=2';
 import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=7';
 import { createParticleEmitterRenderInspectorController } from '../inspector/ParticleEmitterRenderInspectorController.js?v=5';
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
-import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=20';
+import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=21';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=7';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
@@ -35,7 +35,7 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=40';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=41';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=4';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=3';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
@@ -47,7 +47,7 @@ import { createMaterialTextureController } from '../inspector/MaterialTextureCon
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=2';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
 import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=15';
-import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=5';
+import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=6';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
 import { createContextMenuController } from '../ui/ContextMenuController.js?v=3';
 import { createFilePickerController } from '../ui/FilePickerController.js?v=12';
@@ -76,7 +76,7 @@ import {
     SelectionCommand,
     SetTransformCommand,
     CompositeCommand
-} from '../history/Commands.js?v=27';
+} from '../history/Commands.js?v=28';
 
 export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
     return {

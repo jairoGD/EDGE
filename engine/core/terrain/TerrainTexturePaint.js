@@ -50,6 +50,9 @@ function normalizeTerrainTextureSubLayers(layer, index) {
             id: safeLayerId(entry.id, index * 3 + regionIndex),
             region,
             name: String(entry.name || `${region[0].toUpperCase()}${region.slice(1)}`).trim() || region,
+            mapping: String(entry.mapping || layer?.mapping || '').toLowerCase() === 'uv' ? 'uv' : 'triplanar',
+            tiling: clamp(Number(entry.tiling) || Number(layer?.tiling) || 4, 0.05, 128),
+            triplanarBlend: clamp(Number(entry.triplanarBlend) || Number(layer?.triplanarBlend) || 1, 0.25, 16),
             texturePath: resolveSubLayerMap(entry, layer, 'texturePath'),
             normalPath: resolveSubLayerMap(entry, layer, 'normalPath'),
             roughnessPath: resolveSubLayerMap(entry, layer, 'roughnessPath')
