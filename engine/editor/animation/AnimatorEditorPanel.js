@@ -4,8 +4,9 @@ import {
     validateAnimatorDocument, getAnimatorGlobalVariables, ANIMATOR_PARAMETER_TYPES, ANIMATOR_START_ID
 } from './AnimatorDocument.js?v=1';
 import { createAnimatorGraphView } from './AnimatorGraphView.js?v=1';
+import { createActionEditorActionPicker } from './ActionEditorActionPicker.js?v=4';
 
-const STYLE_PATH = 'engine/editor/animation/AnimatorEditor.css';
+const STYLE_PATH = 'engine/editor/animation/AnimatorEditor.css?v=2';
 const basename = (path) => String(path || '').replace(/\\/g, '/').split('/').pop() || '';
 const normalizePath = (path) => String(path || '').replace(/\\/g, '/');
 const formatNumber = (value) => Number(value).toFixed(2).replace(/\.00$/, '');
@@ -98,6 +99,8 @@ export function createAnimatorEditorPanelContent(panel) {
     let selection = null;
     let filePaths = [];
     let actionPaths = [];
+    let stateActionPicker = null;
+    let actionRefreshSerial = 0;
     const actionDurations = new Map();
     const globalVariables = () => getAnimatorGlobalVariables(
         (typeof window.getGCDataFromUI === 'function' ? window.getGCDataFromUI() : null) || window.gcData
@@ -172,7 +175,7 @@ export function createAnimatorEditorPanelContent(panel) {
 
     async function searchAssets(query, extension, rootPath = actionsRoot()) {
         if (!projectRoot()) return [];
-        const response = await fetch(`/fs/search?query=${encodeURIComponent(query)}&root=${encodeURIComponent(rootPath)}`);
+        const response = await fetch(`/fs/search?query=${encodeURIComponent(query)}&root=${encodeURIComponent(rootPath)}`, { cache: 'no-store' });
         if (!response.ok) throw new Error(`Could not list ${extension} assets.`);
         const payload = await response.json();
         return (Array.isArray(payload.items) ? payload.items : [])
@@ -202,9 +205,13 @@ export function createAnimatorEditorPanelContent(panel) {
     }
 
     async function refreshActions() {
+        const serial = ++actionRefreshSerial;
+        const rootPath = projectRoot();
         try {
-            actionPaths = await searchAssets('.action', '.action', projectRoot());
-            renderSidebar();
+            const paths = await searchAssets('.action', '.action', rootPath);
+            if (serial !== actionRefreshSerial || rootPath !== projectRoot()) return;
+            actionPaths = paths;
+            stateActionPicker?.setItems(actionPaths);
         } catch (error) { showError(error); }
     }
 
@@ -309,30 +316,23 @@ export function createAnimatorEditorPanelContent(panel) {
 
     function sectionTitle(text) { return element('h3', 'animator-section-title', text); }
     function actionSelect(state) {
-        const select = element('select');
-        const empty = element('option', '', 'Select .action...');
-        empty.value = '';
-        select.append(empty);
-        const known = new Set();
-        for (const path of actionPaths) {
-            const relative = relativePath(path);
-            known.add(relative);
-            const option = element('option', '', relative);
-            option.value = relative;
-            select.append(option);
-        }
-        if (state.actionPath && !known.has(state.actionPath)) {
-            const missing = element('option', '', `${state.actionPath} (missing)`);
-            missing.value = state.actionPath;
-            select.append(missing);
-        }
-        select.value = state.actionPath;
-        select.addEventListener('change', () => {
-            state.actionPath = select.value;
-            changed();
-            actionDuration(state.actionPath);
+        stateActionPicker = createActionEditorActionPicker({
+            documentRef: document,
+            windowRef: window,
+            emptyLabel: 'Select .action...',
+            ariaLabel: 'Action for animation state',
+            onOpen: () => { void refreshActions(); },
+            onSelect: (path) => {
+                const nextPath = path ? relativePath(path) : '';
+                if (state.actionPath === nextPath) return;
+                state.actionPath = nextPath;
+                changed();
+                actionDuration(state.actionPath);
+            }
         });
-        return select;
+        stateActionPicker.setItems(actionPaths);
+        stateActionPicker.setValue(state.actionPath ? absolutePath(state.actionPath) : '');
+        return stateActionPicker.element;
     }
 
     function renderStateInspector(state) {
@@ -341,9 +341,6 @@ export function createAnimatorEditorPanelContent(panel) {
         name.value = state.name;
         name.addEventListener('input', () => { state.name = name.value; changed(false, false); graph.setDocument(documentData); });
         sidebar.append(control('Name', name), control('Action', actionSelect(state)));
-        const refresh = element('button', 'gc-btn-small', 'Refresh Actions');
-        refresh.addEventListener('click', refreshActions);
-        sidebar.append(refresh);
         const loop = element('input');
         loop.type = 'checkbox';
         loop.checked = state.loop;
@@ -559,6 +556,8 @@ export function createAnimatorEditorPanelContent(panel) {
     }
 
     function renderSidebar() {
+        stateActionPicker?.destroy();
+        stateActionPicker = null;
         sidebar.replaceChildren();
         if (selection?.type === 'start') {
             renderStartInspector();
@@ -627,6 +626,7 @@ export function createAnimatorEditorPanelContent(panel) {
     window.uiAnimatorEditorLoad = load;
     window.uiAnimatorEditorSave = save;
     root._panelCleanup = () => {
+        stateActionPicker?.destroy();
         window.removeEventListener('edge-asset-renamed', onAssetRenamed);
         window.removeEventListener('keydown', onKeyDown, true);
         graph.destroy();

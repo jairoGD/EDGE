@@ -74,7 +74,7 @@ registerBoneConstraintPropertyAdapter('inverseKinematics', {
 });
 
 registerBoneConstraintPropertyAdapter('bonePhysics', {
-    properties: { enabled: { type: 'boolean' } },
+    properties: { enabled: { type: 'boolean' }, active: { type: 'boolean' } },
     find: (owner, target) => findBonePhysicsSettings(owner, target.boneName),
     write(owner, target, patch) {
         if (typeof owner.setBonePhysicsSettings === 'function') return owner.setBonePhysicsSettings(target.boneName, patch);

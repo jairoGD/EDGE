@@ -4,7 +4,7 @@ import { addEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedT
 import {
     applyBoneConstraintAnimatedProperty,
     readBoneConstraintAnimatedProperty
-} from '../animation/BoneConstraintPropertyRegistry.js?v=8';
+} from '../animation/BoneConstraintPropertyRegistry.js?v=9';
 
 const FIELDS = ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics', 'virtualBones', 'boneShapeOverrides', 'editorBoneConstraintOrder'];
 
@@ -30,7 +30,8 @@ export function createSetBoneConstraintsEnabledCommand({ targets, enabled, windo
         .map((entry) => {
             const target = {
                 kind: 'bone-constraint', boneName: bone.boneName,
-                constraintType: entry.type, constraintId: entry.id, property: 'enabled'
+                constraintType: entry.type, constraintId: entry.id,
+                property: entry.type === 'bonePhysics' ? 'active' : 'enabled'
             };
             const current = readBoneConstraintAnimatedProperty(bone.owner, target);
             return current.found && current.value !== enabled

@@ -29,7 +29,7 @@ import {
     createSetBoneConstraintsEnabledCommand,
     getCopyableBoneConstraints,
     selectedBoneTargets
-} from './BoneConstraintActions.js?v=3';
+} from './BoneConstraintActions.js?v=4';
 
 export function createOutlinerController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

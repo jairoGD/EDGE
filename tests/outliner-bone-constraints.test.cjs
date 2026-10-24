@@ -163,6 +163,7 @@ test('copying singleton and stack constraints replaces or appends appropriately'
 
 test('bone context menu toggles every selected bone constraint with undo and action source recording', async () => {
     const { createOutlinerController } = await loadEsmModuleFromRepo('engine/editor/outliner/OutlinerController.js');
+    const { shouldSimulateBonePhysics } = await loadEsmModuleFromRepo('engine/core/BonePhysicsRuntime.js');
     const owner = {
         uuid: 'rig',
         editorBoneIK: [{ boneName: 'A', enabled: true }, { boneName: 'B', enabled: true }],
@@ -196,19 +197,26 @@ test('bone context menu toggles every selected bone constraint with undo and act
     };
     openMenu()[1].action();
     assert.equal(commands.length, 1);
-    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics']) {
+    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack']) {
         assert.ok(owner[field].every((entry) => entry.enabled === false), field);
     }
+    assert.equal(owner.bonePhysics[0].active, false);
+    assert.equal(owner.bonePhysics[0].enabled, true);
+    assert.equal(shouldSimulateBonePhysics(owner.bonePhysics[0], true), false);
     assert.equal(recorded.length, 4);
     assert.deepEqual(refreshed, [[owner]]);
     commands[0].undo();
     assert.deepEqual(refreshed, [[owner], [owner]]);
-    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics']) {
+    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack']) {
         assert.ok(owner[field].every((entry) => entry.enabled === true), field);
     }
+    assert.equal(owner.bonePhysics[0].active, true);
+    assert.equal(shouldSimulateBonePhysics(owner.bonePhysics[0], true), true);
     openMenu()[1].action();
     openMenu()[0].action();
-    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics']) {
+    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack']) {
         assert.ok(owner[field].every((entry) => entry.enabled === true), field);
     }
+    assert.equal(owner.bonePhysics[0].active, true);
+    assert.equal(owner.bonePhysics[0].enabled, true);
 });

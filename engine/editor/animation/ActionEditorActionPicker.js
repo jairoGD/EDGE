@@ -14,20 +14,23 @@ export function getActionPickerEntries(paths, query = '') {
     }).filter((entry) => entry && (!search || `${entry.name}.${entry.extension}`.toLocaleLowerCase().includes(search)));
 }
 
-export function createActionEditorActionPicker({ documentRef, windowRef, onSelect, onOpen }) {
+export function createActionEditorActionPicker({
+    documentRef, windowRef, onSelect, onOpen,
+    emptyLabel = 'None', ariaLabel = 'Active action for the selected object or widget'
+}) {
     const wrap = documentRef.createElement('div');
     wrap.className = 'action-editor-picker';
     const trigger = documentRef.createElement('button');
     trigger.type = 'button';
     trigger.className = 'action-editor-picker-trigger';
-    trigger.setAttribute('aria-label', 'Active action for the selected object or widget');
+    trigger.setAttribute('aria-label', ariaLabel);
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-expanded', 'false');
     const selectedIcon = documentRef.createElement('span');
     selectedIcon.className = 'action-editor-picker-icon';
     const selectedName = documentRef.createElement('span');
     selectedName.className = 'action-editor-picker-name';
-    selectedName.textContent = 'None';
+    selectedName.textContent = emptyLabel;
     const chevron = documentRef.createElement('span');
     chevron.className = 'action-editor-picker-chevron';
     chevron.setAttribute('aria-hidden', 'true');
@@ -59,7 +62,7 @@ export function createActionEditorActionPicker({ documentRef, windowRef, onSelec
 
     function updateSelected() {
         const entry = getActionPickerEntries([value])[0];
-        selectedName.textContent = entry?.name || 'None';
+        selectedName.textContent = entry?.name || emptyLabel;
         setIcon(selectedIcon, entry?.extension);
         trigger.title = entry ? `${entry.name}.${entry.extension}\n${entry.path}` : 'Choose an action';
     }
@@ -94,6 +97,18 @@ export function createActionEditorActionPicker({ documentRef, windowRef, onSelec
         return option;
     }
 
+    function positionMenu() {
+        const rect = trigger.getBoundingClientRect();
+        const width = 250;
+        menu.style.left = `${Math.max(4, Math.min(rect.left, (windowRef.innerWidth || 1200) - width - 4))}px`;
+        const menuHeight = menu.getBoundingClientRect().height;
+        const viewportHeight = windowRef.innerHeight || 800;
+        const openAbove = viewportHeight - rect.bottom < menuHeight + 8 && rect.top > viewportHeight - rect.bottom;
+        menu.style.top = `${openAbove
+            ? Math.max(4, rect.top - menuHeight - 4)
+            : Math.max(4, Math.min(rect.bottom + 4, viewportHeight - menuHeight - 4))}px`;
+    }
+
     function render() {
         const query = search.value.trim().toLocaleLowerCase();
         const options = [];
@@ -108,6 +123,7 @@ export function createActionEditorActionPicker({ documentRef, windowRef, onSelec
             empty.textContent = 'No matching actions';
             list.replaceChildren(empty);
         }
+        if (!menu.hidden) positionMenu();
     }
 
     function open() {
@@ -116,15 +132,6 @@ export function createActionEditorActionPicker({ documentRef, windowRef, onSelec
         trigger.setAttribute('aria-expanded', 'true');
         search.value = '';
         render();
-        const rect = trigger.getBoundingClientRect();
-        const width = 250;
-        menu.style.left = `${Math.max(4, Math.min(rect.left, (windowRef.innerWidth || 1200) - width - 4))}px`;
-        const menuHeight = menu.getBoundingClientRect().height;
-        const viewportHeight = windowRef.innerHeight || 800;
-        const openAbove = viewportHeight - rect.bottom < menuHeight + 8 && rect.top > viewportHeight - rect.bottom;
-        menu.style.top = `${openAbove
-            ? Math.max(4, rect.top - menuHeight - 4)
-            : Math.max(4, Math.min(rect.bottom + 4, viewportHeight - menuHeight - 4))}px`;
         search.focus();
         onOpen?.();
     }
