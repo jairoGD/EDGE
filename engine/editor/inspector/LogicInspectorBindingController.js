@@ -87,6 +87,11 @@ export function createLogicInspectorBindingController(options = {}) {
         );
         if (changed > 0) {
             markSceneDirty();
+            if (Object.prototype.hasOwnProperty.call(patch, 'enabled')
+                && (type === 'inverseKinematics' || type === 'childOf')) {
+                const owners = [...new Set([bone, ...getSelectedObjects()].map((item) => item?.parent).filter(Boolean))];
+                windowRef.uiActionEditorRefreshConstraintPreview?.(owners);
+            }
             if (type === 'bonePhysics' && (Object.prototype.hasOwnProperty.call(patch, 'enabled')
                 || Object.prototype.hasOwnProperty.call(patch, 'active'))) {
                 windowRef.refreshOutliner?.();

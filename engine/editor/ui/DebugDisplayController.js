@@ -1,6 +1,7 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { GUIManager } from '../../core/GUIManager.js?v=196';
 import { clearEditorConsoleOnPlay } from './EditorConsolePreferences.js?v=1';
+import { getActiveTransformTool, restoreActiveTransformTool } from '../gizmos/ActiveTransformTool.js?v=1';
 
 export function createDebugDisplayController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -364,7 +365,8 @@ export function createDebugDisplayController(options = {}) {
             lockedInspectorUUID: windowRef.lockedInspectorUUID || null,
             wasSceneDirty: typeof windowRef.getIsSceneDirty === 'function' ? !!windowRef.getIsSceneDirty() : null,
             currentSceneInitialCamera: windowRef.currentSceneInitialCamera || '',
-            editorCameraTargetBeforePlay: engine.editorCamera ? engine.editorCamera.camera : null
+            editorCameraTargetBeforePlay: engine.editorCamera ? engine.editorCamera.camera : null,
+            activeTransformTool: getActiveTransformTool(windowRef)
         };
 
         clearSelectionForSimulation();
@@ -378,6 +380,7 @@ export function createDebugDisplayController(options = {}) {
         try {
             if (typeof engine.start === 'function') {
                 await engine.start();
+                restoreActiveTransformTool(windowRef, simulationSession.activeTransformTool);
                 return;
             }
 
@@ -386,6 +389,7 @@ export function createDebugDisplayController(options = {}) {
             (engine.gameObjects || []).forEach((go) => {
                 if (go && typeof go.initPhysicsBody === 'function') go.initPhysicsBody(engine);
             });
+            restoreActiveTransformTool(windowRef, simulationSession.activeTransformTool);
         } catch (error) {
             hideRuntimeGUIRoot();
             if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerRectResolver === 'function') {
@@ -395,6 +399,7 @@ export function createDebugDisplayController(options = {}) {
                 engine.guiManager.setRuntimeContainerElement(null);
             }
             restoreGameControllerGlobalVariables(simulationSession?.gameControllerGlobalVarsSnapshot);
+            restoreActiveTransformTool(windowRef, simulationSession?.activeTransformTool);
             simulationSession = null;
             throw error;
         }
@@ -461,6 +466,7 @@ export function createDebugDisplayController(options = {}) {
         } else if (engine.loop && typeof engine.loop.start === 'function') {
             engine.loop.start();
         }
+        restoreActiveTransformTool(windowRef, session.activeTransformTool);
         if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerRectResolver === 'function') {
             engine.guiManager.setRuntimeContainerRectResolver(null);
         }

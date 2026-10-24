@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { getActiveTransformTool, restoreActiveTransformTool } from '../gizmos/ActiveTransformTool.js?v=1';
 
 const PROJECT_LAYOUT_PATH = '.edge-editor/workspace-layout.json';
 const PROJECT_LAYOUT_VERSION = 1;
@@ -28,6 +29,7 @@ export function createWorkspaceLayoutController(options = {}) {
         // Floating windows are session-only; only the docked tree belongs to the project.
         const content = JSON.stringify({
             version: PROJECT_LAYOUT_VERSION,
+            activeTransformTool: getActiveTransformTool(windowRef),
             layout: { docked: layout.docked, floating: [] }
         }, null, 2);
         const response = await windowRef.fetch('/api/save', {
@@ -47,6 +49,7 @@ export function createWorkspaceLayoutController(options = {}) {
         });
         if (!response.ok) {
             if (response.status !== 404) console.warn('[WorkspaceLayout] Could not load project layout:', response.status);
+            restoreActiveTransformTool(windowRef, 'translate');
             return false;
         }
         try {
@@ -55,9 +58,11 @@ export function createWorkspaceLayoutController(options = {}) {
                 throw new Error('Invalid project layout file');
             }
             layoutMgr.applyLayout({ docked: saved.layout.docked, floating: [] });
+            restoreActiveTransformTool(windowRef, saved.activeTransformTool);
             return true;
         } catch (error) {
             console.warn('[WorkspaceLayout] Could not restore project layout:', error);
+            restoreActiveTransformTool(windowRef, 'translate');
             return false;
         }
     }

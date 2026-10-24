@@ -908,6 +908,7 @@ export function applyActionSourceTargetPreview(source, channels, time = 0, snaps
         ));
     let activeOrder = null;
     let updateRoots = new Set();
+    const beforeBatchWrites = new Set();
     const flushMatrices = () => {
         updateRoots.forEach((target) => target?.updateMatrixWorld?.(true));
         updateRoots = new Set();
@@ -916,6 +917,11 @@ export function applyActionSourceTargetPreview(source, channels, time = 0, snaps
         const order = finiteNumber(channel.previewOrder);
         if (activeOrder !== null && order !== activeOrder) flushMatrices();
         activeOrder = order;
+        if (typeof channel.beforeBatchWrite === 'function'
+            && !beforeBatchWrites.has(channel.beforeBatchWrite)) {
+            beforeBatchWrites.add(channel.beforeBatchWrite);
+            channel.beforeBatchWrite();
+        }
         if (channel.write(values) !== true) return;
         appliedChannels.push(channel);
         const updateRoot = typeof channel.updateRoot === 'function' ? channel.updateRoot() : channel.updateRoot;

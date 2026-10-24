@@ -14,6 +14,29 @@ async function loadActionTimelineModule() {
     return loadEsmModuleFromRepo('engine/editor/animation/ActionTimelineView.js');
 }
 
+test('IK handler channel changes are detected without selecting the handler', async () => {
+    const {
+        areActionTargetIKChannelsCurrent,
+        extendActionTargetState
+    } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTargetBinding.js');
+    let activeHandles = [];
+    const descriptor = { kind: 'object', getEditorIKHandles: () => activeHandles };
+    const oldChannels = [{ name: '.ik[Hand][target].position', inactiveIK: true }];
+    assert.equal(areActionTargetIKChannelsCurrent(descriptor, oldChannels), true);
+
+    const handle = {
+        uuid: 'editor-ik-handle:rig:Hand:target', isEditorIKHandle: true,
+        mesh: {}, editorIKBoneName: 'Hand', editorIKHandleType: 'target'
+    };
+    activeHandles = [handle];
+    assert.equal(areActionTargetIKChannelsCurrent(descriptor, oldChannels), false);
+    const activeChannels = [{ name: '.ik[Hand][target].position', ikHandle: handle, read: () => [3, 4, 5], write() {} }];
+    assert.equal(areActionTargetIKChannelsCurrent(descriptor, activeChannels), true);
+    assert.deepEqual(extendActionTargetState([], activeChannels).map((entry) => entry.values), [[3, 4, 5]]);
+    activeHandles = [];
+    assert.equal(areActionTargetIKChannelsCurrent(descriptor, activeChannels), false);
+});
+
 test('Action picker search preserves file types when names match', async () => {
     const { getActionPickerEntries } = await loadEsmModuleFromRepo('engine/editor/animation/ActionEditorActionPicker.js');
     const paths = [
@@ -242,7 +265,7 @@ test('Action Editor preserves evaluated Child Of properties while changing objec
 
     assert.match(release, /options\.preservePropertyState !== true/);
     assert.match(selectionSync, /evaluatePose: false/);
-    assert.match(panel, /releaseBoundTargetPreview\(\{ preservePropertyState: options\.evaluatePose === false \}\)/);
+    assert.match(panel, /releaseBoundTargetPreview\(\{ preservePropertyState: options\.evaluatePose === false, preserveConstraintEnabled: true \}\)/);
     assert.match(panel, /prepareActionEditorForGameplay[\s\S]*restorePropertyPreviews\(\)/);
 });
 

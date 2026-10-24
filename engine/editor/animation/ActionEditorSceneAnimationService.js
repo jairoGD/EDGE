@@ -8,10 +8,12 @@ import {
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=8';
 import {
+    areActionTargetIKChannelsCurrent,
     buildActionTargetChannels,
     captureActionTargetState,
+    extendActionTargetState,
     restoreActionTargetState
-} from './ActionTargetBinding.js?v=23';
+} from './ActionTargetBinding.js?v=25';
 import {
     applyBoneConstraintAnimatedProperty,
     getBoneConstraintAnimatedPropertyKey,
@@ -303,6 +305,16 @@ export function createActionEditorSceneAnimationService(options = {}) {
         const engine = getEngine();
         if (disposed || panelActive || engine?.isPlaying === true) return false;
         gameplayPrepared = false;
+        let changedInverse = false;
+        bindings.forEach((binding) => {
+            if (syncChildOfInverses(binding)) changedInverse = true;
+            if (binding.descriptor?.kind === 'object'
+                && !areActionTargetIKChannelsCurrent(binding.descriptor, binding.channels)) {
+                const clip = binding.sourceFile ? buildActionSourceBindingClip(binding.data) : binding.data;
+                binding.channels = buildActionTargetChannels(binding.descriptor, clip);
+                binding.snapshot = extendActionTargetState(binding.snapshot, binding.channels);
+            }
+        });
         const previewBindings = Array.from(bindings.values(), (binding) => ({
             object: binding.object,
             objectId: binding.objectId,
@@ -312,10 +324,6 @@ export function createActionEditorSceneAnimationService(options = {}) {
             channels: binding.channels,
             snapshot: binding.snapshot
         }));
-        let changedInverse = false;
-        bindings.forEach((binding) => {
-            if (syncChildOfInverses(binding)) changedInverse = true;
-        });
         const controller = windowRef.editorIKController;
         const canMarkAuthoredWrite = typeof controller?.beginAuthoredWrite === 'function';
         if (canMarkAuthoredWrite) controller.beginAuthoredWrite();

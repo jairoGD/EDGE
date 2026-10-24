@@ -286,7 +286,6 @@ export function createTransformGizmoController(options = {}) {
         syncLocalSpaceToolbarButton();
         syncTransformPivotToolbar();
         if (state.isDynamicTransformMode) return;
-        if (getTransformableSelection().length === 0) return;
 
         const activeId = state.currentMode === 'rotate'
             ? 'btn-rotate'
@@ -970,7 +969,7 @@ export function createTransformGizmoController(options = {}) {
         applyStandardControlSettings();
         wrapEngineUpdate(engine);
         wrapCreateGameObject(engine);
-        setMode('translate');
+        setMode(state.isDynamicTransformMode ? 'dynamic' : state.currentMode);
     }
 
     const controller = {

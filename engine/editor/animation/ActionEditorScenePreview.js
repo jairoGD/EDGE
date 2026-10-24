@@ -1,5 +1,5 @@
 import { applyActionSourceTargetPreview, calculateActionSourceDuration } from './ActionSourceModel.js?v=32';
-import { applyActionTargetPreview } from './ActionTargetBinding.js?v=23';
+import { applyActionTargetPreview } from './ActionTargetBinding.js?v=25';
 
 export function applyActionEditorScenePreview(bindings, time = 0, options = {}) {
     if (options.isGameplayPlaying === true) {

@@ -13,6 +13,12 @@ test('workspace layout is saved per project and restores docked panels only', as
     };
     const windowRef = {
         projectRoot: 'C:/Projects/First',
+        currentMode: 'translate',
+        isDynamicTransformMode: true,
+        setMode(mode) {
+            this.isDynamicTransformMode = mode === 'dynamic';
+            if (!this.isDynamicTransformMode) this.currentMode = mode;
+        },
         fetch: async (url, options = {}) => {
             if (url === '/api/save') {
                 const { path, content } = JSON.parse(options.body);
@@ -33,16 +39,22 @@ test('workspace layout is saved per project and restores docked panels only', as
     };
     await controller.saveProjectLayout();
     windowRef.projectRoot = 'C:/Projects/Second';
+    windowRef.setMode('rotate');
     manager.current = { docked: { type: 'panel', panelType: 'viewport' }, floating: [] };
     await controller.saveProjectLayout();
 
     const firstFile = JSON.parse(files.get('C:/Projects/First/.edge-editor/workspace-layout.json'));
     assert.deepEqual(firstFile.layout.floating, []);
     assert.equal(firstFile.layout.docked.activePanelType, 'action-editor');
+    assert.equal(firstFile.activeTransformTool, 'dynamic');
+    assert.equal(JSON.parse(files.get('C:/Projects/Second/.edge-editor/workspace-layout.json')).activeTransformTool, 'rotate');
     assert.equal(files.size, 2);
 
     await controller.loadProjectLayout('C:/Projects/First');
+    assert.equal(windowRef.isDynamicTransformMode, true);
     await controller.loadProjectLayout('C:/Projects/Second');
+    assert.equal(windowRef.currentMode, 'rotate');
+    assert.equal(windowRef.isDynamicTransformMode, false);
     assert.equal(applied[0].docked.activePanelType, 'action-editor');
     assert.equal(applied[1].docked.panelType, 'viewport');
     assert.deepEqual(applied.map((layout) => layout.floating), [[], []]);
@@ -68,6 +80,21 @@ test('workspace layout ignores floating windows even if present in a saved file'
     const controller = createWorkspaceLayoutController({ windowRef, getLayoutManager: () => manager });
     assert.equal(await controller.loadProjectLayout(), true);
     assert.deepEqual(restored.floating, []);
+});
+
+test('a project without saved editor layout starts with the default transform tool', async () => {
+    const { createWorkspaceLayoutController } = await loadEsmModuleFromRepo('engine/editor/ui/WorkspaceLayoutController.js');
+    const windowRef = {
+        projectRoot: 'C:/Projects/New',
+        currentMode: 'rotate',
+        setMode(mode) { this.currentMode = mode; },
+        fetch: async () => ({ ok: false, status: 404 })
+    };
+    const controller = createWorkspaceLayoutController({
+        windowRef, getLayoutManager: () => ({ applyLayout() {} })
+    });
+    assert.equal(await controller.loadProjectLayout(), false);
+    assert.equal(windowRef.currentMode, 'translate');
 });
 
 test('opening a project resets the previous workspace and restores its layout after the scene', async () => {

@@ -31,14 +31,16 @@ import {
 import {
     ACTION_KEYING_SETS,
     applyActionTargetPreview,
+    areActionTargetIKChannelsCurrent,
     buildActionTargetChannels,
     captureActionTargetState,
+    extendActionTargetState,
     filterActionTargetKeyingChannelsForSelection,
     getActionKeyingTargetLabelsForSelection,
     restoreActionTargetState,
     sampleActionTrack,
     validateActionTargetCompatibility
-} from './ActionTargetBinding.js?v=23';
+} from './ActionTargetBinding.js?v=25';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { createActionEditorActionPicker } from './ActionEditorActionPicker.js?v=3';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
@@ -1944,6 +1946,10 @@ export function createActionEditorPanelContent(panel) {
         let changedInverse = false;
         if (boundTarget?.kind === 'object') {
             changedInverse = syncChildOfInverses(boundTarget.object, isSourceMode() ? model.sourceDocument : null);
+            if (!areActionTargetIKChannelsCurrent(boundTarget, availableChannels)) {
+                refreshBoundTargetChannels(false);
+                boundTargetPreviewSnapshot = extendActionTargetState(boundTargetPreviewSnapshot, availableChannels);
+            }
         }
         const evaluatedObjects = new Set();
         const previewBindings = [];
@@ -1964,6 +1970,11 @@ export function createActionEditorPanelContent(panel) {
             const channels = isBoundObject && usesOpenAction
                 ? availableChannels
                 : buildActionTargetChannels(binding.descriptor, bindingClip);
+            if (!isBoundObject && binding.descriptor?.kind === 'object'
+                && !areActionTargetIKChannelsCurrent(binding.descriptor, binding.channels)) {
+                binding.channels = channels;
+                binding.snapshot = extendActionTargetState(binding.snapshot, channels);
+            }
             const snapshot = isBoundObject && boundTargetPreviewSnapshot
                 ? boundTargetPreviewSnapshot
                 : binding.snapshot;

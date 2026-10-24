@@ -4,6 +4,7 @@ import {
     sampleActionComponent,
     stabilizeActionQuaternionTrack
 } from '../../shared/ActionCurveHandles.js?v=6';
+import { upsertEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 
 const OBJECT_PROPERTIES = Object.freeze([
     { property: 'position', label: 'Position', type: 'vector' },
@@ -77,6 +78,15 @@ function getDescriptorIKHandles(descriptor) {
         && normalizeName(handle.editorIKBoneName)
         && ['target', 'pole'].includes(normalizeName(handle.editorIKHandleType).toLowerCase())
     ));
+}
+
+export function areActionTargetIKChannelsCurrent(descriptor, channels) {
+    if (descriptor?.kind !== 'object') return true;
+    const handles = new Set(getDescriptorIKHandles(descriptor).map((handle) => String(handle.uuid || '')));
+    const channelsHandles = new Set((channels || []).filter((channel) => channel.ikHandle)
+        .map((channel) => String(channel.ikHandle.uuid || '')));
+    return handles.size === channelsHandles.size
+        && [...handles].every((id) => channelsHandles.has(id));
 }
 
 function getIKHandleTargetLabel(handle) {
@@ -387,6 +397,7 @@ function buildObjectChannels(descriptor, clip) {
         if (ikHandle) channel.ikHandle = ikHandle;
         if (ikHandle) {
             channel.previewOrder = 100;
+            channel.beforeBatchWrite = updateIKAfterBatch;
             if (typeof ikHandle.readEditorAnimationProperty === 'function') {
                 channel.read = () => {
                     const values = ikHandle.readEditorAnimationProperty(definition.property);
@@ -439,7 +450,26 @@ function buildObjectChannels(descriptor, clip) {
                     ? [finiteNumber(value?.x), finiteNumber(value?.y), finiteNumber(value?.z), finiteNumber(value?.w, 1)]
                     : [finiteNumber(value?.x), finiteNumber(value?.y), finiteNumber(value?.z)];
             };
-            channel.write = () => false;
+            channel.write = (values) => {
+                const settings = (descriptor.object?.editorBoneIK || [])
+                    .find((entry) => normalizeName(entry?.boneName) === ikTrack.boneName);
+                if (!settings || !Array.isArray(values)
+                    || (ikTrack.handleType === 'pole' && ikTrack.property === 'quaternion')) return false;
+                const key = ikTrack.property === 'quaternion'
+                    ? 'targetRotation'
+                    : (ikTrack.handleType === 'target' ? 'targetPosition' : 'polePosition');
+                const components = ikTrack.property === 'quaternion'
+                    ? ['x', 'y', 'z', 'w']
+                    : ['x', 'y', 'z'];
+                if (values.length < components.length
+                    || components.some((_, index) => !Number.isFinite(Number(values[index])))) return false;
+                const next = Object.fromEntries(components.map((component, index) => [component, Number(values[index])]));
+                if (components.every((component) => Math.abs(Number(settings[key]?.[component]) - next[component]) < 1e-9)) {
+                    return true;
+                }
+                upsertEditorBoneIKSettings(descriptor.object, ikTrack.boneName, { [key]: next });
+                return true;
+            };
             channel.inactiveIK = true;
             channel.hierarchyLabel = `${targetLabel} · ${definition.label}`;
             if (armatureLabel) channel.groupLabel = armatureLabel;
@@ -635,6 +665,7 @@ export function applyActionTargetPreview(clip, channels, time = 0) {
         ));
     let activeOrder = null;
     let updateRoots = new Set();
+    const beforeBatchWrites = new Set();
     const flushMatrices = () => {
         updateRoots.forEach((root) => root?.updateMatrixWorld?.(true));
         updateRoots = new Set();
@@ -643,6 +674,11 @@ export function applyActionTargetPreview(clip, channels, time = 0) {
         const order = finiteNumber(channel.previewOrder);
         if (activeOrder !== null && order !== activeOrder) flushMatrices();
         activeOrder = order;
+        if (typeof channel.beforeBatchWrite === 'function'
+            && !beforeBatchWrites.has(channel.beforeBatchWrite)) {
+            beforeBatchWrites.add(channel.beforeBatchWrite);
+            channel.beforeBatchWrite();
+        }
         if (channel.write(values) !== true) return;
         appliedChannels.push(channel);
         const updateRoot = resolveReference(channel.updateRoot);
@@ -660,6 +696,13 @@ export function captureActionTargetState(channels) {
     return (channels || [])
         .filter((channel) => channel && typeof channel.read === 'function' && typeof channel.write === 'function')
         .map((channel) => ({ channel, values: channel.read().slice() }));
+}
+
+export function extendActionTargetState(snapshot, channels) {
+    const existing = Array.isArray(snapshot) ? snapshot : [];
+    const names = new Set(existing.map((entry) => entry.channel?.name));
+    return [...existing, ...captureActionTargetState(channels)
+        .filter((entry) => !names.has(entry.channel.name))];
 }
 
 export function restoreActionTargetState(snapshot) {

@@ -339,3 +339,38 @@ test('stopping in-editor Play restores Game Controller global variable defaults'
         saveEnabled: true
     }]);
 });
+
+test('in-editor Play preserves the active transform tool through start and stop', async () => {
+    const { createDebugDisplayController } = await loadEsmModuleFromRepo('engine/editor/ui/DebugDisplayController.js');
+    const windowRef = {
+        currentMode: 'rotate', isDynamicTransformMode: true,
+        setMode(mode) {
+            this.isDynamicTransformMode = mode === 'dynamic';
+            if (mode !== 'dynamic') this.currentMode = mode;
+        }
+    };
+    const resetTool = () => {
+        windowRef.currentMode = 'translate';
+        windowRef.isDynamicTransformMode = false;
+    };
+    const engine = {
+        isPlaying: false, projectScriptCache: new Map(),
+        guiManager: {
+            setRuntimeContainerRectResolver() {}, setRuntimeContainerElement() {},
+            setCursorVisible() {}, setCursor() {}, syncSystemCursorVisibility() {}, refreshCursorElement() {}
+        },
+        toJSON() { return { gameObjects: [] }; },
+        async fromJSON() { resetTool(); },
+        async start() { resetTool(); this.isPlaying = true; },
+        stop() { this.isPlaying = false; },
+        startEditor() { resetTool(); this.isPlaying = false; }
+    };
+    windowRef.engineRef = engine;
+    const documentRef = { getElementById() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; } };
+    const controller = createDebugDisplayController({ windowRef, documentRef });
+
+    assert.equal(await controller.startEditorSimulation(), true);
+    assert.equal(windowRef.isDynamicTransformMode, true);
+    assert.equal(await controller.stopEditorSimulation(), true);
+    assert.equal(windowRef.isDynamicTransformMode, true);
+});
