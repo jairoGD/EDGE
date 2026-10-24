@@ -1,4 +1,4 @@
-import { findBonePhysicsSettings, upsertBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=6';
+import { findBonePhysicsSettings, upsertBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=7';
 import { findEditorBoneIKSettings, upsertEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 import {
     findEditorBoneChildOfSettings,

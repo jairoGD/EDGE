@@ -7,7 +7,7 @@ import {
 import {
     createBonePhysicsPresetSettings,
     findBonePhysicsSettings
-} from '../../core/BonePhysicsRuntime.js?v=6';
+} from '../../core/BonePhysicsRuntime.js?v=7';
 import { findEditorBoneIKSettings } from '../../shared/EditorBoneIK.js?v=10';
 import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { getEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
@@ -200,6 +200,17 @@ export function createLogicInspectorController(options = {}) {
                     </select>
                 </label>
                 ${numberField('Child Levels', 'childDepth', settings.childDepth, 0, 32, 1, 'Number of child-bone levels that inherit this effect. 0 affects only the selected bone.')}
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Simulation Rate</span>
+                    <select id="bone-physics-simulation-rate" class="ins-input" style="width:100%; min-width:0; box-sizing:border-box;">
+                        <option value="default" ${settings.simulationRate === 'default' ? 'selected' : ''}>Default (Every Frame)</option>
+                        <option value="30" ${settings.simulationRate === '30' ? 'selected' : ''}>30 FPS</option>
+                        <option value="60" ${settings.simulationRate === '60' ? 'selected' : ''}>60 FPS</option>
+                        <option value="120" ${settings.simulationRate === '120' ? 'selected' : ''}>120 FPS</option>
+                        <option value="custom" ${settings.simulationRate === 'custom' ? 'selected' : ''}>Custom</option>
+                    </select>
+                </label>
+                ${settings.simulationRate === 'custom' ? numberField('Custom FPS', 'customSimulationFPS', settings.customSimulationFPS, 15, 240, 1) : ''}
                 <div style="height:1px; background:var(--editor-border); margin:3px 0 1px;"></div>
                 <div style="font-size:9px; font-weight:700; color:var(--editor-accent); text-transform:uppercase; letter-spacing:.06em;">Motion</div>
                 ${numberField('Intensity', 'intensity', settings.intensity, 0, 1, 0.01, 'How strongly the simulated rotation affects the animated pose.')}

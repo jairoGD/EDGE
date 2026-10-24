@@ -8,7 +8,7 @@ import {
     normalizeBonePhysicsSettingsList,
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
-} from './BonePhysicsRuntime.js?v=6';
+} from './BonePhysicsRuntime.js?v=7';
 import {
     findEditorBoneIKSettings,
     normalizeEditorBoneIKSettingsList,

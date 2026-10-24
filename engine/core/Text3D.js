@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameObject } from './GameObject.js?v=184';
+import { GameObject } from './GameObject.js?v=185';
 import { ExtrudeGeometry } from '../geometries/ExtrudeGeometry.js';
 import { ShapeGeometry } from '../geometries/ShapeGeometry.js';
 

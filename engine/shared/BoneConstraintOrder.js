@@ -1,7 +1,7 @@
 import { normalizeEditorBoneIKSettingsList } from './EditorBoneIK.js?v=10';
 import { normalizeEditorBoneChildOfSettingsList } from './EditorBoneChildOf.js?v=5';
 import { normalizeEditorBoneDampedTrackSettingsList } from './EditorBoneDampedTrack.js?v=1';
-import { normalizeBonePhysicsSettingsList } from '../core/BonePhysicsRuntime.js?v=6';
+import { normalizeBonePhysicsSettingsList } from '../core/BonePhysicsRuntime.js?v=7';
 
 export function hasBoneConstraint(owner, boneName) {
     const name = String(boneName || '').trim();

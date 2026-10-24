@@ -49,6 +49,33 @@ function makeSource() {
     };
 }
 
+test('keyframes copy between Action Sources and Actions without changing the source', async () => {
+    const { ActionSourceModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const sourceData = makeSource();
+    sourceData.layers[0].clip.tracks = [
+        { name: '.bones[Hand.L].position', type: 'vector', times: [0.25], values: [1, 2, 3] },
+        { name: '.bones[Hand.R].position', type: 'vector', times: [0.75], values: [4, 5, 6] }
+    ];
+    const source = new ActionSourceModel(sourceData);
+    const selected = [0, 1].map((trackIndex) => ({ trackIndex, keyIndex: 0 }));
+    const copied = source.copyKeys(selected);
+    const action = new ActionClipModel({ name: 'Destination', duration: 0, tracks: [] });
+    assert.equal(action.pasteKeys(2, { clipboard: copied }), true);
+    assert.deepEqual(action.document.tracks.map((track) => track.times), [[2], [2.5]]);
+    assert.deepEqual(action.document.tracks.map((track) => track.values), [[1, 2, 3], [4, 5, 6]]);
+    assert.deepEqual(source.document.tracks.map((track) => track.times), [[0.25], [0.75]]);
+
+    const copiedBack = action.copyKeys(selected);
+    const targetData = makeSource();
+    targetData.layers.forEach((layer) => { layer.clip.tracks = []; });
+    const target = new ActionSourceModel(targetData);
+    assert.equal(target.pasteKeys(3, { clipboard: copiedBack }), true);
+    assert.deepEqual(target.document.tracks.map((track) => track.times), [[3], [3.5]]);
+    assert.equal(target.undo(), true);
+    assert.deepEqual(target.document.tracks, []);
+});
+
 test('ActionSource normalizes non-destructive layers and builds a binding clip', async () => {
     const { normalizeActionSourceData, buildActionSourceBindingClip } = await loadEsmModuleFromRepo('engine/editor/animation/ActionSourceModel.js');
     const source = normalizeActionSourceData(makeSource());

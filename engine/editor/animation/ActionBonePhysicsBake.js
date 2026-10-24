@@ -1,4 +1,4 @@
-import { BonePhysicsRuntime, upsertBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=6';
+import { BonePhysicsRuntime, upsertBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=7';
 import { collectActionBakeTracks } from './ActionSelectionBake.js?v=2';
 
 export function enableSelectedBonePhysicsSimulation(owner, channels) {

@@ -30,8 +30,8 @@ import { createSpeakerAudioInspectorBindingController } from '../inspector/Speak
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=7';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=2';
-import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=34';
-import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=34';
+import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=35';
+import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=35';
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';

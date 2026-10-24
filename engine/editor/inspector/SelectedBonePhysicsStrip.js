@@ -1,4 +1,4 @@
-import { findBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=6';
+import { findBonePhysicsSettings } from '../../core/BonePhysicsRuntime.js?v=7';
 
 export function getSelectedBonePhysicsBones(primaryBone, selectedObjects = []) {
     const owner = primaryBone?.parent;

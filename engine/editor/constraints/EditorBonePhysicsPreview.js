@@ -1,4 +1,4 @@
-import { shouldSimulateBonePhysics } from '../../core/BonePhysicsRuntime.js?v=6';
+import { shouldSimulateBonePhysics } from '../../core/BonePhysicsRuntime.js?v=7';
 
 function hasActiveBonePhysics(owner, animationPlaying) {
     if (!Array.isArray(owner?.bonePhysics)) return false;

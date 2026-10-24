@@ -1012,10 +1012,11 @@ export class ActionClipModel {
     }
 
     pasteKeys(atTime = 0, options = {}) {
-        if (!this.clipboard?.entries?.length || !this.document) return false;
+        const clipboard = options.clipboard || this.clipboard;
+        if (!clipboard?.entries?.length || !this.document) return false;
         const mirrored = options.mirrored === true;
         const availableByName = new Map((options.availableChannels || []).map((channel) => [channel?.name, channel]));
-        const entries = this.clipboard.entries
+        const entries = clipboard.entries
             .map((entry) => {
                 if (!mirrored) return entry;
                 const sourceKind = availableByName.get(entry.trackName)?.transformTargetKind;

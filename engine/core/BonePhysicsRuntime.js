@@ -67,6 +67,11 @@ function normalizePreset(value) {
     return Object.prototype.hasOwnProperty.call(PRESETS, token) ? token : 'hair';
 }
 
+function normalizeSimulationRate(value) {
+    const rate = String(value || 'default').toLowerCase();
+    return ['default', '30', '60', '120', 'custom'].includes(rate) ? rate : 'default';
+}
+
 export function createBonePhysicsPresetSettings(preset = 'hair', overrides = {}) {
     const normalizedPreset = normalizePreset(preset);
     return normalizeBonePhysicsSettings({
@@ -87,6 +92,8 @@ export function normalizeBonePhysicsSettings(value = {}, fallbackBoneName = '') 
         active: source.active !== false,
         enabled: source.enabled === true,
         whileRunAnim: source.whileRunAnim === true,
+        simulationRate: normalizeSimulationRate(source.simulationRate),
+        customSimulationFPS: Math.round(clampNumber(source.customSimulationFPS, 45, 15, 240)),
         preset,
         childDepth: Math.round(clampNumber(source.childDepth, 0, 0, MAX_CHILD_DEPTH)),
         intensity: clampNumber(source.intensity, defaults.intensity, 0, 1),
@@ -263,6 +270,56 @@ export class BonePhysicsRuntime {
         return animatedNormal.applyQuaternion(limitedRotation).normalize();
     }
 
+    _getAnimatedFrame(bone, sourceQuaternion) {
+        const THREE = this.THREE;
+        if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
+        const rootPosition = bone.getWorldPosition(new THREE.Vector3());
+        const parentWorldQuaternion = bone.parent && typeof bone.parent.getWorldQuaternion === 'function'
+            ? bone.parent.getWorldQuaternion(new THREE.Quaternion())
+            : new THREE.Quaternion();
+        const animatedWorldQuaternion = parentWorldQuaternion.clone().multiply(sourceQuaternion).normalize();
+        const worldScale = typeof bone.getWorldScale === 'function'
+            ? bone.getWorldScale(new THREE.Vector3(1, 1, 1))
+            : new THREE.Vector3(1, 1, 1);
+        const animatedDirection = this._getLocalTipVector(bone).multiply(worldScale).applyQuaternion(animatedWorldQuaternion);
+        return {
+            rootPosition,
+            parentWorldQuaternion,
+            animatedWorldQuaternion,
+            animatedDirection,
+            boneLength: Math.max(0.001, animatedDirection.length()),
+            animatedTip: rootPosition.clone().add(animatedDirection)
+        };
+    }
+
+    _integrateStep(state, frame, sourceQuaternion, entry, dt) {
+        const THREE = this.THREE;
+        const previousTip = state.tipPosition.clone();
+        const springForce = Math.max(0, entry.stiffness) * 60;
+        state.velocity.addScaledVector(frame.animatedTip.clone().sub(state.tipPosition), springForce * dt);
+        state.velocity.addScaledVector(this.gravity, Math.max(0, entry.weight) * dt);
+        state.velocity.multiplyScalar(Math.exp(-Math.max(0, entry.damping) * 12 * dt));
+        state.tipPosition.addScaledVector(state.velocity, dt);
+
+        let simulatedDirection = state.tipPosition.clone().sub(frame.rootPosition);
+        if (simulatedDirection.lengthSq() <= 1e-10) simulatedDirection.copy(frame.animatedDirection);
+        simulatedDirection = this._limitDirection(
+            frame.animatedDirection,
+            simulatedDirection,
+            THREE.MathUtils.degToRad(entry.maxAngle)
+        ).multiplyScalar(frame.boneLength);
+        state.tipPosition.copy(frame.rootPosition).add(simulatedDirection);
+        state.velocity.copy(state.tipPosition).sub(previousTip).divideScalar(dt);
+
+        const rotationDelta = new THREE.Quaternion().setFromUnitVectors(
+            frame.animatedDirection.clone().normalize(),
+            simulatedDirection.clone().normalize()
+        );
+        const desiredWorldQuaternion = rotationDelta.multiply(frame.animatedWorldQuaternion).normalize();
+        const desiredLocalQuaternion = frame.parentWorldQuaternion.clone().invert().multiply(desiredWorldQuaternion).normalize();
+        return sourceQuaternion.clone().slerp(desiredLocalQuaternion, entry.intensity);
+    }
+
     update(owner, deltaTime, rawSettings, animationPlaying = false) {
         const THREE = this.THREE;
         if (!THREE || !owner || !owner.mesh) return false;
@@ -299,29 +356,24 @@ export class BonePhysicsRuntime {
             }
             active = true;
             const sourceQuaternion = bone.quaternion.clone();
-            if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
-
-            const rootPosition = bone.getWorldPosition(new THREE.Vector3());
-            const parentWorldQuaternion = bone.parent && typeof bone.parent.getWorldQuaternion === 'function'
-                ? bone.parent.getWorldQuaternion(new THREE.Quaternion())
-                : new THREE.Quaternion();
-            const animatedWorldQuaternion = parentWorldQuaternion.clone().multiply(sourceQuaternion).normalize();
-            const worldScale = typeof bone.getWorldScale === 'function'
-                ? bone.getWorldScale(new THREE.Vector3(1, 1, 1))
-                : new THREE.Vector3(1, 1, 1);
-            const localTip = this._getLocalTipVector(bone).multiply(worldScale);
-            const animatedDirection = localTip.clone().applyQuaternion(animatedWorldQuaternion);
-            const boneLength = Math.max(0.001, animatedDirection.length());
-            const animatedTip = rootPosition.clone().add(animatedDirection);
-
+            const rate = entry.simulationRate === 'custom'
+                ? entry.customSimulationFPS
+                : Number(entry.simulationRate);
+            const fixedStep = Number.isFinite(rate) && rate > 0 ? 1 / rate : 0;
             let state = this.states.get(key);
             if (!state || state.bone !== bone) {
+                const frame = this._getAnimatedFrame(bone, sourceQuaternion);
                 state = {
                     bone,
-                    tipPosition: animatedTip.clone(),
+                    tipPosition: frame.animatedTip.clone(),
                     velocity: new THREE.Vector3(),
                     sourceQuaternion: sourceQuaternion.clone(),
                     outputQuaternion: sourceQuaternion.clone(),
+                    previousDelta: new THREE.Quaternion(),
+                    currentDelta: new THREE.Quaternion(),
+                    accumulator: 0,
+                    fixedStep,
+                    hasFixedStep: false,
                     whileRunAnim: entry.whileRunAnim,
                     pauseWhenStopped: entry.enabled !== true
                 };
@@ -329,31 +381,36 @@ export class BonePhysicsRuntime {
             }
             state.whileRunAnim = entry.whileRunAnim;
             state.pauseWhenStopped = entry.enabled !== true;
+            if (state.fixedStep !== fixedStep) {
+                state.fixedStep = fixedStep;
+                state.accumulator = 0;
+                state.currentDelta.copy(state.sourceQuaternion).invert().multiply(state.outputQuaternion);
+                state.previousDelta.copy(state.currentDelta);
+                state.hasFixedStep = fixedStep > 0;
+            }
 
-            const previousTip = state.tipPosition.clone();
-            const springForce = Math.max(0, entry.stiffness) * 60;
-            state.velocity.addScaledVector(animatedTip.clone().sub(state.tipPosition), springForce * dt);
-            state.velocity.addScaledVector(this.gravity, Math.max(0, entry.weight) * dt);
-            state.velocity.multiplyScalar(Math.exp(-Math.max(0, entry.damping) * 12 * dt));
-            state.tipPosition.addScaledVector(state.velocity, dt);
-
-            let simulatedDirection = state.tipPosition.clone().sub(rootPosition);
-            if (simulatedDirection.lengthSq() <= 1e-10) simulatedDirection.copy(animatedDirection);
-            simulatedDirection = this._limitDirection(
-                animatedDirection,
-                simulatedDirection,
-                THREE.MathUtils.degToRad(entry.maxAngle)
-            ).multiplyScalar(boneLength);
-            state.tipPosition.copy(rootPosition).add(simulatedDirection);
-            state.velocity.copy(state.tipPosition).sub(previousTip).divideScalar(dt);
-
-            const rotationDelta = new THREE.Quaternion().setFromUnitVectors(
-                animatedDirection.clone().normalize(),
-                simulatedDirection.clone().normalize()
-            );
-            const desiredWorldQuaternion = rotationDelta.multiply(animatedWorldQuaternion).normalize();
-            const desiredLocalQuaternion = parentWorldQuaternion.clone().invert().multiply(desiredWorldQuaternion).normalize();
-            bone.quaternion.copy(sourceQuaternion).slerp(desiredLocalQuaternion, entry.intensity);
+            if (fixedStep > 0) {
+                const elapsed = Math.max(0, Math.min(0.1, Number(deltaTime) || (1 / 60)));
+                state.accumulator = Math.min(state.accumulator + elapsed, fixedStep * 8);
+                const steps = Math.min(8, Math.floor((state.accumulator + 1e-9) / fixedStep));
+                if (steps > 0) {
+                    const frame = this._getAnimatedFrame(bone, sourceQuaternion);
+                    for (let step = 0; step < steps; step++) {
+                        state.previousDelta.copy(state.currentDelta);
+                        const simulatedOutput = this._integrateStep(state, frame, sourceQuaternion, entry, fixedStep);
+                        state.currentDelta.copy(sourceQuaternion).invert().multiply(simulatedOutput);
+                        if (!state.hasFixedStep) state.previousDelta.copy(state.currentDelta);
+                        state.hasFixedStep = true;
+                    }
+                    state.accumulator -= steps * fixedStep;
+                }
+                const alpha = Math.min(1, state.accumulator / fixedStep);
+                const displayedDelta = state.previousDelta.clone().slerp(state.currentDelta, alpha);
+                bone.quaternion.copy(sourceQuaternion).multiply(displayedDelta);
+            } else {
+                const frame = this._getAnimatedFrame(bone, sourceQuaternion);
+                bone.quaternion.copy(this._integrateStep(state, frame, sourceQuaternion, entry, dt));
+            }
             state.sourceQuaternion.copy(sourceQuaternion);
             state.outputQuaternion.copy(bone.quaternion);
 

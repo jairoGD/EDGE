@@ -2,7 +2,7 @@ import {
     ActionClipModel,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=21';
+} from './ActionClipModel.js?v=22';
 import { ActionTimelineView } from './ActionTimelineView.js?v=56';
 import {
     ActionSourceModel,
@@ -74,6 +74,7 @@ import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const STYLE_ID = 'edge-action-editor-styles';
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
+let keyframeClipboard = null;
 
 function getGlobalTimelineState() {
     const existing = window[GLOBAL_TIMELINE_STATE_KEY];
@@ -3196,8 +3197,8 @@ export function createActionEditorPanelContent(panel) {
         undoButton.disabled = !chooseUndoHistory(model, window.historyRef);
         redoButton.disabled = !chooseRedoHistory(model, window.historyRef);
         copyButton.disabled = !keySelectionCount;
-        pasteButton.disabled = !model.clipboard || layerLocked;
-        pasteFlippedButton.disabled = !model.clipboard || layerLocked;
+        pasteButton.disabled = !(keyframeClipboard || model.clipboard) || layerLocked;
+        pasteFlippedButton.disabled = !(keyframeClipboard || model.clipboard) || layerLocked;
         deleteButton.disabled = !selectionCount || (layerLocked && !stripSelectionCount && !markerSelectionCount);
         frameButton.disabled = !selectionCount;
         convertToSourceButton.disabled = convertingAction || !hasDocument || !/\.action$/i.test(currentPath);
@@ -3859,15 +3860,24 @@ export function createActionEditorPanelContent(panel) {
     });
     undoButton.addEventListener('click', undoEditorChange);
     redoButton.addEventListener('click', redoEditorChange);
-    copyButton.addEventListener('click', () => {
-        model.copyKeys(model.selection, { availableChannels });
+    function copySelectedKeys() {
+        const copied = model.copyKeys(model.selection, { availableChannels });
+        if (copied) keyframeClipboard = copied;
         updateUi();
-    });
+    }
+    function pasteCopiedKeys(options = {}) {
+        if (!model.document || (isSourceMode() && model.activeLayer?.locked === true)) return false;
+        return model.pasteKeys(timelineView?.currentTime || 0, {
+            ...options,
+            clipboard: keyframeClipboard || model.clipboard
+        });
+    }
+    copyButton.addEventListener('click', copySelectedKeys);
     pasteButton.addEventListener('click', () => {
-        if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();
+        if (pasteCopiedKeys()) renderAfterMutation();
     });
     function pasteFlippedKeys() {
-        if (model.pasteKeys(timelineView?.currentTime || 0, { mirrored: true, availableChannels })) {
+        if (pasteCopiedKeys({ mirrored: true, availableChannels })) {
             renderAfterMutation();
         } else {
             window.showToast?.('No matching mirrored bone channels found.', 'info');
@@ -4053,14 +4063,13 @@ export function createActionEditorPanelContent(panel) {
             redoEditorChange();
         } else if (command && key === 'c') {
             consumeShortcut();
-            model.copyKeys(model.selection, { availableChannels });
-            updateUi();
+            copySelectedKeys();
         } else if (command && event.shiftKey && key === 'v') {
             consumeShortcut();
             pasteFlippedKeys();
         } else if (command && key === 'v') {
             consumeShortcut();
-            if (model.pasteKeys(timelineView?.currentTime || 0)) renderAfterMutation();
+            if (pasteCopiedKeys()) renderAfterMutation();
         } else if (!command && !event.altKey && event.shiftKey && key === 'd') {
             consumeShortcut();
             stopPlayback();

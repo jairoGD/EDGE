@@ -71,6 +71,8 @@ test('bone physics presets normalize settings and preserve per-bone entries', as
     assert.equal(hair.enabled, true);
     assert.equal(hair.whileRunAnim, false);
     assert.equal(hair.childDepth, 3);
+    assert.equal(hair.simulationRate, 'default');
+    assert.equal(hair.customSimulationFPS, 45);
 
     mod.upsertBonePhysicsSettings(owner, 'Hair_01', hair);
     mod.upsertBonePhysicsSettings(owner, 'Hair_01', { intensity: 4, weight: -2, maxAngle: 400 });
@@ -83,6 +85,39 @@ test('bone physics presets normalize settings and preserve per-bone entries', as
     assert.equal(mod.findBonePhysicsSettings(owner, 'Hair_01').active, false);
     mod.upsertBonePhysicsSettings(owner, 'Hair_01', { whileRunAnim: true });
     assert.equal(mod.findBonePhysicsSettings(owner, 'Hair_01').whileRunAnim, true);
+    mod.upsertBonePhysicsSettings(owner, 'Hair_01', { simulationRate: 'custom', customSimulationFPS: 42 });
+    assert.equal(mod.findBonePhysicsSettings(owner, 'Hair_01').simulationRate, 'custom');
+    assert.equal(mod.findBonePhysicsSettings(owner, 'Hair_01').customSimulationFPS, 42);
+});
+
+test('Bone Physics fixed rates reduce simulation steps while maintaining a rendered pose', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const { BonePhysicsRuntime } = await loadEsmModuleFromRepo('engine/core/BonePhysicsRuntime.js');
+    const root = new THREE.Group();
+    const bone = new THREE.Bone();
+    bone.name = 'Hair';
+    const tip = new THREE.Bone();
+    tip.position.x = 1;
+    bone.add(tip);
+    root.add(bone);
+    const owner = { mesh: root, bonePhysics: [{ boneName: 'Hair', enabled: true,
+        simulationRate: '30', intensity: 1, stiffness: 0, damping: 0, weight: 2 }] };
+    const runtime = new BonePhysicsRuntime(THREE);
+    let steps = 0;
+    const integrate = runtime._integrateStep.bind(runtime);
+    runtime._integrateStep = (...args) => { steps++; return integrate(...args); };
+    for (let frame = 0; frame < 6; frame++) {
+        runtime.prepare(false, true);
+        runtime.update(owner, 1 / 60, owner.bonePhysics, true);
+    }
+    assert.equal(steps, 3);
+    assert.ok(bone.quaternion.angleTo(new THREE.Quaternion()) > 0);
+
+    owner.bonePhysics[0].simulationRate = '120';
+    steps = 0;
+    runtime.prepare(false, true);
+    runtime.update(owner, 1 / 60, owner.bonePhysics, true);
+    assert.equal(steps, 2);
 });
 
 test('bone physics child depth includes only configured hierarchy levels', async () => {

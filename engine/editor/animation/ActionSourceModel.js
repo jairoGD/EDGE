@@ -4,7 +4,7 @@ import {
     cloneActionClipData,
     getTrackStride,
     normalizeActionClipData
-} from './ActionClipModel.js?v=21';
+} from './ActionClipModel.js?v=22';
 import { parseIKHandleTrackName, sampleActionTrack } from './ActionTargetBinding.js?v=23';
 import { currentHistoryGeneration, recordHistoryEdit } from '../history/HistoryOrder.js?v=1';
 import { normalizeActionChildOfInverses } from './ActionChildOfInverse.js?v=2';

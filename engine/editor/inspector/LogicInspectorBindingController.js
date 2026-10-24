@@ -8,7 +8,7 @@ import {
     createBonePhysicsPresetSettings,
     removeBonePhysicsSettings,
     upsertBonePhysicsSettings
-} from '../../core/BonePhysicsRuntime.js?v=6';
+} from '../../core/BonePhysicsRuntime.js?v=7';
 import {
     removeEditorBoneIKSettings,
     upsertEditorBoneIKSettings
@@ -271,6 +271,10 @@ export function createLogicInspectorBindingController(options = {}) {
                 commit({ preset, intensity, stiffness, damping, weight, maxAngle }, true);
             });
         }
+
+        panel.querySelector('#bone-physics-simulation-rate')?.addEventListener('change', (event) => {
+            commit({ simulationRate: event.currentTarget.value }, true);
+        });
 
         panel.querySelectorAll('.bone-physics-field').forEach((input) => {
             input.addEventListener('change', () => {

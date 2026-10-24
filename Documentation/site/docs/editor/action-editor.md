@@ -315,6 +315,8 @@ The `G`, `S`, and `Shift+D` operations are modal, following Blender's timing wor
 
 Paste at the playhead mixes copied keys into each channel. When a pasted key lands on an existing frame, it replaces that key, including its value, interpolation, and free Bezier handles. To repeat a cycle, paste its first key on the cycle's final key; the shared frame remains a single key.
 
+Copied keys remain available when you switch to another `.action` or `.actionsrc` in the Action Editor. Paste uses the same channel names in the destination animation and preserves the copied keys' spacing relative to the playhead. In an Action Source, the keys are pasted into the active layer; the animation you copied from is unchanged.
+
 `Paste Flipped` keeps the copied timing and pastes bone keys into the matching bone on the other side (`.L`/`.R`, `_L`/`_R`, and Blender-style `Left`/`Right` names). The opposite bone must exist in the bound armature. Position X and rotation Y/Z are mirrored across the armature's X axis; scale, interpolation, and keyframe spacing are retained. Custom Bezier handle values are mirrored with their channels. A center bone without a side marker is flipped on its own track. The same command works with Action Source layers.
 
 Action Editor shortcuts are consumed by the panel, so deleting keyframes does not delete widgets or scene objects in another editor.
@@ -381,6 +383,8 @@ Bake Action automatically enables **Enable Simulation** for selected bones that 
 The current editor constraint workflow includes IK and Bone Physics. IK controls and handlers can be animated, baked, and included in hierarchy-aware editing operations.
 
 **Enable Simulation** turns a Bone Physics constraint on or off. When it is enabled, the inspector also shows **While run anim**, which is off by default. With this option on, the simulation advances only while animation is playing; when playback pauses, the bone holds its exact simulated pose until playback resumes. With it off, enabled Bone Physics can continue updating in the editor viewport while animation is paused. Disabling the constraint restores the authored pose.
+
+**Simulation Rate** controls how often each Bone Physics constraint advances. **Default (Every Frame)** keeps the existing behavior. Choose 30, 60, or 120 FPS, or **Custom** (15–240 FPS). Fixed rates use timed simulation steps and apply an interpolated rotation on intermediate render frames. A lower rate can reduce the cost of simulating affected bones, but may make fast motion less accurate; it does not reduce the cost of rendering or evaluating the rest of the scene.
 
 New Bone Physics constraints start enabled. The preset menu includes Hair, Cloth, Spring, Silk, Weightless, Jelly, and Rubber. Silk and Weightless use zero weight, so they react to movement without a downward pull. With several bones selected, the Logic inspector shows the constraints of the last selected bone. Click a bone without Shift to select only that bone. Changing a setting with several bones selected applies that property to matching constraints on the other selected bones; bones without that constraint are left alone. For multiple Child Of or Damped Track constraints, EDGE matches the same instance where possible, then its position in the stack.
 

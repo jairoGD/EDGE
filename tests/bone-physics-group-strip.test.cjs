@@ -41,6 +41,7 @@ test('Bone Physics strip button shows the number of constrained selected bones',
     });
     const html = inspector.buildBonePhysicsInspectorContent(primary);
     assert.match(html, /Set Animation Strip <span class="bone-physics-strip-count">x2<\/span>/);
+    assert.match(html, /id="bone-physics-simulation-rate"/);
     assert.match(html, /id="bone-physics-active"[^>]*checked/);
     owner.bonePhysics[0].active = false;
     assert.doesNotMatch(inspector.buildBonePhysicsInspectorContent(primary), /id="bone-physics-active"[^>]*checked/);
