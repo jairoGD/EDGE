@@ -8,6 +8,7 @@ import {
 import { parseIKHandleTrackName, sampleActionTrack } from './ActionTargetBinding.js?v=23';
 import { currentHistoryGeneration, recordHistoryEdit } from '../history/HistoryOrder.js?v=1';
 import { normalizeActionChildOfInverses } from './ActionChildOfInverse.js?v=2';
+import { captureActionConstraintEnabledStates, normalizeActionConstraintEnabledStates } from './ActionConstraintEnabledStates.js?v=1';
 
 const ACTION_SOURCE_TYPE = 'edge-action-source';
 const ACTION_SOURCE_VERSION = 1;
@@ -198,6 +199,7 @@ export function normalizeActionSourceData(data) {
         ? source.constraints.map((constraint, index) => normalizeSourceConstraint(constraint, index))
         : [];
     source.childOfInverses = normalizeActionChildOfInverses(source.childOfInverses);
+    source.constraintEnabledStates = normalizeActionConstraintEnabledStates(source.constraintEnabledStates);
     source.markers = Array.isArray(source.markers) ? source.markers.map((marker) => clone(marker)) : [];
     source.duration = calculateActionSourceDuration(source);
     return source;
@@ -1057,6 +1059,36 @@ export class ActionSourceModel {
             normalized
         ]);
         if (signature(before) === signature(this.sourceDocument)) return false;
+        this._pushUndo(before);
+        return true;
+    }
+
+    ensureConstraintEnabledStates(owner) {
+        if (!this.sourceDocument || !owner || this.transaction || this.propertyStripTransaction) return false;
+        const existing = normalizeActionConstraintEnabledStates(this.sourceDocument.constraintEnabledStates);
+        const keys = new Set(existing.map((entry) => `${entry.type}:${entry.key}`));
+        const missing = captureActionConstraintEnabledStates(owner)
+            .filter((entry) => !keys.has(`${entry.type}:${entry.key}`));
+        if (!missing.length) return false;
+        this._syncActiveClip();
+        const before = clone(this.sourceDocument);
+        this.sourceDocument.constraintEnabledStates = [...existing, ...missing];
+        this._pushUndo(before);
+        return true;
+    }
+
+    setConstraintEnabledState(type, key, enabled) {
+        if (!this.sourceDocument || this.transaction || this.propertyStripTransaction) return false;
+        const normalized = normalizeActionConstraintEnabledStates([{ type, key, enabled }])[0];
+        if (!normalized) return false;
+        const existing = normalizeActionConstraintEnabledStates(this.sourceDocument.constraintEnabledStates);
+        const index = existing.findIndex((entry) => entry.type === normalized.type && entry.key === normalized.key);
+        if (index >= 0 && existing[index].enabled === normalized.enabled) return false;
+        this._syncActiveClip();
+        const before = clone(this.sourceDocument);
+        if (index >= 0) existing[index] = normalized;
+        else existing.push(normalized);
+        this.sourceDocument.constraintEnabledStates = existing;
         this._pushUndo(before);
         return true;
     }

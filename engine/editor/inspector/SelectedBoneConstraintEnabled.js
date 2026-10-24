@@ -51,7 +51,15 @@ export function applySelectedBoneConstraintPatch(primaryBone, selectedObjects, t
             };
             const current = readBoneConstraintAnimatedProperty(owner, target);
             if (current.found && current.value !== (nextPatch.enabled === true)) {
-                if (applyBoneConstraintAnimatedProperty(owner, target, nextPatch.enabled === true, context)) changed += 1;
+                if (applyBoneConstraintAnimatedProperty(owner, target, nextPatch.enabled === true, context)) {
+                    changed += 1;
+                    if (type === 'inverseKinematics' || type === 'childOf') {
+                        const stateKey = type === 'childOf' ? instance.id : boneName;
+                        context.windowRef?.uiActionEditorRecordConstraintEnabled?.(
+                            owner, type, stateKey, nextPatch.enabled === true
+                        );
+                    }
+                }
             }
             delete nextPatch.enabled;
         }

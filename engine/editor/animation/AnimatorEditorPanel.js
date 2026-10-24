@@ -10,6 +10,18 @@ const basename = (path) => String(path || '').replace(/\\/g, '/').split('/').pop
 const normalizePath = (path) => String(path || '').replace(/\\/g, '/');
 const formatNumber = (value) => Number(value).toFixed(2).replace(/\.00$/, '');
 
+export function remapOpenAnimatorPath(currentPath, oldPath, newPath) {
+    const opened = normalizePath(currentPath);
+    const previous = normalizePath(oldPath).replace(/\/+$/, '');
+    const next = normalizePath(newPath).replace(/\/+$/, '');
+    if (!opened || !previous || !next) return '';
+    const openedLower = opened.toLowerCase();
+    const previousLower = previous.toLowerCase();
+    if (openedLower !== previousLower && !openedLower.startsWith(`${previousLower}/`)) return '';
+    const remapped = next + opened.slice(previous.length);
+    return /\.anmtr$/i.test(remapped) ? remapped : '';
+}
+
 function element(tag, className = '', text = '') {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -136,9 +148,15 @@ export function createAnimatorEditorPanelContent(panel) {
             ? normalized.slice(rootPath.length + 1) : normalized;
     };
 
+    const displayName = () => currentPath ? basename(currentPath).replace(/\.anmtr$/i, '') : documentData.name;
+
+    function renderStatus() {
+        status.textContent = `${displayName()}${dirty ? ' • Unsaved' : ''}`;
+    }
+
     function changed(redraw = true, refreshSidebar = true) {
         dirty = true;
-        status.textContent = `${documentData.name} • Unsaved`;
+        renderStatus();
         if (redraw) graph.setDocument(documentData);
         graph.setSelection(selection);
         deleteButton.disabled = !selection || selection.type === 'start';
@@ -212,7 +230,7 @@ export function createAnimatorEditorPanelContent(panel) {
             currentPath = normalized;
             dirty = false;
             selection = null;
-            status.textContent = documentData.name;
+            renderStatus();
             graph.setDocument(documentData);
             graph.setSelection(null);
             renderFilePicker();
@@ -252,7 +270,7 @@ export function createAnimatorEditorPanelContent(panel) {
             const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
             preloader?.invalidateAsset?.(currentPath, { clearPending: true });
             dirty = false;
-            status.textContent = documentData.name;
+            renderStatus();
             if (!silentToast) window.showToast?.(`Animator saved: ${basename(currentPath)}`, 'success');
             await refreshFiles();
             window.loadDirectory?.(actionsRoot());
@@ -560,6 +578,20 @@ export function createAnimatorEditorPanelContent(panel) {
     }
 
     files.addEventListener('focus', refreshFiles);
+    const onAssetRenamed = (event) => {
+        const remappedPath = remapOpenAnimatorPath(currentPath, event?.detail?.oldPath, event?.detail?.newPath);
+        if (!remappedPath) return;
+        const openedLower = normalizePath(currentPath).toLowerCase();
+        currentPath = remappedPath;
+        filePaths = filePaths.map((path) => normalizePath(path).toLowerCase() === openedLower ? remappedPath : path);
+        if (!filePaths.includes(remappedPath)) filePaths.push(remappedPath);
+        if (panel?.state) panel.state.openAnimatorPath = remappedPath;
+        if (panel?.options) panel.options.openAnimatorPath = remappedPath;
+        renderStatus();
+        renderFilePicker();
+        void refreshFiles();
+    };
+    window.addEventListener('edge-asset-renamed', onAssetRenamed);
     files.addEventListener('change', async () => {
         const path = files.value;
         if (!path || path === currentPath) return;
@@ -571,7 +603,7 @@ export function createAnimatorEditorPanelContent(panel) {
         documentData = createAnimatorDocument('NewAnimator');
         selection = null;
         dirty = false;
-        status.textContent = 'NewAnimator';
+        renderStatus();
         graph.setDocument(documentData);
         renderFilePicker();
         renderSidebar();
@@ -595,6 +627,7 @@ export function createAnimatorEditorPanelContent(panel) {
     window.uiAnimatorEditorLoad = load;
     window.uiAnimatorEditorSave = save;
     root._panelCleanup = () => {
+        window.removeEventListener('edge-asset-renamed', onAssetRenamed);
         window.removeEventListener('keydown', onKeyDown, true);
         graph.destroy();
         if (window.uiAnimatorEditorLoad === load) delete window.uiAnimatorEditorLoad;
@@ -604,7 +637,7 @@ export function createAnimatorEditorPanelContent(panel) {
         load(panel.options?.openAnimatorPath || panel.state.openAnimatorPath);
     }
     else if (panel?.openAnimatorPath) load(panel.openAnimatorPath);
-    else { status.textContent = documentData.name; graph.setDocument(documentData); renderSidebar(); }
+    else { renderStatus(); graph.setDocument(documentData); renderSidebar(); }
     refreshFiles();
     refreshActions();
     return root;

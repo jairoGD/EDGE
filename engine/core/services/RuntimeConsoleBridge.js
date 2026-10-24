@@ -24,7 +24,7 @@ function createSerializableSnapshot(value, depth, seen) {
     if (typeof value === 'bigint') return `${value}n`;
     if (typeof value === 'symbol') return value.toString();
     if (typeof value === 'function') return `[Function ${value.name || 'anonymous'}]`;
-    if (value instanceof Error) return value.stack || value.message || String(value);
+    if (value instanceof Error) return value.message || String(value);
     if (value instanceof Date) return value.toISOString();
 
     if (typeof value !== 'object') return String(value);
@@ -101,7 +101,7 @@ export function formatRuntimeConsoleValue(value) {
     if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
     if (typeof value === 'symbol') return value.toString();
     if (typeof value === 'function') return `[Function ${value.name || 'anonymous'}]`;
-    if (value instanceof Error) return truncateFormattedValue(value.stack || value.message || String(value));
+    if (value instanceof Error) return truncateFormattedValue(value.message || String(value));
 
     try {
         const snapshot = createSerializableSnapshot(value, 0, new WeakSet());
@@ -297,18 +297,11 @@ export class RuntimeConsoleBridge {
             ? String(target.currentSrc || target.src || target.href || '')
             : '';
         const error = event.error instanceof Error ? event.error : null;
-        const location = event.filename
-            ? `${event.filename}${event.lineno ? `:${event.lineno}` : ''}${event.colno ? `:${event.colno}` : ''}`
-            : '';
         const message = resourcePath
             ? `Failed to load resource: ${resourcePath}`
             : (event.message || (error ? error.message : 'Uncaught runtime error'));
-        const details = error && error.stack
-            ? error.stack
-            : location;
         this.emit('error', [message], {
-            source: resourcePath ? 'Resource Error' : 'Runtime Error',
-            details
+            source: resourcePath ? 'Resource Error' : 'Runtime Error'
         });
     }
 
@@ -318,10 +311,8 @@ export class RuntimeConsoleBridge {
         const message = reason instanceof Error
             ? (reason.message || String(reason))
             : formatRuntimeConsoleValue(reason);
-        const details = reason instanceof Error && reason.stack ? reason.stack : '';
         this.emit('error', [message || 'Unhandled Promise rejection'], {
-            source: 'Unhandled Promise',
-            details
+            source: 'Unhandled Promise'
         });
     }
 

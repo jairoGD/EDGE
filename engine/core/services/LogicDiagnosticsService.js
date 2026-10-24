@@ -30,7 +30,7 @@ export class LogicDiagnosticsService {
         if (value === null) return 'null';
         if (typeof value === 'string') return value;
         if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-        if (value instanceof Error) return value.stack || value.message || String(value);
+        if (value instanceof Error) return value.message || String(value);
         if (typeof value === 'object') {
             if (value && typeof value.name === 'string' && value.name.trim()) return value.name;
             try {

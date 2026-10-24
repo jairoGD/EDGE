@@ -201,16 +201,25 @@ export class AssetPreloader {
         }
 
         const loadPromise = (async () => {
+            let httpStatus = 0;
             try {
                 const response = await fetch(url);
                 if (!response.ok) {
-                    throw new Error(`HTTP ${response.status} failed to fetch asset: ${url}`);
+                    httpStatus = response.status;
+                    throw new Error(`HTTP ${response.status}`);
                 }
                 const parsedObject = await parser(response);
                 this.cache.set(cacheKey, parsedObject);
                 return parsedObject;
             } catch (e) {
-                console.error(`[AssetPreloader] Failed to preload asset mapped to ${cacheKey}:`, e);
+                const root = String(this.engine?.projectRoot || '').replace(/\\/g, '/').replace(/\/+$/, '');
+                const path = String(cacheKey || url || '').replace(/\\/g, '/');
+                const label = root && path.toLowerCase().startsWith(`${root.toLowerCase()}/`)
+                    ? path.slice(root.length + 1) : path;
+                const reason = httpStatus === 404 ? 'Asset not found'
+                    : httpStatus ? `Could not load asset (HTTP ${httpStatus})`
+                        : `Could not load asset: ${e?.message || String(e)}`;
+                console.error(`[AssetPreloader] ${reason}: ${label}`);
                 return null;
             } finally {
                 this.pendingRequests.delete(cacheKey);

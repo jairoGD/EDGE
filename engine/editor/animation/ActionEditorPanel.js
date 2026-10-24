@@ -56,6 +56,7 @@ import {
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=8';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { applyActionChildOfInverses, getActionChildOfInverseBaselines } from './ActionChildOfInverse.js?v=2';
+import { applyActionConstraintEnabledStates } from './ActionConstraintEnabledStates.js?v=1';
 import {
     collectActiveActionConstraintTypes,
     resolveActionConstraintBakeTypes,
@@ -425,13 +426,16 @@ export function createActionEditorPanelContent(panel) {
     let boundTarget = null;
     const childOfInverseBaselines = getActionChildOfInverseBaselines(window);
     function syncChildOfInverses(owner, source) {
-        if (!owner || !Array.isArray(owner.editorBoneChildOf)) return false;
+        if (!owner) return false;
+        const changedEnabled = applyActionConstraintEnabledStates(source, owner, window);
+        if (changedEnabled) window.refreshInspector?.();
+        if (!Array.isArray(owner.editorBoneChildOf)) return changedEnabled;
         let baseline = childOfInverseBaselines.get(owner);
         if (!baseline) {
             baseline = new Map();
             childOfInverseBaselines.set(owner, baseline);
         }
-        return applyActionChildOfInverses(source, owner, baseline);
+        return applyActionChildOfInverses(source, owner, baseline) || changedEnabled;
     }
     let boundTargetPreviewSnapshot = null;
     let objectPreviewRenderFrame = null;
@@ -1000,9 +1004,12 @@ export function createActionEditorPanelContent(panel) {
         propertyPreviewSnapshots.set(key, { owner, target: { ...target }, value: original.value });
     }
 
-    function restorePropertyPreviews() {
+    function restorePropertyPreviews(options = {}) {
         propertyPreviewSnapshots.forEach((snapshot) => {
             if (!snapshot.owner) return;
+            if (options.preserveConstraintEnabled === true
+                && snapshot.target?.property === 'enabled'
+                && ['inverseKinematics', 'childOf'].includes(snapshot.target.constraintType)) return;
             applyBoneConstraintAnimatedProperty(
                 snapshot.owner,
                 snapshot.target,
@@ -1280,7 +1287,7 @@ export function createActionEditorPanelContent(panel) {
 
     async function clearLoadedAction(options = {}) {
         stopPlayback();
-        releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
+        releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false, preserveConstraintEnabled: true });
         currentPath = '';
         model = new ActionClipModel();
         availableChannels = [];
@@ -1691,7 +1698,7 @@ export function createActionEditorPanelContent(panel) {
 
     function releaseBoundTargetPreview(options = {}) {
         boundTargetPreviewSnapshot = null;
-        if (options.preservePropertyState !== true) restorePropertyPreviews();
+        if (options.preservePropertyState !== true) restorePropertyPreviews(options);
     }
 
     function ensureBoundTargetPreviewSnapshot() {
@@ -2018,7 +2025,7 @@ export function createActionEditorPanelContent(panel) {
                 ));
             });
         }
-        if (applied || changedInverse) {
+        if (applied || changedInverse || constraintOptions?.forceUpdate === true) {
             scheduleObjectPreviewRender();
         }
         return applied || changedInverse;
@@ -2073,10 +2080,13 @@ export function createActionEditorPanelContent(panel) {
         }
         const targetChanged = (candidate?.key || '') !== previousKey;
         if (targetChanged) {
-            releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
+            releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false, preserveConstraintEnabled: true });
         }
         boundTargetKey = candidate?.key || '';
         boundTarget = candidate;
+        if (isSourceMode() && boundTarget?.kind === 'object') {
+            model.ensureConstraintEnabledStates(boundTarget.object);
+        }
         refreshBoundTargetChannels(targetChanged);
         if (preservedAnimationSnapshot) boundTargetPreviewSnapshot = preservedAnimationSnapshot;
         ensureBoundTargetPreviewSnapshot();
@@ -3352,7 +3362,7 @@ export function createActionEditorPanelContent(panel) {
                 workingEntry = actionWorkingSet.set(normalizedPath, loadedModel, { sourceFile });
             }
             if (serial !== loadingSerial) return false;
-            releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false });
+            releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false, preserveConstraintEnabled: true });
             currentPath = normalizedPath;
             model = workingEntry.model;
             sceneActionCache.delete(normalizedPath.toLowerCase());
@@ -4165,7 +4175,22 @@ export function createActionEditorPanelContent(panel) {
         updateUi();
         return true;
     };
+    const recordConstraintEnabled = (owner, type, key, enabled) => {
+        if (!isSourceMode() || !currentPath || owner !== boundTarget?.object) return false;
+        if (model.transaction || model.propertyStripTransaction) return false;
+        model.ensureConstraintEnabledStates(owner);
+        const changed = model.setConstraintEnabledState(type, key, enabled);
+        if (changed) updateUi();
+        return true;
+    };
     window.uiActionEditorRecordChildOfInverse = recordChildOfInverse;
+    window.uiActionEditorRecordConstraintEnabled = recordConstraintEnabled;
+    const refreshConstraintPreview = (owners) => {
+        if (!isSourceMode() || !currentPath || !boundTarget?.object
+            || !owners?.includes(boundTarget.object)) return false;
+        return previewBoundTargetAtTime(timelineView?.currentTime || 0, { forceUpdate: true });
+    };
+    window.uiActionEditorRefreshConstraintPreview = refreshConstraintPreview;
     window.uiActionEditorLoad = loadHandler;
     window.uiActionEditorSetPropertyStrip = setAnimationPropertyStrip;
     const getAnimationRenderRange = () => {
@@ -4273,6 +4298,12 @@ export function createActionEditorPanelContent(panel) {
         unsubscribeWorkingSet();
         if (window.uiActionEditorRecordChildOfInverse === recordChildOfInverse) {
             delete window.uiActionEditorRecordChildOfInverse;
+        }
+        if (window.uiActionEditorRecordConstraintEnabled === recordConstraintEnabled) {
+            delete window.uiActionEditorRecordConstraintEnabled;
+        }
+        if (window.uiActionEditorRefreshConstraintPreview === refreshConstraintPreview) {
+            delete window.uiActionEditorRefreshConstraintPreview;
         }
         globalTimelineState.listeners.delete(onGlobalTimelineTime);
         globalTimelineState.fpsListeners.delete(onGlobalTimelineFps);

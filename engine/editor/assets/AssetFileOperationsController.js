@@ -249,6 +249,15 @@ export function createAssetFileOperationsController(options = {}) {
         return true;
     }
 
+    function notifyAssetRenamed(oldPath, newPath) {
+        if (typeof windowRef.dispatchEvent !== 'function') return;
+        const EventConstructor = windowRef.CustomEvent || globalThis.CustomEvent;
+        if (typeof EventConstructor !== 'function') return;
+        windowRef.dispatchEvent(new EventConstructor('edge-asset-renamed', {
+            detail: { oldPath: normalizePath(oldPath), newPath: normalizePath(newPath) }
+        }));
+    }
+
     async function renameAssetPath(oldPath, newPath) {
         const response = await windowRef.fetch('/api/rename', {
             method: 'POST',
@@ -298,6 +307,7 @@ export function createAssetFileOperationsController(options = {}) {
 
         try {
             await renameAssetPath(oldPath, newPath);
+            notifyAssetRenamed(oldPath, newPath);
             loadDirectory(parentDir);
             if (getSelectedFilePath() === oldPath) selectFile(newPath);
         } catch (error) {
@@ -430,6 +440,8 @@ export function createAssetFileOperationsController(options = {}) {
             showToast(`Batch Rename failed: ${message.replace(/[. ]+$/, '')}.${rollbackSuffix}`, 'error');
             return { paths: [], errors: [{ message }, ...rollbackErrors.map((entry) => ({ message: entry.message || String(entry) }))] };
         }
+
+        changedPlans.forEach((plan) => notifyAssetRenamed(plan.oldPath, plan.newPath));
 
         const browserElement = documentRef.getElementById('browser-content');
         const currentPath = browserElement && browserElement.dataset ? browserElement.dataset.currentPath : '';

@@ -1,6 +1,10 @@
 import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=4';
 import { addEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?v=5';
 import { addEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
+import {
+    applyBoneConstraintAnimatedProperty,
+    readBoneConstraintAnimatedProperty
+} from '../animation/BoneConstraintPropertyRegistry.js?v=8';
 
 const FIELDS = ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics', 'virtualBones', 'boneShapeOverrides', 'editorBoneConstraintOrder'];
 
@@ -18,6 +22,43 @@ export function getCopyableBoneConstraints(owner, boneName) {
         ...entry,
         label: ({ inverseKinematics: 'Inverse Kinematics', childOf: 'Child Of', dampedTrack: 'Damped Track', bonePhysics: 'Bone Physics', virtualBone: 'Virtual Bone' })[entry.type]
     }));
+}
+
+export function createSetBoneConstraintsEnabledCommand({ targets, enabled, windowRef, onChange = () => {} }) {
+    const changes = (targets || []).flatMap((bone) => getOrderedBoneConstraints(bone.owner, bone.boneName)
+        .filter((entry) => entry.type !== 'virtualBone')
+        .map((entry) => {
+            const target = {
+                kind: 'bone-constraint', boneName: bone.boneName,
+                constraintType: entry.type, constraintId: entry.id, property: 'enabled'
+            };
+            const current = readBoneConstraintAnimatedProperty(bone.owner, target);
+            return current.found && current.value !== enabled
+                ? { bone, target, previous: current.value } : null;
+        }).filter(Boolean));
+    if (!changes.length) return null;
+
+    const apply = (valueFor) => {
+        const changedBones = new Set();
+        for (const change of changes) {
+            const value = valueFor(change);
+            if (!applyBoneConstraintAnimatedProperty(change.bone.owner, change.target, value, { windowRef })) continue;
+            changedBones.add(change.bone);
+            if (change.target.constraintType === 'inverseKinematics' || change.target.constraintType === 'childOf') {
+                windowRef?.uiActionEditorRecordConstraintEnabled?.(
+                    change.bone.owner, change.target.constraintType,
+                    change.target.constraintType === 'childOf' ? change.target.constraintId : change.bone.boneName,
+                    value
+                );
+            }
+        }
+        if (changedBones.size) onChange([...changedBones]);
+    };
+    return {
+        name: enabled ? 'Enable Bone Constraints' : 'Disable Bone Constraints',
+        execute: () => apply(() => enabled),
+        undo: () => apply((change) => change.previous)
+    };
 }
 
 function snapshot(owner) {

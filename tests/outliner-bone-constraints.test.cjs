@@ -31,9 +31,11 @@ test('bone context menu copies a chosen constraint to earlier bones and clears s
     };
     const controller = createOutlinerController({ windowRef, documentRef: { querySelectorAll: () => [] } });
     controller.showGameObjectContextMenu({ preventDefault() {} }, { ...selected[2] });
-    const actions = menu.find((item) => item.label === 'Contraints').submenu;
-    assert.deepEqual(actions[0].submenu.map((item) => item.label), ['Child Of 1', 'Child Of 2', 'Inverse Kinematics']);
-    actions[0].submenu[0].action();
+    const actions = menu.find((item) => item.label === 'Constraints').submenu;
+    assert.deepEqual(actions.map((item) => item.label),
+        ['Enable', 'Disable', 'Copy', 'Clear']);
+    assert.deepEqual(actions[2].submenu.map((item) => item.label), ['Child Of 1', 'Child Of 2', 'Inverse Kinematics']);
+    actions[2].submenu[0].action();
     assert.equal(commands.length, 1);
     assert.equal(owner.editorBoneChildOf.filter((item) => item.boneName === 'TargetA').length, 1);
     assert.equal(owner.editorBoneChildOf.filter((item) => item.boneName === 'TargetB').length, 1);
@@ -45,7 +47,7 @@ test('bone context menu copies a chosen constraint to earlier bones and clears s
     commands[0].execute();
     assert.equal(owner.editorBoneChildOf.length, 4);
 
-    actions[1].action();
+    actions[3].action();
     assert.equal(commands.length, 2);
     assert.deepEqual(owner.editorBoneIK, []);
     assert.deepEqual(owner.editorBoneChildOf, []);
@@ -77,7 +79,7 @@ test('Copy uses the last selected bone as source when the viewport hit differs',
     };
     const controller = createOutlinerController({ windowRef, documentRef: { querySelectorAll: () => [] } });
     controller.showGameObjectContextMenu({ preventDefault() {} }, selected[0]);
-    const copy = menu.find((item) => item.label === 'Contraints').submenu[0];
+    const copy = menu.find((item) => item.label === 'Constraints').submenu[2];
     assert.equal(copy.disabled, false);
     assert.deepEqual(copy.submenu.map((item) => item.label), ['Bone Physics']);
     copy.submenu[0].action();
@@ -119,8 +121,8 @@ test('clicking the nested Bone Physics menu item creates the constraint', async 
     const outliner = createOutlinerController({ windowRef, documentRef });
     outliner.showGameObjectContextMenu({ clientX: 0, clientY: 0, preventDefault() {}, stopPropagation() {} }, selected[1]);
 
-    const constraints = menu.children.find((item) => item.textContent === 'Contraints');
-    const copy = constraints.children.find((item) => item.className === 'menu-submenu').children[0];
+    const constraints = menu.children.find((item) => item.textContent === 'Constraints');
+    const copy = constraints.children.find((item) => item.className === 'menu-submenu').children[2];
     const bonePhysics = copy.children.find((item) => item.className === 'menu-submenu').children[0];
     assert.equal(bonePhysics.textContent, 'Bone Physics');
     bonePhysics.onclick({ stopPropagation() {} });
@@ -157,4 +159,56 @@ test('copying singleton and stack constraints replaces or appends appropriately'
     assert.equal(target.editorBoneDampedTrack.length, 1);
     assert.equal(target.editorBoneDampedTrack[0].targetObjectId, 'focus');
     assert.notEqual(target.editorBoneDampedTrack[0].id, 'source-track');
+});
+
+test('bone context menu toggles every selected bone constraint with undo and action source recording', async () => {
+    const { createOutlinerController } = await loadEsmModuleFromRepo('engine/editor/outliner/OutlinerController.js');
+    const owner = {
+        uuid: 'rig',
+        editorBoneIK: [{ boneName: 'A', enabled: true }, { boneName: 'B', enabled: true }],
+        editorBoneChildOf: [
+            { id: 'child-a', boneName: 'A', enabled: true },
+            { id: 'child-b', boneName: 'B', enabled: true }
+        ],
+        editorBoneDampedTrack: [{ id: 'track-a', boneName: 'A', enabled: true }],
+        bonePhysics: [{ boneName: 'B', enabled: true }]
+    };
+    const selected = ['A', 'B'].map((name) => ({
+        uuid: `rig_${name}`, name, type: 'Bone', isVirtual: true, mesh: { isBone: true }, parent: owner
+    }));
+    const commands = [];
+    const recorded = [];
+    const refreshed = [];
+    let menu = [];
+    const windowRef = {
+        engineRef: { gameObjects: [owner] }, hierarchyExpandedState: {},
+        getSelectedObjects: () => selected,
+        historyRef: { execute(command) { commands.push(command); command.execute(); } },
+        showContextMenu(_event, items) { menu = items; },
+        uiActionEditorRecordConstraintEnabled: (...args) => recorded.push(args),
+        uiActionEditorRefreshConstraintPreview: (owners) => refreshed.push(owners),
+        markSceneDirty() {}, updateInspectorValues() {}, refreshOutliner() {}
+    };
+    const controller = createOutlinerController({ windowRef, documentRef: { querySelectorAll: () => [] } });
+    const openMenu = () => {
+        controller.showGameObjectContextMenu({ preventDefault() {} }, selected[0]);
+        return menu.find((item) => item.label === 'Constraints').submenu;
+    };
+    openMenu()[1].action();
+    assert.equal(commands.length, 1);
+    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics']) {
+        assert.ok(owner[field].every((entry) => entry.enabled === false), field);
+    }
+    assert.equal(recorded.length, 4);
+    assert.deepEqual(refreshed, [[owner]]);
+    commands[0].undo();
+    assert.deepEqual(refreshed, [[owner], [owner]]);
+    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics']) {
+        assert.ok(owner[field].every((entry) => entry.enabled === true), field);
+    }
+    openMenu()[1].action();
+    openMenu()[0].action();
+    for (const field of ['editorBoneIK', 'editorBoneChildOf', 'editorBoneDampedTrack', 'bonePhysics']) {
+        assert.ok(owner[field].every((entry) => entry.enabled === true), field);
+    }
 });

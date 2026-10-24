@@ -2,6 +2,20 @@ const assert = require('node:assert/strict');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
+test('Animator editor remaps an open asset after file or parent folder rename', async () => {
+    const { remapOpenAnimatorPath } = await loadEsmModuleFromRepo('engine/editor/animation/AnimatorEditorPanel.js');
+    assert.equal(
+        remapOpenAnimatorPath('C:\\project\\actions\\Hero.anmtr', 'C:/project/actions/Hero.anmtr', 'C:/project/actions/Player.anmtr'),
+        'C:/project/actions/Player.anmtr'
+    );
+    assert.equal(
+        remapOpenAnimatorPath('C:/project/actions/combat/Hero.anmtr', 'C:/project/actions/combat', 'C:/project/actions/fight'),
+        'C:/project/actions/fight/Hero.anmtr'
+    );
+    assert.equal(remapOpenAnimatorPath('C:/project/actions/Hero.anmtr', 'C:/project/actions/Other.anmtr', 'C:/project/actions/Renamed.anmtr'), '');
+    assert.equal(remapOpenAnimatorPath('C:/project/actions/Hero.anmtr', 'C:/project/actions/Hero.anmtr', 'C:/project/actions/Hero.action'), '');
+});
+
 test('Animator asset preserves action states, transition blend timing, and parameter conditions', async () => {
     const animator = await loadEsmModuleFromRepo('engine/editor/animation/AnimatorDocument.js');
     const document = animator.createAnimatorDocument('Character');

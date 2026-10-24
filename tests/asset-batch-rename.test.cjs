@@ -257,3 +257,27 @@ test('renaming a terrain asset preserves its compound extension and live scene r
         'models/maps/World.terrain.model'
     );
 });
+
+test('Asset Browser announces a successful Animator rename with its original and new paths', async () => {
+    const { createAssetFileOperationsController } = await importRepoModule('engine/editor/assets/AssetFileOperationsController.js');
+    const events = [];
+    const windowRef = {
+        projectRoot: 'C:/project',
+        CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+        dispatchEvent: (event) => events.push(event),
+        EditorModal: { prompt: async () => 'Player' },
+        fetch: async () => createJsonResponse({ status: 'success' })
+    };
+    const controller = createAssetFileOperationsController({
+        windowRef,
+        documentRef: { querySelector: () => null, getElementById: () => null },
+        getProjectRoot: () => 'C:/project',
+        loadDirectory() {},
+        selectFile() {}
+    });
+    await controller.uiRenameFile('C:/project/actions/Hero.anmtr');
+    assert.deepEqual(events.map((event) => [event.type, event.detail]), [[
+        'edge-asset-renamed',
+        { oldPath: 'C:/project/actions/Hero.anmtr', newPath: 'C:/project/actions/Player.anmtr' }
+    ]]);
+});

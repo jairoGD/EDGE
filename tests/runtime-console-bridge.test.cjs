@@ -56,6 +56,7 @@ test('RuntimeConsoleBridge mirrors console output without replacing native outpu
     assert.equal(entries[2].level, 'error');
     assert.match(entries[2].message, /script failed/);
     assert.match(entries[2].message, /boom/);
+    assert.doesNotMatch(entries[2].message, /\n\s*at /);
     assert.equal(entries[3].message, 'Assertion failed invalid state');
 
     bridge.deactivate();
@@ -87,9 +88,10 @@ test('RuntimeConsoleBridge captures uncaught errors and Promise rejections', asy
     assert.equal(entries.length, 2);
     assert.equal(entries[0].source, 'Runtime Error');
     assert.equal(entries[0].level, 'error');
-    assert.match(entries[0].details, /Uncaught test error/);
+    assert.equal(entries[0].details, '');
     assert.equal(entries[1].source, 'Unhandled Promise');
     assert.equal(entries[1].message, 'async failure');
+    assert.equal(entries[1].details, '');
     bridge.deactivate();
 });
 

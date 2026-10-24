@@ -13,6 +13,7 @@ import {
     setEditorConsoleFilter,
     setEditorConsoleAutoClearOnPlay
 } from './EditorConsolePreferences.js?v=2';
+import { conciseEditorConsoleText } from './EditorConsoleFormatting.js?v=1';
 import {
     cloneMaterialShaderGraph,
     compileMaterialShaderGraph,
@@ -143,7 +144,7 @@ function normalizeEditorConsoleSource(source) {
 }
 
 function normalizeEditorConsoleMessage(message) {
-    return String(message || '')
+    return conciseEditorConsoleText(message)
         .replace(/\[EDGE Logic\]/gi, '[Logic]')
         .replace(/\[EDGE Debug\]/gi, '[Debug]')
         .replace(/\[EDGE\]/gi, '[Debug]');
@@ -283,7 +284,7 @@ function pushEditorConsoleEntry(entry) {
         logicName: entry.logicName ? String(entry.logicName) : '',
         scriptPath: entry.scriptPath ? String(entry.scriptPath) : '',
         nodeLabel: entry.nodeLabel ? String(entry.nodeLabel) : '',
-        details: entry.details ? String(entry.details) : '',
+        details: entry.details ? conciseEditorConsoleText(entry.details, 300) : '',
         count: Number(entry.count) || 1
     });
 

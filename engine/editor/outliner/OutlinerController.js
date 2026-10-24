@@ -26,9 +26,10 @@ import {
 } from '../objects/WorldTransformClipboard.js?v=1';
 import {
     createBoneConstraintCommand,
+    createSetBoneConstraintsEnabledCommand,
     getCopyableBoneConstraints,
     selectedBoneTargets
-} from './BoneConstraintActions.js?v=2';
+} from './BoneConstraintActions.js?v=3';
 
 export function createOutlinerController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -295,6 +296,9 @@ export function createOutlinerController(options = {}) {
                 ? getCopyableBoneConstraints(source.owner, source.boneName) : [];
             const hasSelectedConstraints = selected.some((bone) =>
                 getCopyableBoneConstraints(bone.owner, bone.boneName).length > 0);
+            const hasToggleableConstraints = selected.some((bone) =>
+                getCopyableBoneConstraints(bone.owner, bone.boneName)
+                    .some((entry) => entry.type !== 'virtualBone'));
             const ikConstraintsToClear = selected.filter((bone) => (
                 (bone.owner.editorBoneIK || []).some((settings) => settings.boneName === bone.boneName)
             ));
@@ -311,6 +315,11 @@ export function createOutlinerController(options = {}) {
                 refreshInspectorValues();
                 refreshOutliner();
             };
+            const onConstraintsToggled = (bones) => {
+                onConstraintsChanged(bones);
+                windowRef.uiActionEditorRefreshConstraintPreview?.([...new Set(bones.map((bone) => bone.owner))]);
+                refreshInspectorValues();
+            };
             const onConstraintsCleared = (bones) => {
                 onConstraintsChanged(bones);
                 ikConstraintsToClear.forEach((bone) => {
@@ -323,8 +332,22 @@ export function createOutlinerController(options = {}) {
                 });
             };
             transformItems.push({
-                label: 'Contraints',
+                label: 'Constraints',
                 submenu: [
+                    {
+                        label: 'Enable',
+                        disabled: !hasToggleableConstraints,
+                        action: () => runConstraintCommand(createSetBoneConstraintsEnabledCommand({
+                            targets: selected, enabled: true, windowRef, onChange: onConstraintsToggled
+                        }))
+                    },
+                    {
+                        label: 'Disable',
+                        disabled: !hasToggleableConstraints,
+                        action: () => runConstraintCommand(createSetBoneConstraintsEnabledCommand({
+                            targets: selected, enabled: false, windowRef, onChange: onConstraintsToggled
+                        }))
+                    },
                     {
                         label: 'Copy',
                         disabled: entries.length === 0,

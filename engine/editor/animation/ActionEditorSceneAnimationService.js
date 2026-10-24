@@ -20,6 +20,7 @@ import {
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { applyActionChildOfInverses, getActionChildOfInverseBaselines } from './ActionChildOfInverse.js?v=2';
+import { applyActionConstraintEnabledStates } from './ActionConstraintEnabledStates.js?v=1';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
@@ -73,13 +74,16 @@ export function createActionEditorSceneAnimationService(options = {}) {
     const childOfInverseBaselines = getActionChildOfInverseBaselines(windowRef);
     function syncChildOfInverses(binding, source = binding?.sourceFile ? binding.data : null) {
         const owner = binding?.descriptor?.kind === 'object' ? binding.object : null;
-        if (!owner || !Array.isArray(owner.editorBoneChildOf)) return false;
+        if (!owner) return false;
+        const changedEnabled = applyActionConstraintEnabledStates(source, owner, windowRef);
+        if (changedEnabled) windowRef.refreshInspector?.();
+        if (!Array.isArray(owner.editorBoneChildOf)) return changedEnabled;
         let baseline = childOfInverseBaselines.get(owner);
         if (!baseline) {
             baseline = new Map();
             childOfInverseBaselines.set(owner, baseline);
         }
-        return applyActionChildOfInverses(source, owner, baseline);
+        return applyActionChildOfInverses(source, owner, baseline) || changedEnabled;
     }
     // Saved layouts can create the Action Editor before this service exists.
     // In that case the panel has already registered itself on the shared
@@ -105,13 +109,17 @@ export function createActionEditorSceneAnimationService(options = {}) {
         propertySnapshots.set(key, { owner, target: { ...target }, value: original.value });
     }
 
-    function restorePropertySnapshot(owner) {
+    function restorePropertySnapshot(owner, options = {}) {
         const id = ownerId(owner);
         if (!id) return false;
         let restored = false;
         [...propertySnapshots.entries()].forEach(([key, snapshot]) => {
             if (snapshot.owner !== owner) return;
-            applyBoneConstraintAnimatedProperty(owner, snapshot.target, snapshot.value, { windowRef });
+            if (!(options.preserveConstraintEnabled === true
+                && snapshot.target?.property === 'enabled'
+                && ['inverseKinematics', 'childOf'].includes(snapshot.target.constraintType))) {
+                applyBoneConstraintAnimatedProperty(owner, snapshot.target, snapshot.value, { windowRef });
+            }
             propertySnapshots.delete(key);
             restored = true;
         });
@@ -221,7 +229,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
                     const previous = bindings.get(String(objectId));
                     if (previous && previous.object !== object) {
                         restoreBinding(previous);
-                        restorePropertySnapshot(previous.object);
+                        restorePropertySnapshot(previous.object, { preserveConstraintEnabled: true });
                     }
                     const sameObject = previous?.object === object;
                     nextBindings.set(String(objectId), {
@@ -276,7 +284,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
             bindings.forEach((binding, objectId) => {
                 if (!nextBindings.has(objectId)) {
                     restoreBinding(binding);
-                    restorePropertySnapshot(binding.object);
+                    restorePropertySnapshot(binding.object, { preserveConstraintEnabled: true });
                     syncChildOfInverses(binding, null);
                 }
             });
