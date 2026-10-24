@@ -2065,11 +2065,16 @@ export function createEditorIKController(options = {}) {
             return;
         }
         const selectedObjects = getSelectedObjects();
-        const selectedBone = selectedObjects.find((object) => object?.isVirtual === true && object.type === 'Bone');
-        const selectedHandle = selectedObjects.find((object) => object?.isEditorIKHandle === true);
-        const selectedKey = selectedHandle?.editorIKKey || (selectedBone?.parent && selectedBone?.name
-            ? stateKey(selectedBone.parent, selectedBone.name)
-            : '');
+        const selectedHandles = new Set(selectedObjects
+            .filter((object) => object?.isEditorIKHandle === true)
+            .map((object) => object.uuid));
+        const selectedKeys = new Set(selectedObjects
+            .filter((object) => object?.isEditorIKHandle === true)
+            .map((object) => object.editorIKKey));
+        selectedObjects.filter((object) => object?.isVirtual === true && object.type === 'Bone')
+            .forEach((bone) => {
+                if (bone.parent && bone.name) selectedKeys.add(stateKey(bone.parent, bone.name));
+            });
         helperEntries.forEach((entry, key) => {
             if (activeContexts.has(key)) return;
             entry.group.visible = false;
@@ -2103,11 +2108,11 @@ export function createEditorIKController(options = {}) {
             );
             entry.poleHandle.scale.setScalar(scale);
             updateTargetBillboard(entry, camera);
-            const constraintSelected = key === selectedKey;
-            const targetSelected = selectedHandle?.uuid === entry.targetSelection.uuid
-                || (!selectedHandle && constraintSelected);
-            const poleSelected = selectedHandle?.uuid === entry.poleSelection.uuid
-                || (!selectedHandle && constraintSelected);
+            const constraintSelected = selectedKeys.has(key);
+            const targetSelected = selectedHandles.has(entry.targetSelection.uuid)
+                || (selectedHandles.size === 0 && constraintSelected);
+            const poleSelected = selectedHandles.has(entry.poleSelection.uuid)
+                || (selectedHandles.size === 0 && constraintSelected);
             entry.targetVisual.material.color.setHex(targetSelected ? 0xffef78 : 0xffd632);
             entry.targetVisual.material.opacity = targetSelected ? 0.66 : 0.55;
             entry.poleHandle.material.color.setHex(poleSelected ? 0x91efff : 0x2cbfe5);

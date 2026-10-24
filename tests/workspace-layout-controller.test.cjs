@@ -6,6 +6,7 @@ test('workspace layout is saved per project and restores docked panels only', as
     const { createWorkspaceLayoutController } = await loadEsmModuleFromRepo('engine/editor/ui/WorkspaceLayoutController.js');
     const files = new Map();
     const applied = [];
+    const restoredFilters = [];
     const manager = {
         current: null,
         serializeLayout() { return this.current; },
@@ -13,6 +14,8 @@ test('workspace layout is saved per project and restores docked panels only', as
     };
     const windowRef = {
         projectRoot: 'C:/Projects/First',
+        actionEditorOnlyShowSelectedChannels: true,
+        uiActionEditorSetSelectionFilter(enabled) { restoredFilters.push(enabled); },
         currentMode: 'translate',
         isDynamicTransformMode: true,
         setMode(mode) {
@@ -39,6 +42,7 @@ test('workspace layout is saved per project and restores docked panels only', as
     };
     await controller.saveProjectLayout();
     windowRef.projectRoot = 'C:/Projects/Second';
+    windowRef.actionEditorOnlyShowSelectedChannels = false;
     windowRef.setMode('rotate');
     manager.current = { docked: { type: 'panel', panelType: 'viewport' }, floating: [] };
     await controller.saveProjectLayout();
@@ -47,14 +51,19 @@ test('workspace layout is saved per project and restores docked panels only', as
     assert.deepEqual(firstFile.layout.floating, []);
     assert.equal(firstFile.layout.docked.activePanelType, 'action-editor');
     assert.equal(firstFile.activeTransformTool, 'dynamic');
+    assert.equal(firstFile.actionEditorOnlyShowSelectedChannels, true);
     assert.equal(JSON.parse(files.get('C:/Projects/Second/.edge-editor/workspace-layout.json')).activeTransformTool, 'rotate');
+    assert.equal(JSON.parse(files.get('C:/Projects/Second/.edge-editor/workspace-layout.json')).actionEditorOnlyShowSelectedChannels, false);
     assert.equal(files.size, 2);
 
     await controller.loadProjectLayout('C:/Projects/First');
     assert.equal(windowRef.isDynamicTransformMode, true);
+    assert.equal(windowRef.actionEditorOnlyShowSelectedChannels, true);
     await controller.loadProjectLayout('C:/Projects/Second');
     assert.equal(windowRef.currentMode, 'rotate');
     assert.equal(windowRef.isDynamicTransformMode, false);
+    assert.equal(windowRef.actionEditorOnlyShowSelectedChannels, false);
+    assert.deepEqual(restoredFilters, [true, false]);
     assert.equal(applied[0].docked.activePanelType, 'action-editor');
     assert.equal(applied[1].docked.panelType, 'viewport');
     assert.deepEqual(applied.map((layout) => layout.floating), [[], []]);
@@ -86,6 +95,7 @@ test('a project without saved editor layout starts with the default transform to
     const { createWorkspaceLayoutController } = await loadEsmModuleFromRepo('engine/editor/ui/WorkspaceLayoutController.js');
     const windowRef = {
         projectRoot: 'C:/Projects/New',
+        actionEditorOnlyShowSelectedChannels: true,
         currentMode: 'rotate',
         setMode(mode) { this.currentMode = mode; },
         fetch: async () => ({ ok: false, status: 404 })
@@ -95,6 +105,7 @@ test('a project without saved editor layout starts with the default transform to
     });
     assert.equal(await controller.loadProjectLayout(), false);
     assert.equal(windowRef.currentMode, 'translate');
+    assert.equal(windowRef.actionEditorOnlyShowSelectedChannels, false);
 });
 
 test('opening a project resets the previous workspace and restores its layout after the scene', async () => {

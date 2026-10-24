@@ -7,6 +7,54 @@ const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+test('multiple selected IK handles all use the selected highlight', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const { createEditorIKController } = await import(`${pathToFileURL(path.join(REPO_ROOT,
+        'engine/editor/constraints/EditorIKController.js')).href}?multi-handle-highlight`);
+    const rigMesh = new THREE.Group();
+    for (const name of ['Left', 'Right']) {
+        const root = new THREE.Bone();
+        root.name = `${name}Root`;
+        const hand = new THREE.Bone();
+        hand.name = `${name}Hand`;
+        hand.position.y = 1;
+        root.add(hand);
+        rigMesh.add(root);
+    }
+    const owner = {
+        uuid: 'multi-handle-rig', mesh: rigMesh, editorShowBones: true,
+        editorBoneIK: ['Left', 'Right'].map((name) => ({
+            boneName: `${name}Hand`, enabled: true, parentDepth: 1,
+            referenceBoneName: `${name}Root`,
+            targetPosition: { x: 0, y: 1, z: 0 },
+            polePosition: { x: 0, y: 0, z: 1 }
+        }))
+    };
+    const engine = {
+        isEditorMode: true, isPlaying: false, gameObjects: [owner],
+        gizmoScene: new THREE.Group(), camera: new THREE.PerspectiveCamera()
+    };
+    const selected = [];
+    const windowRef = { __edgeActionEditorGlobalTimeline: { activePanels: 1 } };
+    const controller = createEditorIKController({
+        windowRef, documentRef: {}, THREE,
+        getEngine: () => engine, getSelectedObjects: () => selected
+    });
+    try {
+        controller.update();
+        const targets = windowRef.getEditorIKSelectionObjectsForOwner(owner)
+            .filter((handle) => handle.editorIKHandleType === 'target');
+        assert.equal(targets.length, 2);
+        selected.push(...targets);
+        controller.update();
+        targets.forEach((handle) => {
+            assert.equal(handle.mesh.children[0].material.color.getHex(), 0xffef78);
+        });
+    } finally {
+        controller.dispose();
+    }
+});
+
 class Vector3 {
     constructor(x = 0, y = 0, z = 0) { this.set(x, y, z); }
     set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }

@@ -449,7 +449,7 @@ export function createActionEditorPanelContent(panel) {
     let poseBreakdownSession = null;
     let playbackConstraintOptions = null;
     let availableChannels = [];
-    let onlyShowSelectedChannels = false;
+    let onlyShowSelectedChannels = window.actionEditorOnlyShowSelectedChannels === true;
     let animOffsetEnabled = false;
     let animOffsetFadeInFrames = 0;
     let animOffsetFadeOutFrames = 0;
@@ -3899,11 +3899,13 @@ export function createActionEditorPanelContent(panel) {
     });
     insertKeyButton.addEventListener('click', insertTargetKeyframes);
     poseBreakdownButton.addEventListener('click', startPoseBreakdown);
-    selectionFilterButton.addEventListener('click', () => {
-        onlyShowSelectedChannels = !onlyShowSelectedChannels;
+    function setSelectionFilter(enabled) {
+        onlyShowSelectedChannels = enabled === true;
+        window.actionEditorOnlyShowSelectedChannels = onlyShowSelectedChannels;
         syncTimelineSelectionFilter();
         updateUi();
-    });
+    }
+    selectionFilterButton.addEventListener('click', () => setSelectionFilter(!onlyShowSelectedChannels));
     keyingSelect.addEventListener('change', () => {
         syncTimelineKeyingChannels();
         updateUi();
@@ -4195,6 +4197,7 @@ export function createActionEditorPanelContent(panel) {
         return true;
     };
     window.uiActionEditorRecordChildOfInverse = recordChildOfInverse;
+    window.uiActionEditorSetSelectionFilter = setSelectionFilter;
     window.uiActionEditorRecordConstraintEnabled = recordConstraintEnabled;
     const refreshConstraintPreview = (owners) => {
         if (!isSourceMode() || !currentPath || !boundTarget?.object
@@ -4309,6 +4312,9 @@ export function createActionEditorPanelContent(panel) {
         unsubscribeWorkingSet();
         if (window.uiActionEditorRecordChildOfInverse === recordChildOfInverse) {
             delete window.uiActionEditorRecordChildOfInverse;
+        }
+        if (window.uiActionEditorSetSelectionFilter === setSelectionFilter) {
+            delete window.uiActionEditorSetSelectionFilter;
         }
         if (window.uiActionEditorRecordConstraintEnabled === recordConstraintEnabled) {
             delete window.uiActionEditorRecordConstraintEnabled;

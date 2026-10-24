@@ -9,7 +9,7 @@ import { createPilotCameraController } from '../camera/PilotCameraController.js?
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
 import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=36';
 import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=80';
-import { createEditorIKController } from '../constraints/EditorIKController.js?v=47';
+import { createEditorIKController } from '../constraints/EditorIKController.js?v=48';
 import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=19';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=4';
 import { createViewportNavigationGizmoController } from '../camera/ViewportNavigationGizmoController.js?v=1';

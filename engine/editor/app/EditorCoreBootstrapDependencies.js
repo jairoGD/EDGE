@@ -2,7 +2,7 @@ import { initializeEditorContext, getEditorContext, setEditorContextValue } from
 import { startEditorBootstrap } from './EditorBootstrap.js?v=429';
 import { createEditorFeedbackController } from '../ui/EditorFeedbackController.js?v=2';
 import { createDebugDisplayController } from '../ui/DebugDisplayController.js?v=60';
-import { createWorkspaceLayoutController } from '../ui/WorkspaceLayoutController.js?v=3';
+import { createWorkspaceLayoutController } from '../ui/WorkspaceLayoutController.js?v=4';
 import { createThemePreferencesBootstrapController } from '../theme/ThemePreferencesBootstrapController.js?v=1';
 import {
     getEditorThemeFields,

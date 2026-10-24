@@ -30,6 +30,7 @@ export function createWorkspaceLayoutController(options = {}) {
         const content = JSON.stringify({
             version: PROJECT_LAYOUT_VERSION,
             activeTransformTool: getActiveTransformTool(windowRef),
+            actionEditorOnlyShowSelectedChannels: windowRef.actionEditorOnlyShowSelectedChannels === true,
             layout: { docked: layout.docked, floating: [] }
         }, null, 2);
         const response = await windowRef.fetch('/api/save', {
@@ -49,6 +50,8 @@ export function createWorkspaceLayoutController(options = {}) {
         });
         if (!response.ok) {
             if (response.status !== 404) console.warn('[WorkspaceLayout] Could not load project layout:', response.status);
+            windowRef.actionEditorOnlyShowSelectedChannels = false;
+            windowRef.uiActionEditorSetSelectionFilter?.(false);
             restoreActiveTransformTool(windowRef, 'translate');
             return false;
         }
@@ -57,11 +60,15 @@ export function createWorkspaceLayoutController(options = {}) {
             if (saved?.version !== PROJECT_LAYOUT_VERSION || !saved.layout?.docked) {
                 throw new Error('Invalid project layout file');
             }
+            windowRef.actionEditorOnlyShowSelectedChannels = saved.actionEditorOnlyShowSelectedChannels === true;
             layoutMgr.applyLayout({ docked: saved.layout.docked, floating: [] });
+            windowRef.uiActionEditorSetSelectionFilter?.(windowRef.actionEditorOnlyShowSelectedChannels);
             restoreActiveTransformTool(windowRef, saved.activeTransformTool);
             return true;
         } catch (error) {
             console.warn('[WorkspaceLayout] Could not restore project layout:', error);
+            windowRef.actionEditorOnlyShowSelectedChannels = false;
+            windowRef.uiActionEditorSetSelectionFilter?.(false);
             restoreActiveTransformTool(windowRef, 'translate');
             return false;
         }
