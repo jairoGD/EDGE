@@ -1200,6 +1200,17 @@ export function createGameControllerUIController(options = {}) {
         }
     }
 
+    function handleRenderingSizeInput(event) {
+        const target = event?.target;
+        const key = target?.id === 'gc-window-width' ? 'windowWidth'
+            : target?.id === 'gc-window-height' ? 'windowHeight' : '';
+        if (!key || !getGameControllerPanel()?.contains(target)) return;
+        const value = Number(target.value);
+        if (!Number.isFinite(value) || value <= 0) return;
+        if (!windowRef.gcData || typeof windowRef.gcData !== 'object') windowRef.gcData = {};
+        windowRef.gcData[key] = value;
+    }
+
     function handleGlobalVarPanelClick(event) {
         const panel = getGameControllerPanel();
         if (!panel || !panel.contains(event.target)) return;
@@ -1386,6 +1397,7 @@ export function createGameControllerUIController(options = {}) {
     function installListeners() {
         if (windowRef.__gameControllerUIChangeListenerInstalled) return;
         documentRef.addEventListener('change', handleRenderingSettingChange);
+        documentRef.addEventListener('input', handleRenderingSizeInput);
         documentRef.addEventListener('click', handleGameControllerTabClick);
         documentRef.addEventListener('click', handleGlobalVarPanelClick);
         documentRef.addEventListener('click', handleGlobalScriptPanelClick);

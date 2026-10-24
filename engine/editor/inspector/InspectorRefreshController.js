@@ -1,5 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { FisheyeCameraRenderer } from '../../core/camera/FisheyeCameraRenderer.js?v=2';
+import { prepareSecondarySceneShadows } from '../camera/SecondarySceneShadows.js?v=1';
 
 export function createInspectorRefreshController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -121,6 +122,7 @@ export function createInspectorRefreshController(options = {}) {
         const previousProjectionState = typeof selectedObject.captureProjectionState === 'function'
             ? selectedObject.captureProjectionState()
             : null;
+        let restoreShadows = () => {};
 
         try {
             if (selectedObject.mesh) selectedObject.mesh.visible = false;
@@ -131,6 +133,8 @@ export function createInspectorRefreshController(options = {}) {
                 selectedObject.cameraComponent.aspect = targetAspect;
                 selectedObject.cameraComponent.updateProjectionMatrix();
             }
+
+            restoreShadows = prepareSecondarySceneShadows(engine, renderer, selectedObject.cameraComponent);
 
             renderer.setClearColor(0x333333, 1);
             renderer.clear();
@@ -147,6 +151,7 @@ export function createInspectorRefreshController(options = {}) {
                 renderer.render(engine.scene, selectedObject.cameraComponent);
             }
         } finally {
+            restoreShadows();
             if (selectedObject.mesh) selectedObject.mesh.visible = previousVisibility;
             if (typeof selectedObject.restoreProjectionState === 'function') {
                 selectedObject.restoreProjectionState(previousProjectionState);

@@ -70,6 +70,40 @@ test('Animation render replaces the former default output but preserves a custom
     assert.equal(elements.get('animation-render-output').value, 'D:/My Videos/final.mp4');
 });
 
+test('Animation render reads the mounted Game Controller resolution instead of a stale template', async () => {
+    const { createAnimationRenderMenuController } = await loadEsmModuleFromRepo('engine/editor/animation/AnimationRenderMenuController.js');
+    const elements = new Map();
+    for (const id of ['menu-animation', 'animation-render-camera', 'animation-render-scale',
+        'animation-render-format', 'animation-render-output', 'animation-render-browse',
+        'animation-render-submit', 'animation-render-image', 'animation-render-alpha',
+        'animation-render-summary', 'animation-render-status']) {
+        elements.set(id, { value: '', textContent: '', options: [], addEventListener() {},
+            replaceChildren(...items) { this.options = items; }, appendChild(item) { this.options.push(item); } });
+    }
+    const width = { value: '720' };
+    const height = { value: '720' };
+    elements.set('panel-gamecontroller-container', {
+        querySelector(selector) { return selector === '#gc-window-width' ? width : height; }
+    });
+    elements.set('gc-window-width', { value: '1280' }); // Hidden template with a duplicate ID.
+    elements.set('gc-window-height', { value: '720' });
+    const windowRef = {
+        projectRoot: 'C:/Demo', gcData: { windowWidth: 1280, windowHeight: 720 },
+        engineRef: { gameObjects: [] },
+        MediaRecorder: { isTypeSupported: (mime) => mime === 'video/webm' },
+        uiActionEditorGetRenderRange: () => ({ fps: 60, startFrame: 0, endFrame: 2 }),
+        fetch: async () => ({ ok: false, status: 404 })
+    };
+    const documentRef = { getElementById: (id) => elements.get(id) || null,
+        createElement: () => ({ value: '', textContent: '', disabled: false }) };
+    const controller = createAnimationRenderMenuController({ windowRef, documentRef, THREE: {} });
+    await controller.refresh();
+    assert.match(elements.get('animation-render-summary').textContent, /^720 × 720 /);
+    height.value = '480';
+    await controller.refresh();
+    assert.match(elements.get('animation-render-summary').textContent, /^720 × 480 /);
+});
+
 test('Animation Render captures the requested camera frames and saves the video', async () => {
     const { createAnimationRenderMenuController } = await loadEsmModuleFromRepo('engine/editor/animation/AnimationRenderMenuController.js');
     const events = [];

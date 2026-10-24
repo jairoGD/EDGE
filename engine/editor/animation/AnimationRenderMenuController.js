@@ -1,5 +1,6 @@
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
+import { prepareSecondarySceneShadows } from '../camera/SecondarySceneShadows.js?v=1';
 import {
     getAnimationRecorderMime,
     getAnimationRenderDimensions,
@@ -69,10 +70,14 @@ export function createAnimationRenderMenuController(options = {}) {
     const status = documentRef.getElementById('animation-render-status');
     const getRoot = () => normalizePath(windowRef.projectRoot || windowRef.engineRef?.projectRoot);
     const getEngine = () => windowRef.engineRef;
-    const getBaseResolution = () => ({
-        width: Number(documentRef.getElementById('gc-window-width')?.value) || Number(windowRef.gcData?.windowWidth) || 1280,
-        height: Number(documentRef.getElementById('gc-window-height')?.value) || Number(windowRef.gcData?.windowHeight) || 720
-    });
+    const getBaseResolution = () => {
+        const panel = documentRef.getElementById('panel-gamecontroller-container');
+        const data = windowRef.gcData;
+        return {
+            width: Number(panel?.querySelector('#gc-window-width')?.value) || Number(data?.windowWidth) || 1280,
+            height: Number(panel?.querySelector('#gc-window-height')?.value) || Number(data?.windowHeight) || 720
+        };
+    };
     const getStorageKey = () => `edge-animation-render:${getRoot()}`;
     const associations = new ActionEditorAssociationStore({
         fetch: windowRef.fetch.bind(windowRef),
@@ -242,6 +247,7 @@ export function createAnimationRenderMenuController(options = {}) {
             fisheyeRenderer = new FisheyeRenderer();
         }
         const previousBackground = engine.scene.background;
+        const restoreShadows = prepareSecondarySceneShadows(engine, renderer, renderCamera);
         try {
             if (alpha) engine.scene.background = null;
             if (cameraObject.projectionType === 'fisheye') {
@@ -250,6 +256,7 @@ export function createAnimationRenderMenuController(options = {}) {
                 renderer.render(engine.scene, renderCamera);
             }
         } finally {
+            restoreShadows();
             if (alpha) engine.scene.background = previousBackground;
         }
         return fisheyeRenderer;
