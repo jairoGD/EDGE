@@ -108,7 +108,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=77';
+} from '../shared/MaterialShaderGraph.js?v=78';
 
 const GIZMO_LAYER = 1;
 // Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it

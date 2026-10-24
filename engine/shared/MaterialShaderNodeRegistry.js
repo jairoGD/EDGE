@@ -151,6 +151,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
         number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 })
     ], { width: 250 }),
+    node('shadowMask', 'Shader', 'Shadow Mask', 'Received shadow mask: 0 in light, 1 in shadow.', [], ['Mask']),
     node('imageTexture', 'Texture', 'Image Texture', 'Sample an image texture and output color, alpha, and channels.', ['Vector', 'Tiling', 'Offset'], ['Color', 'Alpha', 'R', 'G', 'B'], [
         texture('path', 'Image'),
         vector2('tiling', 'Tiling', [1, 1]),

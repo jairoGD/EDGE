@@ -23,14 +23,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=77';
+} from '../../shared/MaterialShaderGraph.js?v=78';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=33';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=34';
 import {
     createMaterialShaderColorRampStopId,
     ensureMaterialShaderColorRampStopIds,

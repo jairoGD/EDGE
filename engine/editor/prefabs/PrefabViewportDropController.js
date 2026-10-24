@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=77';
+import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=78';
 
 export function createPrefabViewportDropController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

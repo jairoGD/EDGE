@@ -3,7 +3,7 @@ import {
     applyShaderGraphMaterialState,
     ensureMaterialShaderGraph,
     syncMaterialBaseColorNode
-} from '../../shared/MaterialShaderGraph.js?v=77';
+} from '../../shared/MaterialShaderGraph.js?v=78';
 import {
     MAX_TERRAIN_TEXTURE_LAYERS,
     TERRAIN_PAINT_ATTRIBUTE,

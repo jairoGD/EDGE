@@ -51,7 +51,7 @@ const MATERIAL_SHADER_GRAPH_WATER_RIPPLE_SCALAR_INPUTS = Object.freeze([
     Object.freeze({ socket: 'Emission Frequency', key: 'emitFrequency', fallback: 5, min: 0 })
 ]);
 const MATERIAL_SHADER_GRAPH_VEC4_ARRAY8_LENGTH = 8;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 27;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 28;
 const MATERIAL_SHADER_GRAPH_OBJECT_DATA_CACHE_BY_ENGINE = new WeakMap();
 const MATERIAL_SHADER_GRAPH_OBJECT_RADIUS_CACHE = new WeakMap();
 
@@ -3019,6 +3019,10 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
         if (!result && type === 'rgbToBw' && socket === 'Value') {
             const color = getLinkedInputState(context, node, 'Color', makeColorResult('#ffffff'));
             if (color.value && color.value.kind === 'color') result = makeFloatResult(colorToLuminance(color.value.value), 0);
+        }
+
+        if (!result && type === 'shadowMask' && socket === 'Mask') {
+            result = makeFloatResult(0, 0);
         }
 
         if (!result && type === 'shaderToRgb' && socket === 'Color') {
@@ -6976,6 +6980,12 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 helperDeclarations: mergeShaderGraphGpuHelperDeclarations(factor),
                 usesUv: mergeShaderGraphGpuUsesUv(factor)
             };
+        } else if (type === 'shadowMask' && socket === 'Mask') {
+            expression = {
+                glslType: 'float',
+                code: context.stage === 'vertex' ? '0.0' : '( 1.0 - getShadowMask() )',
+                uniforms: []
+            };
         } else if (type === 'rgbToBw' && socket === 'Value') {
             const color = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3') || { glslType: 'vec3', code: 'vec3( 1.0 )', uniforms: [] };
             expression = {
@@ -7675,6 +7685,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     });
     const usesUv = uniforms.some((uniform) => uniform.type === 'sampler2D')
         || allExpressions.some(shaderGraphGpuExpressionUsesUv);
+    const usesShadowMask = allExpressions.some((expression) => expression.code.includes('getShadowMask()'));
     const vertexProgram = vertexOffset ? {
         uniforms: mergeShaderGraphGpuUniforms(vertexOffset),
         attributeBindings: mergeShaderGraphGpuAttributes(vertexOffset),
@@ -7718,6 +7729,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         helpers,
         helperDeclarations,
         usesUv,
+        usesShadowMask,
         surfaceMode,
         surfaceBlendMode,
         surfaceShadingModel,
@@ -7743,6 +7755,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         subsurfaceLighting,
         usesSampler: uniforms.some((uniform) => uniform.type === 'sampler2D'),
         usesUv,
+        usesShadowMask,
         surfaceMode,
         surfaceBlendMode,
         surfaceShadingModel,
@@ -8203,6 +8216,12 @@ function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, o
     ].filter(Boolean).join('\n');
     if (declarations && !shader.fragmentShader.includes('__MATERIAL_SHADER_GRAPH_GPU__')) {
         shader.fragmentShader = `#define __MATERIAL_SHADER_GRAPH_GPU__\n${declarations}\n${shader.fragmentShader}`;
+    }
+    if (program.usesShadowMask && !shader.fragmentShader.includes('#include <shadowmask_pars_fragment>')) {
+        const shadowMapPars = '#include <shadowmap_pars_fragment>';
+        shader.fragmentShader = shader.fragmentShader.includes(shadowMapPars)
+            ? shader.fragmentShader.replace(shadowMapPars, `${shadowMapPars}\n#include <shadowmask_pars_fragment>`)
+            : `float getShadowMask() { return 1.0; }\n${shader.fragmentShader}`;
     }
     injectMaterialShaderGraphGpuGeometryProgram(shader, program);
     injectMaterialShaderGraphGpuAttributeProgram(shader, program);
@@ -10766,6 +10785,16 @@ function analyzeMaterialShaderGraphInternal(source, resolveShaderToRgb = true) {
     });
     const uniformLayout = buildMaterialShaderGraphUniformLayout(clonedGraph, outputDependencies);
     const textureSignature = createMaterialShaderGraphTextureSignatureFromPaths(texturePaths, uniformLayout);
+    const materialPatch = buildMaterialPatch(resolvedOutputValues, texturePaths, surfaceInfo);
+    if (surfaceInfo?.mode === 'unlit' && Object.values(outputDependencies).some((nodeIds) => (
+        Array.isArray(nodeIds) && nodeIds.some((nodeId) => (
+            normalizeShaderNodeType(clonedGraph.nodes.find((node) => node?.id === nodeId)?.type) === 'shadowMask'
+        ))
+    ))) {
+        // A lit Three.js material supplies the shadow uniforms and coordinates.
+        // The GPU patch still presents the graph's final color as unlit.
+        materialPatch.renderState.surfaceMode = 'lit';
+    }
     return {
         graph: clonedGraph,
         graphJson: JSON.stringify(clonedGraph),
@@ -10776,7 +10805,7 @@ function analyzeMaterialShaderGraphInternal(source, resolveShaderToRgb = true) {
         texturePaths,
         outputValues: resolvedOutputValues,
         surfaceInfo: surfaceInfo ? JSON.parse(JSON.stringify(surfaceInfo)) : null,
-        materialPatch: buildMaterialPatch(resolvedOutputValues, texturePaths, surfaceInfo),
+        materialPatch,
         uniformLayout,
         outputDependencies,
         shaderToRgb,
