@@ -86,8 +86,8 @@ function applyRootMotionBone(gameObject, nextName) {
 export function resetCharacterRootMotionState(gameObject) {
     if (!gameObject) return;
     gameObject._rootMotionPoseCorrection = null;
-    gameObject._rootMotionBonePendingClear = false;
-    gameObject._rootMotionBonePendingSamples = 0;
+    gameObject._rootMotionRequestedBoneName = '';
+    gameObject._rootMotionExitBlendFrames = null;
     gameObject._rootMotionBoneName = '';
     gameObject._rootMotionState = null;
     gameObject._kccRootMotionActive = false;
@@ -101,15 +101,15 @@ export function resetCharacterRootMotionState(gameObject) {
 export function setCharacterRootMotionBone(gameObject, name) {
     if (!gameObject) return;
     const nextName = String(name || '').trim();
+    const previousRequestedName = gameObject._rootMotionRequestedBoneName;
+    if (nextName) gameObject._rootMotionExitBlendFrames = null;
+    else if (previousRequestedName) gameObject._rootMotionExitBlendFrames = 0;
+    gameObject._rootMotionRequestedBoneName = nextName;
     if (!nextName && gameObject._rootMotionBoneName && gameObject.animatorPath) {
-        // The Animator may still be fading out a clip that moves this bone.
-        // Defer clearing until its weights have been updated for this frame.
-        if (!gameObject._rootMotionBonePendingClear) gameObject._rootMotionBonePendingSamples = 0;
-        gameObject._rootMotionBonePendingClear = true;
+        // Keep removing this bone's animation offset while the Animator still
+        // plays a clip that moves it, even if the controller changes state first.
         return;
     }
-    gameObject._rootMotionBonePendingClear = false;
-    gameObject._rootMotionBonePendingSamples = 0;
     applyRootMotionBone(gameObject, nextName);
 }
 
@@ -126,23 +126,6 @@ export function restoreCharacterRootMotionPose(gameObject) {
 }
 
 export function sampleCharacterRootMotion(gameObject) {
-    if (gameObject?._rootMotionBonePendingClear) {
-        const weights = gameObject._animatorRootMotionWeights;
-        const movingRootAction = weights instanceof Map
-            && Object.entries(gameObject.actions || {}).some(([actionName, action]) => {
-                const weight = Number(weights.get(actionName)) || 0;
-                return weight > 1e-9 && hasPlanarMotion(findPositionTrack(
-                    action?.getClip?.(), gameObject._rootMotionBoneName
-                ));
-            });
-        const fadingRootAction = movingRootAction && weights.size > 1;
-        const awaitingAnimatorUpdate = movingRootAction && gameObject._rootMotionBonePendingSamples === 0;
-        if (!fadingRootAction && !awaitingAnimatorUpdate) {
-            gameObject._rootMotionBonePendingClear = false;
-            gameObject._rootMotionBonePendingSamples = 0;
-            applyRootMotionBone(gameObject, '');
-        } else gameObject._rootMotionBonePendingSamples += 1;
-    }
     const name = gameObject?._rootMotionBoneName;
     if (!name || !gameObject?.mixer || !gameObject?.mesh) {
         if (gameObject) {
@@ -166,12 +149,15 @@ export function sampleCharacterRootMotion(gameObject) {
     let totalWeight = 0;
     let additiveX = 0;
     let additiveZ = 0;
+    let additiveWeight = 0;
     let weightedPoseX = 0;
     let weightedPoseZ = 0;
     let additivePoseX = 0;
     let additivePoseZ = 0;
     const loopVersion = Number(gameObject._actionLoopVersion) || 0;
+    const animatorWeights = gameObject._animatorRootMotionWeights;
     Object.entries(gameObject.actions || {}).forEach(([actionName, action]) => {
+        if (animatorWeights instanceof Map && !animatorWeights.has(actionName)) return;
         const running = action?.isRunning?.() === true;
         const heldPose = action?.enabled !== false && action?.isScheduled?.() === true
             && (action.paused === true || action.timeScale === 0);
@@ -215,6 +201,7 @@ export function sampleCharacterRootMotion(gameObject) {
         if (action.blendMode === 2501) {
             additiveX += deltaX * weight;
             additiveZ += deltaZ * weight;
+            additiveWeight += weight;
             additivePoseX += (position.x - first.x) * weight;
             additivePoseZ += (position.z - first.z) * weight;
         } else {
@@ -225,7 +212,11 @@ export function sampleCharacterRootMotion(gameObject) {
             totalWeight += weight;
         }
     });
-    if (!samples.size) {
+    if (!samples.size || totalWeight + additiveWeight <= 1e-9) {
+        if (!gameObject._rootMotionRequestedBoneName && gameObject.animatorPath) {
+            applyRootMotionBone(gameObject, '');
+        }
+        gameObject._rootMotionExitBlendFrames = null;
         gameObject._rootMotionState = null;
         gameObject._kccRootMotionActive = false;
         gameObject._kccRootMotionWeight = 0;
@@ -233,9 +224,17 @@ export function sampleCharacterRootMotion(gameObject) {
     }
     const normalization = Math.max(1, totalWeight);
     const rootWeight = Math.min(1, totalWeight);
+    const blending = animatorWeights instanceof Map && animatorWeights.size > 1;
+    const exitBlendFrames = gameObject._rootMotionExitBlendFrames;
+    const moveWithRoot = !!gameObject._rootMotionRequestedBoneName
+        || (exitBlendFrames !== null && exitBlendFrames !== undefined
+            && (blending || exitBlendFrames === 0));
+    if (!gameObject._rootMotionRequestedBoneName && exitBlendFrames !== null && exitBlendFrames !== undefined) {
+        gameObject._rootMotionExitBlendFrames = blending || exitBlendFrames === 0 ? 1 : null;
+    }
     gameObject._rootMotionState = { bone, samples };
-    gameObject._kccRootMotionWeight = rootWeight;
-    gameObject._kccRootMotionActive = rootWeight > 1e-9;
+    gameObject._kccRootMotionWeight = moveWithRoot ? rootWeight : 0;
+    gameObject._kccRootMotionActive = moveWithRoot && rootWeight > 1e-9;
     const correctionX = weightedPoseX / normalization + additivePoseX;
     const correctionZ = weightedPoseZ / normalization + additivePoseZ;
     gameObject._rootMotionPoseCorrection = { bone, x: correctionX, z: correctionZ };
@@ -247,7 +246,7 @@ export function sampleCharacterRootMotion(gameObject) {
 
     const deltaX = weightedX / normalization + additiveX;
     const deltaZ = weightedZ / normalization + additiveZ;
-    if (deltaX || deltaZ) {
+    if (moveWithRoot && (deltaX || deltaZ)) {
         const matrix = bone.parent?.matrixWorld?.elements;
         const worldX = matrix ? matrix[0] * deltaX + matrix[8] * deltaZ : deltaX;
         const worldZ = matrix ? matrix[2] * deltaX + matrix[10] * deltaZ : deltaZ;

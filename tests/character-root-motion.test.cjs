@@ -284,6 +284,47 @@ test('root motion stays extracted while an Animator fades into a Move Speed stat
     assert.equal(rootMotion.getCharacterRootMotionWeight(character), 0);
 });
 
+test('a controller state change cannot leave an active or held Animator root pose on the model', async () => {
+    const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
+    const { character, bone, action } = makeCharacter();
+    character.animatorPath = '/actions/controller.anmtr';
+    character._animatorRootMotionWeights = new Map([['Walk', 1]]);
+    rootMotion.setCharacterRootMotionBone(character, 'Root');
+    action.time = 0.5;
+    bone.position.z = 1;
+    rootMotion.sampleCharacterRootMotion(character);
+    rootMotion.consumeCharacterRootMotion(character, { x: 0, z: 0 });
+
+    rootMotion.setCharacterRootMotionBone(character, '');
+    for (let frame = 0; frame < 4; frame++) {
+        action.time = 0.6 + frame * 0.1;
+        bone.position.z = action.time * 2;
+        assert.equal(rootMotion.sampleCharacterRootMotion(character), true);
+        assert.equal(character._rootMotionBoneName, 'Root');
+        assert.ok(Math.abs(bone.position.z) < 1e-9);
+        assert.equal(rootMotion.getCharacterRootMotionWeight(character), frame === 0 ? 1 : 0);
+        const move = { x: 0, z: 0 };
+        rootMotion.addCharacterHorizontalMotion(character, move, { x: 0, z: 8 }, 0.1);
+        assert.ok(Math.abs(move.z - (frame === 0 ? 0.2 : 0.8)) < 1e-9);
+    }
+
+    action.time = 1;
+    action.isRunning = () => false;
+    action.isScheduled = () => true;
+    action.paused = true;
+    action.enabled = true;
+    bone.position.z = 2;
+    assert.equal(rootMotion.sampleCharacterRootMotion(character), true);
+    assert.ok(Math.abs(bone.position.z) < 1e-9);
+
+    // A stopped clip can remain scheduled at its last pose, but it is no longer
+    // part of the Animator once only the destination state has weight.
+    character._animatorRootMotionWeights = new Map([['Fall', 1]]);
+    bone.position.z = 0;
+    assert.equal(rootMotion.sampleCharacterRootMotion(character), false);
+    assert.equal(character._rootMotionBoneName, '');
+});
+
 test('root motion correction does not accumulate on a held keyframe in the Three.js mixer', async () => {
     const THREE = await import(pathToFileURL(path.resolve(__dirname, '../engine/Runtime.js')).href);
     const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
@@ -321,6 +362,75 @@ test('root motion correction does not accumulate on a held keyframe in the Three
     rootMotion.resetCharacterRootMotionState(character);
     assert.equal(character._rootMotionPoseCorrection, null);
     assert.equal(character._rootMotionBoneName, '');
+});
+
+test('held roll root stays stable through fall and run Animator transitions', async () => {
+    const THREE = await import(pathToFileURL(path.resolve(__dirname, '../engine/Runtime.js')).href);
+    const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
+
+    for (const destination of ['fall', 'run']) {
+        const mesh = new THREE.Group();
+        mesh.position.y = 20;
+        const bone = new THREE.Bone();
+        bone.name = 'Root';
+        mesh.add(bone);
+        const mixer = new THREE.AnimationMixer(mesh);
+        const roll = mixer.clipAction(new THREE.AnimationClip('roll', 0.63, [
+            new THREE.VectorKeyframeTrack('Root.position', [0, 0.63], [0, 0, 0, 0, 0, 5])
+        ]));
+        roll.setLoop(THREE.LoopOnce);
+        roll.clampWhenFinished = true;
+        roll.play();
+        const nextTrack = destination === 'fall'
+            ? new THREE.VectorKeyframeTrack('Root.position', [0], [0, 0, 0])
+            : new THREE.VectorKeyframeTrack('Root.position', [0, 0.83], [0, 0, 0, 0, 0, 5]);
+        const next = mixer.clipAction(new THREE.AnimationClip(destination, destination === 'fall' ? 0.14 : 0.83,
+            [nextTrack]));
+        next.setEffectiveWeight(0);
+        const character = {
+            mesh, mixer, actions: { roll, [destination]: next }, animatorPath: '/actions/controller.anmtr',
+            _animatorRootMotionWeights: new Map([['roll', 1]]), _actionLoopVersion: 0
+        };
+        rootMotion.setCharacterRootMotionBone(character, 'Root');
+
+        for (let frame = 0; frame < 48; frame++) {
+            rootMotion.restoreCharacterRootMotionPose(character);
+            mixer.update(0.016);
+            rootMotion.sampleCharacterRootMotion(character);
+            assert.ok(Math.abs(bone.position.z) < 1e-6, `${destination}: roll frame ${frame}: ${bone.position.z}`);
+            rootMotion.consumeCharacterRootMotion(character, { x: 0, z: 0 });
+        }
+        assert.equal(roll.paused, true);
+        rootMotion.setCharacterRootMotionBone(character, destination === 'fall' ? '' : 'Root');
+        for (let frame = 0; frame < 4; frame++) {
+            rootMotion.restoreCharacterRootMotionPose(character);
+            mixer.update(0.016);
+            rootMotion.sampleCharacterRootMotion(character);
+            assert.ok(Math.abs(bone.position.z) < 1e-6, `${destination}: held roll frame ${frame}`);
+            rootMotion.consumeCharacterRootMotion(character, { x: 0, z: 0 });
+        }
+
+        next.play();
+        for (let frame = 0; frame < 8; frame++) {
+            const influence = frame / 7;
+            roll.setEffectiveWeight(1 - influence);
+            next.setEffectiveWeight(influence);
+            character._animatorRootMotionWeights = new Map([
+                ['roll', 1 - influence], [destination, influence]
+            ]);
+            rootMotion.restoreCharacterRootMotionPose(character);
+            mixer.update(0.016);
+            rootMotion.sampleCharacterRootMotion(character);
+            assert.ok(Math.abs(bone.position.z) < 1e-6, `${destination}: blend frame ${frame}`);
+            rootMotion.consumeCharacterRootMotion(character, { x: 0, z: 0 });
+        }
+        roll.stop();
+        character._animatorRootMotionWeights = new Map([[destination, 1]]);
+        rootMotion.restoreCharacterRootMotionPose(character);
+        mixer.update(0.016);
+        rootMotion.sampleCharacterRootMotion(character);
+        assert.ok(Math.abs(bone.position.z) < 1e-6, `${destination}: completed transition`);
+    }
 });
 
 test('a stationary root track uses Move Speed instead of blocking it', async () => {
