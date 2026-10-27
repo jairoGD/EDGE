@@ -96,7 +96,7 @@ You define named controls used by scripts and logic:
 - **Axes**: continuous inputs (from `-1` to `1`), like `MoveX` or `LookY`.
 - **Axis2**: vector input built from two axes, like `Move` = (`MoveX`, `MoveY`).
 
-Bindings can be captured directly from keyboard, mouse, or gamepad.
+Bindings can be captured directly from keyboard, mouse buttons, mouse wheel up/down, or gamepad.
 
 ### Global Variables
 

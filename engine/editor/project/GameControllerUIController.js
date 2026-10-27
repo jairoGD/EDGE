@@ -673,6 +673,8 @@ export function createGameControllerUIController(options = {}) {
         if (type === 'mouse') {
             if (value === 'deltaX') return 'Mouse: X Axis';
             if (value === 'deltaY') return 'Mouse: Y Axis';
+            if (value === 'wheelUp') return 'Mouse: Wheel Up';
+            if (value === 'wheelDown') return 'Mouse: Wheel Down';
             return `Mouse: Button ${value}`;
         }
         if (type === 'gamepad-button') {
@@ -812,7 +814,7 @@ export function createGameControllerUIController(options = {}) {
         overlay.className = 'gc-capture-overlay';
         overlay.innerHTML = `
             <div class="gc-capture-title">Capturing Input...</div>
-            <div class="gc-capture-subtitle">Press any Key, Mouse Button, or Gamepad Button</div>
+            <div class="gc-capture-subtitle">Press a key or button, or scroll the mouse wheel</div>
             <div class="gc-capture-hint">Move mouse or joystick axis for Axis mapping</div>
             <button class="pm-btn gc-capture-cancel">Cancel</button>
         `;
@@ -837,6 +839,7 @@ export function createGameControllerUIController(options = {}) {
             }
             windowRef.removeEventListener('keydown', onKey, true);
             windowRef.removeEventListener('mousedown', onMouse, true);
+            windowRef.removeEventListener('wheel', onWheel, true);
             if (overlay.isConnected) overlay.remove();
         };
 
@@ -859,8 +862,17 @@ export function createGameControllerUIController(options = {}) {
             commitBinding({ type: 'mouse', value: event.button.toString() });
         };
 
+        const onWheel = (event) => {
+            const deltaY = Number(event.deltaY) || 0;
+            if (deltaY === 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            commitBinding({ type: 'mouse', value: deltaY < 0 ? 'wheelUp' : 'wheelDown' });
+        };
+
         windowRef.addEventListener('keydown', onKey, true);
         windowRef.addEventListener('mousedown', onMouse, true);
+        windowRef.addEventListener('wheel', onWheel, { capture: true, passive: false });
         const cancelButton = overlay.querySelector('.gc-capture-cancel');
         if (cancelButton) {
             cancelButton.onclick = (event) => {

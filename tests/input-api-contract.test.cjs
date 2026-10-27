@@ -99,10 +99,27 @@ test('anyPressed sees Text Input typing and GUI clicks without leaking typed key
         input._onWheel({ deltaY: -120, clientX: 200, clientY: 100, target: {} });
         assert.equal(input.mouse.wheelUp, true);
         assert.equal(input.mouse.wheel, -120);
+        input.updateConfig({
+            actions: [
+                { name: 'ScrollUp', bindings: [{ type: 'mouse', value: 'wheelUp' }] },
+                { name: 'ScrollDown', bindings: [{ type: 'mouse', value: 'wheelDown' }] }
+            ],
+            axes: [{ name: 'ScrollAxis', bindings: [{ type: 'mouse', value: 'wheelUp', scale: -1 }, { type: 'mouse', value: 'wheelDown', scale: 1 }] }],
+            axis2: []
+        });
+        assert.equal(input.down('ScrollUp'), true);
+        assert.equal(input.pressed('ScrollUp'), true);
+        assert.equal(input.axis('ScrollAxis'), -1);
         input.postUpdate();
+        assert.equal(input.down('ScrollUp'), false);
+        assert.equal(input.pressed('ScrollUp'), false);
         input._onWheel({ deltaY: 120, clientX: 20, clientY: 20, target: {} });
         assert.equal(input.mouse.wheelDown, false);
         assert.equal(input.mouse.wheel, 0);
+        input._onWheel({ deltaY: 120, clientX: 200, clientY: 100, target: {} });
+        assert.equal(input.down('ScrollDown'), true);
+        assert.equal(input.pressed('ScrollDown'), true);
+        assert.equal(input.axis('ScrollAxis'), 1);
 
         const runtimeTextInputTarget = {
             tagName: 'INPUT',

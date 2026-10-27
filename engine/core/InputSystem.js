@@ -271,7 +271,11 @@ export class InputSystem {
 
     _isBindingActive(b) {
         if (b.type === 'key') return !!this.keys.get(this._normalizeKeyboardKeyName(b.value));
-        if (b.type === 'mouse') return !!this.mouse.buttons.get(parseInt(b.value));
+        if (b.type === 'mouse') {
+            if (b.value === 'wheelUp') return this.mouse.wheelUp;
+            if (b.value === 'wheelDown') return this.mouse.wheelDown;
+            return !!this.mouse.buttons.get(parseInt(b.value));
+        }
         if (b.type === 'gamepad-button') return this._getGamepadButtonState(b.value);
         if (b.type === 'gamepad-axis') {
             const threshold = this._getBindingThreshold(b, 0.5);
@@ -282,7 +286,11 @@ export class InputSystem {
 
     _isBindingJustPressed(b) {
         if (b.type === 'key') return this.keysPressed.has(this._normalizeKeyboardKeyName(b.value));
-        if (b.type === 'mouse') return this.mouse.buttonsPressed.has(parseInt(b.value));
+        if (b.type === 'mouse') {
+            if (b.value === 'wheelUp') return this.mouse.wheelUp;
+            if (b.value === 'wheelDown') return this.mouse.wheelDown;
+            return this.mouse.buttonsPressed.has(parseInt(b.value));
+        }
         if (b.type === 'gamepad-button') return this._getGamepadButtonState(b.value) && !this._getGamepadButtonState(b.value, true);
         if (b.type === 'gamepad-axis') {
             const threshold = this._getBindingThreshold(b, 0.5);
@@ -295,7 +303,10 @@ export class InputSystem {
 
     _isBindingJustReleased(b) {
         if (b.type === 'key') return this.keysReleased.has(this._normalizeKeyboardKeyName(b.value));
-        if (b.type === 'mouse') return this.mouse.buttonsReleased.has(parseInt(b.value));
+        if (b.type === 'mouse') {
+            if (b.value === 'wheelUp' || b.value === 'wheelDown') return false;
+            return this.mouse.buttonsReleased.has(parseInt(b.value));
+        }
         if (b.type === 'gamepad-button') return !this._getGamepadButtonState(b.value) && this._getGamepadButtonState(b.value, true);
         if (b.type === 'gamepad-axis') {
             const threshold = this._getBindingThreshold(b, 0.5);
