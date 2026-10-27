@@ -72,6 +72,8 @@ Add a **UI Selector** to an interface, then choose a widget in its **UI Selector
 
 Choose Game Controller Actions for **Up**, **Down**, **Left**, **Right**, and **Confirm**. You can also choose horizontal and vertical Axes for an analog stick. The selected child receives hover just as it would under the mouse. Holding Confirm sends a left mouse press; releasing it sends a mouse release and click, so each widget uses its normal pointer behavior. Moving the selector while Confirm is held cancels that press. **Move Speed** controls the transition; `0` moves instantly. The selector's size, texture, background, and border can be edited in **General** and **Appearance**.
 
+See [UI Selector](/editor/ui-selector) for setup, every Inspector field, input behavior, and troubleshooting.
+
 ## Quick Start
 
 1. Create an interface (`HUD`, `PauseMenu`, etc.).
@@ -87,5 +89,6 @@ Choose Game Controller Actions for **Up**, **Down**, **Left**, **Right**, and **
 - [3D Viewer Widget](/editor/3d-viewer)
 - [Directional Pad](/editor/directional-pad)
 - [Gesture Pad](/editor/gesture-pad)
+- [UI Selector](/editor/ui-selector)
 - [GUI Components and States](/editor/gui-components-and-states)
 - [GUI Runtime Integration](/editor/gui-runtime-integration)

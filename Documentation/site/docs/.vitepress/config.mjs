@@ -28,6 +28,7 @@ export default {
           { text: '3D Viewer Widget', link: '/editor/3d-viewer' },
           { text: 'Directional Pad', link: '/editor/directional-pad' },
           { text: 'Gesture Pad', link: '/editor/gesture-pad' },
+          { text: 'UI Selector', link: '/editor/ui-selector' },
           { text: 'GUI Components and States', link: '/editor/gui-components-and-states' },
           { text: 'GUI Runtime Integration', link: '/editor/gui-runtime-integration' }
         ]

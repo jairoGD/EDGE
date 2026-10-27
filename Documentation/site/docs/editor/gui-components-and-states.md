@@ -53,6 +53,10 @@ Use as an invisible touch area. One finger returns normalized drag; two or more
 return normalized pan, pinch zoom, and rotation; see
 [Gesture Pad](/editor/gesture-pad).
 
+- `ui-selector`
+Use as a visual cursor to navigate and activate the direct children of a Panel
+or Grid Layout with Input Mappings; see [UI Selector](/editor/ui-selector).
+
 - `mask`
 Use to clip child visuals to a shape/area.
 
