@@ -64,7 +64,13 @@ The `Add Widget` button and the Stage right-click menu organize widgets into the
 - `Layout`: Empty, Panel, Mask, Grid Layout, Tabs, Popover.
 - `Display`: Label, Sprite, Progress Bar, 3D Viewer.
 - `Controls`: Button, Slider, Switch, Text Input, Dropdown.
-- `Game Input`: Directional Pad, Gesture Pad.
+- `Game Input`: Directional Pad, Gesture Pad, UI Selector.
+
+### UI Selector
+
+Add a **UI Selector** to an interface, then choose a widget in its **UI Selector** Inspector tab under **Children Of**. During play, the selector starts on the first visible, enabled, interactive direct child. It follows mouse hover over those children and does not intercept clicks.
+
+Choose Game Controller Actions for **Up**, **Down**, **Left**, **Right**, and **Confirm**. You can also choose horizontal and vertical Axes for an analog stick. The selected child receives hover just as it would under the mouse. Holding Confirm sends a left mouse press; releasing it sends a mouse release and click, so each widget uses its normal pointer behavior. Moving the selector while Confirm is held cancels that press. **Move Speed** controls the transition; `0` moves instantly. The selector's size, texture, background, and border can be edited in **General** and **Appearance**.
 
 ## Quick Start
 

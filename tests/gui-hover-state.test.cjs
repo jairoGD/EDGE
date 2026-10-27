@@ -57,8 +57,9 @@ test('GUI button hover polling uses event-backed state without querying CSS', as
 test('GUI Sprite hover and click are tracked on the wrapper, including child-covered areas', async () => {
     const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/GUIManager.js'), 'utf8');
 
-    assert.match(source, /wrapper\.addEventListener\('pointerenter',[\s\S]*?record\.pointerHovered = this\.isWidgetPointerInteractive\(widget\)/);
-    assert.match(source, /wrapper\.addEventListener\('pointerleave',[\s\S]*?record\.pointerHovered = false/);
+    assert.match(source, /wrapper\.addEventListener\('pointerenter',[\s\S]*?record\.physicalPointerHovered = this\.isWidgetPointerInteractive\(widget\)/);
+    assert.match(source, /wrapper\.addEventListener\('pointerleave',[\s\S]*?record\.physicalPointerHovered = false/);
+    assert.match(source, /record\.pointerHovered = !!record\.uiSelectorHoverOwners\?\.size/);
     assert.match(source, /if \(widget\.type === 'sprite'\) \{[\s\S]*?wrapper\.addEventListener\('click',[\s\S]*?emitWidgetEvent\(guiInterface\.id, widget, record, 'click'\)/);
 
     const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');

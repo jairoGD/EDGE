@@ -11,7 +11,7 @@ export const GUI_ASSET_VERSION = 3;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
-const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', '3d-viewer', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
+const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', '3d-viewer', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'ui-selector', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
 const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
@@ -1947,6 +1947,34 @@ function normalizeTabsList(rawTabs, fallbackTabs = DEFAULT_TABS) {
 }
 
 function getWidgetDefaults(type) {
+    if (type === 'ui-selector') {
+        return {
+            width: 48,
+            height: 48,
+            text: '',
+            color: 'transparent',
+            backgroundColor: 'rgba(77, 147, 255, 0.16)',
+            texturePath: '',
+            borderColor: '#8db8ff',
+            borderWidth: 3,
+            radius: 10,
+            fontSize: 16,
+            fontWeight: 400,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            selectorTargetId: '',
+            selectorUpAction: '',
+            selectorDownAction: '',
+            selectorLeftAction: '',
+            selectorRightAction: '',
+            selectorConfirmAction: '',
+            selectorHorizontalAxis: '',
+            selectorVerticalAxis: '',
+            selectorMoveSpeed: 12
+        };
+    }
     if (type === 'empty') {
         return {
             width: 200,
@@ -2500,6 +2528,8 @@ export function sanitizeWidget(raw = {}) {
     const defaultName = (
         type === '3d-viewer'
             ? '3D Viewer'
+            : type === 'ui-selector'
+            ? 'UI Selector'
             : type === 'panel'
             ? 'Panel'
             : (
@@ -2565,7 +2595,7 @@ export function sanitizeWidget(raw = {}) {
         text: normalizeString(raw.text, defaults.text),
         visible: normalizeBoolean(raw.visible, true),
         enabled: normalizeBoolean(raw.enabled, true),
-        interactive: type === 'empty' ? false : normalizeBoolean(raw.interactive, true),
+        interactive: type === 'empty' || type === 'ui-selector' ? false : normalizeBoolean(raw.interactive, true),
         xray: normalizeBoolean(raw.xray ?? raw.xRay ?? raw.mouseXray ?? raw.mousePassthrough, false),
         lockChildrenSelection: normalizeBoolean(
             raw.lockChildrenSelection ?? raw.childrenSelectionLocked ?? raw.groupSelectionLocked,
@@ -2979,6 +3009,13 @@ export function sanitizeWidget(raw = {}) {
             raw.directionalPadShowWhenIdle ?? raw.showWhenIdle,
             defaults.directionalPadShowWhenIdle
         );
+    } else if (type === 'ui-selector') {
+        sanitized.texturePath = normalizeAssetRelativePath(raw.texturePath, defaults.texturePath);
+        sanitized.selectorTargetId = normalizeString(raw.selectorTargetId, '').trim();
+        for (const key of ['selectorUpAction', 'selectorDownAction', 'selectorLeftAction', 'selectorRightAction', 'selectorConfirmAction', 'selectorHorizontalAxis', 'selectorVerticalAxis']) {
+            sanitized[key] = normalizeString(raw[key], '').trim();
+        }
+        sanitized.selectorMoveSpeed = clampNumber(raw.selectorMoveSpeed, defaults.selectorMoveSpeed, 0, 100);
     } else if (type === 'panel') {
         const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
         sanitized.panelDraggable = normalizeBoolean(raw.panelDraggable, defaults.panelDraggable);
@@ -3380,6 +3417,8 @@ export function createWidget(type = 'panel', overrides = {}) {
     const defaultName = (
         normalizedType === '3d-viewer'
             ? '3D Viewer'
+            : normalizedType === 'ui-selector'
+            ? 'UI Selector'
             : normalizedType === 'panel'
             ? 'Panel'
             : (
@@ -3421,7 +3460,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         text: overrides.text ?? defaults.text,
         visible: overrides.visible ?? true,
         enabled: overrides.enabled ?? true,
-        interactive: normalizedType === 'empty' ? false : (overrides.interactive ?? true),
+        interactive: normalizedType === 'empty' || normalizedType === 'ui-selector' ? false : (overrides.interactive ?? true),
         xray: overrides.xray ?? overrides.xRay ?? overrides.mouseXray ?? overrides.mousePassthrough ?? false,
         lockChildrenSelection: overrides.lockChildrenSelection ?? overrides.childrenSelectionLocked ?? overrides.groupSelectionLocked ?? false,
         logicName: overrides.logicName || '',
@@ -3521,6 +3560,15 @@ export function createWidget(type = 'panel', overrides = {}) {
         gridContainHeight: overrides.gridContainHeight ?? overrides.gridChildContainHeight ?? defaults.gridContainHeight,
         panelScrollbarSide: overrides.panelScrollbarSide ?? overrides.scrollbarSide ?? defaults.panelScrollbarSide,
         panelDraggable: overrides.panelDraggable ?? defaults.panelDraggable,
+        selectorTargetId: overrides.selectorTargetId ?? defaults.selectorTargetId,
+        selectorUpAction: overrides.selectorUpAction ?? defaults.selectorUpAction,
+        selectorDownAction: overrides.selectorDownAction ?? defaults.selectorDownAction,
+        selectorLeftAction: overrides.selectorLeftAction ?? defaults.selectorLeftAction,
+        selectorRightAction: overrides.selectorRightAction ?? defaults.selectorRightAction,
+        selectorConfirmAction: overrides.selectorConfirmAction ?? defaults.selectorConfirmAction,
+        selectorHorizontalAxis: overrides.selectorHorizontalAxis ?? defaults.selectorHorizontalAxis,
+        selectorVerticalAxis: overrides.selectorVerticalAxis ?? defaults.selectorVerticalAxis,
+        selectorMoveSpeed: overrides.selectorMoveSpeed ?? defaults.selectorMoveSpeed,
         panelScrollbarTrackColor: overrides.panelScrollbarTrackColor ?? overrides.scrollbarTrackColor ?? defaults.panelScrollbarTrackColor,
         panelScrollbarTrackRadius: overrides.panelScrollbarTrackRadius ?? overrides.scrollbarTrackRadius ?? defaults.panelScrollbarTrackRadius,
         panelScrollbarTrackBorderWidth: overrides.panelScrollbarTrackBorderWidth ?? overrides.scrollbarTrackBorderWidth ?? defaults.panelScrollbarTrackBorderWidth,

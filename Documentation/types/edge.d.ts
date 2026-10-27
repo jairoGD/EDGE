@@ -41,7 +41,7 @@ type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 /** Widget kinds created by the GUI Editor and returned by GUI enumeration methods. */
 type EdgeWidgetType =
   | 'button' | 'label' | 'panel' | 'sprite' | '3d-viewer' | 'mask'
-  | 'grid-layout' | 'directional-pad' | 'gesture-pad'
+  | 'grid-layout' | 'directional-pad' | 'gesture-pad' | 'ui-selector'
   | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'popover' | 'dropdown';
 
 /** Animation source used by a scene-backed 3D Viewer. */

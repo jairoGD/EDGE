@@ -42,6 +42,7 @@ import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js
 import { createGUI3DViewerService } from './GUI3DViewerService.js?v=7';
 import { selectionIndicator as positionSelectionIndicator } from './gui/SelectionIndicator.js?v=1';
 import { attachPanelDragInteraction, createPanelDragState, updatePanelDrag } from './gui/PanelDragInteraction.js?v=1';
+import { updateUISelectors } from './gui/UISelectorRuntime.js?v=1';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -622,6 +623,7 @@ export class GUIManager {
         this.inputContextName = 'default';
         this.uiContextStack = [];
         this.focusNavigationByWidgetId = new Map();
+        this.uiSelectorStates = new Map();
         this.alwaysTextInputRecords = new Set();
         this.renderedAutoFocusTextInputIds = new Set();
         this.widgetEventsById = new Map();
@@ -2640,10 +2642,11 @@ export class GUIManager {
         }
 
         if (record.widget.type === 'sprite' || record.widget.type === 'panel') {
-            const point = this.getLockedCursorClientPoint();
-            const drag = record.widget.type === 'panel' && record.widget.panelDraggable === true
-                ? createPanelDragState(this, record, point.x, point.y)
-                : null;
+            let drag = null;
+            if (record.widget.type === 'panel' && record.widget.panelDraggable === true) {
+                const point = this.getLockedCursorClientPoint();
+                drag = createPanelDragState(this, record, point.x, point.y);
+            }
             this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
                 kind: record.widget.type,
                 interfaceId: record.interfaceId,
@@ -6901,9 +6904,12 @@ export class GUIManager {
                 this.isWidgetRecordPointerInteractive(record)
                 && hoveredWidgetIds.has(String(record.widget.id || '').trim())
             );
-            record.pointerHovered = nextHovered;
-            if (record.widget.type === 'button' && record.buttonHovered !== nextHovered) {
-                record.buttonHovered = nextHovered;
+            record.physicalPointerHovered = nextHovered;
+            record.pointerHovered = nextHovered || !!record.uiSelectorHoverOwners?.size;
+            record.physicalButtonHovered = nextHovered;
+            const buttonHovered = nextHovered || !!record.uiSelectorHoverOwners?.size;
+            if (record.widget.type === 'button' && record.buttonHovered !== buttonHovered) {
+                record.buttonHovered = buttonHovered;
                 this.applyWidgetStyles(record);
             }
         });
@@ -6924,6 +6930,7 @@ export class GUIManager {
         this.updateColorLayerAnimations(dt);
         this.updateWidgetActionPlayers(dt);
         this.updateWidgetRuntimeAnimations(dt);
+        updateUISelectors(this, dt);
         this.syncDropdownPortalLayout();
     }
 
@@ -7745,7 +7752,9 @@ export class GUIManager {
             containerHeight: Math.max(1, Number(containerHeight) || 1),
             layoutOverride: forcedLocalRect || null,
             pointerHovered: false,
+            physicalPointerHovered: false,
             buttonHovered: false,
+            physicalButtonHovered: false,
             buttonPointersPressed: new Set(),
             defaultScaleRuntime: {
                 currentScale: 1,
@@ -7841,10 +7850,12 @@ export class GUIManager {
         // Listen on the wrapper so children rendered above the widget content
         // (for example labels inside an inventory Sprite) still count as hover.
         wrapper.addEventListener('pointerenter', () => {
-            record.pointerHovered = this.isWidgetPointerInteractive(widget);
+            record.physicalPointerHovered = this.isWidgetPointerInteractive(widget);
+            record.pointerHovered = record.physicalPointerHovered || !!record.uiSelectorHoverOwners?.size;
         });
         wrapper.addEventListener('pointerleave', () => {
-            record.pointerHovered = false;
+            record.physicalPointerHovered = false;
+            record.pointerHovered = !!record.uiSelectorHoverOwners?.size;
         });
 
         // Sprites are commonly used as visual slots/cards. They do not have the
@@ -7886,12 +7897,14 @@ export class GUIManager {
             let suppressNextNativePointerClick = false;
 
             content.addEventListener('pointerenter', () => {
+                record.physicalButtonHovered = true;
                 record.buttonHovered = true;
                 this.applyWidgetStyles(record);
             });
 
             content.addEventListener('pointerleave', () => {
-                record.buttonHovered = false;
+                record.physicalButtonHovered = false;
+                record.buttonHovered = !!record.uiSelectorHoverOwners?.size;
                 this.applyWidgetStyles(record);
             });
 
@@ -8393,6 +8406,23 @@ export class GUIManager {
             contentElement.style.transition = 'none';
             contentElement.style.transform = 'scale(1)';
             this.applyPanelScrollbarBehavior(record);
+            return;
+        }
+
+        if (widget.type === 'ui-selector') {
+            contentElement.textContent = '';
+            contentElement.style.padding = '0';
+            contentElement.style.pointerEvents = 'none';
+            this.applyColorLayerBackground(contentElement, widget, 'backgroundColor', widget.backgroundColor);
+            const textureUrl = widget.texturePath ? this.getButtonSpriteTextureUrl(widget.texturePath) : '';
+            if (textureUrl) {
+                contentElement.style.backgroundImage = `url("${textureUrl}")`;
+                contentElement.style.backgroundSize = '100% 100%';
+                contentElement.style.backgroundPosition = 'center';
+                contentElement.style.backgroundRepeat = 'no-repeat';
+            }
+            contentElement.style.border = `${widget.borderWidth}px solid ${widget.borderColor}`;
+            element.style.pointerEvents = 'none';
             return;
         }
 

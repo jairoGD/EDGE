@@ -63,7 +63,7 @@ const GUI_WIDGET_CATEGORIES = Object.freeze([
     }),
     Object.freeze({
         label: 'Game Input',
-        types: Object.freeze(['directional-pad', 'gesture-pad'])
+        types: Object.freeze(['directional-pad', 'gesture-pad', 'ui-selector'])
     })
 ]);
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
@@ -77,6 +77,7 @@ const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     'grid-layout': 'engine/editor/ui/icons/grid.svg',
     'directional-pad': 'engine/editor/ui/icons/DirectionalPad.svg',
     'gesture-pad': 'engine/editor/ui/icons/GesturePad.svg',
+    'ui-selector': 'engine/editor/ui/icons/cursor-select.svg',
     slider: 'engine/editor/ui/icons/slider.svg',
     'progress-bar': 'engine/editor/ui/icons/progressbar.svg',
     switch: 'engine/editor/ui/icons/toggle.svg',
@@ -350,6 +351,7 @@ function normalizeProjectRoot(projectRoot) {
 
 function formatWidgetTypeLabel(type) {
     if (String(type || '').trim().toLowerCase() === '3d-viewer') return '3D Viewer';
+    if (String(type || '').trim().toLowerCase() === 'ui-selector') return 'UI Selector';
     return String(type || '')
         .split('-')
         .filter(Boolean)
@@ -5152,6 +5154,22 @@ class GUIEditorPanelController {
     }
 
     applyEditorWidgetVisual(wrapper, widget, tabPageChildren = null, layoutRect = null) {
+        if (widget.type === 'ui-selector') {
+            wrapper.textContent = '';
+            wrapper.style.display = 'block';
+            wrapper.style.padding = '0';
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor);
+            const textureUrl = widget.texturePath ? this.buildAssetUrl(widget.texturePath) : '';
+            if (textureUrl) {
+                wrapper.style.backgroundImage = `url("${textureUrl}")`;
+                wrapper.style.backgroundSize = '100% 100%';
+                wrapper.style.backgroundPosition = 'center';
+                wrapper.style.backgroundRepeat = 'no-repeat';
+            }
+            wrapper.style.border = `${widget.borderWidth}px solid ${widget.borderColor}`;
+            wrapper.style.borderRadius = `${widget.radius}px`;
+            return;
+        }
         if (widget.type === 'empty') {
             wrapper.textContent = '';
             wrapper.style.display = 'block';
@@ -7287,6 +7305,9 @@ class GUIEditorPanelController {
             this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
             return;
         }
+        if (widget.type === 'ui-selector') {
+            this.renderUISelectorInspector(widget, typeTab);
+        }
 
         const styleSection = this.createInspectorSectionCard('Appearance', `widget-${widget.type}-style`);
         const styleBody = styleSection.body;
@@ -7321,7 +7342,21 @@ class GUIEditorPanelController {
             }).wrapper, { marginBottom: '0px' }));
             textBlock.body.appendChild(textMetrics);
         }
-        if (widget.type !== '3d-viewer') styleBody.appendChild(textBlock.container);
+        if (widget.type !== '3d-viewer' && widget.type !== 'ui-selector') styleBody.appendChild(textBlock.container);
+
+        if (widget.type === 'ui-selector') {
+            const textureBlock = this.createInspectorSubgroup('Texture', { marginBottom: '7px' });
+            const texturePicker = this.createCompactTexturePickerField('Texture', widget.texturePath || '', (value) => {
+                this.recordEditorMutation('GUI: UI Selector Texture', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { texturePath: value || '' });
+                });
+                this.renderStage();
+                this.renderInspector();
+            });
+            texturePicker.firstElementChild?.remove();
+            textureBlock.body.appendChild(this.compactifyField(texturePicker, { marginBottom: '0px' }));
+            styleBody.appendChild(textureBlock.container);
+        }
 
         const surfaceBlock = this.createInspectorSubgroup('Surface And Border', { marginBottom: widget.type === 'label' ? '7px' : '0' });
         const colorRow = createElement('div', {
@@ -8154,6 +8189,67 @@ class GUIEditorPanelController {
         }, {
             title: 'Allow this Panel to be moved by clicking and dragging it in the running game.'
         }));
+    }
+
+    renderUISelectorInspector(widget, targetContainer = this.inspectorContent) {
+        const section = this.createInspectorSectionCard('UI Selector', 'widget-ui-selector-settings');
+        targetContainer.appendChild(section.section);
+        const update = (label, patch) => {
+            this.recordEditorMutation(label, () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, patch);
+            });
+            this.renderStage();
+        };
+        const guiInterface = this.editor.getInterfaceById(this.editor.selectedInterfaceId);
+        const targetOptions = [{ value: '', label: 'None' }, ...(guiInterface?.widgets || [])
+            .filter((candidate) => candidate.id !== widget.id && candidate.type !== 'ui-selector')
+            .map((candidate) => ({
+                value: candidate.id,
+                label: `${candidate.name || formatWidgetTypeLabel(candidate.type)} (${formatWidgetTypeLabel(candidate.type)})`
+            }))];
+        if (widget.selectorTargetId && !targetOptions.some((option) => option.value === widget.selectorTargetId)) {
+            targetOptions.push({ value: widget.selectorTargetId, label: 'Missing widget' });
+        }
+        section.body.appendChild(this.createSelectField('Children Of', widget.selectorTargetId || '', targetOptions,
+            (value) => update('GUI: UI Selector Target', { selectorTargetId: value })));
+
+        const gcData = typeof window.getGCDataFromUI === 'function' ? window.getGCDataFromUI() : window.gcData;
+        const actionOptions = [{ value: '', label: 'None' }, ...(Array.isArray(gcData?.actions) ? gcData.actions : [])
+            .map((action) => String(action?.name || '').trim())
+            .filter(Boolean)
+            .map((name) => ({ value: name, label: name }))];
+        const addAction = (label, property) => {
+            const current = String(widget[property] || '');
+            const options = actionOptions.some((option) => option.value === current)
+                ? actionOptions
+                : [...actionOptions, { value: current, label: `${current} (Missing)` }];
+            section.body.appendChild(this.createSelectField(label, current, options,
+                (value) => update(`GUI: UI Selector ${label} Action`, { [property]: value })));
+        };
+        addAction('Up', 'selectorUpAction');
+        addAction('Down', 'selectorDownAction');
+        addAction('Left', 'selectorLeftAction');
+        addAction('Right', 'selectorRightAction');
+        const axisOptions = [{ value: '', label: 'None' }, ...(Array.isArray(gcData?.axes) ? gcData.axes : [])
+            .map((axis) => String(axis?.name || '').trim())
+            .filter(Boolean)
+            .map((name) => ({ value: name, label: name }))];
+        const addAxis = (label, property) => {
+            const current = String(widget[property] || '');
+            const options = axisOptions.some((option) => option.value === current)
+                ? axisOptions
+                : [...axisOptions, { value: current, label: `${current} (Missing)` }];
+            section.body.appendChild(this.createSelectField(label, current, options,
+                (value) => update(`GUI: UI Selector ${label}`, { [property]: value })));
+        };
+        addAxis('Horizontal Axis', 'selectorHorizontalAxis');
+        addAxis('Vertical Axis', 'selectorVerticalAxis');
+        addAction('Confirm', 'selectorConfirmAction');
+        section.body.appendChild(this.createNumberField('Move Speed', widget.selectorMoveSpeed ?? 12,
+            (value) => update('GUI: UI Selector Move Speed', { selectorMoveSpeed: Math.max(0, value) })).wrapper);
+        section.body.appendChild(createElement('div', {
+            color: '#8fa2c2', fontSize: '11px', lineHeight: '1.4'
+        }, '0 for instant movement.'));
     }
 
     renderGridLayoutInspector(widget, targetContainer = this.inspectorContent) {
@@ -15409,6 +15505,7 @@ def update():
             'grid-layout': { width: 420, height: 260 },
             'directional-pad': { width: 320, height: 240 },
             'gesture-pad': { width: 420, height: 320 },
+            'ui-selector': { width: 48, height: 48 },
             slider: { width: 260, height: 34 },
             'progress-bar': { width: 260, height: 28 },
             switch: { width: 200, height: 38 },

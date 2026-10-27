@@ -216,7 +216,7 @@ EdgeGUIEventState = Literal[
 EdgeWidgetStyleState = Literal['normal', 'over', 'click', 'idle', 'on', 'off']
 EdgeWidgetType = Literal[
     'button', 'label', 'panel', 'sprite', '3d-viewer', 'mask',
-    'grid-layout', 'directional-pad', 'gesture-pad',
+    'grid-layout', 'directional-pad', 'gesture-pad', 'ui-selector',
     'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown'
 ]
 Edge3DViewerAnimationMode = Literal['scene', 'action']
