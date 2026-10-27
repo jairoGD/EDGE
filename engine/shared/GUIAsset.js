@@ -2595,6 +2595,7 @@ export function sanitizeWidget(raw = {}) {
         text: normalizeString(raw.text, defaults.text),
         visible: normalizeBoolean(raw.visible, true),
         enabled: normalizeBoolean(raw.enabled, true),
+        dimWhenDisabled: normalizeBoolean(raw.dimWhenDisabled, true),
         interactive: type === 'empty' || type === 'ui-selector' ? false : normalizeBoolean(raw.interactive, true),
         xray: normalizeBoolean(raw.xray ?? raw.xRay ?? raw.mouseXray ?? raw.mousePassthrough, false),
         lockChildrenSelection: normalizeBoolean(
@@ -3460,6 +3461,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         text: overrides.text ?? defaults.text,
         visible: overrides.visible ?? true,
         enabled: overrides.enabled ?? true,
+        dimWhenDisabled: overrides.dimWhenDisabled ?? true,
         interactive: normalizedType === 'empty' || normalizedType === 'ui-selector' ? false : (overrides.interactive ?? true),
         xray: overrides.xray ?? overrides.xRay ?? overrides.mouseXray ?? overrides.mousePassthrough ?? false,
         lockChildrenSelection: overrides.lockChildrenSelection ?? overrides.childrenSelectionLocked ?? overrides.groupSelectionLocked ?? false,

@@ -134,6 +134,12 @@ test('UI Selector navigates spatially, follows new mouse hover, and confirms the
     down.add('Confirm');
     updateUISelectors(manager, 1 / 60);
     assert.equal(fired.at(-1), 'second:pointerdown');
+    selector.widget.enabled = false;
+    updateUISelectors(manager, 1 / 60);
+    assert.equal(selector.element.style.display, '');
+    assert.equal(second.pointerHovered, false);
+    assert.equal(fired.at(-1), 'second:pointercancel');
+    assert.equal(fired.includes('second:click'), false);
 });
 
 test('UI Selector cancels its virtual press and hover when its target changes', async () => {
@@ -167,6 +173,9 @@ test('UI Selector cancels its virtual press and hover when its target changes', 
     updateUISelectors(manager);
     assert.equal(child.pointerHovered, false);
     assert.deepEqual(events, ['child:pointerdown', 'child:pointercancel']);
+    selector.widget.enabled = false;
+    updateUISelectors(manager);
+    assert.equal(selector.element.style.display, '');
 });
 
 test('UI Selector converts a nested target’s global position into its own container space', async () => {

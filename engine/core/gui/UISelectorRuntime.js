@@ -141,12 +141,20 @@ export function updateUISelectors(manager, deltaTime = 0) {
         const children = target && target.interfaceId === selector.interfaceId
             ? getEligibleChildren(manager, selector, target)
             : [];
-        if (widget.visible === false || widget.enabled === false || children.length === 0) {
+        if (widget.visible === false || (widget.enabled !== false && children.length === 0)) {
             endVirtualPress(state, true, !!(widget.selectorConfirmAction && input?.down?.(widget.selectorConfirmAction)));
             setVirtualHover(manager, state, null, widget.id);
             selector.element.style.display = 'none';
             state.selectedId = '';
+            state.hoverId = '';
             state.positioned = false;
+            return;
+        }
+        if (widget.enabled === false) {
+            endVirtualPress(state, true, !!(widget.selectorConfirmAction && input?.down?.(widget.selectorConfirmAction)));
+            setVirtualHover(manager, state, null, widget.id);
+            selector.element.style.display = '';
+            state.hoverId = '';
             return;
         }
         selector.element.style.display = '';

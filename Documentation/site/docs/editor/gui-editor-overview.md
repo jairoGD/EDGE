@@ -34,7 +34,7 @@ The GUI Editor is where you build all game UI: HUD, menus, popups, and interacti
 
 Each widget uses four tabs:
 
-- `General`: base settings, naming, transform-related setup.
+- `General`: base settings, naming, transform-related setup. **Dim When Disabled** is always available and controls whether the widget darkens when disabled; disabling a UI Selector leaves it visible but stops its input.
 - `Appearance`: visual style (text, colors, sprites, states).
 - `Type`: widget-specific behavior (for example slider, switch, tabs config).
 - `Logic`: attach `.logic` and `.js` files directly to this widget.

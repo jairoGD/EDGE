@@ -8359,7 +8359,7 @@ export class GUIManager {
         element.style.border = 'none';
         element.style.borderRadius = '0px';
         element.style.boxShadow = 'none';
-        element.style.filter = (widget.enabled || widget.type === 'sprite')
+        element.style.filter = (widget.enabled !== false || widget.dimWhenDisabled === false)
             ? 'none'
             : 'grayscale(0.35) brightness(0.85)';
 

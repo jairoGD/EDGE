@@ -6596,7 +6596,9 @@ class GUIEditorPanelController {
         }
 
         wrapper.style.opacity = String(widget.opacity);
-        if (!widget.enabled && widget.type !== 'sprite') wrapper.style.filter = 'grayscale(0.35) brightness(0.85)';
+        if (widget.enabled === false && widget.dimWhenDisabled !== false) {
+            wrapper.style.filter = 'grayscale(0.35) brightness(0.85)';
+        }
         const interactionOwner = this.getStageInteractionOwner(interfaceId, widget) || widget;
         const interactionOwnerId = interactionOwner?.id || widget.id;
         const interactionOwnerManaged = this.isWidgetManagedByManagedParent(interfaceId, interactionOwner);
@@ -7064,6 +7066,14 @@ class GUIEditorPanelController {
         });
         this.attachWidgetPropertyBinding(enabledField, { widgetId: widget.id, targetPath: 'enabled', label: 'Enabled' });
         stateBlock.body.appendChild(enabledField);
+        stateBlock.body.appendChild(this.createCheckboxField('Dim When Disabled', widget.dimWhenDisabled !== false, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Widget Disabled Dimming', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { dimWhenDisabled: checked });
+            });
+            this.renderStage();
+        }, {
+            title: 'Darken this widget when disabled. Uncheck to keep its normal appearance.'
+        }));
         const xrayField = this.createCheckboxField('Xray', !!widget.xray, (checked) => {
             this.recordEditorMutation('GUI: Toggle Widget Xray', () => {
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { xray: checked });
@@ -7996,12 +8006,7 @@ class GUIEditorPanelController {
             (value) => this.commitSpriteAppearancePatch(widget.id, 'Simple Texture', { texturePath: value || '' }, true)
         );
         simpleTexturePicker.firstElementChild?.remove();
-        simpleTextureBlock.body.appendChild(this.compactifyField(simpleTexturePicker, { marginBottom: '4px' }));
-        simpleTextureBlock.body.appendChild(createElement('div', {
-            color: '#8f9db7',
-            fontSize: '10px',
-            lineHeight: '1.35'
-        }, 'Overrides the Composite layers while set. Clear it to render the layers again.'));
+        simpleTextureBlock.body.appendChild(this.compactifyField(simpleTexturePicker, { marginBottom: '0px' }));
         body.appendChild(simpleTextureBlock.container);
 
         const layersBlock = this.createInspectorSubgroup('Composite', { marginBottom: '7px' });
