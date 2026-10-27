@@ -41,6 +41,7 @@ import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 import { createGUI3DViewerService } from './GUI3DViewerService.js?v=7';
 import { selectionIndicator as positionSelectionIndicator } from './gui/SelectionIndicator.js?v=1';
+import { attachPanelDragInteraction, createPanelDragState, updatePanelDrag } from './gui/PanelDragInteraction.js?v=1';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -2569,34 +2570,36 @@ export class GUIManager {
         ) {
             const point = this.getLockedCursorClientPoint();
             const hit = this.getPanelScrollbarHit(record, point.x, point.y);
-            if (!hit) return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (hit.part === 'thumb') {
-                const rect = record.panelScrollViewport.getBoundingClientRect();
-                const metrics = hit.metrics || this.getPanelScrollbarDragMetrics(record, rect);
-                let thumbGrabOffset = null;
-                if (metrics) {
-                    const pointerLocal = metrics.axis === 'x'
-                        ? clamp(((point.x - rect.left) / metrics.screenScaleX) - metrics.trackStart, 0, metrics.trackSize)
-                        : clamp(((point.y - rect.top) / metrics.screenScaleY) - metrics.trackStart, 0, metrics.trackSize);
-                    thumbGrabOffset = clamp(pointerLocal - metrics.thumbPos, 0, metrics.thumbSize);
+            if (!hit && !(record.widget.type === 'panel' && record.widget.panelDraggable === true)) return;
+            if (hit) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (hit.part === 'thumb') {
+                    const rect = record.panelScrollViewport.getBoundingClientRect();
+                    const metrics = hit.metrics || this.getPanelScrollbarDragMetrics(record, rect);
+                    let thumbGrabOffset = null;
+                    if (metrics) {
+                        const pointerLocal = metrics.axis === 'x'
+                            ? clamp(((point.x - rect.left) / metrics.screenScaleX) - metrics.trackStart, 0, metrics.trackSize)
+                            : clamp(((point.y - rect.top) / metrics.screenScaleY) - metrics.trackStart, 0, metrics.trackSize);
+                        thumbGrabOffset = clamp(pointerLocal - metrics.thumbPos, 0, metrics.thumbSize);
+                    }
+                    this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
+                        kind: 'panel-scroll',
+                        interfaceId: record.interfaceId,
+                        widget: record.widget,
+                        record,
+                        thumbGrabOffset,
+                        dragAxisClient: hit.axis === 'x' ? point.x : point.y,
+                        lastClientX: point.x,
+                        lastClientY: point.y
+                    });
+                    this.startHoldEventLoop();
+                } else {
+                    this.applyPanelScrollFromClientPoint(record, point.x, point.y, hit);
                 }
-                this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
-                    kind: 'panel-scroll',
-                    interfaceId: record.interfaceId,
-                    widget: record.widget,
-                    record,
-                    thumbGrabOffset,
-                    dragAxisClient: hit.axis === 'x' ? point.x : point.y,
-                    lastClientX: point.x,
-                    lastClientY: point.y
-                });
-                this.startHoldEventLoop();
-            } else {
-                this.applyPanelScrollFromClientPoint(record, point.x, point.y, hit);
+                return;
             }
-            return;
         }
         if (!INTERACTIVE_WIDGET_TYPES.has(record.widget.type)) return;
 
@@ -2637,11 +2640,16 @@ export class GUIManager {
         }
 
         if (record.widget.type === 'sprite' || record.widget.type === 'panel') {
+            const point = this.getLockedCursorClientPoint();
+            const drag = record.widget.type === 'panel' && record.widget.panelDraggable === true
+                ? createPanelDragState(this, record, point.x, point.y)
+                : null;
             this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
                 kind: record.widget.type,
                 interfaceId: record.interfaceId,
                 widget: record.widget,
-                record
+                record,
+                drag
             });
             if (record.buttonPointersPressed) {
                 record.buttonPointersPressed.add(this.lockedPointerHoldKey);
@@ -2721,10 +2729,14 @@ export class GUIManager {
         }
 
         if (payload.kind === 'sprite' || payload.kind === 'panel') {
+            if (payload.drag) {
+                const point = this.getLockedCursorClientPoint();
+                updatePanelDrag(this, payload.record, payload.drag, point.x, point.y);
+            }
             if (payload.record?.buttonPointersPressed) {
                 payload.record.buttonPointersPressed.delete(this.lockedPointerHoldKey);
             }
-            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'click');
+            if (!payload.drag?.moved) this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'click');
             this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
             return;
         }
@@ -7032,6 +7044,9 @@ export class GUIManager {
                     }
                 } else if (payload?.kind === 'panel-scroll' && payload.record) {
                     this.applyPanelScrollFromDragPayload(payload);
+                } else if (payload?.kind === 'panel' && payload.drag && payload.record) {
+                    const point = this.getLockedCursorClientPoint();
+                    updatePanelDrag(this, payload.record, payload.drag, point.x, point.y);
                 }
                 if (payload?.kind === 'panel-scroll') return;
                 this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'hold');
@@ -7858,6 +7873,7 @@ export class GUIManager {
         // labels and sprites fill most of their area. Capture the native click
         // so the Panel still receives its event when a visual child is targeted.
         if (widget.type === 'panel') {
+            attachPanelDragInteraction(this, record);
             wrapper.addEventListener('click', () => {
                 if (!this.isWidgetPointerInteractive(widget)) return;
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'click');

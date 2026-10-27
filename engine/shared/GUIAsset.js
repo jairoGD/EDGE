@@ -2473,6 +2473,7 @@ function getWidgetDefaults(type) {
         scaleX: 1,
         scaleY: 1,
         opacity: 1,
+        panelDraggable: false,
         panelScrollbarSide: 'right',
         panelScrollbarTrackColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackColor,
         panelScrollbarTrackRadius: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackRadius,
@@ -2980,6 +2981,7 @@ export function sanitizeWidget(raw = {}) {
         );
     } else if (type === 'panel') {
         const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
+        sanitized.panelDraggable = normalizeBoolean(raw.panelDraggable, defaults.panelDraggable);
         sanitized.panelScrollbarSide = normalizePanelScrollbarSide(
             raw.panelScrollbarSide
             ?? raw.scrollbarSide
@@ -3518,6 +3520,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         gridContainWidth: overrides.gridContainWidth ?? overrides.gridChildContainWidth ?? defaults.gridContainWidth,
         gridContainHeight: overrides.gridContainHeight ?? overrides.gridChildContainHeight ?? defaults.gridContainHeight,
         panelScrollbarSide: overrides.panelScrollbarSide ?? overrides.scrollbarSide ?? defaults.panelScrollbarSide,
+        panelDraggable: overrides.panelDraggable ?? defaults.panelDraggable,
         panelScrollbarTrackColor: overrides.panelScrollbarTrackColor ?? overrides.scrollbarTrackColor ?? defaults.panelScrollbarTrackColor,
         panelScrollbarTrackRadius: overrides.panelScrollbarTrackRadius ?? overrides.scrollbarTrackRadius ?? defaults.panelScrollbarTrackRadius,
         panelScrollbarTrackBorderWidth: overrides.panelScrollbarTrackBorderWidth ?? overrides.scrollbarTrackBorderWidth ?? defaults.panelScrollbarTrackBorderWidth,

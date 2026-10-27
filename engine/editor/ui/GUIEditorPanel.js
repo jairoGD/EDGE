@@ -8020,6 +8020,17 @@ class GUIEditorPanelController {
         const visuals = this.resolvePanelScrollbarVisualStyle(widget);
         const styleBlock = this.createInspectorSubgroup('Scrollbar', { marginBottom: '0' });
         styleBlock.container.style.marginTop = '10px';
+        if (widget.type === 'panel') {
+            const currentSide = resolvePanelScrollbarBehavior(widget.panelScrollbarSide, 'none').side;
+            styleBlock.body.appendChild(this.compactifyField(this.createSelectField(
+                'Scrollbar',
+                currentSide,
+                PANEL_SCROLLBAR_OPTIONS,
+                (value) => commitPatch('GUI: Change Panel Scrollbar Side', {
+                    panelScrollbarSide: resolvePanelScrollbarBehavior(value, 'none').side
+                })
+            ), { marginBottom: '8px' }));
+        }
         const colorGrid = createElement('div', {
             display: 'grid',
             gridTemplateColumns: '1fr 1fr',
@@ -8132,28 +8143,17 @@ class GUIEditorPanelController {
         return styleBlock.container;
     }
 
-    renderPanelWidgetInspector(widget, targetContainer = this.inspectorContent) {
-        const section = this.createInspectorSectionCard('Appearance', 'widget-panel-settings');
-        const body = section.body;
-        targetContainer.appendChild(section.section);
-
-        const currentSide = resolvePanelScrollbarBehavior(widget?.panelScrollbarSide, 'none').side;
-        const scrollingBlock = this.createInspectorSubgroup('Scrolling', { marginBottom: '0' });
-        scrollingBlock.body.appendChild(this.compactifyField(this.createSelectField(
-            'Scrollbar',
-            currentSide,
-            PANEL_SCROLLBAR_OPTIONS,
-            (value) => {
-                const nextSide = resolvePanelScrollbarBehavior(value, 'none').side;
-                this.recordEditorMutation('GUI: Change Panel Scrollbar Side', () => {
-                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
-                        panelScrollbarSide: nextSide
-                    });
-                });
-                this.renderStage();
-            }
-        ), { marginBottom: '0px' }));
-        body.appendChild(scrollingBlock.container);
+    renderPanelWidgetInspector(widget, typeContainer = this.inspectorContent) {
+        const panelSection = this.createInspectorSectionCard('Panel', 'widget-panel-settings');
+        typeContainer.appendChild(panelSection.section);
+        panelSection.body.appendChild(this.createCheckboxField('Drag and Drop', widget.panelDraggable === true, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Panel Drag and Drop', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { panelDraggable: checked });
+            });
+            this.renderStage();
+        }, {
+            title: 'Allow this Panel to be moved by clicking and dragging it in the running game.'
+        }));
     }
 
     renderGridLayoutInspector(widget, targetContainer = this.inspectorContent) {
