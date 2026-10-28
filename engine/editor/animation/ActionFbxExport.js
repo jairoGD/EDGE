@@ -76,6 +76,21 @@ function rootWorldTransform(object) {
     return localTransform({ position, quaternion, scale, matrixWorld: matrix });
 }
 
+function boneExportTransform(bone, armatureObject) {
+    const parent = bone.parent;
+    if (parent?.userData?.EDGERootOrientation !== true || parent === armatureObject) return localTransform(bone);
+    // The fixed rest parent is internal to EDGE. Fold it back into the root
+    // when exporting a skeleton whose armature is above that parent.
+    parent.updateMatrix();
+    bone.updateMatrix();
+    const matrix = parent.matrix.clone().multiply(bone.matrix);
+    const position = bone.position.clone();
+    const quaternion = bone.quaternion.clone();
+    const scale = bone.scale.clone();
+    matrix.decompose(position, quaternion, scale);
+    return localTransform({ position, quaternion, scale, matrixWorld: bone.matrixWorld });
+}
+
 export function captureActionFbxRestPose(root, bones, armatureObject, { includeGeometry = false } = {}) {
     const boneSet = new Set(bones);
     const skeletons = new Set();
@@ -107,7 +122,7 @@ export function captureActionFbxRestPose(root, bones, armatureObject, { includeG
         }
         return {
             armature: rootWorldTransform(armatureObject),
-            bones: new Map(bones.map((bone) => [bone, localTransform(bone)])),
+            bones: new Map(bones.map((bone) => [bone, boneExportTransform(bone, armatureObject)])),
             meshes
         };
     } finally {
@@ -232,9 +247,10 @@ export function buildActionFbxAscii({ name = 'Action', armatureName = 'Armature'
                 scale: [number(armatureObject?.scale?.x ?? 1), number(armatureObject?.scale?.y ?? 1), number(armatureObject?.scale?.z ?? 1)]
             };
             data.forEach(({ bone, channels }) => {
-                channels[0].push([number(bone.position.x), number(bone.position.y), number(bone.position.z)]);
-                channels[1].push(unwrapRotation(fbxEulerDegrees(bone.quaternion), channels[1].at(-1)));
-                channels[2].push([number(bone.scale.x), number(bone.scale.y), number(bone.scale.z)]);
+                const transform = boneExportTransform(bone, armatureObject);
+                channels[0].push(transform.position);
+                channels[1].push(unwrapRotation(transform.rotation, channels[1].at(-1)));
+                channels[2].push(transform.scale);
             });
         });
         return { name: String(take.name).trim(), rate, ticks, data };

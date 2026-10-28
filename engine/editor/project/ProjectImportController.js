@@ -3,6 +3,7 @@ import { createMaterialShaderGraphFromTexturePaths } from '../../shared/Material
 import { captureNodeLocalTransformState, restoreNodeLocalTransformState } from './ImportTransformState.js?v=1';
 import { ensureImportedGeometryNormals } from './ImportedGeometryNormals.js?v=1';
 import { consolidateFbxSkinnedMeshes } from '../../shared/FbxRig.js?v=1';
+import { stabilizeImportedRootOrientation } from '../../shared/ImportedRootOrientation.js?v=1';
 import { getFbxUvAttributeNames, invertFbxUvYAxis } from './FbxUvImport.js?v=1';
 
 export function normalizeImportAssetPrefix(value) {
@@ -2388,9 +2389,10 @@ export function createProjectImportController(options = {}) {
         const baseName = filename.substring(0, filename.lastIndexOf('.'));
         const reimportTarget = runtimeOptions.reimportTarget || null;
 
-        const fbx = await loadFbxFromPath(normalizedPath);
+        let fbx = await loadFbxFromPath(normalizedPath);
 
         consolidateFbxSkinnedMeshes(fbx);
+        fbx = stabilizeImportedRootOrientation(fbx);
         bakeFbxTextureTransformsIntoGeometry(fbx);
         let materialEntries = getMaterialExportEntries(fbx, baseName);
         const textureCount = countUniqueMaterialTextures(materialEntries);
@@ -2554,6 +2556,7 @@ export function createProjectImportController(options = {}) {
         const reimportTarget = runtimeOptions.reimportTarget || null;
 
         const gltf = await loadGltfFromPath(normalizedPath);
+        gltf.scene = stabilizeImportedRootOrientation(gltf.scene, gltf.animations || []);
         let materialEntries = getMaterialExportEntries(gltf.scene, baseName);
         const textureCount = countUniqueMaterialTextures(materialEntries);
         const gltfObjectRoots = collectGltfModelObjectRoots(gltf);

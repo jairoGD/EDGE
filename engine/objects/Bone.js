@@ -36,6 +36,23 @@ class Bone extends Object3D {
 
 	}
 
+	toJSON( meta ) {
+
+		const data = super.toJSON( meta );
+		if ( this.userData.EDGERootRestTransform && this.matrixAutoUpdate ) {
+
+			// Keep the editable TRS, including reflected scale signs. Decomposing
+			// a serialized matrix can otherwise reintroduce a 180-degree rotation.
+			delete data.object.matrix;
+			data.object.position = this.position.toArray();
+			data.object.quaternion = this.quaternion.toArray();
+			data.object.scale = this.scale.toArray();
+
+		}
+		return data;
+
+	}
+
 }
 
 export { Bone };

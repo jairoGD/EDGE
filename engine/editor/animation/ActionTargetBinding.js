@@ -343,8 +343,10 @@ function buildObjectChannels(descriptor, clip) {
     const ikHandles = getDescriptorIKHandles(descriptor);
     const objectLabel = normalizeName(descriptor.label) || 'Object';
     const rootBone = bones.find((bone) => !(bone.parent?.isBone === true || String(bone.parent?.type || '') === 'Bone')) || bones[0];
+    const armatureParent = rootBone?.parent?.userData?.EDGERootOrientation === true
+        ? rootBone.parent.parent : rootBone?.parent;
     const armatureLabel = bones.length
-        ? (normalizeName(rootBone?.parent?.name) || normalizeName(root.name) || objectLabel || 'Armature')
+        ? (normalizeName(armatureParent?.name) || normalizeName(root.name) || objectLabel || 'Armature')
         : '';
     const channels = [];
     const usedNames = new Set();

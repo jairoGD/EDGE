@@ -4,6 +4,7 @@ import { normalizeCameraMarkers } from '../shared/CameraMarkerTrack.js?v=1';
 import { normalizeTimelineMarkers } from '../shared/TimelineMarkerTrack.js?v=1';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { consolidateFbxSkinnedMeshes } from '../shared/FbxRig.js?v=1';
+import { stabilizeImportedRootOrientation } from '../shared/ImportedRootOrientation.js?v=1';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -11239,6 +11240,7 @@ export class Engine {
                                 loader.load(url, (fbx) => {
                                     if (actor.visualVersion !== currentVersion || !this.gameObjects.includes(actor)) return resolve();
                                     consolidateFbxSkinnedMeshes(fbx);
+                                    fbx = stabilizeImportedRootOrientation(fbx);
                                     fbx.scale.multiplyScalar(0.01);
                                     fbx.position.multiplyScalar(0.01);
                                     fbx.traverse(c => {
@@ -12223,9 +12225,9 @@ export class Engine {
                     (fbx) => {
                         // PRE-PROCESS MASTER ASSET
                         consolidateFbxSkinnedMeshes(fbx);
+                        fbx = stabilizeImportedRootOrientation(fbx);
                         fbx.scale.multiplyScalar(0.01);
                         fbx.position.multiplyScalar(0.01);
-                        fbx.rotation.set(0, 0, 0); // Neutralize rotation
 
 
 

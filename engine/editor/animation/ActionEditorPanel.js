@@ -67,7 +67,7 @@ import {
 import { showActionConstraintBakeDialog } from './ActionConstraintBakeDialog.js?v=2';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=3';
 import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=3';
-import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=10';
+import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=11';
 import { showActionFbxExportDialog } from './ActionFbxExportDialog.js?v=3';
 import { loadActionFbxClip } from './ActionFbxClipSelection.js?v=3';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
@@ -3515,8 +3515,10 @@ export function createActionEditorPanelContent(panel) {
     function resolveFbxArmatureObject(bones) {
         const boneSet = new Set(bones);
         const roots = bones.filter((bone) => !boneSet.has(bone.parent));
-        const parent = roots[0]?.parent;
-        if (parent && !parent.isBone && roots.every((bone) => bone.parent === parent)) return parent;
+        const armatureParent = (bone) => bone.parent?.userData?.EDGERootOrientation === true
+            ? bone.parent.parent : bone.parent;
+        const parent = roots[0] && armatureParent(roots[0]);
+        if (parent && !parent.isBone && roots.every((bone) => armatureParent(bone) === parent)) return parent;
         return boundTarget?.object?.mesh || boundTarget?.object || null;
     }
 

@@ -183,7 +183,20 @@ class Skeleton {
 
 			if ( bone ) {
 
-				if ( bone.parent && bone.parent.isBone ) {
+				const rootRest = bone.userData.EDGERootRestTransform;
+				if ( ! bone.parent?.isBone && rootRest ) {
+
+					// Imported roots keep their rest orientation in a fixed parent;
+					// the editable bone transform is relative to that rest space.
+					// Restore TRS directly so reflected scales cannot turn a zero
+					// quaternion into a 180-degree rotation during decomposition.
+					bone.position.fromArray( rootRest.position );
+					bone.quaternion.fromArray( rootRest.quaternion );
+					bone.scale.fromArray( rootRest.scale );
+					bone.matrix.compose( bone.position, bone.quaternion, bone.scale );
+					continue;
+
+				} else if ( bone.parent && bone.parent.isBone ) {
 
 					bone.matrix.copy( bone.parent.matrixWorld ).invert();
 					bone.matrix.multiply( bone.matrixWorld );
