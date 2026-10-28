@@ -5391,6 +5391,13 @@
                             onclick="event.stopPropagation()" class="menu-check-input">
                         Show Colliders
                     </a>
+                    <a class="menu-check-row"
+                        onclick="document.getElementById('chk-show-engine-stats').click()">
+                        <input type="checkbox" id="chk-show-engine-stats" onchange="window.toggleShowFPS()"
+                            onclick="event.stopPropagation()" class="menu-check-input">
+                        Show Debug Info
+                    </a>
+                    <div class="menu-divider"></div>
                     <a class="menu-input-row" onclick="event.stopPropagation()">
                         <span class="menu-input-label">Mode</span>
                         <select id="sel-viewport-display-mode" class="toolbar-select-input"
@@ -5411,13 +5418,6 @@
                             <option value="fisheye">Fish Eye</option>
                         </select>
                     </a>
-                    <a class="menu-check-row"
-                        onclick="document.getElementById('chk-show-engine-stats').click()">
-                        <input type="checkbox" id="chk-show-engine-stats" onchange="window.toggleShowFPS()"
-                            onclick="event.stopPropagation()" class="menu-check-input">
-                        Show Debug Info
-                    </a>
-                    <div class="menu-divider"></div>
                     <a class="menu-input-row" onclick="event.stopPropagation()">
                         <span class="menu-input-label">Editor FOV</span>
                         <input type="number" id="inp-editor-fov" class="toolbar-number-input" value="50" min="10"
