@@ -61,7 +61,7 @@ import {
     resetCharacterRootMotionState,
     restoreCharacterRootMotionPose,
     sampleCharacterRootMotion
-} from './character/CharacterRootMotion.js?v=9';
+} from './character/CharacterRootMotion.js?v=10';
 import { AssetPreloader } from './AssetPreloader.js?v=8';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=3';

@@ -4697,7 +4697,7 @@ export class NodeRegistry {
                     { id: 'vertical', label: 'Vert. Axis', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Raw String Input (e.g Vertical) or Float Link' },
                     { id: 'moveSpeed', label: 'Move Speed', type: 'float', inline: true, defaultValue: 5.0, description: 'Movement Velocity' },
                     { id: 'relativeBy', label: 'Relative By', type: 'object', description: 'Optional: Object to make movement relative to (e.g Camera). Use \"@camera\" for active camera.' },
-                    { id: 'rootMotionBone', label: 'Root Motion Bone', type: 'string', inline: true, defaultValue: '', placeholder: 'Root', description: 'Optional bone whose animated X/Z translation moves the character through collisions.' },
+                    { id: 'rootMotionBone', label: 'Root Motion Bone', type: 'string', inline: true, defaultValue: '', placeholder: 'Root', description: 'Optional bone whose animated movement along the world ground plane moves the character through collisions.' },
                     { id: 'forwardAxis', label: 'Forward Axis', type: 'select', inline: true, options: ['+Z', '-Z', '+X', '-X', '+Y', '-Y'], description: 'Mesh default facing direction' },
                     { id: 'turnSpeed', label: 'Turn Speed', type: 'float', inline: true, defaultValue: 10.0, description: 'How fast the character turns to face movement' }
                 ],

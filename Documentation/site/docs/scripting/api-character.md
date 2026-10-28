@@ -88,7 +88,7 @@ Options:
 - `turnSpeed`: turn interpolation speed (default `10.0`)
 - `forwardAxis`: model forward axis (`+Z`, `-Z`, `+X`, `-X`, `+Y`, `-Y`)
 - `relativeBy`: reference object for camera-relative movement (for example `@camera` or a camera object)
-- `rootMotionBone`: optional bone name. Its animated horizontal (X/Z) translation moves the character through the physics controller; the bone stays in place relative to the character. During an animation blend, each action's displacement is weighted by its blend influence. Leave it empty for input-driven movement.
+- `rootMotionBone`: optional bone name. Its animated movement along the world ground plane moves the character through the physics controller, even when the bone's local forward axis is Y. The bone stays in place relative to the character. During an animation blend, each action's displacement is weighted by its blend influence. Leave it empty for input-driven movement.
 
 Return:
 

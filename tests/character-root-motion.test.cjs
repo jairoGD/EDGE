@@ -58,6 +58,39 @@ test('root motion transfers animated bone translation once to the character move
     assert.equal(character._kccRootMotionDelta.z, 0);
 });
 
+test('root motion follows local Y when the imported rest orientation points it forward', async () => {
+    const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
+    const { character, bone, parent, action } = makeCharacter();
+    // Equivalent to the protagonist rig's armature + rest-orientation parent:
+    // local +Y becomes world +Z.
+    parent.matrixWorld.elements = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
+    const track = action.getClip().tracks[0];
+    track.values = [0, 2, 0, 0, 6, 0];
+    rootMotion.setCharacterRootMotionBone(character, 'Root');
+    assert.equal(rootMotion.sampleCharacterRootMotion(character), true);
+    action.time = 0.5;
+    bone.position.y = 4;
+    assert.equal(rootMotion.sampleCharacterRootMotion(character), true);
+    assert.ok(Math.abs(bone.position.y - 2) < 1e-9);
+    const move = { x: 0, y: 0, z: 0 };
+    rootMotion.consumeCharacterRootMotion(character, move);
+    assert.ok(Math.abs(move.z - 2) < 1e-9);
+    rootMotion.restoreCharacterRootMotionPose(character);
+    assert.ok(Math.abs(bone.position.y - 4) < 1e-9);
+});
+
+test('vertical root animation stays on the bone when it does not move horizontally', async () => {
+    const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
+    const { character, bone, action } = makeCharacter();
+    action.getClip().tracks[0].values = [0, 2, 0, 0, 6, 0];
+    action.time = 0.5;
+    bone.position.y = 4;
+    rootMotion.setCharacterRootMotionBone(character, 'Root');
+    assert.equal(rootMotion.sampleCharacterRootMotion(character), false);
+    assert.equal(bone.position.y, 4);
+    assert.equal(rootMotion.hasCharacterRootMotion(character), false);
+});
+
 test('root motion includes displacement from the first animation sample', async () => {
     const rootMotion = await loadEsmModuleFromRepo('engine/core/character/CharacterRootMotion.js');
     const { character, bone, action } = makeCharacter();
