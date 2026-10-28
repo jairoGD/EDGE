@@ -86,7 +86,7 @@ export function createAnimatorEditorPanelContent(panel) {
     const deleteButton = element('button', 'gc-btn-small', 'Delete Selected');
     deleteButton.disabled = true;
     const status = element('span', 'animator-status');
-    toolbar.append(files, newButton, addStateButton, deleteButton, status, saveButton);
+    toolbar.append(files, saveButton, newButton, addStateButton, deleteButton, status);
     const workspace = element('div', 'animator-workspace');
     const graphHost = element('div', 'animator-graph-host');
     const sidebar = element('aside', 'animator-sidebar');
