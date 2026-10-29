@@ -1,4 +1,4 @@
-import { ANIMATOR_START_ID } from './AnimatorDocument.js?v=1';
+import { ANIMATOR_START_ID } from './AnimatorDocument.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STATE_SIZE = { width: 174, height: 62 };
@@ -65,6 +65,7 @@ export function createAnimatorGraphView(host, callbacks = {}) {
     let gesture = null;
     let connectingFrom = null;
     let pointer = null;
+    const viewports = new Map();
 
     const toGraphPoint = (event) => {
         const rect = svg.getBoundingClientRect();
@@ -260,7 +261,17 @@ export function createAnimatorGraphView(host, callbacks = {}) {
 
     return {
         element: svg,
-        setDocument(value) { documentData = value; cancelConnection(); },
+        saveViewport() { if (documentData?.id) viewports.set(documentData.id, { panX, panY, zoom }); },
+        setDocument(value) {
+            if (value?.id !== documentData?.id) {
+                if (documentData?.id) viewports.set(documentData.id, { panX, panY, zoom });
+                ({ panX, panY, zoom } = viewports.get(value?.id) || { panX: 60, panY: 45, zoom: 1 });
+                selection = null;
+                gesture = null;
+            }
+            documentData = value;
+            cancelConnection();
+        },
         setSelection(value) { selection = value; render(); },
         beginConnection,
         cancelConnection,

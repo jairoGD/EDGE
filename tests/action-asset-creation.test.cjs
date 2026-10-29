@@ -121,10 +121,17 @@ test('Animator creation saves an .anmtr asset in Actions and opens its editor', 
     assert.equal(await controller.uiAddAnimator(), true);
     const body = JSON.parse(saved[0].options.body);
     assert.equal(body.path, 'C:/Project/actions/Movement.anmtr');
-    assert.deepEqual(JSON.parse(body.content), {
-        assetType: 'edge-animator', version: 1, name: 'Movement',
-        start: { x: 40, y: 130 }, defaultStateId: null, parameters: [], states: [], transitions: []
-    });
+    const document = JSON.parse(body.content);
+    assert.equal(document.assetType, 'edge-animator');
+    assert.equal(document.version, 2);
+    assert.equal(document.name, 'Movement');
+    assert.deepEqual(document.parameters, []);
+    assert.deepEqual(document.masks, []);
+    assert.equal(document.layers.length, 1);
+    assert.equal(document.layers[0].name, 'Base');
+    assert.deepEqual(document.layers[0].states, []);
+    assert.deepEqual(document.layers[0].transitions, []);
+    assert.deepEqual(document.layers[0].start, { x: 40, y: 130 });
     assert.deepEqual(opened, [['animatoreditor', { openAnimatorPath: body.path }]]);
     assert.deepEqual(loaded, [body.path]);
 });

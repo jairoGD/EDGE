@@ -45,6 +45,8 @@ function update() {
 
 Call `setSpeed(speed)` for the current state or `setSpeed(stateName, speed)` for a named state. The value persists during the gameplay run and applies to both source and destination clips during a blend. Speed `0` pauses. Use this method for `.anmtr` states; `setActionSpeed` controls standalone actions and is overwritten by Animator playback.
 
+These properties and calls use Base by default. To query another layer, call `getLayerState('Upper Body')`, which returns `state`, `fromState`, `normalizedTime`, `isBlending`, `speed`, and the effective `weight`. State/event queries accept an optional layer name: `isInState('Sheath', 'Upper Body')`, `justFinished('Sheath', 'Upper Body')`, or `justFinishedBlend('Upper Body')`. Set a named layer state's speed with `setSpeed('Sheath', 1.5, 'Upper Body')`. Layer weight can be bound to a local or global Float variable in the Animator inspector and controlled by changing that variable through the usual scripting or Logic variable controls.
+
 The same calls work in Python scripts:
 
 ```python

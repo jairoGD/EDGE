@@ -2,6 +2,25 @@
 
 EDGE 3D animation is action-based and runs per object using `THREE.AnimationMixer`.
 
+## Animator Layers
+
+The Animator's left sidebar lists layers. **Base** contains the main locomotion graph and controls root motion. Click **+** to add a layer with its own Start, states, and transitions. New layers start with an **Empty** state: a state with no Action contributes no pose, allowing previous layers to show through. The context menu offers layer settings, duplication, and deletion; the arrow buttons reorder additional layers. Base always stays first. Graph pan and zoom are remembered separately per layer.
+
+Select a layer to edit its settings in the right inspector. Variables remain shared across all layers of the Animator and can read local object variables or Game Controller globals.
+
+- **Override** replaces the previous pose on animated properties, according to the layer weight.
+- **Additive** adds the difference from the pose at **Reference (s)** in each Action. Use a neutral frame as the reference.
+- **Bone Mask** limits a layer to selected bones. Without a mask, all animated properties are allowed. **Edit Masks** displays a scene model's bone hierarchy, supports search and selection of descendants, and saves reusable masks inside the Animator. Mask paths use hierarchy names; missing paths appear as warnings in the mask editor.
+- **Weight Source** accepts a fixed weight (`0..1`) or a Float variable. **Smooth Time (s)** smooths changes toward the target weight; zero applies changes immediately. A variable-controlled layer starts at its variable's initial value. Missing variable values contribute zero.
+
+Without a mask, only properties with animation tracks in the current Action are affected. This applies for the entire clip, including the time between keyframes. An Action that keys only arms leaves the legs to Base; an Action that also keys stationary legs will override Base's running legs unless a mask excludes them.
+
+Layers are applied from top to bottom, with independent playback times and transitions. For example, keep Idle/Run/Jump in Base and put Empty/Sheath Sword in an upper-body layer using an arms-and-spine mask. Transition into the action using a condition and return to Empty using Exit Time. Transitions to and from Empty fade the layer's contribution against the previous pose.
+
+See the [Animator guide](/editor/action-editor#example-sheathe-a-sword-while-running) for a complete setup example and an additional Additive breathing example.
+
+Existing single-graph Animator assets open as Base and save in the layered format. Runtime evaluation is entirely local, including exported games.
+
 ## Authoring and Evaluation
 
 The [Action Editor](/editor/action-editor) edits `.action` clips and layered `.actionsrc` documents. An Action Source can combine Override, Combine, and Additive layers; **Save Action** produces a baked `.action` for runtime playback. `.actionsrc` is an editor authoring format, while the runtime loads `.action` assets.

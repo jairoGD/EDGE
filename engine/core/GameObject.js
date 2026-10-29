@@ -339,6 +339,7 @@ export class GameObject extends SceneObject {
     }
 
     isAnimationRunning() {
+        if (this.animatorPath && this._engine?.animatorRuntime?.isAnimationRunning?.(this)) return true;
         return Object.values(this.actions || {}).some((action) => (
             action && (typeof action.isRunning === 'function'
                 ? action.isRunning()

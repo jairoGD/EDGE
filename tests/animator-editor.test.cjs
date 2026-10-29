@@ -23,22 +23,22 @@ test('Animator asset preserves action states, transition blend timing, and param
     const run = animator.createAnimatorState('Run', 300, 60);
     idle.actionPath = 'actions/idle.action';
     run.actionPath = 'actions/run.action';
-    document.states.push(idle, run);
-    document.defaultStateId = idle.id;
+    document.layers[0].states.push(idle, run);
+    document.layers[0].defaultStateId = idle.id;
     const speed = animator.createAnimatorParameter('Speed', 'float');
     document.parameters.push(speed);
     const transition = animator.createAnimatorTransition(idle.id, run.id);
     transition.hasExitTime = false;
     transition.duration = 0.35;
     transition.conditions.push({ ...animator.createAnimatorCondition(speed), operator: 'greater', value: 0.2 });
-    document.transitions.push(transition);
+    document.layers[0].transitions.push(transition);
 
     const loaded = animator.normalizeAnimatorDocument(JSON.parse(JSON.stringify(document)));
     assert.equal(animator.validateAnimatorDocument(loaded), '');
-    assert.equal(loaded.defaultStateId, idle.id);
-    assert.equal(loaded.states[1].actionPath, 'actions/run.action');
-    assert.equal(loaded.transitions[0].duration, 0.35);
-    assert.deepEqual(loaded.transitions[0].conditions.map((condition) => [condition.parameterId, condition.operator, condition.value]), [
+    assert.equal(loaded.layers[0].defaultStateId, idle.id);
+    assert.equal(loaded.layers[0].states[1].actionPath, 'actions/run.action');
+    assert.equal(loaded.layers[0].transitions[0].duration, 0.35);
+    assert.deepEqual(loaded.layers[0].transitions[0].conditions.map((condition) => [condition.parameterId, condition.operator, condition.value]), [
         [speed.id, 'greater', 0.2]
     ]);
 });
@@ -48,11 +48,11 @@ test('Animator rejects a transition with neither Exit Time nor a condition', asy
     const document = animator.createAnimatorDocument();
     const first = animator.createAnimatorState('A');
     const second = animator.createAnimatorState('B');
-    document.states.push(first, second);
-    document.defaultStateId = first.id;
+    document.layers[0].states.push(first, second);
+    document.layers[0].defaultStateId = first.id;
     const transition = animator.createAnimatorTransition(first.id, second.id);
     transition.hasExitTime = false;
-    document.transitions.push(transition);
+    document.layers[0].transitions.push(transition);
     assert.match(animator.validateAnimatorDocument(document), /needs at least one condition/);
     assert.throws(() => animator.normalizeAnimatorDocument({ assetType: 'edge-action-source', version: 1 }), /not an EDGE Animator/);
 });
@@ -71,19 +71,19 @@ test('Animator numeric conditions start with the equals operator', async () => {
 test('Animator always restores the movable Start entry and supports parallel transitions', async () => {
     const animator = await loadEsmModuleFromRepo('engine/editor/animation/AnimatorDocument.js');
     const document = animator.createAnimatorDocument();
-    assert.deepEqual(document.start, { x: 40, y: 130 });
+    assert.deepEqual(document.layers[0].start, { x: 40, y: 130 });
     const first = animator.createAnimatorState('Idle');
     const second = animator.createAnimatorState('Run');
-    document.states.push(first, second);
-    document.defaultStateId = first.id;
-    document.start = { x: -50, y: 80 };
-    document.transitions.push(animator.createAnimatorTransition(first.id, second.id));
-    document.transitions.push(animator.createAnimatorTransition(first.id, second.id));
+    document.layers[0].states.push(first, second);
+    document.layers[0].defaultStateId = first.id;
+    document.layers[0].start = { x: -50, y: 80 };
+    document.layers[0].transitions.push(animator.createAnimatorTransition(first.id, second.id));
+    document.layers[0].transitions.push(animator.createAnimatorTransition(first.id, second.id));
     const restored = animator.normalizeAnimatorDocument(JSON.parse(JSON.stringify(document)));
-    assert.deepEqual(restored.start, { x: -50, y: 80 });
-    assert.equal(restored.defaultStateId, first.id);
-    assert.equal(restored.transitions.length, 2);
-    assert.deepEqual(animator.normalizeAnimatorDocument({ ...document, start: undefined }).start, { x: 40, y: 130 });
+    assert.deepEqual(restored.layers[0].start, { x: -50, y: 80 });
+    assert.equal(restored.layers[0].defaultStateId, first.id);
+    assert.equal(restored.layers[0].transitions.length, 2);
+    assert.deepEqual(animator.normalizeAnimatorDocument({ ...document, layers: [{ ...document.layers[0], start: undefined }] }).layers[0].start, { x: 40, y: 130 });
 });
 
 test('Animator connection paths attach to node edges and separate parallel arrows', async () => {

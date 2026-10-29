@@ -73,7 +73,7 @@ test('Animator reloads a changed Exit Time setting before the next gameplay run'
     const runtime = new AnimatorRuntime(engine, { AnimationClip: { parse: (data) => data } });
     await runtime.prepareAll([object]);
     runtime.update(object, 0.1);
-    assert.equal(runtime.instances.get(object).currentStateId, 'run');
+    assert.equal(runtime.instances.get(object).layers[0].currentStateId, 'run');
     assert.equal(cache.get(animatorPath).transitions[0].hasExitTime, false);
 });
 
@@ -140,7 +140,7 @@ test('Animator runtime preloads Actions, plays Start, and blends into a state se
     ]);
     assert.deepEqual(requests.slice(-2).map((entry) => entry.speed), [0.5, 2]);
     assert.equal(object.actions['C:/project/actions/run.action'].time, 0.5);
-    assert.equal(runtime.instances.get(object).currentStateId, 'run');
+    assert.equal(runtime.instances.get(object).layers[0].currentStateId, 'run');
     assert.equal(object._animatorRootMotionWeights.get('C:/project/actions/idle.action'), 1);
     assert.equal(object._animatorRootMotionWeights.get('C:/project/actions/run.action'), 0);
     runtime.update(object, 0.1);

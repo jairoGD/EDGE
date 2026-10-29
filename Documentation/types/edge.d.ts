@@ -1421,13 +1421,15 @@ interface EdgeAnimator {
   readonly normalizedTime: number;
   readonly isBlending: boolean;
   readonly speed: number;
-  isInState(name: string): boolean;
-  justStarted(name?: string): boolean;
-  justFinished(name?: string): boolean;
-  justLooped(name?: string): boolean;
-  justFinishedBlend(): boolean;
+  /** State and influence of a named layer. Omit the name for Base. */
+  getLayerState(layer?: string): { state: string; fromState: string; normalizedTime: number; isBlending: boolean; speed: number; weight: number };
+  isInState(name: string, layer?: string): boolean;
+  justStarted(name?: string, layer?: string): boolean;
+  justFinished(name?: string, layer?: string): boolean;
+  justLooped(name?: string, layer?: string): boolean;
+  justFinishedBlend(layer?: string): boolean;
   setSpeed(speed: number): boolean;
-  setSpeed(stateName: string, speed: number): boolean;
+  setSpeed(stateName: string, speed: number, layer?: string): boolean;
 }
 
 interface EdgeGameObject {

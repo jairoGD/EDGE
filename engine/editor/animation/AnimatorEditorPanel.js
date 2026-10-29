@@ -1,12 +1,16 @@
 import {
     createAnimatorCondition, createAnimatorDocument, createAnimatorParameter,
-    createAnimatorState, createAnimatorTransition, normalizeAnimatorDocument,
+    createAnimatorState, createAnimatorLayer, createAnimatorTransition, normalizeAnimatorDocument,
     validateAnimatorDocument, getAnimatorGlobalVariables, ANIMATOR_PARAMETER_TYPES, ANIMATOR_START_ID
-} from './AnimatorDocument.js?v=1';
-import { createAnimatorGraphView } from './AnimatorGraphView.js?v=1';
+} from './AnimatorDocument.js?v=2';
+import { createAnimatorGraphView } from './AnimatorGraphView.js?v=2';
 import { createActionEditorActionPicker } from './ActionEditorActionPicker.js?v=4';
 
-const STYLE_PATH = 'engine/editor/animation/AnimatorEditor.css?v=2';
+import { createAnimatorLayersSidebar } from './AnimatorLayersSidebar.js?v=1';
+import { renderAnimatorLayerInspector } from './AnimatorLayerInspector.js?v=1';
+import { openAnimatorMaskEditor } from './AnimatorMaskEditor.js?v=1';
+
+const STYLE_PATH = 'engine/editor/animation/AnimatorEditor.css?v=3';
 const basename = (path) => String(path || '').replace(/\\/g, '/').split('/').pop() || '';
 const normalizePath = (path) => String(path || '').replace(/\\/g, '/');
 const formatNumber = (value) => Number(value).toFixed(2).replace(/\.00$/, '');
@@ -94,6 +98,9 @@ export function createAnimatorEditorPanelContent(panel) {
     root.append(toolbar, workspace);
 
     let documentData = createAnimatorDocument();
+    let activeLayerId = documentData.layers[0].id;
+    const activeLayer = () => documentData.layers.find((layer) => layer.id === activeLayerId) || documentData.layers[0];
+    let closeMaskEditor = null;
     let currentPath = '';
     let dirty = false;
     let selection = null;
@@ -109,17 +116,17 @@ export function createAnimatorEditorPanelContent(panel) {
         onSelect(value) { selection = value; renderSidebar(); },
         onConnect(from, to) {
             if (from === ANIMATOR_START_ID) {
-                documentData.defaultStateId = to;
+                activeLayer().defaultStateId = to;
                 selection = { type: 'state', id: to };
             } else {
                 const transition = createAnimatorTransition(from, to);
-                documentData.transitions.push(transition);
+                activeLayer().transitions.push(transition);
                 selection = { type: 'transition', id: transition.id };
             }
             changed();
         },
         onRemoveTransition(id) {
-            documentData.transitions = documentData.transitions.filter((transition) => transition.id !== id);
+            activeLayer().transitions = activeLayer().transitions.filter((transition) => transition.id !== id);
             if (selection?.type === 'transition' && selection.id === id) selection = null;
             changed();
         },
@@ -128,7 +135,7 @@ export function createAnimatorEditorPanelContent(panel) {
             const items = id ? [
                 { label: id === ANIMATOR_START_ID ? 'Set Start Destination' : 'Make Transition', action: () => graph.beginConnection(id) },
                 ...(id === ANIMATOR_START_ID ? [] : [
-                    { label: 'Set as Default State', disabled: documentData.defaultStateId === id, action: () => { documentData.defaultStateId = id; changed(); } },
+                    { label: 'Set as Default State', disabled: activeLayer().defaultStateId === id, action: () => { activeLayer().defaultStateId = id; changed(); } },
                     { separator: true },
                     { label: 'Delete State', action: () => { selection = { type: 'state', id }; removeSelection(); } }
                 ])
@@ -136,6 +143,85 @@ export function createAnimatorEditorPanelContent(panel) {
             window.showContextMenu?.(event, items);
         }
     });
+
+    const layers = createAnimatorLayersSidebar({
+        element, getDocument: () => documentData, getActive: () => activeLayerId,
+        onSelect: selectLayer, onAdd: addLayer,
+        onMove(index, direction) {
+            const target = index + direction;
+            if (index < 1 || target < 1 || target >= documentData.layers.length) return;
+            [documentData.layers[index], documentData.layers[target]] = [documentData.layers[target], documentData.layers[index]];
+            changed();
+        },
+        onMenu(event, layer, index) {
+            window.showContextMenu?.(event, [
+                { label: 'Layer Settings', action: () => selectLayer(layer.id) },
+                { label: 'Duplicate Layer', action: () => duplicateLayer(layer) },
+                ...(index ? [{ label: 'Delete Layer', action: () => {
+                    documentData.layers = documentData.layers.filter((entry) => entry.id !== layer.id);
+                    if (activeLayerId === layer.id) selectLayer(documentData.layers[0].id);
+                    changed();
+                } }] : [])
+            ]);
+        }
+    });
+    workspace.prepend(layers.element);
+
+    function selectLayer(id) {
+        graph.saveViewport?.();
+        activeLayerId = id;
+        selection = null;
+        graph.setDocument(activeLayer());
+        graph.setSelection(null);
+        deleteButton.disabled = true;
+        layers.render();
+        renderSidebar();
+    }
+    function uniqueLayerName(name) {
+        let next = name;
+        let index = 2;
+        while (documentData.layers.some((layer) => layer.name === next)) next = `${name} ${index++}`;
+        return next;
+    }
+    function addLayer() {
+        const layer = createAnimatorLayer(uniqueLayerName('Layer'));
+        const empty = createAnimatorState('Empty', 260, 120);
+        layer.states.push(empty);
+        layer.defaultStateId = empty.id;
+        documentData.layers.push(layer);
+        selectLayer(layer.id);
+        changed();
+    }
+    function duplicateLayer(source) {
+        const layer = structuredClone(source);
+        layer.id = createAnimatorLayer().id;
+        layer.name = uniqueLayerName(`${source.name} Copy`);
+        const ids = new Map();
+        for (const state of layer.states) { const id = createAnimatorState().id; ids.set(state.id, id); state.id = id; }
+        layer.defaultStateId = ids.get(layer.defaultStateId) || null;
+        for (const transition of layer.transitions) {
+            transition.id = createAnimatorTransition().id;
+            transition.from = ids.get(transition.from); transition.to = ids.get(transition.to);
+        }
+        documentData.layers.push(layer);
+        selectLayer(layer.id);
+        changed();
+    }
+    function editMask() {
+        const layer = activeLayer();
+        const engine = window.engineRef || window.logic?.engine;
+        closeMaskEditor?.();
+        closeMaskEditor = openAnimatorMaskEditor({
+            documentData, layer, objects: engine?.gameObjects || [],
+            selectedId: window.getSingleSelectedUUID?.() || window.selectedObjectUUID,
+            onSave(masks, maskId) {
+                documentData.masks = masks;
+                for (const entry of documentData.layers) if (!masks.some((mask) => mask.id === entry.maskId)) entry.maskId = '';
+                layer.maskId = maskId;
+                changed();
+            }
+        });
+    }
 
     const projectRoot = () => normalizePath(window.projectRoot || '').replace(/\/$/, '');
     const actionsRoot = () => `${projectRoot()}/actions`;
@@ -160,7 +246,8 @@ export function createAnimatorEditorPanelContent(panel) {
     function changed(redraw = true, refreshSidebar = true) {
         dirty = true;
         renderStatus();
-        if (redraw) graph.setDocument(documentData);
+        layers.render();
+        if (redraw) graph.setDocument(activeLayer());
         graph.setSelection(selection);
         deleteButton.disabled = !selection || selection.type === 'start';
         if (refreshSidebar) renderSidebar();
@@ -233,16 +320,19 @@ export function createAnimatorEditorPanelContent(panel) {
             if (dirty && !await confirmDiscard()) return false;
             const response = await fetch(`/fs/read?path=${encodeURIComponent(normalized)}&t=${Date.now()}`);
             if (!response.ok) throw new Error(`Could not open ${basename(path)}.`);
+            closeMaskEditor?.();
             documentData = normalizeAnimatorDocument(await response.json());
+            activeLayerId = documentData.layers[0].id;
+            layers.render();
             currentPath = normalized;
             dirty = false;
             selection = null;
             renderStatus();
-            graph.setDocument(documentData);
+            graph.setDocument(activeLayer());
             graph.setSelection(null);
             renderFilePicker();
             renderSidebar();
-            documentData.states.forEach((state) => actionDuration(state.actionPath));
+            documentData.layers.flatMap((layer) => layer.states).forEach((state) => actionDuration(state.actionPath));
             return true;
         } catch (error) { showError(error); return false; }
     }
@@ -294,11 +384,11 @@ export function createAnimatorEditorPanelContent(panel) {
     function removeSelection() {
         if (!selection || selection.type === 'start') return;
         if (selection.type === 'state') {
-            documentData.states = documentData.states.filter((state) => state.id !== selection.id);
-            documentData.transitions = documentData.transitions.filter((transition) => transition.from !== selection.id && transition.to !== selection.id);
-            if (documentData.defaultStateId === selection.id) documentData.defaultStateId = documentData.states[0]?.id || null;
+            activeLayer().states = activeLayer().states.filter((state) => state.id !== selection.id);
+            activeLayer().transitions = activeLayer().transitions.filter((transition) => transition.from !== selection.id && transition.to !== selection.id);
+            if (activeLayer().defaultStateId === selection.id) activeLayer().defaultStateId = activeLayer().states[0]?.id || null;
         } else {
-            documentData.transitions = documentData.transitions.filter((transition) => transition.id !== selection.id);
+            activeLayer().transitions = activeLayer().transitions.filter((transition) => transition.id !== selection.id);
         }
         selection = null;
         changed();
@@ -306,10 +396,10 @@ export function createAnimatorEditorPanelContent(panel) {
 
     function addState() {
         const center = graph.getCenter();
-        const position = documentData.states.length ? center : { x: documentData.start.x + 220, y: documentData.start.y - 10 };
-        const state = createAnimatorState(`State ${documentData.states.length + 1}`, position.x, position.y);
-        documentData.states.push(state);
-        if (!documentData.defaultStateId) documentData.defaultStateId = state.id;
+        const position = activeLayer().states.length ? center : { x: activeLayer().start.x + 220, y: activeLayer().start.y - 10 };
+        const state = createAnimatorState(`State ${activeLayer().states.length + 1}`, position.x, position.y);
+        activeLayer().states.push(state);
+        if (!activeLayer().defaultStateId) activeLayer().defaultStateId = state.id;
         selection = { type: 'state', id: state.id };
         changed();
     }
@@ -319,7 +409,7 @@ export function createAnimatorEditorPanelContent(panel) {
         stateActionPicker = createActionEditorActionPicker({
             documentRef: document,
             windowRef: window,
-            emptyLabel: 'Select .action...',
+            emptyLabel: 'None (Empty state)',
             ariaLabel: 'Action for animation state',
             onOpen: () => { void refreshActions(); },
             onSelect: (path) => {
@@ -339,17 +429,18 @@ export function createAnimatorEditorPanelContent(panel) {
         sidebar.append(sectionTitle('Animation State'));
         const name = element('input');
         name.value = state.name;
-        name.addEventListener('input', () => { state.name = name.value; changed(false, false); graph.setDocument(documentData); });
+        name.addEventListener('input', () => { state.name = name.value; changed(false, false); graph.setDocument(activeLayer()); });
         sidebar.append(control('Name', name), control('Action', actionSelect(state)));
+        if (!state.actionPath) sidebar.append(element('p', 'animator-help', 'Empty state: this layer contributes no pose. Previous layers remain visible.'));
         const loop = element('input');
         loop.type = 'checkbox';
         loop.checked = state.loop;
         loop.addEventListener('change', () => { state.loop = loop.checked; changed(false); });
         sidebar.append(control('Loop', loop));
         sidebar.append(control('Speed', numberInput(state.speed, 0.01, null, 0.05, (value) => { state.speed = value; changed(false); })));
-        const defaultButton = element('button', 'gc-btn-small', documentData.defaultStateId === state.id ? 'Default State' : 'Set as Default');
-        defaultButton.disabled = documentData.defaultStateId === state.id;
-        defaultButton.addEventListener('click', () => { documentData.defaultStateId = state.id; changed(); });
+        const defaultButton = element('button', 'gc-btn-small', activeLayer().defaultStateId === state.id ? 'Default State' : 'Set as Default');
+        defaultButton.disabled = activeLayer().defaultStateId === state.id;
+        defaultButton.addEventListener('click', () => { activeLayer().defaultStateId = state.id; changed(); });
         sidebar.append(defaultButton);
         const transitionButton = element('button', 'gc-btn-small', 'Make Transition');
         transitionButton.addEventListener('click', () => graph.beginConnection(state.id));
@@ -359,14 +450,14 @@ export function createAnimatorEditorPanelContent(panel) {
     function renderStartInspector() {
         sidebar.append(sectionTitle('Start'));
         const destination = selectInput(
-            documentData.states.length ? documentData.states.map((state) => [state.id, state.name]) : [['', 'Add a state first']],
-            documentData.defaultStateId || '',
-            (id) => { documentData.defaultStateId = id; changed(); }
+            activeLayer().states.length ? activeLayer().states.map((state) => [state.id, state.name]) : [['', 'Add a state first']],
+            activeLayer().defaultStateId || '',
+            (id) => { activeLayer().defaultStateId = id; changed(); }
         );
-        destination.disabled = !documentData.states.length;
+        destination.disabled = !activeLayer().states.length;
         sidebar.append(control('Destination', destination));
         const connect = element('button', 'gc-btn-small', 'Set Start Destination');
-        connect.disabled = !documentData.states.length;
+        connect.disabled = !activeLayer().states.length;
         connect.addEventListener('click', () => graph.beginConnection(ANIMATOR_START_ID));
         sidebar.append(connect);
     }
@@ -448,8 +539,8 @@ export function createAnimatorEditorPanelContent(panel) {
     }
 
     function renderTransitionInspector(transition) {
-        const from = documentData.states.find((state) => state.id === transition.from);
-        const to = documentData.states.find((state) => state.id === transition.to);
+        const from = activeLayer().states.find((state) => state.id === transition.from);
+        const to = activeLayer().states.find((state) => state.id === transition.to);
         if (!from || !to) return;
         sidebar.append(sectionTitle(`${from.name} → ${to.name}`));
         sidebar.append(sectionTitle('Blend'));
@@ -499,7 +590,8 @@ export function createAnimatorEditorPanelContent(panel) {
         const setType = (parameter, type) => {
             if (parameter.type === type) return;
             parameter.type = type;
-            for (const transition of documentData.transitions) {
+            if (type !== 'float') documentData.layers.forEach((layer) => { if (layer.weightParameterId === parameter.id) layer.weightParameterId = ''; });
+            for (const transition of documentData.layers.flatMap((layer) => layer.transitions)) {
                 transition.conditions = transition.conditions.map((condition) => condition.parameterId === parameter.id
                     ? { ...createAnimatorCondition(parameter), id: condition.id } : condition);
             }
@@ -521,7 +613,8 @@ export function createAnimatorEditorPanelContent(panel) {
             remove.title = 'Remove variable';
             remove.addEventListener('click', () => {
                 documentData.parameters = documentData.parameters.filter((item) => item.id !== parameter.id);
-                documentData.transitions.forEach((transition) => {
+                documentData.layers.forEach((layer) => { if (layer.weightParameterId === parameter.id) layer.weightParameterId = ''; });
+                documentData.layers.flatMap((layer) => layer.transitions).forEach((transition) => {
                     transition.conditions = transition.conditions.filter((item) => item.parameterId !== parameter.id);
                 });
                 changed();
@@ -559,17 +652,22 @@ export function createAnimatorEditorPanelContent(panel) {
         stateActionPicker?.destroy();
         stateActionPicker = null;
         sidebar.replaceChildren();
+        const layerHeading = element('button', 'animator-layer-heading', `Layer: ${activeLayer().name}`);
+        layerHeading.title = 'Layer settings';
+        layerHeading.addEventListener('click', () => selectLayer(activeLayerId));
+        sidebar.append(layerHeading);
         if (selection?.type === 'start') {
             renderStartInspector();
         } else if (selection?.type === 'state') {
-            const state = documentData.states.find((entry) => entry.id === selection.id);
+            const state = activeLayer().states.find((entry) => entry.id === selection.id);
             if (state) renderStateInspector(state);
         } else if (selection?.type === 'transition') {
-            const transition = documentData.transitions.find((entry) => entry.id === selection.id);
+            const transition = activeLayer().transitions.find((entry) => entry.id === selection.id);
             if (transition) renderTransitionInspector(transition);
         } else {
-            sidebar.append(sectionTitle('Animator'));
-            const defaultState = documentData.states.find((state) => state.id === documentData.defaultStateId);
+            renderAnimatorLayerInspector({ sidebar, documentData, layer: activeLayer(), changed, editMask,
+                ui: { element, control, numberInput, selectInput, sectionTitle } });
+            const defaultState = activeLayer().states.find((state) => state.id === activeLayer().defaultStateId);
             if (defaultState) sidebar.append(control('Start', element('span', 'animator-value', defaultState.name)));
         }
         renderParameters();
@@ -599,11 +697,14 @@ export function createAnimatorEditorPanelContent(panel) {
     newButton.addEventListener('click', async () => {
         if (!await confirmDiscard()) return;
         currentPath = '';
+        closeMaskEditor?.();
         documentData = createAnimatorDocument('NewAnimator');
+        activeLayerId = documentData.layers[0].id;
+        layers.render();
         selection = null;
         dirty = false;
         renderStatus();
-        graph.setDocument(documentData);
+        graph.setDocument(activeLayer());
         renderFilePicker();
         renderSidebar();
     });
@@ -626,6 +727,7 @@ export function createAnimatorEditorPanelContent(panel) {
     window.uiAnimatorEditorLoad = load;
     window.uiAnimatorEditorSave = save;
     root._panelCleanup = () => {
+        closeMaskEditor?.();
         stateActionPicker?.destroy();
         window.removeEventListener('edge-asset-renamed', onAssetRenamed);
         window.removeEventListener('keydown', onKeyDown, true);
@@ -637,7 +739,8 @@ export function createAnimatorEditorPanelContent(panel) {
         load(panel.options?.openAnimatorPath || panel.state.openAnimatorPath);
     }
     else if (panel?.openAnimatorPath) load(panel.openAnimatorPath);
-    else { renderStatus(); graph.setDocument(documentData); renderSidebar(); }
+    else { renderStatus(); graph.setDocument(activeLayer()); renderSidebar(); }
+    layers.render();
     refreshFiles();
     refreshActions();
     return root;

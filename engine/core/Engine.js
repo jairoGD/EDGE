@@ -32,7 +32,7 @@ import {
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=185';
-import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=4';
+import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=5';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=125';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=2';
@@ -3551,6 +3551,7 @@ export class Engine {
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
                 const hasAnimator = !!go.animatorPath;
+                this.animatorRuntime.restorePose(go);
                 if (go.mixer) restoreCharacterRootMotionPose(go);
                 if (typeof go.beginActionPlaybackFrame === 'function') {
                     go.beginActionPlaybackFrame(animationIntentFrame);
@@ -3590,6 +3591,7 @@ export class Engine {
                     aTime += (performance.now() - aStart);
                 }
                 sampleCharacterRootMotion(go);
+                this.animatorRuntime.applyPose(go);
                 if (typeof go.updateBonePhysics === 'function') {
                     go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true);
                 }

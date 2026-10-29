@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Animator layers integration</title>
+<style>
+:root { --editor-text:#eee; --editor-text-soft:#c2c2c2; --editor-text-muted:#999; --editor-surface-1:#202020; --editor-surface-2:#252525; --editor-surface-3:#2e2e2e; --editor-border:#383838; --editor-border-strong:#484848; --editor-input-bg:#202020; --editor-bg-elevated:#202020; --editor-success:#37c2ac; --editor-keyframe-selected:#e9a524; --editor-selection-outline:#64bcf4; --editor-accent-bg:#245b7a; }
+html,body { margin:0; width:100%; height:100%; font-family:Arial,sans-serif; background:#202020; }
+.gc-btn-small { padding:4px 7px; background:#303030; border:1px solid #484848; border-radius:2px; color:#eee; font-size:11px; cursor:pointer; }
+button:disabled { opacity:.45; }
+</style>
+<script type="module">
+import * as THREE from '/engine/Runtime.js';
+import { createAnimatorEditorPanelContent } from '/engine/editor/animation/AnimatorEditorPanel.js';
+
+const check = (value, message) => { if (!value) throw new Error(message); };
+const byText = (selector, text) => [...document.querySelectorAll(selector)].find((node) => node.textContent.trim() === text);
+const change = (node, value) => { check(node, `Missing field for ${value}`); node.value = value; node.dispatchEvent(new Event('change', { bubbles:true })); };
+const field = (label) => [...document.querySelectorAll('.animator-sidebar .animator-field')].find((node) => node.firstElementChild.textContent === label)?.querySelector('input,select');
+const root = new THREE.Group();
+const hips = new THREE.Bone(); hips.name = 'Hips';
+const spine = new THREE.Bone(); spine.name = 'Spine';
+const arm = new THREE.Bone(); arm.name = 'Arm';
+const leg = new THREE.Bone(); leg.name = 'Leg';
+root.add(hips); hips.add(spine,leg); spine.add(arm);
+window.projectRoot = 'C:/fixture';
+window.engineRef = { gameObjects:[{ uuid:'hero', name:'Player', mesh:root }] };
+window.selectedObjectUUID = 'hero';
+window.gcData = { globalVars:[] };
+window.showToast = (message, level) => { if (level === 'error') throw new Error(message); };
+window.loadDirectory = () => {};
+window.EditorModal = { confirm: async () => true, prompt: async () => 'Player' };
+window.showContextMenu = (_event, items) => { window.contextItems = items; };
+const initial = { assetType:'edge-animator', version:1, name:'Player', defaultStateId:'idle',
+    parameters:[{ id:'moving', scope:'local', name:'anim_state', type:'int' }],
+    start:{ x:40,y:130 }, states:[
+        { id:'idle',name:'Idle',actionPath:'actions/idle.action',x:260,y:120,speed:1,loop:true },
+        { id:'run',name:'Run',actionPath:'actions/run.action',x:560,y:120,speed:1,loop:true }
+    ], transitions:[{ id:'go',from:'idle',to:'run',hasExitTime:false,duration:.1,durationUnit:'seconds',blendCurve:'smooth',conditions:[{ id:'c',parameterId:'moving',operator:'equal',value:1 }] }] };
+const nativeFetch = window.fetch.bind(window);
+let saved;
+window.fetch = async (url, options) => {
+    if (url === '/api/save') { saved = JSON.parse(JSON.parse(options.body).content); return Response.json({}); }
+    if (String(url).startsWith('/fs/search')) return Response.json({ items: [
+        {path:'C:/fixture/actions/Player.anmtr'}, {path:'C:/fixture/actions/sheath.action'},
+        {path:'C:/fixture/actions/idle.action'}, {path:'C:/fixture/actions/run.action'} ] });
+    if (String(url).startsWith('/fs/read')) {
+        const path = new URL(url, location.href).searchParams.get('path');
+        return Response.json(path.endsWith('.anmtr') ? initial : { duration:1, tracks:[] });
+    }
+    return nativeFetch(url,options);
+};
+const panel = createAnimatorEditorPanelContent({}); document.body.append(panel);
+window.runAnimatorLayersSmoke = async () => {
+    await window.uiAnimatorEditorLoad('C:/fixture/actions/Player.anmtr');
+    check(document.querySelectorAll('.animator-layer-row').length === 1, 'Existing graph did not become Base');
+    check(document.querySelectorAll('.animator-state-node').length === 3, 'Original Base states lost');
+    const baseViewport = document.querySelector('.animator-graph > g').getAttribute('transform');
+    document.querySelector('[aria-label="Add Animator layer"]').click();
+    change(field('Name'), 'Upper Body');
+    check(document.querySelectorAll('.animator-layer-row').length === 2, 'Layer was not added');
+    check(byText('.animator-node-title','Empty'), 'New layer should start at Empty');
+    document.querySelector('[title="Add variable"]').click();
+    const cards = document.querySelectorAll('.animator-variable-card');
+    const newCard = cards[cards.length - 1];
+    change(newCard.querySelector('input'), 'UpperWeight');
+    const updated = [...document.querySelectorAll('.animator-variable-card')].at(-1);
+    change([...updated.querySelectorAll('select')].at(-1), 'float');
+    document.querySelector('.animator-layer-heading').click();
+    change(field('Weight Source'), 'variable');
+    check(field('Variable').selectedOptions[0].textContent.includes('UpperWeight'), 'Float weight binding unavailable');
+    change(field('Smooth Time (s)'), '0.15');
+    byText('button','Edit Masks…').click();
+    check(document.querySelector('dialog[open]'), 'Mask editor did not open');
+    const spineRow = [...document.querySelectorAll('.animator-mask-bone')].find((node) => node.textContent === 'Spine');
+    spineRow.querySelector('input').click();
+    check(document.querySelector('.animator-mask-dialog .animator-help').textContent.startsWith('2 bones'), 'Descendant selection failed');
+    byText('button','Apply').click();
+    check(field('Bone Mask').selectedOptions[0].textContent === 'Upper Body', 'Mask assignment lost');
+    byText('button','Add State').click();
+    change(field('Name'), 'Guardar espada');
+    document.querySelector('.action-editor-picker-trigger').click();
+    byText('.action-editor-picker-option-name','sheath').closest('button').click();
+    const stateNode = [...document.querySelectorAll('.animator-state-node')].find((node) => node.textContent.includes('Guardar espada'));
+    stateNode.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, clientX:500, clientY:200 }));
+    window.contextItems.find((item) => item.label === 'Set as Default State').action();
+    byText('button','Base').click();
+    check(document.querySelectorAll('.animator-state-node').length === 3, 'Base graph changed when editing Upper Body');
+    check(document.querySelector('.animator-graph > g').getAttribute('transform') === baseViewport, 'Base viewport was not retained');
+    byText('button','Upper Body').click();
+    document.querySelector('.animator-layer-row.is-active').dispatchEvent(new MouseEvent('contextmenu', { bubbles:true }));
+    window.contextItems.find((item) => item.label === 'Duplicate Layer').action();
+    check(document.querySelectorAll('.animator-layer-row').length === 3, 'Layer duplication failed');
+    document.querySelector('.animator-layer-row.is-active [title="Move layer up"]').click();
+    check([...document.querySelectorAll('.animator-layer-name')][1].textContent === 'Upper Body Copy', 'Layer ordering failed');
+    document.querySelector('.animator-layer-row.is-active').dispatchEvent(new MouseEvent('contextmenu', { bubbles:true }));
+    window.contextItems.find((item) => item.label === 'Delete Layer').action();
+    byText('button','Upper Body').click();
+    check(await window.uiAnimatorEditorSave(), 'Save failed');
+    check(saved.version === 2 && saved.layers.length === 2, 'Saved layer document invalid');
+    check(saved.layers[0].states.length === 2 && saved.layers[0].transitions.length === 1, 'Original graph not preserved in saved Base');
+    check(saved.layers[1].states.length === 2 && saved.layers[1].maskId === saved.masks[0].id, 'New graph or mask not saved');
+    check(saved.layers[1].weightParameterId && saved.layers[1].smoothTime === .15, 'Weight configuration not saved');
+    check(saved.masks[0].bones.join(',') === 'Hips/Spine,Hips/Spine/Arm', 'Incorrect bone mask serialized');
+    const result = { layers:saved.layers.map((layer) => layer.name), selectedBones:saved.masks[0].bones, savedVersion:saved.version,
+        checks:'load old graph, independent graphs, add/rename/duplicate/reorder/delete layers, Float binding, mask descendants, save' };
+    window.openMaskPreview = () => byText('button','Edit Masks…').click();
+    return result;
+};
+const run = document.createElement('button');
+run.textContent = 'Run integration checks';
+run.className = 'gc-btn-small';
+run.style.cssText = 'position:fixed;bottom:10px;left:10px;z-index:10';
+run.addEventListener('click', async () => {
+    run.remove();
+    let result;
+    try { result = { success:true, ...await window.runAnimatorLayersSmoke() }; }
+    catch (error) { result = { success:false, error:error.stack || error.message }; }
+    document.title = result.success ? 'PASS — Animator layers' : 'FAIL — Animator layers';
+    const output = document.createElement('output');
+    output.textContent = result.success ? 'Integration checks passed' : result.error;
+    output.style.cssText = 'position:fixed;bottom:8px;left:175px;color:#eee;font-size:11px;max-width:70vw;z-index:10';
+    document.body.append(output);
+    await nativeFetch('/smoke-result', { method:'POST', body:JSON.stringify(result) });
+});
+document.body.append(run);
+</script>
+</html>
