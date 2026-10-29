@@ -6,7 +6,7 @@ export function collectDirectionalShadowCasters(scene, camera, optimizer) {
     scene.traverseVisible((node) => {
         if (!(node.isMesh || node.isLine || node.isPoints) || !node.castShadow || !node.layers.test(camera.layers)) return;
         if (node.userData?.isHelper || node.userData?._shadowOptimizationIgnore) return;
-        const materials = (Array.isArray(node.material) ? node.material : [node.material]).filter((m) => m && m.visible !== false);
+        const materials = (Array.isArray(node.material) ? node.material : [node.material]).filter((m) => m && m.visible !== false && m.userData?.materialCastShadow !== false);
         if (!materials.length) return;
         const sphere = optimizer._getWorldSphere(node)?.clone();
         const geometry = node.geometry;
@@ -20,6 +20,7 @@ export function collectDirectionalShadowCasters(scene, camera, optimizer) {
             let state = materialStates.get(material);
             if (!state) {
                 const values = [material.id, material.version, material.side, material.shadowSide,
+                    material.userData?.materialCastShadow,
                     material.alphaTest, material.opacity, material.displacementScale, material.displacementBias,
                     material.customDepthMaterial?.id, material.customDepthMaterial?.version];
                 let animated = !!(material.isShaderMaterial || material.userData?._hasAnimatedTextureLayers);

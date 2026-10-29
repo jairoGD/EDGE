@@ -5,6 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
 const output = path.join(root, '.codex-work/directional-shadows');
+const materialGroups = process.argv[2] === 'material-shadow-groups';
+const fixture = materialGroups ? 'material-shadow-groups-smoke.html' : 'directional-shadow-smoke.html';
+const runFunction = materialGroups ? 'runMaterialShadowGroupsSmoke' : 'runDirectionalShadowSmoke';
+const outputPrefix = materialGroups ? 'material-shadow-groups-' : '';
 fs.mkdirSync(output, { recursive: true });
 app.setPath('userData', path.join(output, 'profile'));
 app.setPath('crashDumps', path.join(output, 'crashes'));
@@ -23,12 +27,12 @@ app.whenReady().then(async () => {
     try {
         await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
         win = new BrowserWindow({ show: false, width: 960, height: 640, webPreferences: { contextIsolation: true, backgroundThrottling: false } });
-        await win.loadURL(`http://127.0.0.1:${server.address().port}/tests/fixtures/directional-shadow-smoke.html`);
-        const result = await win.webContents.executeJavaScript('window.runDirectionalShadowSmoke()');
+        await win.loadURL(`http://127.0.0.1:${server.address().port}/tests/fixtures/${fixture}`);
+        const result = await win.webContents.executeJavaScript(`window.${runFunction}()`);
         fs.mkdirSync(output, { recursive: true });
-        fs.writeFileSync(path.join(output, 'preview.png'), Buffer.from(result.screenshot.split(',')[1], 'base64'));
+        fs.writeFileSync(path.join(output, `${outputPrefix}preview.png`), Buffer.from(result.screenshot.split(',')[1], 'base64'));
         delete result.screenshot;
-        fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(result, null, 2));
+        fs.writeFileSync(path.join(output, `${outputPrefix}result.json`), JSON.stringify(result, null, 2));
         console.log(JSON.stringify(result));
         app.exit(0);
     } catch (error) {

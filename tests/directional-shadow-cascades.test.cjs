@@ -101,6 +101,33 @@ test('CSM reuses static maps, preserves pending renders, and invalidates moved, 
     assert.ok(light._csmLights.every((l) => l.shadow.needsUpdate));
 });
 
+test('CSM cache invalidates when a material group stops or starts casting shadows', async () => {
+    const { THREE, scene, camera, light, optimizer } = await fixture();
+    const geometry = new THREE.BoxGeometry(2, 4, 2);
+    geometry.clearGroups();
+    geometry.addGroup(0, 18, 0);
+    geometry.addGroup(18, 18, 1);
+    const body = new THREE.MeshStandardMaterial();
+    const eyes = new THREE.MeshStandardMaterial();
+    const caster = new THREE.Mesh(geometry, [body, eyes]);
+    caster.position.set(1000, 2, 0);
+    caster.castShadow = true;
+    scene.add(caster);
+    optimizer.update(camera);
+    consumed(light);
+    optimizer.update(camera);
+    assert.ok(light._csmLights.every((l) => !l.shadow.needsUpdate));
+    body.userData.materialCastShadow = false;
+    optimizer.update(camera);
+    assert.ok(light._csmLights.some((l) => l.shadow.needsUpdate));
+    consumed(light);
+    optimizer.update(camera);
+    assert.ok(light._csmLights.every((l) => !l.shadow.needsUpdate));
+    body.userData.materialCastShadow = true;
+    optimizer.update(camera);
+    assert.ok(light._csmLights.some((l) => l.shadow.needsUpdate));
+});
+
 test('stable CSM keeps the same projection for sub-texel camera movement and a fixed extent when rotating', async () => {
     const { camera, light, optimizer } = await fixture();
     optimizer.update(camera);

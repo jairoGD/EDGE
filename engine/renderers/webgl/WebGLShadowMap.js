@@ -527,7 +527,9 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 						const group = groups[ k ];
 						const groupMaterial = material[ group.materialIndex ];
 
-						if ( groupMaterial && groupMaterial.visible ) {
+						const castsShadow = object.castShadow && groupMaterial?.userData?.materialCastShadow !== false;
+						const receivesVSMShadow = object.receiveShadow && type === VSMShadowMap && groupMaterial?.userData?.materialReceiveShadow !== false;
+						if ( groupMaterial && groupMaterial.visible && ( castsShadow || receivesVSMShadow ) ) {
 
 							const depthMaterial = getDepthMaterial( object, groupMaterial, light, type );
 
@@ -541,7 +543,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 					}
 
-				} else if ( material.visible ) {
+				} else if ( material.visible && ( ( object.castShadow && material.userData?.materialCastShadow !== false ) || ( object.receiveShadow && type === VSMShadowMap && material.userData?.materialReceiveShadow !== false ) ) ) {
 
 					const depthMaterial = getDepthMaterial( object, material, light, type );
 

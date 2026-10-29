@@ -1,6 +1,6 @@
 export * from './Core.js?v=1';
 
-export { WebGLRenderer } from './renderers/WebGLRenderer.js?v=5';
+export { WebGLRenderer } from './renderers/WebGLRenderer.js?v=6';
 export { ShaderLib } from './renderers/shaders/ShaderLib.js';
 export { UniformsLib } from './renderers/shaders/UniformsLib.js';
 export { UniformsUtils } from './renderers/shaders/UniformsUtils.js';

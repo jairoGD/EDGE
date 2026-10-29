@@ -40,7 +40,7 @@ import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRendere
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=126';
-import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=111';
+import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=112';
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
 import { LightProbeGrid } from './LightProbeGrid.js?v=2';

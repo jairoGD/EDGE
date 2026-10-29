@@ -2715,10 +2715,11 @@ class WebGLRenderer {
 
 			}
 
-			if ( refreshMaterial || materialProperties.receiveShadow !== object.receiveShadow ) {
+			const receiveShadow = object.receiveShadow && material.userData?.materialReceiveShadow !== false;
+			if ( refreshMaterial || materialProperties.receiveShadow !== receiveShadow ) {
 
-				materialProperties.receiveShadow = object.receiveShadow;
-				p_uniforms.setValue( _gl, 'receiveShadow', object.receiveShadow );
+				materialProperties.receiveShadow = receiveShadow;
+				p_uniforms.setValue( _gl, 'receiveShadow', receiveShadow );
 
 			}
 

@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"/engine/Runtime.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+
+window.runMaterialShadowGroupsSmoke = async () => {
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const errors = [];
+    const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+    renderer.setSize(512, 512);
+    renderer.shadowMap.enabled = true;
+    renderer.debug.onShaderError = (gl, program, vertex, fragment) => errors.push(gl.getProgramInfoLog(program));
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x202020);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 3);
+    sun.position.set(0, 12, 3);
+    sun.target.position.set(0, 0, 0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = sun.shadow.camera.bottom = -10;
+    sun.shadow.camera.right = sun.shadow.camera.top = 10;
+    scene.add(sun, sun.target);
+
+    const camera = new THREE.OrthographicCamera(-6, 6, 6, -6, 0.1, 100);
+    camera.position.set(0, 14, 8);
+    camera.lookAt(0, 0, 0);
+    const cubeGeometry = new THREE.BoxGeometry(2, 2, 2);
+    cubeGeometry.clearGroups();
+    cubeGeometry.addGroup(0, 18, 0);
+    cubeGeometry.addGroup(18, 18, 1);
+    const body = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    const eyes = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    const cube = new THREE.Mesh(cubeGeometry, [body, eyes]);
+    cube.position.y = 2;
+    cube.castShadow = true;
+    scene.add(cube);
+
+    const planeGeometry = new THREE.PlaneGeometry(10, 10, 2, 1);
+    planeGeometry.clearGroups();
+    planeGeometry.addGroup(0, 6, 0);
+    planeGeometry.addGroup(6, 6, 1);
+    const left = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    const right = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    const plane = new THREE.Mesh(planeGeometry, [left, right]);
+    plane.rotation.x = -Math.PI / 2;
+    plane.receiveShadow = true;
+    scene.add(plane);
+
+    let casts = [0, 0];
+    const renderBufferDirect = renderer.renderBufferDirect.bind(renderer);
+    renderer.renderBufferDirect = (renderCamera, fog, geometry, material, object, group) => {
+        if (object === cube && renderCamera === sun.shadow.camera && group) casts[group.materialIndex]++;
+        return renderBufferDirect(renderCamera, fog, geometry, material, object, group);
+    };
+    const draw = () => {
+        casts = [0, 0];
+        renderer.render(scene, camera);
+        assert(!errors.length, errors.join('\n'));
+        assert(renderer.getContext().getError() === 0, 'WebGL error');
+        const data = new Uint8Array(512 * 512 * 4);
+        const gl = renderer.getContext();
+        gl.readPixels(0, 0, 512, 512, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        return { casts: [...casts], pixels: data };
+    };
+    const changedPixels = (a, b) => {
+        let count = 0;
+        for (let i = 0; i < a.length; i += 4) {
+            if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) count++;
+        }
+        return count;
+    };
+
+    const initial = draw();
+    assert(initial.casts[0] > 0 && initial.casts[1] > 0, `Both groups must cast initially: ${initial.casts}`);
+    body.userData.materialCastShadow = false;
+    const bodyOff = draw();
+    assert(bodyOff.casts[0] === 0 && bodyOff.casts[1] > 0, `Body cast checkbox did not isolate its group: ${bodyOff.casts}`);
+    eyes.userData.materialCastShadow = false;
+    const bothOff = draw();
+    assert(bothOff.casts[0] === 0 && bothOff.casts[1] === 0, `Cast flags did not disable both groups: ${bothOff.casts}`);
+    body.userData.materialCastShadow = true;
+    eyes.userData.materialCastShadow = true;
+    draw();
+
+    const bothReceive = draw();
+    left.userData.materialReceiveShadow = false;
+    const leftOff = draw();
+    right.userData.materialReceiveShadow = false;
+    const neitherReceive = draw();
+    const leftDifference = changedPixels(bothReceive.pixels, leftOff.pixels);
+    const rightDifference = changedPixels(leftOff.pixels, neitherReceive.pixels);
+    assert(leftDifference > 100, `First material did not stop receiving shadows: ${leftDifference}`);
+    assert(rightDifference > 100, `Second material did not stop receiving shadows: ${rightDifference}`);
+    return { castsInitially: initial.casts, castsBodyOff: bodyOff.casts, castsBothOff: bothOff.casts,
+        leftDifference, rightDifference, screenshot: renderer.domElement.toDataURL() };
+};
+</script>
