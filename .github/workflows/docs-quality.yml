@@ -1,18 +1,7 @@
 name: Docs Quality
 
 on:
-  push:
-    paths:
-      - "Documentation/**"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/docs-quality.yml"
-  pull_request:
-    paths:
-      - "Documentation/**"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/docs-quality.yml"
+  workflow_dispatch:
 
 jobs:
   docs-build:

@@ -4,18 +4,6 @@ EDGE accepts `.py` assets for gameplay code. Python is compiled to JavaScript wi
 
 The final game does not embed CPython, Pyodide, or a Python interpreter.
 
-## Editor Runtime
-
-The Windows editor ships with its own Python 3.12 and Transcrypt runtime. Players and editor users do not need to install Python, Transcrypt, `pip`, or `uv`, and EDGE does not use a Python installation from `PATH`.
-
-The repository contains a versioned runtime archive. When running the engine from its source tree, the launchers, `npm install`, `npm start`, and the editor build commands extract the private runtime automatically. It can also be prepared explicitly:
-
-```bash
-npm run prepare:python
-```
-
-Cloning or downloading the complete repository is enough: runtime preparation works offline and does not install anything globally. Packaged editor builds also contain the prepared runtime.
-
 ## Creating and Attaching a Script
 
 1. Create a **Python Script** in the Scripts asset category.
