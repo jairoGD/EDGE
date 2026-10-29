@@ -2,6 +2,7 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { setBlendShape } from '../../core/BlendShapes.js?v=2';
 import { bindLightProbeGridInspector } from './LightProbeGridInspectorBinding.js?v=2';
 import { bindTrailRendererInspectorControls } from './TrailRendererInspector.js?v=1';
+import { bindDirectionalShadowInspector } from './DirectionalShadowInspector.js';
 
 export function createRenderInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -329,6 +330,8 @@ export function createRenderInspectorBindingController(options = {}) {
 
     function bindLightControls(obj) {
         if (!obj || (obj.type !== 'DirectionalLight' && obj.type !== 'PointLight' && obj.type !== 'SpotLight')) return;
+        bindDirectionalShadowInspector(obj, { documentRef: windowRef.document || globalThis.document, markSceneDirty, executePropertyChange,
+            maxTextureSize: getEngine()?.renderer?.capabilities?.maxTextureSize });
 
         const colorInput = document.getElementById('inspector-light-color');
         if (colorInput) {
@@ -434,7 +437,7 @@ export function createRenderInspectorBindingController(options = {}) {
         }
 
         const shadowResolutionInput = document.getElementById('inspector-light-shadow-res');
-        if (shadowResolutionInput) {
+        if (shadowResolutionInput && obj.type !== 'DirectionalLight') {
             shadowResolutionInput.addEventListener('change', (event) => {
                 const value = parseInt(event.target.value, 10);
                 if (!Number.isFinite(value)) return;

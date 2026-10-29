@@ -207,6 +207,10 @@ function WebGLLights( extensions ) {
 		csmBaseLightIndex: - 1,
 		csmCascadeCount: 0,
 		csmShadowDistance: 0,
+		csmCascadeBlend: 0.1,
+		csmFade: 0.1,
+		csmFilterSamples: 5,
+		csmShadowNormalBias: [ 0, 0, 0, 0 ],
 		csmCascadeRanges: [ new Vector2(), new Vector2(), new Vector2(), new Vector2() ],
 		csmMatrices: [ new Matrix4(), new Matrix4(), new Matrix4(), new Matrix4() ],
 		csmShadowMap: [ null, null, null, null ],
@@ -334,6 +338,9 @@ function WebGLLights( extensions ) {
 					state.csmBaseLightIndex = directionalLength;
 					state.csmCascadeCount = Math.min( 4, Math.max( 0, csmData.cascadeCount || 0 ) );
 					state.csmShadowDistance = csmData.shadowDistance || 0;
+					state.csmCascadeBlend = csmData.cascadeBlend;
+					state.csmFade = csmData.fade;
+					state.csmFilterSamples = csmData.filterSamples;
 					for ( let cascadeIndex = 0; cascadeIndex < 4; cascadeIndex ++ ) {
 						const cascadeRange = csmData.cascadeRanges && csmData.cascadeRanges[ cascadeIndex ];
 						const cascadeLight = csmData.cascadeLights && csmData.cascadeLights[ cascadeIndex ];
@@ -344,6 +351,7 @@ function WebGLLights( extensions ) {
 							state.csmMatrices[ cascadeIndex ].copy( cascadeShadow.matrix );
 							state.csmShadowIntensity[ cascadeIndex ] = cascadeShadow.intensity;
 							state.csmShadowBias[ cascadeIndex ] = cascadeShadow.bias;
+							state.csmShadowNormalBias[ cascadeIndex ] = cascadeShadow.normalBias;
 							state.csmShadowRadius[ cascadeIndex ] = cascadeShadow.radius;
 							state.csmShadowMapSize[ cascadeIndex ].copy( cascadeShadow.mapSize );
 						}

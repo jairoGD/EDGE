@@ -1,0 +1,178 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin:0; background:#1c2530; } canvas { display:block; }</style>
+<script type="importmap">{"imports":{"three":"/engine/Runtime.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { DirectionalLight } from '/engine/core/DirectionalLight.js';
+import { DirectionalShadowOptimizer } from '/engine/core/DirectionalShadowOptimizer.js';
+import { applyMaterialShaderGraphGpuBackend, compileMaterialShaderGraph, MATERIAL_OUTPUT_NODE_ID, MATERIAL_OUTPUT_INPUTS } from '/engine/shared/MaterialShaderGraph.js';
+
+window.runDirectionalShadowSmoke = async () => {
+    const errors = [];
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(960, 640);
+    renderer.shadowMap.enabled = true;
+    renderer.info.autoReset = false;
+    renderer.debug.onShaderError = (gl, program, vertex, fragment) => errors.push([gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment)].join('\n'));
+    document.body.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#8498aa');
+    scene.add(new THREE.AmbientLight(0xffffff, 0.3));
+    const camera = new THREE.PerspectiveCamera(60, 1.5, 0.1, 300);
+    camera.position.set(12, 16, 24);
+    camera.lookAt(0, 0, -25);
+    const light = new DirectionalLight();
+    light.castShadow = true;
+    light.shadowDistance = 120;
+    light.rotation.set(-0.6, 0, -0.5);
+    scene.add(light.mesh);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#ded5bf', roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.z = -45;
+    ground.receiveShadow = true;
+    scene.add(ground);
+    const constructors = [THREE.MeshStandardMaterial, THREE.MeshPhongMaterial, THREE.MeshLambertMaterial, THREE.MeshToonMaterial];
+    const boxes = [];
+    for (let i = 0; i < 12; i++) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(3, 5, 3), new constructors[i % 4]({ color: i % 2 ? '#b9744f' : '#608a67' }));
+        box.position.set((i % 3 - 1) * 9, 2.5, -Math.floor(i / 3) * 25);
+        box.castShadow = box.receiveShadow = true;
+        boxes.push(box);
+        scene.add(box);
+    }
+    const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({ opacity: 0.5 }));
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.set(14, 0.02, 0);
+    shadowPlane.receiveShadow = true;
+    scene.add(shadowPlane);
+    const graph = {
+        nodes: [
+            { id: MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...MATERIAL_OUTPUT_INPUTS] },
+            { id: 'shadow', type: 'shadowMask', outputs: ['Mask'] }
+        ],
+        links: [{ from: 'shadow', fromSocket: 'Mask', to: MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }]
+    };
+    const graphMaterial = new THREE.MeshStandardMaterial();
+    graphMaterial.userData.shaderGraph = graph;
+    applyMaterialShaderGraphGpuBackend(graphMaterial, compileMaterialShaderGraph(graph), { THREE });
+    const graphPlane = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), graphMaterial);
+    graphPlane.rotation.x = -Math.PI / 2;
+    graphPlane.position.set(-14, 0.02, 0);
+    graphPlane.receiveShadow = true;
+    scene.add(graphPlane);
+    const engine = { scene, camera, renderer, gameObjects: [light] };
+    const optimizer = new DirectionalShadowOptimizer(engine);
+    const draw = () => {
+        optimizer.update(camera);
+        renderer.info.reset();
+        renderer.render(scene, camera);
+        assert(!errors.length, errors.join('\n'));
+        assert(renderer.getContext().getError() === 0, 'WebGL error');
+        return renderer.info.render.calls;
+    };
+    const pixels = () => {
+        const gl = renderer.getContext();
+        const data = new Uint8Array(960 * 640 * 4);
+        gl.readPixels(0, 0, 960, 640, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        return data;
+    };
+    const configurations = [];
+    for (const type of ['pcf', 'basic']) {
+        for (const cascades of [1, 2, 3, 4]) {
+            light.shadowMapType = type;
+            light.shadowCascades = cascades;
+            light.shadowFilterSamples = cascades === 2 ? 3 : cascades === 4 ? 9 : 5;
+            const rebuilt = draw();
+            draw(); // A filter-mode change also recompiles receiver/depth materials.
+            const cached = draw();
+            assert(cached < rebuilt, `Cache failed for ${type}/${cascades}: ${cached}/${rebuilt}`);
+            configurations.push({ type, cascades, rebuilt, cached });
+        }
+    }
+    light.shadowMapType = 'pcf';
+    light.shadowCascades = 3;
+    light.shadowCascadeLambda = 0.35;
+    light.shadowDistance = 150;
+    draw();
+    const ranges = light.sunComponent.userData._csmData.cascadeRanges.map((r) => r.clone());
+    const shadowed = pixels();
+    light.castShadow = false;
+    draw();
+    const unshadowed = pixels();
+    let changed = 0;
+    const shadowPixelsByCascade = [0, 0, 0];
+    const ray = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0));
+    const point = new THREE.Vector3();
+    for (let i = 0; i < shadowed.length; i += 4) {
+        if (unshadowed[i] - shadowed[i] <= 10) continue;
+        changed++;
+        const pixel = i / 4;
+        ray.setFromCamera(new THREE.Vector2((pixel % 960 + 0.5) / 480 - 1, (Math.floor(pixel / 960) + 0.5) / 320 - 1), camera);
+        if (!ray.ray.intersectPlane(plane, point)) continue;
+        const depth = -point.applyMatrix4(camera.matrixWorldInverse).z;
+        const cascade = ranges.findIndex((r) => depth <= r.y);
+        if (cascade >= 0) shadowPixelsByCascade[cascade]++;
+    }
+    assert(changed > 300, `Directional shadows missing: ${changed} pixels`);
+    assert(shadowPixelsByCascade.every((count) => count > 20), `Missing cascade shadows: ${shadowPixelsByCascade}`);
+    light.castShadow = true;
+    light.useCSM = false;
+    draw();
+    light.useCSM = true;
+    draw();
+    renderer.shadowMap.enabled = false;
+    draw();
+    renderer.shadowMap.enabled = true;
+    draw();
+    const projection = camera.projectionMatrix.clone();
+    const ortho = new THREE.OrthographicCamera(-30, 30, 20, -20, 0.1, 300);
+    ortho.position.copy(camera.position);
+    ortho.quaternion.copy(camera.quaternion);
+    optimizer.update(ortho);
+    renderer.render(scene, ortho);
+    assert(!errors.length, errors.join('\n'));
+    camera.projectionMatrix.copy(projection);
+    draw();
+    const liveChanges = [];
+    for (const [property, value] of [
+        ['shadowResolution', 1024], ['shadowResolution', 4096], ['shadowResolution', 2048],
+        ['shadowResolution', 6144], ['shadowResolution', 8192], ['shadowResolution', 2048],
+        ['shadowCascadeResolutionScale', 1], ['shadowCascadeResolutionScale', 0.5],
+        ['shadowCascadeLambda', 0.6], ['shadowDistance', 140], ['shadowRadius', 2],
+        ['shadowCascadeBlend', 0.2], ['shadowFade', 0.2], ['shadowFilterSamples', 3],
+        ['shadowCascades', 4], ['shadowCascades', 3], ['shadowMapType', 'basic'], ['shadowMapType', 'pcf']
+    ]) {
+        const previousProgram = renderer.properties.get(ground.material).currentProgram;
+        light[property] = value;
+        for (let frame = 0; frame < 3; frame++) {
+            draw();
+            const uniforms = renderer.properties.get(ground.material).uniforms;
+            light._csmLights.forEach((cascade, index) => {
+                assert(uniforms[`csmShadowMap${index}`].value === cascade.shadow.map.depthTexture,
+                    `Stale shadow texture after ${property}=${value}, cascade ${index}`);
+            });
+            assert(uniforms.csmShadowDistance.value === light.sunComponent.userData._csmData.shadowDistance,
+                `Stale shadow distance after ${property}=${value}`);
+            const csm = light.sunComponent.userData._csmData;
+            for (const [uniform, key] of [['csmCascadeBlend', 'cascadeBlend'], ['csmFade', 'fade'], ['csmFilterSamples', 'filterSamples']]) {
+                assert(uniforms[uniform].value === csm[key], `Stale ${uniform} after ${property}=${value}`);
+            }
+            if (property !== 'shadowCascades' && property !== 'shadowMapType') {
+                assert(renderer.properties.get(ground.material).currentProgram === previousProgram,
+                    `Unnecessary shader recompile after ${property}=${value}`);
+            }
+            const rendered = pixels();
+            let shadowPixels = 0;
+            for (let i = 0; i < rendered.length; i += 4) if (unshadowed[i] - rendered[i] > 10) shadowPixels++;
+            assert(shadowPixels > 300, `Shadows disappeared after ${property}=${value}, frame ${frame}: ${shadowPixels} pixels`);
+        }
+        liveChanges.push({ property, value });
+    }
+    return { configurations, shadowPixels: changed, shadowPixelsByCascade, programs: renderer.info.programs.length,
+        liveChanges,
+        screenshot: renderer.domElement.toDataURL('image/png') };
+};
+</script>

@@ -148,9 +148,9 @@ IncidentLight directLight;
 		directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;
 		#endif
 
-		#ifdef USE_CSM
-		if ( csmEnabled == 1 && i == csmBaseLightIndex ) {
-			directLight.color *= ( directLight.visible && receiveShadow ) ? getCSMShadowFactor( - vViewPosition.z ) : 1.0;
+		#if defined( USE_CSM ) && defined( USE_SHADOWMAP )
+		if ( csmEnabled == 1 && UNROLLED_LOOP_INDEX == csmBaseLightIndex ) {
+			directLight.color *= ( directLight.visible && receiveShadow ) ? getCSMShadowFactor( vCSMViewDepth ) : 1.0;
 		}
 		#endif
 

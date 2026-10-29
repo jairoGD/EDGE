@@ -1,6 +1,6 @@
 export default /* glsl */`
 
-#if ( defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS > 0 || NUM_POINT_LIGHT_SHADOWS > 0 ) ) || ( NUM_SPOT_LIGHT_COORDS > 0 )
+#if ( defined( USE_SHADOWMAP ) && ( defined( USE_CSM ) || NUM_DIR_LIGHT_SHADOWS > 0 || NUM_POINT_LIGHT_SHADOWS > 0 ) ) || ( NUM_SPOT_LIGHT_COORDS > 0 )
 
 	// Offsetting the position used for querying occlusion along the world normal can be used to reduce shadow acne.
 	vec3 shadowWorldNormal = inverseTransformDirection( transformedNormal, viewMatrix );
@@ -25,10 +25,14 @@ export default /* glsl */`
 
 	#ifdef USE_CSM
 
+		vCSMViewDepth = - ( viewMatrix * worldPosition ).z;
 		#pragma unroll_loop_start
 		for ( int i = 0; i < 4; i ++ ) {
 
-			vCSMShadowCoord[ i ] = csmMatrices[ i ] * worldPosition;
+			#if UNROLLED_LOOP_INDEX < CSM_CASCADES
+			shadowWorldPosition = worldPosition + vec4( shadowWorldNormal * csmShadowNormalBias[ i ], 0.0 );
+			vCSMShadowCoord[ i ] = csmMatrices[ i ] * shadowWorldPosition;
+			#endif
 
 		}
 		#pragma unroll_loop_end

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
+import { DirectionalShadowCascades } from './DirectionalShadowCascades.js';
+import { collectDirectionalShadowCasters, updateDirectionalCascadeCache } from './DirectionalShadowCasterState.js';
 
-const MAX_CASCADES = 4;
-const CASCADE_LAMBDA = 0.65;
 const CAMERA_EPSILON = 0.0005;
 const MIN_FOCUS_RADIUS = 6;
 
@@ -23,8 +23,8 @@ export class DirectionalShadowOptimizer {
         this._tempSphere = new THREE.Sphere();
         this._fitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
         this._frustumCorners = Array.from({ length: 8 }, () => new THREE.Vector3());
-        this._cascadeRanges = Array.from({ length: MAX_CASCADES }, () => new THREE.Vector2());
-        this._shadowCache = new Map();
+        this.cascades = new DirectionalShadowCascades(this);
+        this._distanceCullingActive = false;
     }
 
     update(camera) {
@@ -37,7 +37,8 @@ export class DirectionalShadowOptimizer {
         const primary = this._findPrimaryDirectionalLight();
         this._syncShadowMapType(primary);
         this._syncDirectionalLightModes(primary);
-        this._syncCSMShaderDefines(false);
+        const useCSM = !!(primary && primary.useCSM);
+        this._syncCSMShaderDefines(useCSM, primary?.shadowCascades);
 
         if (!primary || primary.castShadow !== true || primary.enabled === false) {
             this.restore();
@@ -47,14 +48,18 @@ export class DirectionalShadowOptimizer {
         const shadowDistance = this._getShadowDistance(primary, camera);
         const focus = this._computeShadowFocus(camera, shadowDistance);
 
-        this._updateFocusedDirectionalShadow(primary, camera, shadowDistance, focus);
-
-        this._applyShadowDistanceCulling(camera, shadowDistance, primary.shadowCasterCulling !== false);
-        this._updateShadowCache(primary, camera, shadowDistance, focus);
+        if (useCSM) {
+            this.restore();
+            this.cascades.update(primary, camera, shadowDistance);
+        } else {
+            this._updateFocusedDirectionalShadow(primary, camera, shadowDistance, focus);
+            this._applyShadowDistanceCulling(camera, shadowDistance, primary.shadowCasterCulling !== false);
+            this._updateShadowCache(primary, camera, shadowDistance, focus);
+        }
     }
 
     restore() {
-        if (!this.engine || !this.engine.scene) return;
+        if (!this._distanceCullingActive || !this.engine || !this.engine.scene) return;
         this.engine.scene.traverse((node) => {
             if (!node.isMesh && !node.isSkinnedMesh) return;
             if (!node.userData || node.userData._shadowOptManaged !== true) return;
@@ -62,6 +67,7 @@ export class DirectionalShadowOptimizer {
             if (node.userData._shadowBaseReceiveShadow !== undefined) node.receiveShadow = !!node.userData._shadowBaseReceiveShadow;
             node.userData._shadowOptManaged = false;
         });
+        this._distanceCullingActive = false;
     }
 
     syncNodeBaseState(node, force = false) {
@@ -106,17 +112,30 @@ export class DirectionalShadowOptimizer {
             go && (go.type === 'DirectionalLight' || go.type === 'GlobalLight') && go.sunComponent
         ));
 
+        const active = primary?.useCSM ? primary : null;
+        this.cascades.sync(active);
         directionals.forEach((go) => {
-            this._disposeCSMLights(go);
             go.sunComponent.visible = go.enabled !== false;
-            go.sunComponent.castShadow = !!go.castShadow;
+            go.sunComponent.castShadow = !!go.castShadow && go !== active;
             go.sunComponent.shadow.autoUpdate = true;
             go.sunComponent.userData = go.sunComponent.userData || {};
-            delete go.sunComponent.userData._csmData;
+            if (go !== active) delete go.sunComponent.userData._csmData;
+            else {
+                // Keep the illuminating sun's direction independent of the shadow cameras.
+                go.sunComponent.position.set(0, 0, 0);
+                go.sunComponent.target.position.set(0, -1, 0);
+                go.sunComponent.updateMatrixWorld(true);
+                go.sunComponent.target.updateMatrixWorld(true);
+                if (go.sunComponent.shadow.map) {
+                    go.sunComponent.shadow.dispose();
+                    go.sunComponent.shadow.map = null;
+                    go.sunComponent.shadow.mapPass = null;
+                }
+            }
         });
     }
 
-    _syncCSMShaderDefines(active) {
+    _syncCSMShaderDefines(active, cascades = 3) {
         const seen = new Set();
         this.engine.scene.traverse((node) => {
             if (!node.isMesh && !node.isSkinnedMesh) return;
@@ -124,79 +143,21 @@ export class DirectionalShadowOptimizer {
             materials.forEach((mat) => {
                 if (!mat || seen.has(mat)) return;
                 seen.add(mat);
-                if (!(mat.isMeshStandardMaterial || mat.isMeshPhongMaterial || mat.isMeshLambertMaterial || mat.isMeshToonMaterial || (mat.isShaderMaterial && mat.lights === true))) return;
+                if (!(mat.isMeshStandardMaterial || mat.isMeshPhongMaterial || mat.isMeshLambertMaterial || mat.isMeshToonMaterial || mat.isShadowMaterial || (mat.isShaderMaterial && mat.lights === true))) return;
                 mat.defines = mat.defines || {};
                 const hasDefine = Object.prototype.hasOwnProperty.call(mat.defines, 'USE_CSM');
-                if (active && !hasDefine) {
+                const count = Math.min(4, Math.max(1, Math.floor(Number(cascades) || 3)));
+                if (active && (!hasDefine || mat.defines.CSM_CASCADES !== count)) {
                     mat.defines.USE_CSM = '';
+                    mat.defines.CSM_CASCADES = count;
                     mat.needsUpdate = true;
                 } else if (!active && hasDefine) {
                     delete mat.defines.USE_CSM;
+                    delete mat.defines.CSM_CASCADES;
                     mat.needsUpdate = true;
                 }
             });
         });
-    }
-
-    _ensureCSMLights(go) {
-        const cascades = Math.min(MAX_CASCADES, Math.max(1, Math.floor(Number(go.shadowCascades) || 3)));
-        go._csmLights = Array.isArray(go._csmLights) ? go._csmLights : [];
-
-        while (go._csmLights.length < cascades) {
-            const light = new THREE.DirectionalLight(0xffffff, 0);
-            light.castShadow = true;
-            light.visible = go.enabled !== false;
-            light.userData = light.userData || {};
-            light.userData._isInternalCSMLight = true;
-            light.userData._shadowOptimizationIgnore = true;
-            go.mesh.add(light);
-            go.mesh.add(light.target);
-            go._csmLights.push(light);
-        }
-
-        while (go._csmLights.length > cascades) {
-            const light = go._csmLights.pop();
-            if (!light) continue;
-            if (light.shadow && light.shadow.map) {
-                light.shadow.map.dispose();
-                light.shadow.map = null;
-            }
-            if (light.target && light.target.parent) light.target.parent.remove(light.target);
-            if (light.parent) light.parent.remove(light);
-        }
-
-        go._csmLights.forEach((light, index) => {
-            light.color.copy(go.sunComponent.color);
-            light.intensity = 0;
-            light.visible = go.enabled !== false;
-            light.castShadow = true;
-            light.shadow.bias = go.shadowBias;
-            light.shadow.normalBias = go.shadowNormalBias;
-            light.shadow.radius = go.shadowRadius;
-            const cascadeResolution = Math.max(256, Math.floor(Number(go.shadowResolution || 2048) / Math.pow(2, index)));
-            if (light.shadow.mapSize.x !== cascadeResolution || light.shadow.mapSize.y !== cascadeResolution) {
-                light.shadow.mapSize.set(cascadeResolution, cascadeResolution);
-                if (light.shadow.map) {
-                    light.shadow.map.dispose();
-                    light.shadow.map = null;
-                }
-            }
-            light.shadow.autoUpdate = false;
-        });
-    }
-
-    _disposeCSMLights(go) {
-        if (!go || !Array.isArray(go._csmLights) || go._csmLights.length === 0) return;
-        go._csmLights.forEach((light) => {
-            if (!light) return;
-            if (light.shadow && light.shadow.map) {
-                light.shadow.map.dispose();
-                light.shadow.map = null;
-            }
-            if (light.target && light.target.parent) light.target.parent.remove(light.target);
-            if (light.parent) light.parent.remove(light);
-        });
-        go._csmLights = [];
     }
 
     _getShadowDistance(go, camera) {
@@ -239,19 +200,6 @@ export class DirectionalShadowOptimizer {
         this._lightWorldPos.setFromMatrixPosition(light.matrixWorld);
         this._targetWorldPos.setFromMatrixPosition(light.target.matrixWorld);
         return this._tempVecA.copy(this._targetWorldPos).sub(this._lightWorldPos).normalize();
-    }
-
-    _computeCascadeSplits(near, far, cascades) {
-        const splits = [];
-        const safeNear = Math.max(0.01, near);
-        const safeFar = Math.max(safeNear + 1, far);
-        for (let i = 1; i <= cascades; i++) {
-            const ratio = i / cascades;
-            const log = safeNear * Math.pow(safeFar / safeNear, ratio);
-            const uniform = safeNear + (safeFar - safeNear) * ratio;
-            splits.push(THREE.MathUtils.lerp(uniform, log, CASCADE_LAMBDA));
-        }
-        return splits;
     }
 
     _populateFrustumCorners(camera, nearDistance, farDistance) {
@@ -453,6 +401,7 @@ export class DirectionalShadowOptimizer {
         light.target.updateMatrixWorld(true);
         light.updateMatrixWorld(true);
 
+        light.shadow.camera.up.copy(this._fitCamera.up);
         light.shadow.camera.left = fit.left;
         light.shadow.camera.right = fit.right;
         light.shadow.camera.bottom = fit.bottom;
@@ -460,7 +409,6 @@ export class DirectionalShadowOptimizer {
         light.shadow.camera.near = fit.nearPlane;
         light.shadow.camera.far = fit.farPlane;
         light.shadow.camera.updateProjectionMatrix();
-        light.shadow.needsUpdate = true;
 
         light.userData = light.userData || {};
         light.userData._shadowFocusState = {
@@ -497,107 +445,8 @@ export class DirectionalShadowOptimizer {
         delete go.sunComponent.userData._shadowFocusState;
     }
 
-    _updateCSM(go, camera, shadowDistance) {
-        if (!go._csmLights || go._csmLights.length === 0) return;
-
-        const cascades = go._csmLights.length;
-        const splits = this._computeCascadeSplits(Math.max(0.05, camera.near || 0.05), shadowDistance, cascades);
-        const lightDirection = this._getDirectionalLightDirection(go).clone();
-        const localLightPosition = new THREE.Vector3();
-        const localTargetPosition = new THREE.Vector3();
-        let previousSplit = Math.max(0.05, camera.near || 0.05);
-
-        for (let cascadeIndex = 0; cascadeIndex < cascades; cascadeIndex++) {
-            const cascadeLight = go._csmLights[cascadeIndex];
-            const splitFar = splits[cascadeIndex];
-            const corners = this._populateFrustumCorners(camera, previousSplit, splitFar);
-            const centroid = this._tempVecB.set(0, 0, 0);
-            for (let i = 0; i < corners.length; i++) centroid.add(corners[i]);
-            centroid.multiplyScalar(1 / corners.length);
-
-            let radius = 0;
-            for (let i = 0; i < corners.length; i++) {
-                radius = Math.max(radius, centroid.distanceTo(corners[i]));
-            }
-            radius = Math.max(4, radius);
-
-            const fitDistance = radius * 2.0 + 8.0;
-            const lightPosWorld = this._tempVecC.copy(centroid).sub(lightDirection.clone().multiplyScalar(fitDistance));
-            const up = Math.abs(lightDirection.y) > 0.98 ? this._tempUpAlt : this._tempUp;
-            this._fitCamera.position.copy(lightPosWorld);
-            this._fitCamera.up.copy(up);
-            this._fitCamera.lookAt(centroid);
-            this._fitCamera.updateMatrixWorld(true);
-
-            let minX = Infinity, maxX = -Infinity;
-            let minY = Infinity, maxY = -Infinity;
-            let minZ = Infinity, maxZ = -Infinity;
-            for (let i = 0; i < corners.length; i++) {
-                const point = corners[i].clone().applyMatrix4(this._fitCamera.matrixWorldInverse);
-                minX = Math.min(minX, point.x);
-                maxX = Math.max(maxX, point.x);
-                minY = Math.min(minY, point.y);
-                maxY = Math.max(maxY, point.y);
-                minZ = Math.min(minZ, point.z);
-                maxZ = Math.max(maxZ, point.z);
-            }
-
-            const padding = radius * 0.08 + 2.0;
-            let left = minX - padding;
-            let right = maxX + padding;
-            let bottom = minY - padding;
-            let top = maxY + padding;
-            const width = right - left;
-            const height = top - bottom;
-            const texelX = width / Math.max(1, cascadeLight.shadow.mapSize.x);
-            const texelY = height / Math.max(1, cascadeLight.shadow.mapSize.y);
-            const centerX = Math.round(((left + right) * 0.5) / Math.max(texelX, 0.0001)) * texelX;
-            const centerY = Math.round(((bottom + top) * 0.5) / Math.max(texelY, 0.0001)) * texelY;
-            left = centerX - width * 0.5;
-            right = centerX + width * 0.5;
-            bottom = centerY - height * 0.5;
-            top = centerY + height * 0.5;
-
-            const nearPlane = Math.max(0.1, -maxZ - radius * 2.0 - 16.0);
-            const farPlane = Math.max(nearPlane + 1.0, -minZ + radius * 2.0 + 16.0);
-
-            localLightPosition.copy(lightPosWorld);
-            go.mesh.worldToLocal(localLightPosition);
-            localTargetPosition.copy(centroid);
-            go.mesh.worldToLocal(localTargetPosition);
-
-            cascadeLight.position.copy(localLightPosition);
-            cascadeLight.target.position.copy(localTargetPosition);
-            cascadeLight.target.updateMatrixWorld(true);
-            cascadeLight.updateMatrixWorld(true);
-            cascadeLight.shadow.camera.left = left;
-            cascadeLight.shadow.camera.right = right;
-            cascadeLight.shadow.camera.bottom = bottom;
-            cascadeLight.shadow.camera.top = top;
-            cascadeLight.shadow.camera.near = nearPlane;
-            cascadeLight.shadow.camera.far = farPlane;
-            cascadeLight.shadow.camera.updateProjectionMatrix();
-            cascadeLight.shadow.needsUpdate = true;
-
-            this._cascadeRanges[cascadeIndex].set(previousSplit, splitFar);
-            previousSplit = splitFar;
-        }
-
-        for (let i = cascades; i < MAX_CASCADES; i++) {
-            this._cascadeRanges[i].set(0, 0);
-        }
-
-        go.sunComponent.userData = go.sunComponent.userData || {};
-        go.sunComponent.userData._csmData = {
-            enabled: true,
-            cascadeCount: cascades,
-            shadowDistance,
-            cascadeRanges: this._cascadeRanges.map((range) => range.clone()),
-            cascadeLights: go._csmLights
-        };
-    }
-
     _applyShadowDistanceCulling(camera, shadowDistance, useCasterCulling) {
+        this._distanceCullingActive = true;
         camera.updateMatrixWorld(true);
         this._cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
 
@@ -629,75 +478,18 @@ export class DirectionalShadowOptimizer {
 
     _getWorldSphere(node) {
         if (!node.geometry) return null;
-        if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
-        if (!node.geometry.boundingSphere) return null;
-        this._tempSphere.copy(node.geometry.boundingSphere);
-        this._tempSphere.center.applyMatrix4(node.matrixWorld);
-        node.matrixWorld.decompose(this._tempVecA, this._worldQuat, this._worldScale);
-        this._tempSphere.radius *= Math.max(this._worldScale.x, this._worldScale.y, this._worldScale.z, 1);
+        const source = node.isInstancedMesh || node.isSkinnedMesh ? node : node.geometry;
+        if (!source.boundingSphere) source.computeBoundingSphere();
+        if (!source.boundingSphere) return null;
+        this._tempSphere.copy(source.boundingSphere).applyMatrix4(node.matrixWorld);
         return this._tempSphere;
     }
 
-    _hasDynamicShadowCasters(camera, shadowDistance, focus = null) {
-        const referencePos = focus && focus.center ? focus.center : this._cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
-        const dynamicDistance = focus && focus.casterRadius ? focus.casterRadius + 8 : shadowDistance + 8;
-
-        for (let i = 0; i < this.engine.gameObjects.length; i++) {
-            const go = this.engine.gameObjects[i];
-            if (!go || !go.mesh || go.runtimeInvisible || go.invisible) continue;
-            const dynamicPhysics = go.physicsType && !['NONE', 'STATIC', 'TRIGGER'].includes(go.physicsType);
-            const dynamicAnimation = !!go.mixer;
-            const dynamicScripts = Array.isArray(go.scripts) && go.scripts.some((script) => script && script.enabled);
-            if (!dynamicPhysics && !dynamicAnimation && !dynamicScripts) continue;
-            go.mesh.updateMatrixWorld(true);
-            this._tempVecA.setFromMatrixPosition(go.mesh.matrixWorld);
-            if (referencePos.distanceTo(this._tempVecA) <= dynamicDistance) return true;
-        }
-        return false;
-    }
-
-    _updateShadowCache(go, camera, shadowDistance, focus = null) {
-        const cacheEnabled = go.shadowStaticCache !== false;
-        const dynamicCasters = this._hasDynamicShadowCasters(camera, shadowDistance, focus);
-        const activeLights = [go.sunComponent];
-
-        let runtimeSignature = null;
-        if (go.sunComponent && go.sunComponent.userData && go.sunComponent.userData._shadowFocusState) {
-            runtimeSignature = go.sunComponent.userData._shadowFocusState.signature;
-        }
-        if (!runtimeSignature) {
-            runtimeSignature = [
-                camera.position.x.toFixed(3), camera.position.y.toFixed(3), camera.position.z.toFixed(3),
-                camera.quaternion.x.toFixed(4), camera.quaternion.y.toFixed(4), camera.quaternion.z.toFixed(4), camera.quaternion.w.toFixed(4)
-            ].join('|');
-        }
-
-        const signature = [
-            go.uuid,
-            shadowDistance.toFixed(3),
-            Number(go.shadowBias || 0).toFixed(6),
-            Number(go.shadowNormalBias || 0).toFixed(4),
-            Number(go.shadowRadius || 0).toFixed(3),
-            Math.max(1, Math.floor(Number(go.shadowResolution) || 2048)),
-            runtimeSignature
-        ].join('|');
-        const lastSignature = this._shadowCache.get(go.uuid) || null;
-        const needsUpdate = !cacheEnabled || dynamicCasters || !lastSignature || lastSignature !== signature;
-
-        activeLights.forEach((light) => {
-            if (!light || !light.shadow) return;
-            light.shadow.autoUpdate = false;
-            light.shadow.needsUpdate = needsUpdate;
-        });
-
-        if (needsUpdate) {
-            this.engine.renderer.shadowMap.needsUpdate = true;
-        }
-
-        if (cacheEnabled && !dynamicCasters) {
-            this._shadowCache.set(go.uuid, signature);
-        } else {
-            this._shadowCache.delete(go.uuid);
-        }
+    _updateShadowCache(go, camera) {
+        const light = go.sunComponent;
+        light.userData._shadowCasterCulling = go.shadowCasterCulling !== false;
+        light.shadow.updateMatrices(light);
+        const casters = collectDirectionalShadowCasters(this.engine.scene, camera, this);
+        updateDirectionalCascadeCache(light, casters, go.shadowStaticCache !== false, this.engine.renderer, go.shadowMapType);
     }
 }

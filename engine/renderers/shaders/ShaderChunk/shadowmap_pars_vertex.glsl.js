@@ -29,7 +29,9 @@ export default /* glsl */`
 	#ifdef USE_CSM
 
 		uniform mat4 csmMatrices[ 4 ];
+		uniform float csmShadowNormalBias[ 4 ];
 		varying vec4 vCSMShadowCoord[ 4 ];
+		varying float vCSMViewDepth;
 
 	#endif
 

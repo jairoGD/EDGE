@@ -1,6 +1,7 @@
 
 import * as THREE from 'three';
 import { SceneObject } from './SceneObject.js?v=19';
+import { normalizeDirectionalShadowResolution } from './DirectionalShadowResolution.js';
 
 export class DirectionalLight extends SceneObject {
     constructor(name = 'Directional Light', uuid = null) {
@@ -37,11 +38,19 @@ export class DirectionalLight extends SceneObject {
         this.sunComponent.shadow.mapSize.height = 2048;
         this.sunComponent.shadow.bias = 0.0001;
         this.sunComponent.shadow.normalBias = 0.02;
-        this.sunComponent.shadow.radius = 0;
+        this.sunComponent.shadow.radius = 1;
         this._castShadowEnabled = false;
-        this.useCSM = false;
+        this.useCSM = true;
         this.shadowDistance = 25;
         this.shadowCascades = 3;
+        this.shadowCascadeLambda = 0.65;
+        this.shadowCascadeResolutionScale = 0.5;
+        this.shadowCascadeBlend = 0.1;
+        this.shadowFade = 0.1;
+        this.shadowStabilize = true;
+        this.shadowFarSoftness = 1.5;
+        this.shadowFilterSamples = 5;
+        this.shadowCasterMargin = 50;
         this.shadowStaticCache = true;
         this.shadowCasterCulling = true;
         this.shadowMapType = 'pcf';
@@ -165,8 +174,14 @@ export class DirectionalLight extends SceneObject {
     set shadowRadius(v) { this.sunComponent.shadow.radius = v; }
     get shadowResolution() { return this.sunComponent.shadow.mapSize.width; }
     set shadowResolution(v) {
-        this.sunComponent.shadow.mapSize.set(v, v);
-        if (this.sunComponent.shadow.map) { this.sunComponent.shadow.map.dispose(); this.sunComponent.shadow.map = null; }
+        if (!Number.isFinite(Number(v))) return;
+        const resolution = normalizeDirectionalShadowResolution(v);
+        if (this.shadowResolution === resolution) return;
+        this.sunComponent.shadow.dispose();
+        this.sunComponent.shadow.map = null;
+        this.sunComponent.shadow.mapPass = null;
+        this.sunComponent.shadow.mapSize.set(resolution, resolution);
+        this.sunComponent.shadow.needsUpdate = true;
     }
     get shadowSize() { return this.sunComponent.shadow.camera.top; }
     set shadowSize(v) {
@@ -216,6 +231,14 @@ export class DirectionalLight extends SceneObject {
             useCSM: this.useCSM,
             shadowDistance: this.shadowDistance,
             shadowCascades: this.shadowCascades,
+            shadowCascadeLambda: this.shadowCascadeLambda,
+            shadowCascadeResolutionScale: this.shadowCascadeResolutionScale,
+            shadowCascadeBlend: this.shadowCascadeBlend,
+            shadowFade: this.shadowFade,
+            shadowStabilize: this.shadowStabilize,
+            shadowFarSoftness: this.shadowFarSoftness,
+            shadowFilterSamples: this.shadowFilterSamples,
+            shadowCasterMargin: this.shadowCasterMargin,
             shadowStaticCache: this.shadowStaticCache,
             shadowCasterCulling: this.shadowCasterCulling,
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
@@ -290,6 +313,15 @@ export class DirectionalLight extends SceneObject {
         if (data.useCSM !== undefined) this.useCSM = !!data.useCSM;
         if (data.shadowDistance !== undefined) this.shadowDistance = Math.max(1, Number(data.shadowDistance) || 1);
         if (data.shadowCascades !== undefined) this.shadowCascades = Math.min(4, Math.max(1, Math.floor(Number(data.shadowCascades) || 1)));
+        for (const [key, min, max] of [
+            ['shadowCascadeLambda', 0, 1], ['shadowCascadeResolutionScale', 0.25, 1],
+            ['shadowCascadeBlend', 0, 0.3], ['shadowFade', 0, 0.5],
+            ['shadowFarSoftness', 1, 4], ['shadowCasterMargin', 0, 10000]
+        ]) {
+            if (data[key] !== undefined && Number.isFinite(Number(data[key]))) this[key] = Math.min(max, Math.max(min, Number(data[key])));
+        }
+        if (data.shadowStabilize !== undefined) this.shadowStabilize = !!data.shadowStabilize;
+        if (data.shadowFilterSamples !== undefined) this.shadowFilterSamples = [3, 5, 9].includes(Number(data.shadowFilterSamples)) ? Number(data.shadowFilterSamples) : 5;
         if (data.shadowStaticCache !== undefined) this.shadowStaticCache = !!data.shadowStaticCache;
         if (data.shadowCasterCulling !== undefined) this.shadowCasterCulling = !!data.shadowCasterCulling;
         this.sunComponent.castShadow = this.useCSM ? false : this._castShadowEnabled;
@@ -308,5 +340,14 @@ export class DirectionalLight extends SceneObject {
         }
     }
 
-    onRemove() { if (this.editorHelper && this.editorHelper.parent) this.editorHelper.parent.remove(this.editorHelper); }
+    onRemove() {
+        for (const light of this._csmLights || []) {
+            light.shadow.dispose();
+            light.removeFromParent();
+            light.target.removeFromParent();
+        }
+        this._csmLights = [];
+        this.sunComponent.shadow.dispose();
+        if (this.editorHelper && this.editorHelper.parent) this.editorHelper.parent.remove(this.editorHelper);
+    }
 }

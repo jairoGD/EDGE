@@ -18,6 +18,9 @@ function WebGLRenderState( extensions ) {
 
 	function pushLight( light ) {
 
+		// Cascades cast depth maps but do not add lighting or ordinary shadow samplers.
+		if ( light.userData._isInternalCSMLight === true ) return;
+
 		lightsArray.push( light );
 
 	}

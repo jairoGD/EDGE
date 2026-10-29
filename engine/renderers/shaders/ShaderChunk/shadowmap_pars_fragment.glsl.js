@@ -45,9 +45,13 @@ export default /* glsl */`
 		uniform int csmBaseLightIndex;
 		uniform int csmCascadeCount;
 		uniform float csmShadowDistance;
+		uniform float csmCascadeBlend;
+		uniform float csmFade;
+		uniform int csmFilterSamples;
 		uniform vec2 csmCascadeRanges[ 4 ];
 		uniform mat4 csmMatrices[ 4 ];
 		varying vec4 vCSMShadowCoord[ 4 ];
+		varying float vCSMViewDepth;
 		uniform float csmShadowIntensity[ 4 ];
 		uniform float csmShadowBias[ 4 ];
 		uniform float csmShadowRadius[ 4 ];
@@ -55,14 +59,26 @@ export default /* glsl */`
 
 		#if defined( SHADOWMAP_TYPE_PCF )
 			uniform sampler2DShadow csmShadowMap0;
+			#if CSM_CASCADES > 1
 			uniform sampler2DShadow csmShadowMap1;
+			#endif
+			#if CSM_CASCADES > 2
 			uniform sampler2DShadow csmShadowMap2;
+			#endif
+			#if CSM_CASCADES > 3
 			uniform sampler2DShadow csmShadowMap3;
+			#endif
 		#else
 			uniform sampler2D csmShadowMap0;
+			#if CSM_CASCADES > 1
 			uniform sampler2D csmShadowMap1;
+			#endif
+			#if CSM_CASCADES > 2
 			uniform sampler2D csmShadowMap2;
+			#endif
+			#if CSM_CASCADES > 3
 			uniform sampler2D csmShadowMap3;
+			#endif
 		#endif
 
 	#endif
@@ -270,29 +286,65 @@ export default /* glsl */`
 
 	#ifdef USE_CSM
 
-		float getCSMShadowFactor( float viewDepth ) {
-
-			if ( csmEnabled == 0 || csmCascadeCount <= 0 || viewDepth > csmShadowDistance ) return 1.0;
-
-			if ( csmCascadeCount > 0 && viewDepth <= csmCascadeRanges[ 0 ].y ) {
-				return getShadow( csmShadowMap0, csmShadowMapSize[ 0 ], csmShadowIntensity[ 0 ], csmShadowBias[ 0 ], csmShadowRadius[ 0 ], vCSMShadowCoord[ 0 ] );
+		#ifdef SHADOWMAP_TYPE_PCF
+		float getCSMFilteredShadow( sampler2DShadow map, vec2 size, float intensity, float bias, float radius, vec4 coord ) {
+			coord.xyz /= coord.w;
+			coord.z += bias;
+			if ( any( lessThan( coord.xyz, vec3( 0.0 ) ) ) || any( greaterThan( coord.xyz, vec3( 1.0 ) ) ) ) return 1.0;
+			if ( radius <= 0.0 ) return mix( 1.0, texture( map, coord.xyz ), intensity );
+			float phi = interleavedGradientNoise( gl_FragCoord.xy ) * 6.28318530718;
+			float shadow = 0.0;
+			for ( int sampleIndex = 0; sampleIndex < 9; sampleIndex ++ ) {
+				if ( sampleIndex >= csmFilterSamples ) break;
+				vec2 offset = vogelDiskSample( sampleIndex, csmFilterSamples, phi ) * radius / size;
+				shadow += texture( map, vec3( coord.xy + offset, coord.z ) );
 			}
-
-			if ( csmCascadeCount > 1 && viewDepth <= csmCascadeRanges[ 1 ].y ) {
-				return getShadow( csmShadowMap1, csmShadowMapSize[ 1 ], csmShadowIntensity[ 1 ], csmShadowBias[ 1 ], csmShadowRadius[ 1 ], vCSMShadowCoord[ 1 ] );
-			}
-
-			if ( csmCascadeCount > 2 && viewDepth <= csmCascadeRanges[ 2 ].y ) {
-				return getShadow( csmShadowMap2, csmShadowMapSize[ 2 ], csmShadowIntensity[ 2 ], csmShadowBias[ 2 ], csmShadowRadius[ 2 ], vCSMShadowCoord[ 2 ] );
-			}
-
-			if ( csmCascadeCount > 3 ) {
-				return getShadow( csmShadowMap3, csmShadowMapSize[ 3 ], csmShadowIntensity[ 3 ], csmShadowBias[ 3 ], csmShadowRadius[ 3 ], vCSMShadowCoord[ 3 ] );
-			}
-
-			return 1.0;
-
+			return mix( 1.0, shadow / float( csmFilterSamples ), intensity );
 		}
+		#define CSM_SAMPLE getCSMFilteredShadow
+		#else
+		#define CSM_SAMPLE getShadow
+		#endif
+
+		float getCSMCascadeShadow( int cascade ) {
+			if ( cascade == 0 ) return CSM_SAMPLE( csmShadowMap0, csmShadowMapSize[ 0 ], csmShadowIntensity[ 0 ], csmShadowBias[ 0 ], csmShadowRadius[ 0 ], vCSMShadowCoord[ 0 ] );
+			#if CSM_CASCADES > 1
+			if ( cascade == 1 ) return CSM_SAMPLE( csmShadowMap1, csmShadowMapSize[ 1 ], csmShadowIntensity[ 1 ], csmShadowBias[ 1 ], csmShadowRadius[ 1 ], vCSMShadowCoord[ 1 ] );
+			#endif
+			#if CSM_CASCADES > 2
+			if ( cascade == 2 ) return CSM_SAMPLE( csmShadowMap2, csmShadowMapSize[ 2 ], csmShadowIntensity[ 2 ], csmShadowBias[ 2 ], csmShadowRadius[ 2 ], vCSMShadowCoord[ 2 ] );
+			#endif
+			#if CSM_CASCADES > 3
+			if ( cascade == 3 ) return CSM_SAMPLE( csmShadowMap3, csmShadowMapSize[ 3 ], csmShadowIntensity[ 3 ], csmShadowBias[ 3 ], csmShadowRadius[ 3 ], vCSMShadowCoord[ 3 ] );
+			#endif
+			return 1.0;
+		}
+
+		float getCSMShadowFactor( float viewDepth ) {
+			if ( csmEnabled == 0 || csmCascadeCount <= 0 || viewDepth > csmShadowDistance ) return 1.0;
+			int cascade = 0;
+			#if CSM_CASCADES > 1
+			if ( viewDepth > csmCascadeRanges[ 0 ].y ) cascade = 1;
+			#endif
+			#if CSM_CASCADES > 2
+			if ( viewDepth > csmCascadeRanges[ 1 ].y ) cascade = 2;
+			#endif
+			#if CSM_CASCADES > 3
+			if ( viewDepth > csmCascadeRanges[ 2 ].y ) cascade = 3;
+			#endif
+			float shadow = getCSMCascadeShadow( cascade );
+			vec2 range = csmCascadeRanges[ cascade ];
+			float band = ( range.y - range.x ) * csmCascadeBlend;
+			if ( cascade < csmCascadeCount - 1 && band > 0.0 && viewDepth > range.y - band ) {
+				shadow = mix( shadow, getCSMCascadeShadow( cascade + 1 ), smoothstep( range.y - band, range.y, viewDepth ) );
+			}
+			if ( csmFade > 0.0 ) {
+				float fadeStart = csmShadowDistance - ( csmShadowDistance - csmCascadeRanges[ 0 ].x ) * csmFade;
+				shadow = mix( shadow, 1.0, smoothstep( fadeStart, csmShadowDistance, viewDepth ) );
+			}
+			return shadow;
+		}
+		#undef CSM_SAMPLE
 
 	#endif
 

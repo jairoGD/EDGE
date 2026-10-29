@@ -8,7 +8,10 @@ async function loadOptimizer() {
     const root = path.resolve(__dirname, '..');
     const coreUrl = pathToFileURL(path.join(root, 'engine/Core.js')).href;
     const source = await fs.readFile(path.join(root, 'engine/core/DirectionalShadowOptimizer.js'), 'utf8');
-    const moduleSource = source.replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`);
+    const cascadesUrl = pathToFileURL(path.join(root, 'engine/core/DirectionalShadowCascades.js')).href;
+    const moduleSource = source.replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
+        .replace("'./DirectionalShadowCasterState.js'", `'${pathToFileURL(path.join(root, 'engine/core/DirectionalShadowCasterState.js')).href}'`)
+        .replace("'./DirectionalShadowCascades.js'", `'${cascadesUrl}'`);
     const optimizer = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(moduleSource)}`);
     const THREE = await import(coreUrl);
     return { THREE, DirectionalShadowOptimizer: optimizer.DirectionalShadowOptimizer };

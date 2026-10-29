@@ -5,6 +5,10 @@ float getShadowMask() {
 
 	#ifdef USE_SHADOWMAP
 
+	#ifdef USE_CSM
+	shadow *= receiveShadow ? getCSMShadowFactor( vCSMViewDepth ) : 1.0;
+	#endif
+
 	#if NUM_DIR_LIGHT_SHADOWS > 0
 
 	DirectionalLightShadow directionalLight;

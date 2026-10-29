@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { buildDirectionalShadowInspector, buildDirectionalShadowResolutionInspector } from './DirectionalShadowInspector.js';
 
 export function createLightRenderInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -81,12 +82,13 @@ export function createLightRenderInspectorController(options = {}) {
                 ${ui.row('Bias', ui.input('inspector-light-shadow-bias', (obj.shadowBias || 0).toFixed(5), 'number', 'step="0.00001"'))}
                 ${obj.type === 'DirectionalLight' ? ui.row('Normal Bias', ui.input('inspector-light-shadow-normal-bias', Number(obj.shadowNormalBias ?? 0).toFixed(4), 'number', 'step="0.0001" min="0"')) : ''}
                 ${ui.row('Smoothness', ui.input('inspector-light-shadow-radius', Number(obj.shadowRadius ?? 1).toFixed(1), 'number', 'step="0.1" min="0"'))}
-                ${ui.row('Resolution', ui.select('inspector-light-shadow-res', [
+                ${obj.type === 'DirectionalLight' ? buildDirectionalShadowResolutionInspector(obj, ui) : ui.row('Resolution', ui.select('inspector-light-shadow-res', [
                     { value: '512', label: '512' },
                     { value: '1024', label: '1024' },
                     { value: '2048', label: '2048' },
                     { value: '4096', label: '4096' }
                 ], obj.shadowResolution))}
+                ${obj.type === 'DirectionalLight' ? buildDirectionalShadowInspector(obj, ui, windowRef.engineRef?.renderer?.capabilities?.maxTextureSize) : ''}
                 ${obj.type === 'PointLight'
                     ? ui.row('Update FPS', ui.input('inspector-light-shadow-update-fps', Number(obj.shadowUpdateFPS ?? 30).toFixed(0), 'number', 'step="1" min="1" max="240"'))
                     : ''}

@@ -34,6 +34,7 @@ import { WebGLBindingStates } from './webgl/WebGLBindingStates.js';
 import { WebGLBufferRenderer } from './webgl/WebGLBufferRenderer.js';
 import { WebGLCapabilities } from './webgl/WebGLCapabilities.js';
 import { WebGLClipping } from './webgl/WebGLClipping.js';
+import { refreshCSMUniforms } from './webgl/WebGLCSMUniforms.js';
 import { WebGLCubeMaps } from './webgl/WebGLCubeMaps.js';
 import { WebGLCubeUVMaps } from './webgl/WebGLCubeUVMaps.js';
 import { WebGLExtensions } from './webgl/WebGLExtensions.js';
@@ -2325,20 +2326,7 @@ class WebGLRenderer {
 
 				uniforms.directionalShadowMap.value = lights.state.directionalShadowMap;
 				uniforms.directionalShadowMatrix.value = lights.state.directionalShadowMatrix;
-				uniforms.csmEnabled.value = lights.state.csmEnabled;
-				uniforms.csmBaseLightIndex.value = lights.state.csmBaseLightIndex;
-				uniforms.csmCascadeCount.value = lights.state.csmCascadeCount;
-				uniforms.csmShadowDistance.value = lights.state.csmShadowDistance;
-				uniforms.csmCascadeRanges.value = lights.state.csmCascadeRanges;
-				uniforms.csmMatrices.value = lights.state.csmMatrices;
-				uniforms.csmShadowMap0.value = lights.state.csmShadowMap[ 0 ];
-				uniforms.csmShadowMap1.value = lights.state.csmShadowMap[ 1 ];
-				uniforms.csmShadowMap2.value = lights.state.csmShadowMap[ 2 ];
-				uniforms.csmShadowMap3.value = lights.state.csmShadowMap[ 3 ];
-				uniforms.csmShadowIntensity.value = lights.state.csmShadowIntensity;
-				uniforms.csmShadowBias.value = lights.state.csmShadowBias;
-				uniforms.csmShadowRadius.value = lights.state.csmShadowRadius;
-				uniforms.csmShadowMapSize.value = lights.state.csmShadowMapSize;
+				refreshCSMUniforms( uniforms, lights.state );
 				uniforms.spotShadowMap.value = lights.state.spotShadowMap;
 				uniforms.spotLightMatrix.value = lights.state.spotLightMatrix;
 				uniforms.spotLightMap.value = lights.state.spotLightMap;
@@ -2795,7 +2783,8 @@ class WebGLRenderer {
 					// use the current material's .needsUpdate flags to set
 					// the GL state when required
 
-					markUniformsLightsNeedsUpdate( m_uniforms, refreshLights );
+					const csmChanged = refreshCSMUniforms( m_uniforms, lights.state );
+					markUniformsLightsNeedsUpdate( m_uniforms, refreshLights || csmChanged );
 
 				}
 
@@ -2866,6 +2855,10 @@ class WebGLRenderer {
 			uniforms.csmBaseLightIndex.needsUpdate = value;
 			uniforms.csmCascadeCount.needsUpdate = value;
 			uniforms.csmShadowDistance.needsUpdate = value;
+			uniforms.csmCascadeBlend.needsUpdate = value;
+			uniforms.csmFade.needsUpdate = value;
+			uniforms.csmFilterSamples.needsUpdate = value;
+			uniforms.csmShadowNormalBias.needsUpdate = value;
 			uniforms.csmCascadeRanges.needsUpdate = value;
 			uniforms.csmMatrices.needsUpdate = value;
 			uniforms.csmShadowIntensity.needsUpdate = value;
