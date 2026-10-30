@@ -4,6 +4,23 @@ const path = require('node:path');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
+test('Animator graph feedback reports the active state and eased transition blend', async () => {
+    const { AnimatorRuntime } = await loadEsmModuleFromRepo('engine/core/animation/AnimatorRuntime.js');
+    const runtime = new AnimatorRuntime({ gameObjects: [] }, {});
+    const object = {};
+    runtime.instances.set(object, {
+        ready: true, path: 'C:/project/actions/move.anmtr', layers: [{
+            layer: { id: 'base' }, currentStateId: 'run',
+            blend: { fromState: { id: 'idle' }, transitionId: 'idle-run', elapsed: 0.5, duration: 2, curve: 'smooth' }
+        }]
+    });
+    assert.deepEqual(runtime.getGraphState(object, 'base'), {
+        path: 'C:/project/actions/move.anmtr', layerId: 'base', stateId: 'run', fromStateId: 'idle',
+        transitionId: 'idle-run', blend: 0.15625
+    });
+    assert.equal(runtime.getGraphState(object, 'missing'), null);
+});
+
 test('Animator transitions read local variables from the assigned object and globals separately', async () => {
     const { chooseAnimatorTransition } = await loadEsmModuleFromRepo('engine/core/animation/AnimatorConditions.js');
     const document = {

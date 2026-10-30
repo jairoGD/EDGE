@@ -65,6 +65,7 @@ export function createAnimatorGraphView(host, callbacks = {}) {
     let gesture = null;
     let connectingFrom = null;
     let pointer = null;
+    let runtimeState = null;
     const viewports = new Map();
 
     const toGraphPoint = (event) => {
@@ -83,6 +84,7 @@ export function createAnimatorGraphView(host, callbacks = {}) {
         const group = svgElement('g', { class: `animator-transition${entry ? ' animator-entry-link' : ''}${selection?.type === 'transition' && selection.id === id ? ' is-selected' : ''}`, 'data-id': id });
         group.append(svgElement('path', { d, class: 'animator-link-hit' }));
         group.append(svgElement('path', { d, class: 'animator-link-line', 'marker-end': `url(#${arrowId})` }));
+        if (!entry) group.append(svgElement('path', { d, class: 'animator-link-blend' }));
         linksLayer.append(group);
     }
 
@@ -141,6 +143,24 @@ export function createAnimatorGraphView(host, callbacks = {}) {
             }
         }
         svg.classList.toggle('is-connecting', !!connectingFrom);
+        applyRuntimeState();
+    }
+
+    function applyRuntimeState() {
+        for (const node of nodesLayer.querySelectorAll('.animator-state-node')) {
+            node.classList.toggle('is-runtime-active', node.dataset.id === runtimeState?.stateId);
+            node.classList.toggle('is-runtime-source', node.dataset.id === runtimeState?.fromStateId);
+        }
+        for (const link of linksLayer.querySelectorAll('.animator-transition')) {
+            const active = link.dataset.id === runtimeState?.transitionId;
+            link.classList.toggle('is-runtime-blending', active);
+            const progress = link.querySelector('.animator-link-blend');
+            if (progress && active) {
+                const length = progress.getTotalLength();
+                progress.style.strokeDasharray = `${length}`;
+                progress.style.strokeDashoffset = `${length * (1 - runtimeState.blend)}`;
+            }
+        }
     }
 
     function beginConnection(id) {
@@ -273,6 +293,7 @@ export function createAnimatorGraphView(host, callbacks = {}) {
             cancelConnection();
         },
         setSelection(value) { selection = value; render(); },
+        setRuntimeState(value) { runtimeState = value; applyRuntimeState(); },
         beginConnection,
         cancelConnection,
         getCenter() {

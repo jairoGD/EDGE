@@ -83,6 +83,10 @@ function ensureEditorConsoleBridge() {
             }
             if (payload.type === 'logic-state-sync' && payload.state) {
                 dispatchLogicStateSync(payload.state);
+                return;
+            }
+            if (payload.type === 'animator-state-feedback') {
+                window.dispatchEvent(new CustomEvent('animator-state-feedback', { detail: payload }));
             }
         };
         window.__editorConsoleBridge = channel;

@@ -14,11 +14,15 @@
 .animator-state-node.is-default .animator-node-body { fill:color-mix(in srgb, var(--editor-keyframe-selected) 38%, var(--editor-surface-3)); stroke:var(--editor-keyframe-selected); }
 .animator-start-node .animator-node-body { fill:color-mix(in srgb, var(--editor-success) 42%, var(--editor-surface-3)); stroke:var(--editor-success); }
 .animator-state-node.is-selected .animator-node-body, .animator-state-node.is-connecting .animator-node-body { stroke:var(--editor-selection-outline); stroke-width:2.5; }
+.animator-state-node.is-runtime-active .animator-node-body { stroke:var(--editor-success); stroke-width:3; filter:drop-shadow(0 0 6px var(--editor-success)); }
+.animator-state-node.is-runtime-source .animator-node-body { stroke:var(--editor-play); stroke-width:2.5; }
 .animator-node-title { fill:var(--editor-text); font-size:13px; font-weight:600; pointer-events:none; }
 .animator-node-action { fill:var(--editor-text-muted); font-size:10px; pointer-events:none; }
 .animator-transition { cursor:pointer; }
 .animator-link-hit { fill:none; stroke:transparent; stroke-width:18; }
 .animator-link-line { fill:none; stroke:var(--editor-text-soft); stroke-width:2; pointer-events:none; }
+.animator-link-blend { fill:none; stroke:var(--editor-success); stroke-width:4; pointer-events:none; opacity:0; }
+.animator-transition.is-runtime-blending .animator-link-blend { opacity:1; }
 .animator-arrow-head { fill:var(--editor-text-soft); }
 .animator-transition.is-selected .animator-link-line { stroke:var(--editor-selection-outline); stroke-width:3; }
 .animator-entry-link .animator-link-line { stroke:var(--editor-success); }

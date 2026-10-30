@@ -39,7 +39,7 @@ export function updateAnimatorLayer(runtime, parameters, objectVariables, global
             // Base uses GameObject's action mixer, which owns one action per clip path.
             const sameBaseAction = runtime.isBase && state._runtimeActionPath === next._runtimeActionPath;
             runtime.blend = duration > 0 && !sameBaseAction ? { fromState: state, fromElapsed: runtime.elapsed,
-                duration, elapsed: 0, curve: transition.blendCurve } : null;
+                duration, elapsed: 0, curve: transition.blendCurve, transitionId: transition.id } : null;
             runtime.currentStateId = next.id;
             runtime.elapsed = transition.offset * durationOf(next);
             runtime.pendingOffset = runtime.elapsed;

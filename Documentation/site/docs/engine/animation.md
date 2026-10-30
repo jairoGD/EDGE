@@ -15,9 +15,9 @@ Select a layer to edit its settings in the right inspector. Variables remain sha
 
 Without a mask, only properties with animation tracks in the current Action are affected. This applies for the entire clip, including the time between keyframes. An Action that keys only arms leaves the legs to Base; an Action that also keys stationary legs will override Base's running legs unless a mask excludes them.
 
-Layers are applied from top to bottom, with independent playback times and transitions. For example, keep Idle/Run/Jump in Base and put Empty/Sheath Sword in an upper-body layer using an arms-and-spine mask. Transition into the action using a condition and return to Empty using Exit Time. Transitions to and from Empty fade the layer's contribution against the previous pose.
+Layers are applied in list order after Base, with independent playback times and transitions. For example, keep Idle/Run/Jump in Base and put Empty/Sheath Sword in an upper-body layer using an arms-and-spine mask. Transition into the action using a condition and return to Empty using Exit Time. Transitions to and from Empty fade the layer's contribution against the previous pose. A layer does not automatically follow Base's active state; shared variables can coordinate their transitions.
 
-See the [Animator guide](/editor/action-editor#example-sheathe-a-sword-while-running) for a complete setup example and an additional Additive breathing example.
+See the [Animator layers guide](/editor/action-editor#how-layers-combine) for transition rules and step-by-step sword hold, hit reaction, sheathing, and Additive breathing examples.
 
 Existing single-graph Animator assets open as Base and save in the layered format. Runtime evaluation is entirely local, including exported games.
 

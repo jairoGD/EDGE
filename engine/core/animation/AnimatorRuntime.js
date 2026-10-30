@@ -1,6 +1,6 @@
 import { applyActionCurveHandlesToClip } from '../../shared/ActionCurveHandles.js?v=6';
 import { normalizeAnimatorDocument } from '../../shared/AnimatorModel.js?v=2';
-import { createAnimatorLayerState, updateAnimatorLayer, animatorStateSpeed } from './AnimatorLayerState.js?v=1';
+import { createAnimatorLayerState, updateAnimatorLayer, animatorStateSpeed } from './AnimatorLayerState.js?v=2';
 import { AnimatorLayerPose } from './AnimatorLayerPose.js?v=1';
 
 const normalizePath = (value) => String(value || '').trim().replace(/\\/g, '/');
@@ -24,11 +24,16 @@ export class AnimatorRuntime {
         this.three = three;
         this.instances = new WeakMap();
         this.controllers = new WeakMap();
+        this.editorFeedbackChannel = null;
+        this.editorFeedbackAt = new WeakMap();
     }
 
     reset() {
         for (const object of this.engine.gameObjects || []) this.stopActions(object, this.instances.get(object));
         this.instances = new WeakMap();
+        this.editorFeedbackChannel?.close?.();
+        this.editorFeedbackChannel = null;
+        this.editorFeedbackAt = new WeakMap();
     }
 
     layer(object, name = '') {
@@ -69,6 +74,22 @@ export class AnimatorRuntime {
             normalizedTime: state ? (state.loop !== false ? elapsed % duration / duration : Math.min(1, elapsed / duration)) : 0,
             isBlending: !!runtime?.blend, speed: state ? animatorStateSpeed(runtime, state) : 0,
             weight: runtime?.weight ?? 0 };
+    }
+
+    getGraphState(object, layerId) {
+        const instance = this.instances.get(object);
+        const runtime = instance?.layers.find((entry) => entry.layer.id === layerId);
+        if (!instance?.ready || !runtime?.currentStateId) return null;
+        const blend = runtime.blend;
+        const fraction = blend ? Math.min(1, Math.max(0, blend.elapsed / blend.duration)) : 1;
+        return {
+            path: instance.path,
+            layerId,
+            stateId: runtime.currentStateId,
+            fromStateId: blend?.fromState.id || '',
+            transitionId: blend?.transitionId || '',
+            blend: blend ? (blend.curve === 'linear' ? fraction : fraction * fraction * (3 - 2 * fraction)) : 1
+        };
     }
 
     hasEvent(object, kind, name = '', layerName = '') {
@@ -201,5 +222,19 @@ export class AnimatorRuntime {
         for (const runtime of instance.layers) updateAnimatorLayer(runtime, instance.document.parameters, object.vars, globals,
             delta, (clipPath) => this.engine.preloader.getAsset(clipPath));
         this.updateBase(object, instance);
+        const now = Date.now();
+        if (typeof BroadcastChannel === 'function' && now - (this.editorFeedbackAt.get(object) || 0) >= 33) {
+            this.editorFeedbackAt.set(object, now);
+            try {
+                if (!this.editorFeedbackChannel) {
+                    const root = String(this.engine.projectRoot || 'default').replace(/\\/g, '/').trim().toLowerCase();
+                    this.editorFeedbackChannel = new BroadcastChannel(`EDGE-editor-console:${root || 'default'}`);
+                }
+                this.editorFeedbackChannel.postMessage({
+                    type: 'animator-state-feedback', time: now, objectId: object.uuid,
+                    layers: instance.layers.map((layer) => this.getGraphState(object, layer.layer.id))
+                });
+            } catch (_error) { /* Gameplay remains independent of editor feedback. */ }
+        }
     }
 }

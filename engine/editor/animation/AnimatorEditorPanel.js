@@ -3,14 +3,15 @@ import {
     createAnimatorState, createAnimatorLayer, createAnimatorTransition, normalizeAnimatorDocument,
     validateAnimatorDocument, getAnimatorGlobalVariables, ANIMATOR_PARAMETER_TYPES, ANIMATOR_START_ID
 } from './AnimatorDocument.js?v=3';
-import { createAnimatorGraphView } from './AnimatorGraphView.js?v=2';
+import { createAnimatorGraphView } from './AnimatorGraphView.js?v=3';
+import { AnimatorEditHistory } from './AnimatorEditHistory.js?v=1';
 import { createActionEditorActionPicker } from './ActionEditorActionPicker.js?v=4';
 
 import { createAnimatorLayersSidebar } from './AnimatorLayersSidebar.js?v=1';
 import { renderAnimatorLayerInspector } from './AnimatorLayerInspector.js?v=1';
 import { openAnimatorMaskEditor } from './AnimatorMaskEditor.js?v=1';
 
-const STYLE_PATH = 'engine/editor/animation/AnimatorEditor.css?v=4';
+const STYLE_PATH = 'engine/editor/animation/AnimatorEditor.css?v=5';
 const basename = (path) => String(path || '').replace(/\\/g, '/').split('/').pop() || '';
 const normalizePath = (path) => String(path || '').replace(/\\/g, '/');
 const formatNumber = (value) => Number(value).toFixed(2).replace(/\.00$/, '');
@@ -87,10 +88,14 @@ export function createAnimatorEditorPanelContent(panel) {
     const newButton = element('button', 'gc-btn-small', 'New');
     const addStateButton = element('button', 'gc-btn-small', 'Add State');
     const saveButton = element('button', 'gc-btn-small', 'Save');
+    const undoButton = element('button', 'gc-btn-small', 'Undo');
+    const redoButton = element('button', 'gc-btn-small', 'Redo');
+    undoButton.disabled = true;
+    redoButton.disabled = true;
     const deleteButton = element('button', 'gc-btn-small', 'Delete Selected');
     deleteButton.disabled = true;
     const status = element('span', 'animator-status');
-    toolbar.append(files, saveButton, newButton, addStateButton, deleteButton, status);
+    toolbar.append(files, saveButton, undoButton, redoButton, newButton, addStateButton, deleteButton, status);
     const workspace = element('div', 'animator-workspace');
     const graphHost = element('div', 'animator-graph-host');
     const sidebar = element('aside', 'animator-sidebar');
@@ -98,6 +103,8 @@ export function createAnimatorEditorPanelContent(panel) {
     root.append(toolbar, workspace);
 
     let documentData = createAnimatorDocument();
+    const history = new AnimatorEditHistory(documentData);
+    let savedSnapshot = JSON.stringify(documentData);
     let activeLayerId = documentData.layers[0].id;
     const activeLayer = () => documentData.layers.find((layer) => layer.id === activeLayerId) || documentData.layers[0];
     let closeMaskEditor = null;
@@ -244,13 +251,32 @@ export function createAnimatorEditorPanelContent(panel) {
     }
 
     function changed(redraw = true, refreshSidebar = true) {
-        dirty = true;
+        history.record(documentData);
+        dirty = JSON.stringify(documentData) !== savedSnapshot;
+        undoButton.disabled = !history.canUndo;
+        redoButton.disabled = !history.canRedo;
         renderStatus();
         layers.render();
         if (redraw) graph.setDocument(activeLayer());
         graph.setSelection(selection);
         deleteButton.disabled = !selection || selection.type === 'start';
         if (refreshSidebar) renderSidebar();
+    }
+
+    function restoreHistory(next) {
+        if (!next) return;
+        documentData = next;
+        if (!documentData.layers.some((layer) => layer.id === activeLayerId)) activeLayerId = documentData.layers[0].id;
+        if (selection?.type === 'state' && !activeLayer().states.some((state) => state.id === selection.id)) selection = null;
+        if (selection?.type === 'transition' && !activeLayer().transitions.some((entry) => entry.id === selection.id)) selection = null;
+        dirty = JSON.stringify(documentData) !== savedSnapshot;
+        undoButton.disabled = !history.canUndo;
+        redoButton.disabled = !history.canRedo;
+        renderStatus();
+        layers.render();
+        graph.setDocument(activeLayer());
+        graph.setSelection(selection);
+        renderSidebar();
     }
 
     function showError(error) {
@@ -322,6 +348,10 @@ export function createAnimatorEditorPanelContent(panel) {
             if (!response.ok) throw new Error(`Could not open ${basename(path)}.`);
             closeMaskEditor?.();
             documentData = normalizeAnimatorDocument(await response.json());
+            history.reset(documentData);
+            savedSnapshot = JSON.stringify(documentData);
+            undoButton.disabled = true;
+            redoButton.disabled = true;
             activeLayerId = documentData.layers[0].id;
             layers.render();
             currentPath = normalized;
@@ -367,6 +397,7 @@ export function createAnimatorEditorPanelContent(panel) {
             const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
             preloader?.invalidateAsset?.(currentPath, { clearPending: true });
             dirty = false;
+            savedSnapshot = JSON.stringify(documentData);
             renderStatus();
             if (!silentToast) window.showToast?.(`Animator saved: ${basename(currentPath)}`, 'success');
             await refreshFiles();
@@ -712,6 +743,10 @@ export function createAnimatorEditorPanelContent(panel) {
         currentPath = '';
         closeMaskEditor?.();
         documentData = createAnimatorDocument('NewAnimator');
+        history.reset(documentData);
+        savedSnapshot = JSON.stringify(documentData);
+        undoButton.disabled = true;
+        redoButton.disabled = true;
         activeLayerId = documentData.layers[0].id;
         layers.render();
         selection = null;
@@ -724,10 +759,24 @@ export function createAnimatorEditorPanelContent(panel) {
     addStateButton.addEventListener('click', addState);
     deleteButton.addEventListener('click', removeSelection);
     saveButton.addEventListener('click', () => save());
+    undoButton.addEventListener('click', () => restoreHistory(history.undo()));
+    redoButton.addEventListener('click', () => restoreHistory(history.redo()));
     const onKeyDown = (event) => {
         if (!root.isConnected || !root.matches(':hover')) return;
         const tag = document.activeElement?.tagName;
         if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            restoreHistory(event.shiftKey ? history.redo() : history.undo());
+            return;
+        }
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            restoreHistory(history.redo());
+            return;
+        }
         if (event.key === 'Delete') {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -737,6 +786,34 @@ export function createAnimatorEditorPanelContent(panel) {
     };
     window.addEventListener('keydown', onKeyDown, true);
 
+    let runtimeFrame = null;
+    const externalFeedback = new Map();
+    const onRuntimeFeedback = (event) => {
+        if (event.detail?.objectId) externalFeedback.set(event.detail.objectId, event.detail);
+    };
+    window.addEventListener('animator-state-feedback', onRuntimeFeedback);
+    const updateRuntimeFeedback = () => {
+        const engine = window.engineRef;
+        const selectedId = window.getSingleSelectedUUID?.() || window.selectedObjectUUID;
+        const objects = engine?.gameObjects || [];
+        const selected = objects.find((entry) => entry.uuid === selectedId);
+        const candidates = selected ? [selected, ...objects.filter((entry) => entry !== selected)] : objects;
+        const localState = engine?.isPlaying && currentPath
+            ? candidates.map((object) => engine.animatorRuntime?.getGraphState?.(object, activeLayerId))
+                .find((entry) => entry?.path?.toLowerCase() === currentPath.toLowerCase()) : null;
+        const remoteCandidates = selectedId && externalFeedback.has(selectedId)
+            ? [externalFeedback.get(selectedId)] : [...externalFeedback.values()];
+        const remoteState = remoteCandidates
+            .filter((feedback) => Date.now() - Number(feedback.time || 0) < 250)
+            .flatMap((feedback) => feedback.layers || [])
+            .find((entry) => entry?.path?.toLowerCase() === currentPath.toLowerCase()
+                && entry?.layerId === activeLayerId);
+        const state = localState || remoteState;
+        graph.setRuntimeState(state || null);
+        runtimeFrame = window.requestAnimationFrame(updateRuntimeFeedback);
+    };
+    runtimeFrame = window.requestAnimationFrame(updateRuntimeFeedback);
+
     window.uiAnimatorEditorLoad = load;
     window.uiAnimatorEditorSave = save;
     root._panelCleanup = () => {
@@ -744,6 +821,8 @@ export function createAnimatorEditorPanelContent(panel) {
         stateActionPicker?.destroy();
         window.removeEventListener('edge-asset-renamed', onAssetRenamed);
         window.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('animator-state-feedback', onRuntimeFeedback);
+        if (runtimeFrame !== null) window.cancelAnimationFrame(runtimeFrame);
         graph.destroy();
         if (window.uiAnimatorEditorLoad === load) delete window.uiAnimatorEditorLoad;
         if (window.uiAnimatorEditorSave === save) delete window.uiAnimatorEditorSave;

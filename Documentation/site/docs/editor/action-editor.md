@@ -180,7 +180,48 @@ Create an **Animator** asset in the Actions library or open **Window > Animator*
 
 The **Layers** bar on the left shows **Base** and any additional graphs. Click **+** to add a layer; click its name to edit that graph. Each new layer starts at an **Empty** state, which has no Action and lets earlier layers show through. Use the arrow buttons to change the order of additional layers. Right-click a layer to open its settings, duplicate it, or delete it. Base stays first and controls locomotion and root motion. The right sidebar continues to show state or transition settings when one is selected; click **Layer: …** there to return to the layer settings. Variables are shared across all layers in the Animator.
 
+Use **Undo** and **Redo** in the Animator toolbar, or press `Ctrl+Z` and `Ctrl+Shift+Z` (`Ctrl+Y` also redoes), to reverse edits to states, transitions, variables, layers, and masks. During gameplay, the open layer highlights its active state. While two states blend, the source state is marked and the transition connection fills with the blend weight.
+
 In a layer's settings, choose **Override** to replace earlier animation or **Additive** to apply the difference from **Reference (s)** in each Action. Set **Weight Source** to a fixed value between `0` and `1`, or bind it to an Animator Float variable; **Smooth Time (s)** controls how quickly variable changes affect the weight. With no **Bone Mask**, a layer affects every property keyed in its current Action. A bone keyed in that Action is affected throughout playback, including between keyframes. Click **Edit Masks** to select bones from a rigged model in the scene, optionally including descendants. Save the mask and select it on the layer to restrict which bones its Actions can affect. For example, mask the spine and arms on a “Sheath Sword” layer to keep the Base running animation on the legs. To stop the upper-body action, transition back to **Empty**.
+
+#### How layers combine
+
+Think of each layer as a separate state graph running at the same time. **Base** plays the main full-body Action. Each later layer evaluates its own Start, states, transitions, and playback time, then contributes its pose on top of the result so far. Changing Base from Idle to Run does not automatically change the state of another layer. All layers can read the same Animator variables, so you can use those variables to coordinate their graphs.
+
+An **Empty** state has no Action and contributes no pose. In **Override** mode, a layer blends the properties keyed by its current Action toward that Action's pose; **Weight: 1** gives it full influence. A mask narrows this to the chosen bones. Without a mask, a clip containing only right-arm tracks still leaves the legs to Base, but an accidental leg track would affect the legs too. **Additive** instead applies the difference from the Action's **Reference (s)** pose. A static holding pose whose reference is the same pose would add no visible difference, so use **Override** for that case.
+
+For a transition, **Has Exit Time** waits until the source Action reaches the chosen point. Turn it off when a variable change should act immediately. Conditions in *one* transition must **all** be true (AND). To accept *any* of several values (OR), create several transitions between the same two states, each with its own condition. The first eligible transition is chosen if several are true. **Duration** blends the source and destination contributions; a transition to **Empty** fades the layer out. Duration `0` removes it immediately. **Smooth Time (s)** affects changes to the *layer weight*, not the duration of a state transition.
+
+The Animator reads local variables from the animated object and global variables from the Game Controller. It does not automatically write the Base state name into a variable. If an upper layer follows a variable such as `anim_state`, your gameplay logic must keep that variable in sync with the intended Base state. String comparisons are exact and case-sensitive.
+
+#### Example: hold a sword during movement, but not attacks
+
+Imagine a character in your own game with Idle, Run, Jump, Fall, and three attack states in Base. Suppose your gameplay logic sets a local Int variable named `anim_state` to `0`, `1`, `2`, or `3` for movement, and `4`, `5`, or `6` for attacks. You have also made a holding-pose Action named `hold_sword.action` that keys only the right shoulder, arm, hand, and fingers. These names and values are examples; use the ones in your project. The goal is to show the holding pose during movement without covering the attack poses.
+
+1. Set up the movement and attack states in **Base** with their usual transitions. Add a layer called **Sword Hold**. Set **Blend Mode: Override**, **Weight Source: Fixed**, and **Weight: 1**.
+2. Keep **Empty** as the new layer's Start state. Add **Hold Sword**, assign your holding-pose Action (called `hold_sword.action` in this example), and enable **Loop**. Optionally create a right-arm-and-hand **Bone Mask** so future tracks added to the Action cannot affect other bones.
+3. Connect **Empty → Hold Sword**. Turn **Has Exit Time** off and add the condition `anim_state < 4`. A short **Duration**, such as `0.1` seconds, eases the holding pose in.
+4. Connect **Hold Sword → Empty**. Turn **Has Exit Time** off and add `anim_state > 3`. Set **Duration: 0** if the attack must take control of the arm immediately. A nonzero duration deliberately lets the holding pose fade over the start of an attack.
+5. Save the Animator and test a sequence that enters each movement state, attacks, then returns to movement. During gameplay, select the layer to see its active state and blend on the graph.
+
+The numeric comparisons work here because the desired values happen to be consecutive. They are a convenience, not a requirement.
+
+If `anim_state` were a **String** variable with values such as `"idle"`, `"run"`, `"jump"`, `"fall"`, and `"attack_hit1"`, use this arrangement instead:
+
+| Connection | Conditions | Meaning |
+| --- | --- | --- |
+| Four parallel **Empty → Hold Sword** connections | One equality per connection: `anim_state = "idle"`, `= "run"`, `= "jump"`, or `= "fall"` | Any allowed state starts the hold. |
+| One **Hold Sword → Empty** connection | Four conditions on that *one* connection: `anim_state ≠ "idle"` **and** `≠ "run"` **and** `≠ "jump"` **and** `≠ "fall"` | Any value outside the allowed set stops the hold. |
+
+Leave **Has Exit Time** off on these connections. This works even when the desired states are scattered among attack states or use names instead of numbers. Alternatively, if you know every attack value, create separate **Hold Sword → Empty** connections with one attack equality each. The four inequalities cover additional or newly added non-holding states without adding another connection.
+
+#### Example: a one-shot upper-body reaction
+
+Keep Idle/Run in Base, then add a **Reaction** layer with an upper-body mask, **Override**, and **Weight: 1**. Keep **Empty** as Start. Add a non-looping **Hit Reaction** state using a reaction Action. Connect **Empty → Hit Reaction** with **Has Exit Time** off and a local Bool condition such as `was_hit = True`. Connect **Hit Reaction → Empty** with **Has Exit Time** on, **Exit Time: 1**, and no condition. A short duration such as `0.12` seconds blends the reaction in and out while Base keeps animating the legs. Clear `was_hit` after the reaction starts so the layer does not immediately trigger it again.
+
+#### Example: subtle breathing on top of movement
+
+Add a **Breathing** layer with a spine mask and a looping breathing Action. Choose **Additive**, set **Reference (s)** to a neutral pose in that Action (often `0`), and use a fixed weight such as `0.3`. The breathing difference is added to the Base pose rather than replacing the whole torso. If breathing should stop during a cinematic, use **Weight Source: Variable** with a Float value from `0` to `1`; **Smooth Time (s)** can ease changes in that weight.
 
 #### Example: sheathe a sword while running
 
@@ -191,8 +232,6 @@ In a layer's settings, choose **Override** to replace earlier animation or **Add
 5. Make a transition **Sheathe Sword → Empty** with **Has Exit Time** on, **Exit Time: 1**, and no condition. Give both transitions a short **Duration**, such as `0.15` seconds, to fade the upper body in and out. Save the Animator.
 
 When gameplay requests the action, set the character's local variable to true: `self.setVariable('GuardarEspada', true)`. Set it back to false after the action starts, so **Empty** does not start it again on the next cycle. You can detect that moment with `self.animator.justStarted('Sheathe Sword', 'Upper Body')`. The **Base** state can remain **Run** throughout; the mask lets its leg animation continue.
-
-For a subtle looping effect such as breathing, create another layer with a spine mask, choose **Additive**, assign a looping breathing Action, and set **Reference (s)** to a neutral frame of that Action (often `0`). Use a smaller fixed weight, such as `0.3`, so it gently modifies the pose from the earlier layers.
 
 Assign a saved `.anmtr` to a GameObject through **Inspector > Render > Geometry > Animator**. During gameplay, **Start** selects the first state. The Animator plays each state's `.action` and chooses transitions from Exit Time and conditions. Local conditions read variables on that GameObject; global conditions read Game Controller variables. Transition duration, offset, and blend curve control the change between clips. A Character Controller with Root Motion Bone set extracts movement from that bone while the Animator plays or blends its actions.
 
