@@ -33,6 +33,14 @@ if str(ENGINE_ROOT) not in sys.path:
 
 from engine.editor import python_compiler as _python_compiler_module
 from engine.editor.web_build_packager import build_edgepack
+from engine.editor.asset_package import (
+    collect_asset_dependencies,
+    build_prefab_package,
+    read_project_input_mappings,
+    write_prefab_package,
+    inspect_prefab_package,
+    import_prefab_package,
+)
 
 
 _python_compiler_module_mtime_ns = None
@@ -1764,6 +1772,16 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
         parsed_path = urllib.parse.urlparse(self.path).path.rstrip('/')
         if parsed_path == '/api/save':
             self.handle_save()
+        elif parsed_path == '/api/prefab_package/preview':
+            self.handle_prefab_package_preview()
+        elif parsed_path == '/api/prefab_package/export':
+            self.handle_prefab_package_export()
+        elif parsed_path == '/api/prefab_package/inspect':
+            self.handle_prefab_package_inspect()
+        elif parsed_path == '/api/prefab_package/import':
+            self.handle_prefab_package_import()
+        elif parsed_path == '/api/asset_hierarchy/preview':
+            self.handle_asset_hierarchy_preview()
         elif parsed_path == '/api/save_base64':
             self.handle_save_base64()
         elif parsed_path == '/api/save_binary':
@@ -2269,6 +2287,60 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(content)
         except Exception as e:
             self.send_error(500, str(e))
+
+    def handle_asset_hierarchy_preview(self):
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+            self.send_json(collect_asset_dependencies(data['projectRoot'], data['assetPath']))
+        except (KeyError, ValueError, OSError) as error:
+            self.send_json({'error': str(error)}, 400)
+
+    def handle_prefab_package_preview(self):
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+            graph = collect_asset_dependencies(data['projectRoot'], data['prefabPath'])
+            if not graph['root'].lower().endswith('.prefab'):
+                raise ValueError('The selected asset is not a prefab.')
+            mappings = read_project_input_mappings(data['projectRoot'])
+            graph['inputMappingCount'] = sum(len(group) for group in mappings.values())
+            self.send_json(graph)
+        except (KeyError, ValueError, OSError) as error:
+            self.send_json({'error': str(error)}, 400)
+
+    def handle_prefab_package_export(self):
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+            payload = build_prefab_package(
+                data['projectRoot'], data['prefabPath'], data['selectedPaths'])
+            saved_path = write_prefab_package(data['outputPath'], payload, data.get('overwrite'))
+            self.send_json({'path': saved_path, 'assetCount': len(data['selectedPaths'])})
+        except FileExistsError as error:
+            self.send_json({'error': str(error)}, 409)
+        except (KeyError, ValueError, OSError) as error:
+            self.send_json({'error': str(error)}, 400)
+
+    def handle_prefab_package_inspect(self):
+        try:
+            project_root = self.get_query_param('projectRoot')
+            payload = self.rfile.read(int(self.headers.get('Content-Length', '0')))
+            self.send_json(inspect_prefab_package(project_root, payload))
+        except (KeyError, ValueError, OSError, zipfile.BadZipFile) as error:
+            self.send_json({'error': str(error)}, 400)
+
+    def handle_prefab_package_import(self):
+        try:
+            project_root = self.get_query_param('projectRoot')
+            overwrite = self.get_query_param('overwrite') == 'true'
+            payload = self.rfile.read(int(self.headers.get('Content-Length', '0')))
+            result = import_prefab_package(project_root, payload, overwrite)
+            for relative in result['assets']:
+                if relative.lower().endswith('.py'):
+                    compile_python_asset(str(Path(project_root) / relative), force=True)
+            self.send_json(result)
+        except FileExistsError as error:
+            self.send_json({'error': str(error)}, 409)
+        except (KeyError, ValueError, OSError, zipfile.BadZipFile) as error:
+            self.send_json({'error': str(error)}, 400)
 
     def handle_save(self):
         try:

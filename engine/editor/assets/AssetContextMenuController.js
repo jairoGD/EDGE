@@ -4,12 +4,17 @@ import {
     getAssetProjectRoot,
     isRequiredProjectRootFolder
 } from './AssetProtectedFolders.js?v=4';
+import { createPrefabPackageController } from './PrefabPackageController.js?v=7';
+import { createAssetHierarchyDeleteController } from './AssetHierarchyDeleteController.js?v=2';
 
 export function createAssetContextMenuController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
 
     if (!windowRef) return null;
     if (windowRef.__assetContextMenuController) return windowRef.__assetContextMenuController;
+    const packageController = createPrefabPackageController(windowRef, windowRef.document || globalThis.document);
+    const hierarchyDeleteController = createAssetHierarchyDeleteController(windowRef, windowRef.document || globalThis.document);
+    packageController.installDropImport();
 
     const normalizePath = (...args) => (typeof options.normalizePath === 'function'
         ? options.normalizePath(...args)
@@ -133,6 +138,7 @@ export function createAssetContextMenuController(options = {}) {
         if (!isMultiSelection && safeName.endsWith('.prefab')) {
             menuItems.push({ separator: true });
             menuItems.push({ label: 'Edit Prefab', action: () => windowRef.uiEditPrefab && windowRef.uiEditPrefab(normalizedPath) });
+            menuItems.push({ label: 'Export as Package...', action: () => packageController.exportPrefab(normalizedPath) });
         } else if (!isMultiSelection && (safeName.endsWith('.js') || safeName.endsWith('.py'))) {
             menuItems.push({ separator: true });
             menuItems.push({ label: 'Edit', action: () => openScriptEditor(normalizedPath) });
@@ -152,6 +158,9 @@ export function createAssetContextMenuController(options = {}) {
             menuItems.push({ label: 'Rename', action: () => windowRef.uiRenameFile && windowRef.uiRenameFile(normalizedPath, { isDir: !!isDir }) });
             if (isMultiSelection) {
                 menuItems.push({ label: 'Batch Rename', action: () => windowRef.uiBatchRenameFiles && windowRef.uiBatchRenameFiles(normalizedPath) });
+            }
+            if (!isDir && !isMultiSelection) {
+                menuItems.push({ label: 'Delete Hierarchy...', action: () => hierarchyDeleteController.deleteHierarchy(normalizedPath) });
             }
             menuItems.push({ label: `Delete${itemLabelSuffix}`, action: () => windowRef.uiDeleteFile && windowRef.uiDeleteFile(normalizedPath) });
         }
