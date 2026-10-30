@@ -2068,19 +2068,21 @@ export class LayoutManager {
             return {
                 type: 'panel',
                 panelType: node.type,
-                options: node.options
+                options: node.options,
+                maximized: node === this.maximizedPanel
             };
         } else if (node instanceof TabGroup) {
             return {
                 type: 'tabs',
                 activePanelType: node.activePanel?.type || null,
+                maximized: node === this.maximizedPanel,
                 panels: node.panels.map((panel) => this._serializeNode(panel))
             };
         } else if (node instanceof Split) {
             return {
                 type: 'split',
                 direction: node.direction,
-                ratio: node.ratio,
+                ratio: this._savedState?.get(node)?.ratio ?? node.ratio,
                 childA: this._serializeNode(node.childA),
                 childB: this._serializeNode(node.childB)
             };
@@ -2092,6 +2094,7 @@ export class LayoutManager {
         if (!data) return;
 
         // 1. Clear everything
+        if (this.maximizedPanel) this.toggleMaximize(this.maximizedPanel);
         const allPanels = Array.from(this.panels);
         for (const p of allPanels) {
             this.removePanel(p, { allowEmptyWorkspace: true });
@@ -2123,7 +2126,26 @@ export class LayoutManager {
             }
         });
 
+        const maximizedNode = this._findSerializedMaximizedNode(this.root, data.docked);
+        if (maximizedNode) this.toggleMaximize(maximizedNode);
+
         this.requestResizeNotification();
+    }
+
+    _findSerializedMaximizedNode(node, data) {
+        if (!node || !data) return null;
+        if (data.maximized === true) return node;
+        if (node instanceof Split && data.type === 'split') {
+            return this._findSerializedMaximizedNode(node.childA, data.childA)
+                || this._findSerializedMaximizedNode(node.childB, data.childB);
+        }
+        if (node instanceof TabGroup && data.type === 'tabs') {
+            for (let i = 0; i < node.panels.length; i++) {
+                const found = this._findSerializedMaximizedNode(node.panels[i], data.panels?.[i]);
+                if (found) return found;
+            }
+        }
+        return null;
     }
 
     _deserializeNode(data, parent) {
@@ -2156,6 +2178,7 @@ export class LayoutManager {
     }
 
     resetToDefaultLayout() {
+        if (this.maximizedPanel) this.toggleMaximize(this.maximizedPanel);
         const allPanels = Array.from(this.panels);
         for (const p of allPanels) {
             this.removePanel(p, { allowEmptyWorkspace: true });
