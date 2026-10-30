@@ -60,6 +60,34 @@ The Inspector exposes these cascaded shadow controls:
 | Static Cache | Reuse individual maps until the projection or a relevant caster changes. Animated casters continue updating their maps. |
 | Caster Culling | Skip objects outside each shadow camera's frustum. |
 
+### Extending the highest-resolution shadow range
+
+In `Cascaded` mode, the first cascade uses the `Resolution` value and covers the area
+nearest the active camera. The following cascades cover farther ranges. For example,
+with Resolution `4096`, three cascades, and Resolution Scale `0.5`, their maps are
+`4096 / 2048 / 1024` pixels. The `Resolution` setting determines map size; it does
+not determine how far the first cascade reaches.
+
+To make the **first cascade reach farther**, lower `Near Detail`. For a perspective
+camera, try changing `0.65` to `0.35`, then adjust while looking at shadow detail
+near the camera and at the cascade transition. `0` divides the total shadow distance
+evenly; `1` concentrates the splits near the camera. Moving the first split farther
+spreads its fixed number of shadow pixels over more world space, so nearby edges may
+look less sharp. `Near Detail` has no effect with an orthographic camera, which always
+uses even splits.
+
+To keep the **highest resolution over farther cascades**, raise `Resolution Scale`.
+At `1.0`, every cascade uses the same map size (for example, `4096 / 4096 / 4096`).
+This does not move the cascade boundaries; it increases the resolution of the farther
+maps and costs more shadow rendering time and GPU memory. Reducing `Cascades` also
+makes each remaining range longer, with fewer separate maps to preserve near detail.
+
+Increase `Shadow Distance` only when shadows need to reach farther overall. It can
+also move the cascade splits outward, but the distance is capped by the active camera's
+far clipping plane and a larger range reduces shadow detail at a fixed resolution.
+`Cascade Blend` changes the overlap at a transition; `Caster Margin` covers casters
+outside the visible slice. Neither is a control for the first cascade's range.
+
 Start with three cascades, Resolution 2048, Resolution Scale 0.5, Near Detail 0.65,
 Cascade Blend 0.1, Distance Fade 0.1, Smoothness 1 and 5 PCF samples. Keep
 Stabilize, Static Cache and Caster Culling enabled. For lower cost, try two cascades
