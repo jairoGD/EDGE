@@ -6,6 +6,34 @@ function wait(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+test('Action asset changes notify the editor for deletes and same-path replacements', async () => {
+    const { createProjectAssetHotReloadController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectAssetHotReloadController.js');
+    let eventSource;
+    const notifications = [];
+    class MockEventSource {
+        constructor() { eventSource = this; this.listeners = {}; }
+        addEventListener(type, listener) { this.listeners[type] = listener; }
+        emit(changes) { this.listeners['asset-change-batch']({ data: JSON.stringify({ changes }) }); }
+        close() {}
+    }
+    class MockCustomEvent {
+        constructor(type, options) { this.type = type; this.detail = options.detail; }
+    }
+    const windowRef = {
+        engineRef: { gameObjects: [] }, EventSource: MockEventSource, CustomEvent: MockCustomEvent,
+        setTimeout, clearTimeout, dispatchEvent(event) { notifications.push(event); }
+    };
+    const controller = createProjectAssetHotReloadController({ windowRef });
+    controller.startWatching('C:/project');
+    const path = 'C:/project/actions/attack.action';
+    eventSource.emit([{ path, type: 'deleted' }, { path, type: 'created' }]);
+    assert.deepEqual(notifications.map((event) => [event.type, event.detail.path, event.detail.type]), [
+        ['edge-action-asset-changed', path, 'deleted'],
+        ['edge-action-asset-changed', path, 'created']
+    ]);
+    controller.dispose();
+});
+
 test('Project asset hot reload ignores shader-editor internal material saves', async () => {
     const { createProjectAssetHotReloadController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectAssetHotReloadController.js');
     let lastEventSource = null;

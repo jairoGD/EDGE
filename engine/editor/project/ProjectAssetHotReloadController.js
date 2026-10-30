@@ -100,6 +100,14 @@ export function createProjectAssetHotReloadController(options = {}) {
         if (!normalizedPath) return;
         if (!activeProjectRoot || !isSameOrDescendantPath(normalizedPath, activeProjectRoot)) return;
         if (consumeInternalAssetSave(normalizedPath)) return;
+        if (pathExtname(normalizedPath) === '.action' || pathExtname(normalizedPath) === '.actionsrc') {
+            const EventConstructor = windowRef.CustomEvent || globalThis.CustomEvent;
+            if (typeof EventConstructor === 'function') {
+                windowRef.dispatchEvent(new EventConstructor('edge-action-asset-changed', {
+                    detail: { path: normalizedPath, type }
+                }));
+            }
+        }
         queuedChanges.set(normalizedPath, type);
 
         if (processTimer) return;

@@ -95,6 +95,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
     let refreshPromise = null;
     let refreshRequested = true;
     let refreshAssociations = true;
+    let refreshForce = false;
     let lastRefreshAt = 0;
     let animationFrame = null;
     let gameplayPrepared = false;
@@ -184,6 +185,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
         if (refreshPromise) {
             refreshRequested = true;
             if (options.reloadAssociations === true) refreshAssociations = true;
+            if (options.force === true) refreshForce = true;
             return refreshPromise;
         }
         refreshRequested = false;
@@ -296,7 +298,11 @@ export function createActionEditorSceneAnimationService(options = {}) {
             return true;
         })().finally(() => {
             refreshPromise = null;
-            if (refreshRequested && !disposed) refresh({ reloadAssociations: refreshAssociations });
+            if (refreshRequested && !disposed) {
+                const force = refreshForce;
+                refreshForce = false;
+                refresh({ reloadAssociations: refreshAssociations, force });
+            }
         });
         return refreshPromise;
     }
@@ -370,6 +376,15 @@ export function createActionEditorSceneAnimationService(options = {}) {
         }
     }
 
+    const onActionAssetChanged = (event) => {
+        const path = normalizePath(event?.detail?.path);
+        if (!/\.(?:action|actionsrc)$/i.test(path)) return;
+        actionWorkingSet.delete(path);
+        actionCache.delete(path.toLowerCase());
+        refresh({ force: true });
+    };
+    windowRef.addEventListener?.('edge-action-asset-changed', onActionAssetChanged);
+
     function frame() {
         if (disposed) return;
         const engine = getEngine();
@@ -394,6 +409,7 @@ export function createActionEditorSceneAnimationService(options = {}) {
         get bindings() { return bindings; },
         dispose() {
             disposed = true;
+            windowRef.removeEventListener?.('edge-action-asset-changed', onActionAssetChanged);
             if (animationFrame != null) windowRef.cancelAnimationFrame?.(animationFrame);
             bindings.forEach(restoreBinding);
             bindings.forEach((binding) => syncChildOfInverses(binding, null));

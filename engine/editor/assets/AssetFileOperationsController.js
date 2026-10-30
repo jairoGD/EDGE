@@ -494,6 +494,13 @@ export function createAssetFileOperationsController(options = {}) {
                 if (!res.ok) {
                     const err = await res.text();
                     console.error('Delete failed for ' + targetPath + ': ' + err);
+                } else if (/\.(?:action|actionsrc)$/i.test(targetPath)) {
+                    const EventConstructor = windowRef.CustomEvent || globalThis.CustomEvent;
+                    if (typeof EventConstructor === 'function') {
+                        windowRef.dispatchEvent(new EventConstructor('edge-action-asset-changed', {
+                            detail: { path: normalizePath(targetPath), type: 'deleted' }
+                        }));
+                    }
                 }
             }
 

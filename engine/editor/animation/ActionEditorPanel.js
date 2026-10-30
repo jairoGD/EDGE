@@ -59,6 +59,7 @@ import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=8
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { applyActionChildOfInverses, getActionChildOfInverseBaselines } from './ActionChildOfInverse.js?v=2';
 import { applyActionConstraintEnabledStates } from './ActionConstraintEnabledStates.js?v=1';
+import { disableActiveBoneConstraints } from './ActionBoneConstraintActivation.js?v=1';
 import {
     collectActiveActionConstraintTypes,
     resolveActionConstraintBakeTypes,
@@ -455,6 +456,7 @@ export function createActionEditorPanelContent(panel) {
     let animOffsetFadeInFrames = 0;
     let animOffsetFadeOutFrames = 0;
     let actionAssets = [];
+    let missingActionPath = '';
     let selectionSyncSerial = 0;
     let selectionScope = 'object';
     let scenePreviewRefreshSerial = 0;
@@ -1178,10 +1180,18 @@ export function createActionEditorPanelContent(panel) {
             : actionAssociations.get(context?.targetId);
     }
 
-    function setAssociatedAction(context, path) {
-        return context?.descriptor?.kind === 'widget'
-            ? actionAssociations.setWidget(context.targetId, path)
-            : actionAssociations.set(context?.targetId, path);
+    async function setAssociatedAction(context, path) {
+        const saved = context?.descriptor?.kind === 'widget'
+            ? await actionAssociations.setWidget(context.targetId, path)
+            : await actionAssociations.set(context?.targetId, path);
+        if (saved && context?.descriptor?.kind === 'object' && /\.action$/i.test(path)) {
+            if (disableActiveBoneConstraints(context.descriptor.object, window) > 0) {
+                window.markSceneDirty?.();
+                window.refreshInspector?.();
+                window.editorIKController?.update?.();
+            }
+        }
+        return saved;
     }
 
     let creatingAction = false;
@@ -1276,11 +1286,10 @@ export function createActionEditorPanelContent(panel) {
             const paths = (Array.isArray(payload?.items) ? payload.items : [])
                 .map((item) => normalizePath(item?.path))
                 .filter((path) => /\.(?:action|actionsrc)$/i.test(path));
-            if (currentPath && /\.(?:action|actionsrc)$/i.test(currentPath)) paths.push(normalizePath(currentPath));
             actionAssets = Array.from(new Set(paths)).sort((left, right) => left.localeCompare(right));
         } catch (error) {
             console.warn('[ActionEditor] Could not refresh action list:', error);
-            actionAssets = currentPath ? [normalizePath(currentPath)] : [];
+            return actionAssets;
         }
 
         actionPicker.setItems(actionAssets);
@@ -1292,6 +1301,7 @@ export function createActionEditorPanelContent(panel) {
         stopPlayback();
         releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false, preserveConstraintEnabled: true });
         currentPath = '';
+        missingActionPath = '';
         model = new ActionClipModel();
         availableChannels = [];
         createTimeline({ resetTime: true, evaluatePose: options.evaluatePose !== false });
@@ -3376,6 +3386,7 @@ export function createActionEditorPanelContent(panel) {
             if (serial !== loadingSerial) return false;
             releaseBoundTargetPreview({ preservePropertyState: options.evaluatePose === false, preserveConstraintEnabled: true });
             currentPath = normalizedPath;
+            missingActionPath = '';
             model = workingEntry.model;
             sceneActionCache.delete(normalizedPath.toLowerCase());
             await ensureEditorTargetsLoaded();
@@ -4192,6 +4203,26 @@ export function createActionEditorPanelContent(panel) {
         ));
         if (affectsCurrent) updateUi();
     });
+    const onActionAssetChanged = async (event) => {
+        const path = normalizePath(event?.detail?.path);
+        if (!/\.(?:action|actionsrc)$/i.test(path)) return;
+        actionWorkingSet.delete(path);
+        sceneActionCache.delete(path.toLowerCase());
+        await refreshActionAssets();
+        const isCurrent = path.toLowerCase() === normalizePath(currentPath || missingActionPath).toLowerCase();
+        if (!isCurrent) {
+            await refreshScenePreviewBindings({ force: true });
+            return;
+        }
+        if (!actionAssets.some((asset) => asset.toLowerCase() === path.toLowerCase())) {
+            await clearLoadedAction();
+            missingActionPath = path;
+        } else {
+            await loadAction(path, { force: true, targetKey: boundTargetKey });
+        }
+        await refreshScenePreviewBindings({ force: true });
+    };
+    window.addEventListener('edge-action-asset-changed', onActionAssetChanged);
     const recordChildOfInverse = (owner, constraintId, inverse) => {
         if (!isSourceMode() || !currentPath || owner !== boundTarget?.object) return false;
         if (model.transaction || model.propertyStripTransaction) return false;
@@ -4321,6 +4352,7 @@ export function createActionEditorPanelContent(panel) {
         markerEngine?.cameraMarkerListeners?.delete(onCameraMarkersChanged);
         markerEngine?.timelineMarkerListeners?.delete(onTimelineMarkersChanged);
         unsubscribeWorkingSet();
+        window.removeEventListener('edge-action-asset-changed', onActionAssetChanged);
         if (window.uiActionEditorRecordChildOfInverse === recordChildOfInverse) {
             delete window.uiActionEditorRecordChildOfInverse;
         }
