@@ -1,5 +1,5 @@
 import { animatorBoneHierarchy } from '../../shared/AnimatorBoneMask.js?v=1';
-import { createAnimatorMask } from './AnimatorDocument.js?v=2';
+import { createAnimatorMask } from './AnimatorDocument.js?v=3';
 
 export function openAnimatorMaskEditor({ documentData, layer, objects, selectedId, onSave }) {
     const masks = structuredClone(documentData.masks);

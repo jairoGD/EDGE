@@ -1,4 +1,4 @@
-import { ANIMATOR_START_ID } from './AnimatorDocument.js?v=2';
+import { ANIMATOR_START_ID } from './AnimatorDocument.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STATE_SIZE = { width: 174, height: 62 };

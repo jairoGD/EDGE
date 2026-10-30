@@ -26,6 +26,19 @@ test('Animator transitions read local variables from the assigned object and glo
     assert.equal(chooseAnimatorTransition(document, 'idle', 0, local, []), null);
 });
 
+test('Animator string conditions compare local and global text exactly', async () => {
+    const { animatorConditionMatches } = await loadEsmModuleFromRepo('engine/core/animation/AnimatorConditions.js');
+    const local = { name: 'State', type: 'string', scope: 'local' };
+    const global = { name: 'Mode', type: 'string', scope: 'global' };
+    const objectVariables = [{ name: 'State', value: 'Attack 3' }];
+    const globalVariables = [{ name: 'Mode', value: 'Combat' }];
+    assert.equal(animatorConditionMatches({ operator: 'equal', value: 'Attack 3' }, local, objectVariables, globalVariables), true);
+    assert.equal(animatorConditionMatches({ operator: 'equal', value: 'attack 3' }, local, objectVariables, globalVariables), false);
+    assert.equal(animatorConditionMatches({ operator: 'notEqual', value: 'Idle' }, local, objectVariables, globalVariables), true);
+    assert.equal(animatorConditionMatches({ operator: 'equal', value: 'Combat' }, global, objectVariables, globalVariables), true);
+    assert.equal(animatorConditionMatches({ operator: 'equal', value: '3' }, local, [{ name: 'State', value: 3 }], globalVariables), false);
+});
+
 test('Animator transition operators and Exit Time choose the first eligible connection', async () => {
     const { chooseAnimatorTransition } = await loadEsmModuleFromRepo('engine/core/animation/AnimatorConditions.js');
     const document = {

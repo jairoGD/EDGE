@@ -1,4 +1,4 @@
-import { chooseAnimatorTransition } from './AnimatorConditions.js?v=1';
+import { chooseAnimatorTransition } from './AnimatorConditions.js?v=2';
 
 export const animatorStateSpeed = (runtime, state) => runtime.speedOverrides.get(state?.id)
     ?? Math.max(0, Number(state?.speed) || 0);

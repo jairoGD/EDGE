@@ -66,6 +66,28 @@ test('Animator numeric conditions start with the equals operator', async () => {
     }
     const boolCondition = animator.createAnimatorCondition(animator.createAnimatorParameter('Active', 'bool'));
     assert.equal(boolCondition.operator, 'true');
+    const stringCondition = animator.createAnimatorCondition(animator.createAnimatorParameter('State', 'string'));
+    assert.equal(stringCondition.operator, 'equal');
+    assert.equal(stringCondition.value, '');
+});
+
+test('Animator preserves string variables and transition values when saved and reopened', async () => {
+    const animator = await loadEsmModuleFromRepo('engine/editor/animation/AnimatorDocument.js');
+    const document = animator.createAnimatorDocument();
+    const idle = animator.createAnimatorState('Idle');
+    const attack = animator.createAnimatorState('Attack');
+    const state = animator.createAnimatorParameter('State', 'string');
+    document.parameters.push(state);
+    document.layers[0].states.push(idle, attack);
+    document.layers[0].defaultStateId = idle.id;
+    const transition = animator.createAnimatorTransition(idle.id, attack.id);
+    transition.hasExitTime = false;
+    transition.conditions.push({ ...animator.createAnimatorCondition(state), value: 'Attack 3' });
+    document.layers[0].transitions.push(transition);
+    const restored = animator.normalizeAnimatorDocument(JSON.parse(JSON.stringify(document)));
+    assert.equal(animator.validateAnimatorDocument(restored), '');
+    assert.equal(restored.parameters[0].type, 'string');
+    assert.equal(restored.layers[0].transitions[0].conditions[0].value, 'Attack 3');
 });
 
 test('Animator always restores the movable Start entry and supports parallel transitions', async () => {
@@ -111,7 +133,8 @@ test('Animator variable bindings use local object names or existing typed Game C
         { name: 'Speed', type: 'Float' }, { name: 'Caption', type: 'String' }
     ] });
     assert.deepEqual(globals, [
-        { name: 'Running', type: 'bool' }, { name: 'Score', type: 'int' }, { name: 'Speed', type: 'float' }
+        { name: 'Caption', type: 'string' }, { name: 'Running', type: 'bool' },
+        { name: 'Score', type: 'int' }, { name: 'Speed', type: 'float' }
     ]);
     const document = animator.createAnimatorDocument();
     const local = animator.createAnimatorParameter('Jumping', 'bool');

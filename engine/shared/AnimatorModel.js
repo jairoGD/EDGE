@@ -2,9 +2,9 @@ const uid = () => globalThis.crypto?.randomUUID?.() || `animator-${Date.now()}-$
 const finite = (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, finite(value, min)));
 
-export const ANIMATOR_PARAMETER_TYPES = Object.freeze(['bool', 'int', 'float']);
+export const ANIMATOR_PARAMETER_TYPES = Object.freeze(['bool', 'int', 'float', 'string']);
 export const ANIMATOR_START_ID = '__start__';
-const ENGINE_TYPES = Object.freeze({ Boolean: 'bool', Int: 'int', Float: 'float' });
+const ENGINE_TYPES = Object.freeze({ Boolean: 'bool', Int: 'int', Float: 'float', String: 'string' });
 
 export function getAnimatorGlobalVariables(gcData) {
     const variables = Array.isArray(gcData?.globalVars) ? gcData.globalVars : [];
@@ -55,11 +55,11 @@ export function createAnimatorParameter(name = 'Parameter', type = 'bool') {
 }
 
 export function createAnimatorCondition(parameter) {
+    const numeric = parameter.type === 'float' || parameter.type === 'int';
     return {
         id: uid(), parameterId: parameter.id,
-        operator: parameter.type === 'float' || parameter.type === 'int' ? 'equal'
-            : 'true',
-        value: parameter.type === 'float' || parameter.type === 'int' ? 0 : true
+        operator: numeric || parameter.type === 'string' ? 'equal' : 'true',
+        value: numeric ? 0 : parameter.type === 'string' ? '' : true
     };
 }
 

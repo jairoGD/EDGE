@@ -21,6 +21,13 @@ export function animatorConditionMatches(condition, parameter, objectVariables, 
         const expected = condition.operator === 'false' ? false : true;
         return boolValue(value) === expected;
     }
+    if (parameter.type === 'string') {
+        if (typeof value !== 'string') return false;
+        const expected = String(condition.value ?? '');
+        if (condition.operator === 'equal') return value === expected;
+        if (condition.operator === 'notEqual') return value !== expected;
+        return false;
+    }
     const actual = Number(value);
     const expected = Number(condition.value);
     if (!Number.isFinite(actual) || !Number.isFinite(expected)) return false;

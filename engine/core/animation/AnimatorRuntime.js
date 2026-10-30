@@ -1,5 +1,5 @@
 import { applyActionCurveHandlesToClip } from '../../shared/ActionCurveHandles.js?v=6';
-import { normalizeAnimatorDocument } from '../../shared/AnimatorModel.js?v=1';
+import { normalizeAnimatorDocument } from '../../shared/AnimatorModel.js?v=2';
 import { createAnimatorLayerState, updateAnimatorLayer, animatorStateSpeed } from './AnimatorLayerState.js?v=1';
 import { AnimatorLayerPose } from './AnimatorLayerPose.js?v=1';
 

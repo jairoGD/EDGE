@@ -2,7 +2,7 @@
 
 import { getScriptTemplate, getScriptTemplates } from '../templates/ScriptTemplateCatalog.js?v=2';
 import { serializeDatabaseDocument } from '../../shared/DatabaseDocument.js?v=1';
-import { createAnimatorDocument } from '../animation/AnimatorDocument.js?v=2';
+import { createAnimatorDocument } from '../animation/AnimatorDocument.js?v=3';
 
 export function createProjectAssetCreationController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

@@ -2,7 +2,7 @@ import {
     createAnimatorCondition, createAnimatorDocument, createAnimatorParameter,
     createAnimatorState, createAnimatorLayer, createAnimatorTransition, normalizeAnimatorDocument,
     validateAnimatorDocument, getAnimatorGlobalVariables, ANIMATOR_PARAMETER_TYPES, ANIMATOR_START_ID
-} from './AnimatorDocument.js?v=2';
+} from './AnimatorDocument.js?v=3';
 import { createAnimatorGraphView } from './AnimatorGraphView.js?v=2';
 import { createActionEditorActionPicker } from './ActionEditorActionPicker.js?v=4';
 
@@ -10,7 +10,7 @@ import { createAnimatorLayersSidebar } from './AnimatorLayersSidebar.js?v=1';
 import { renderAnimatorLayerInspector } from './AnimatorLayerInspector.js?v=1';
 import { openAnimatorMaskEditor } from './AnimatorMaskEditor.js?v=1';
 
-const STYLE_PATH = 'engine/editor/animation/AnimatorEditor.css?v=3';
+const STYLE_PATH = 'engine/editor/animation/AnimatorEditor.css?v=4';
 const basename = (path) => String(path || '').replace(/\\/g, '/').split('/').pop() || '';
 const normalizePath = (path) => String(path || '').replace(/\\/g, '/');
 const formatNumber = (value) => Number(value).toFixed(2).replace(/\.00$/, '');
@@ -514,8 +514,10 @@ export function createAnimatorEditorPanelContent(panel) {
             });
             row.append(parameterSelect);
             const numeric = parameter.type === 'float' || parameter.type === 'int';
+            const text = parameter.type === 'string';
             const operators = numeric
                 ? [['equal', '='], ['greater', '>'], ['less', '<'], ['notEqual', '≠']]
+                : text ? [['equal', '='], ['notEqual', '≠']]
                 : [['true', 'True'], ['false', 'False']];
             row.append(selectInput(operators, condition.operator, (value) => {
                 condition.operator = value;
@@ -526,6 +528,17 @@ export function createAnimatorEditorPanelContent(panel) {
                 condition.value = parameter.type === 'int' ? Math.round(value) : value;
                 changed(false);
             }));
+            if (text) {
+                const value = element('input');
+                value.type = 'text';
+                value.value = String(condition.value ?? '');
+                value.setAttribute('aria-label', 'String condition value');
+                value.addEventListener('input', () => {
+                    condition.value = value.value;
+                    changed(false, false);
+                });
+                row.append(value);
+            }
             const remove = element('button', 'gc-btn-small', '×');
             remove.title = 'Remove condition';
             remove.addEventListener('click', () => { transition.conditions = transition.conditions.filter((item) => item.id !== condition.id); changed(); });
@@ -624,7 +637,7 @@ export function createAnimatorEditorPanelContent(panel) {
             header.append(remove);
             card.append(header);
             if (parameter.scope === 'global') {
-                const options = [['', globals.length ? 'Select global variable...' : 'No Bool/Int/Float globals'], ...globals.map((variable) => [variable.name, `${variable.name} (${variable.type})`])];
+                const options = [['', globals.length ? 'Select global variable...' : 'No Bool/Int/Float/String globals'], ...globals.map((variable) => [variable.name, `${variable.name} (${variable.type})`])];
                 if (parameter.name && !globals.some((variable) => variable.name === parameter.name)) options.push([parameter.name, `${parameter.name} (missing)`]);
                 const name = selectInput(options, parameter.name, (value) => {
                     parameter.name = value;
