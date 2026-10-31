@@ -315,6 +315,21 @@
             mask: var(--menu-icon) center / contain no-repeat;
         }
 
+        #create-menu .create-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .create-menu-icon {
+            width: 14px;
+            height: 14px;
+            flex: 0 0 14px;
+            background: currentColor;
+            -webkit-mask: var(--menu-icon) center / contain no-repeat;
+            mask: var(--menu-icon) center / contain no-repeat;
+        }
+
         .dropdown:hover>.dropdown-content {
             display: block;
         }
@@ -355,6 +370,12 @@
             float: right;
             font-size: 9px;
             color: var(--editor-text-soft);
+        }
+
+        #create-menu .dropdown-submenu>a::after {
+            content: "\25B8";
+            margin-left: auto;
+            float: none;
         }
 
         /* ASSET BROWSER STYLES */
@@ -5344,36 +5365,34 @@
             <!-- CREATE MENU -->
             <div class="dropdown">
                 <button class="tool-btn">Create &#x25BE;</button>
-                <div class="dropdown-content">
-                    <a onclick="uiAddGameObject('GameObject')">Empty Object</a>
-                    <a onclick="uiAddGameObject('Text3D')">3D Text</a>
-                    <a onclick="uiAddGameObject('Camera')">Camera</a>
-                    <a onclick="uiAddGameObject('Speaker')">Speaker</a>
-                    <a onclick="uiAddGameObject('ParticleEmitter')">Particle Emitter</a>
-                    <a onclick="uiAddGameObject('TrailRenderer')">Trail Renderer</a>
-                    <a onclick="uiAddGameObject('Terrain')">Terrain</a>
+                <div class="dropdown-content" id="create-menu">
+                    <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/gameObject.svg')" onclick="uiAddGameObject('GameObject')"><span class="create-menu-icon" aria-hidden="true"></span><span>Empty Object</span></a>
+                    <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/label.svg')" onclick="uiAddGameObject('Text3D')"><span class="create-menu-icon" aria-hidden="true"></span><span>3D Text</span></a>
+                    <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/camera.svg')" onclick="uiAddGameObject('Camera')"><span class="create-menu-icon" aria-hidden="true"></span><span>Camera</span></a>
+                    <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/speaker.svg')" onclick="uiAddGameObject('Speaker')"><span class="create-menu-icon" aria-hidden="true"></span><span>Speaker</span></a>
+                    <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/particle.svg')" onclick="uiAddGameObject('ParticleEmitter')"><span class="create-menu-icon" aria-hidden="true"></span><span>Particle Emitter</span></a>
+                    <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/trail.svg')" onclick="uiAddGameObject('TrailRenderer')"><span class="create-menu-icon" aria-hidden="true"></span><span>Trail Renderer</span></a>
+                    <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/terrain.svg')" onclick="uiAddGameObject('Terrain')"><span class="create-menu-icon" aria-hidden="true"></span><span>Terrain</span></a>
                     <div class="dropdown-submenu">
-                        <a>Light</a>
+                        <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/directionallight.svg')"><span class="create-menu-icon" aria-hidden="true"></span><span>Light</span></a>
                         <div class="dropdown-content">
-                            <a onclick="uiAddGameObject('DirectionalLight')">Directional Light</a>
-                            <a onclick="uiAddGameObject('PointLight')">Point Light</a>
-                            <a onclick="uiAddGameObject('SpotLight')">Spot Light</a>
-                            <a onclick="uiAddGameObject('LightProbeGrid')">Light Probe Grid</a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/directionallight.svg')" onclick="uiAddGameObject('DirectionalLight')"><span class="create-menu-icon" aria-hidden="true"></span><span>Directional Light</span></a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/pointLght.svg')" onclick="uiAddGameObject('PointLight')"><span class="create-menu-icon" aria-hidden="true"></span><span>Point Light</span></a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/spotlight.svg')" onclick="uiAddGameObject('SpotLight')"><span class="create-menu-icon" aria-hidden="true"></span><span>Spot Light</span></a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/lightprobegrid.svg')" onclick="uiAddGameObject('LightProbeGrid')"><span class="create-menu-icon" aria-hidden="true"></span><span>Light Probe Grid</span></a>
                         </div>
                     </div>
                     <div class="menu-divider"></div>
                     <div class="dropdown-submenu">
-                        <a>3D Primitive</a>
+                        <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/mesh.svg')"><span class="create-menu-icon" aria-hidden="true"></span><span>3D Primitive</span></a>
                         <div class="dropdown-content">
-                            <a onclick="uiAddPrimitive('Cube')">Cube</a>
-                            <a onclick="uiAddPrimitive('Sphere')">Sphere</a>
-                            <a onclick="uiAddPrimitive('Cylinder')">Cylinder</a>
-                            <a onclick="uiAddPrimitive('Capsule')">Capsule</a>
-                            <a onclick="uiAddPrimitive('Plane')">Plane</a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/primitive-cube.svg')" onclick="uiAddPrimitive('Cube')"><span class="create-menu-icon" aria-hidden="true"></span><span>Cube</span></a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/primitive-sphere.svg')" onclick="uiAddPrimitive('Sphere')"><span class="create-menu-icon" aria-hidden="true"></span><span>Sphere</span></a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/primitive-cylinder.svg')" onclick="uiAddPrimitive('Cylinder')"><span class="create-menu-icon" aria-hidden="true"></span><span>Cylinder</span></a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/primitive-capsule.svg')" onclick="uiAddPrimitive('Capsule')"><span class="create-menu-icon" aria-hidden="true"></span><span>Capsule</span></a>
+                            <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/primitive-plane.svg')" onclick="uiAddPrimitive('Plane')"><span class="create-menu-icon" aria-hidden="true"></span><span>Plane</span></a>
                         </div>
                     </div>
-                    <div class="menu-divider"></div>
-                    <a onclick="uiAddScene()">New Scene</a>
                 </div>
             </div>
             <!-- DISPLAY MENU -->

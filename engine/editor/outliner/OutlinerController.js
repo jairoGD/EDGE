@@ -75,7 +75,7 @@ export function createOutlinerController(options = {}) {
         LightProbeGrid: 'lightprobegrid.svg',
         ParticleEmitter: 'particle.svg',
         TrailRenderer: 'trail.svg',
-        Terrain: 'grid.svg',
+        Terrain: 'terrain.svg',
         PrefabActor: 'prefab.svg'
     });
 
@@ -91,7 +91,7 @@ export function createOutlinerController(options = {}) {
         { value: 'LightProbeGrid', label: 'Light Probe Grid', iconFile: 'lightprobegrid.svg' },
         { value: 'ParticleEmitter', label: 'Particle Emitter', iconFile: 'particle.svg' },
         { value: 'TrailRenderer', label: 'Trail Renderer', iconFile: 'trail.svg' },
-        { value: 'Terrain', label: 'Terrain', iconFile: 'grid.svg' },
+        { value: 'Terrain', label: 'Terrain', iconFile: 'terrain.svg' },
         { value: 'PrefabActor', label: 'Prefab', iconFile: 'prefab.svg' },
         { value: OUTLINER_BONE_PHYSICS_FILTER, label: 'Bone Physics', iconFile: 'physic.svg' }
     ]);
