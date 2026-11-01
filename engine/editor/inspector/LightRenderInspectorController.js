@@ -101,7 +101,10 @@ export function createLightRenderInspectorController(options = {}) {
                         ))
                         : ''}
                     ${obj.type === 'DirectionalLight' ? ui.row('Caster Culling', ui.checkbox('inspector-light-shadow-cull', obj.shadowCasterCulling !== false)) : ''}
-                    ${ui.row('Cast Shadows', ui.checkbox('inspector-light-shadow', obj.castShadow))}
+                    ${ui.row('Cast Shadows', ui.checkbox('inspector-light-shadow', obj.castShadow,
+                        obj.type === 'DirectionalLight' && !obj.castShadow && !obj.canCastShadow()
+                            ? 'disabled title="Another Directional Light already casts shadows"'
+                            : ''))}
                     ${ui.row('Enabled', ui.checkbox('inspector-light-enabled', obj.enabled))}
                 </div>
 

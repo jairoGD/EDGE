@@ -161,9 +161,20 @@ export class DirectionalLight extends SceneObject {
     set color(hex) { this.sunComponent.color.setHex(hex); }
     get enabled() { return this.sunComponent.visible; }
     set enabled(v) { this.sunComponent.visible = v; }
+    bindEngine(engine) {
+        super.bindEngine(engine);
+        // A light may have loaded its shadow setting before it joined the scene.
+        this.castShadow = this._castShadowEnabled;
+        return this;
+    }
+    canCastShadow() {
+        return !this._engine?.gameObjects?.some((light) =>
+            light !== this && light.type === 'DirectionalLight' && light.castShadow === true
+        );
+    }
     get castShadow() { return this._castShadowEnabled; }
     set castShadow(v) {
-        this._castShadowEnabled = !!v;
+        this._castShadowEnabled = !!v && this.canCastShadow();
         this.sunComponent.castShadow = this.useCSM ? false : this._castShadowEnabled;
     }
     get shadowBias() { return this.sunComponent.shadow.bias; }

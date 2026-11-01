@@ -394,8 +394,10 @@ export function createRenderInspectorBindingController(options = {}) {
         const shadowInput = document.getElementById('inspector-light-shadow');
         if (shadowInput) {
             shadowInput.addEventListener('change', (event) => {
+                const previousValue = obj.castShadow;
                 obj.castShadow = event.target.checked;
-                markSceneDirty();
+                event.target.checked = obj.castShadow;
+                if (obj.castShadow !== previousValue) markSceneDirty();
             });
         }
 

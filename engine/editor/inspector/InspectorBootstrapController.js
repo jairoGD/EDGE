@@ -117,8 +117,8 @@ export function createInspectorBootstrapController(options = {}) {
         color(id, value) {
             return `<input type="color" id="${id}" value="${value}" class="ins-input ins-color-input">`;
         },
-        checkbox(id, checked) {
-            return `<input type="checkbox" id="${id}" ${checked ? 'checked' : ''} class="ins-checkbox">`;
+        checkbox(id, checked, attrs = '') {
+            return `<input type="checkbox" id="${id}" ${checked ? 'checked' : ''} class="ins-checkbox" ${attrs}>`;
         },
         select(id, opts, selectedValue) {
             const optHtml = opts.map((opt) => `<option value="${opt.value}" ${opt.value == selectedValue ? 'selected' : ''}>${opt.label}</option>`).join('');
