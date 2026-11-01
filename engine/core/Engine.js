@@ -40,6 +40,7 @@ import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRendere
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=126';
+import { probeCharacterGroundSupport } from './character/CharacterGroundSupport.js';
 import { createDefaultSceneAmbientSettings, normalizeSceneAmbientSettings, syncSceneAmbientLights } from './SceneAmbientLighting.js';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=112';
 import { PointLight } from './PointLight.js?v=120';
@@ -3419,7 +3420,14 @@ export class Engine {
                     computeKccMovement(characterController, collider, secondDesiredMove);
                     corrected = characterController.computedMovement();
                 }
-                let groundedNow = !!characterController.computedGrounded();
+                const currentGroundPosition = go.body.translation();
+                const nextGroundPosition = {
+                    x: currentGroundPosition.x + (Number(corrected.x) || 0),
+                    y: currentGroundPosition.y + (Number(corrected.y) || 0),
+                    z: currentGroundPosition.z + (Number(corrected.z) || 0)
+                };
+                let groundedNow = !!characterController.computedGrounded()
+                    && !!probeCharacterGroundSupport(this, go, RAPIER, nextGroundPosition, true);
 
                 // Grounded hysteresis to avoid rapid grounded/not-grounded toggles that cause jitter.
                 if (groundedNow) {
@@ -3939,97 +3947,6 @@ export class Engine {
                 && Math.abs(Number(af.z) || 0) <= eps;
             return !!(linearLocked && angularLocked);
         };
-        const getGameObjectFromBody = (body) => {
-            if (!body) return null;
-            const bodyUuid = body.userData && body.userData.uuid ? String(body.userData.uuid) : '';
-            if (bodyUuid) {
-                const byUuid = this.gameObjects.find((go) => go && go.uuid === bodyUuid);
-                if (byUuid) return byUuid;
-            }
-            return this.gameObjects.find((go) => go && go.body === body) || null;
-        };
-        const resolveCharacterSupportByProbe = (characterGo) => {
-            if (!characterGo || characterGo.enabled === false || String(characterGo.physicsType || '').toUpperCase() !== 'CHARACTER') return null;
-            if (!characterGo.body || typeof characterGo.body.translation !== 'function' || typeof RAPIER === 'undefined') return null;
-            if (!this.physicsWorld || typeof this.physicsWorld.castRay !== 'function') return null;
-
-            const translation = characterGo.body.translation();
-            if (!translation) return null;
-
-            const px = Number(translation.x) || 0;
-            const py = Number(translation.y) || 0;
-            const pz = Number(translation.z) || 0;
-
-            const sizeX = Math.max(0.05, Number(characterGo.physicsSize && characterGo.physicsSize.x) || 0.5);
-            const sizeY = Math.max(0.10, Number(characterGo.physicsSize && characterGo.physicsSize.y) || 1.0);
-            const sizeZ = Math.max(0.05, Number(characterGo.physicsSize && characterGo.physicsSize.z) || 0.5);
-            const halfHeight = sizeY * 0.5;
-            const baseRadius = Math.max(0.04, Math.min(sizeX, sizeZ) * 0.5);
-            const probeRadius = Math.max(0.03, baseRadius * 0.72);
-            const probeLift = Math.max(0.03, Math.min(0.20, baseRadius * 0.90));
-            const stepHeight = Math.max(0, Number(characterGo.characterStepHeight ?? characterGo.stepHeight ?? 0.35) || 0.35);
-            const snapDistance = Math.max(0, Number(characterGo.characterSnapToGround ?? 0.2) || 0.2);
-            const rayDistance = Math.max(0.14, stepHeight + snapDistance + 0.10);
-            const startY = py - halfHeight + probeLift;
-            const downDir = { x: 0, y: -1, z: 0 };
-            const samplePattern = this._characterSupportSamplePattern || (this._characterSupportSamplePattern = [
-                [0, 0],
-                [1, 0], [-1, 0], [0, 1], [0, -1],
-                [0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, 0.7071], [-0.7071, -0.7071]
-            ]);
-
-            let bestSurface = null;
-            let bestToi = Infinity;
-            for (let i = 0; i < samplePattern.length; i++) {
-                const sample = samplePattern[i];
-                const origin = {
-                    x: px + (sample[0] * probeRadius),
-                    y: startY,
-                    z: pz + (sample[1] * probeRadius)
-                };
-                const ray = new RAPIER.Ray(origin, downDir);
-
-                let hit = null;
-                if (typeof this.physicsWorld.castRayAndGetNormal === 'function') {
-                    try {
-                        hit = this.physicsWorld.castRayAndGetNormal(ray, rayDistance, true, null, null, null, characterGo.body);
-                    } catch (_error) {
-                        hit = null;
-                    }
-                }
-                if (!hit) {
-                    try {
-                        hit = this.physicsWorld.castRay(ray, rayDistance, true, null, null, null, characterGo.body);
-                    } catch (_error) {
-                        hit = null;
-                    }
-                }
-                if (!hit || !hit.collider) continue;
-
-                const hitToiRaw = Number(hit.toi);
-                const hitToiAlt = Number(hit.timeOfImpact);
-                const hitToi = Number.isFinite(hitToiRaw) ? hitToiRaw : hitToiAlt;
-                if (!Number.isFinite(hitToi) || hitToi < 0 || hitToi > (rayDistance + 0.0001)) continue;
-
-                const hitNormalY = Number(hit.normal && hit.normal.y);
-                if (Number.isFinite(hitNormalY) && hitNormalY < 0.20) continue;
-
-                const hitCollider = hit.collider;
-                if (hitCollider && typeof hitCollider.isSensor === 'function' && hitCollider.isSensor()) continue;
-                const hitBody = hitCollider && typeof hitCollider.parent === 'function' ? hitCollider.parent() : null;
-                const surfaceGo = getGameObjectFromBody(hitBody);
-                if (!surfaceGo || surfaceGo === characterGo || surfaceGo.enabled === false) continue;
-
-                const surfaceType = String(surfaceGo.physicsType || '').toUpperCase();
-                if (surfaceType === 'NONE' || surfaceType === 'TRIGGER' || surfaceType === 'CHARACTER') continue;
-
-                if (hitToi < bestToi) {
-                    bestToi = hitToi;
-                    bestSurface = surfaceGo;
-                }
-            }
-            return bestSurface;
-        };
         const isCharacterSupportedBySurface = (characterGo, surfaceGo) => {
             if (!characterGo || !surfaceGo || characterGo === surfaceGo) return false;
             if (String(characterGo.physicsType || '').toUpperCase() !== 'CHARACTER') return false;
@@ -4359,7 +4276,7 @@ export class Engine {
         // This avoids AABB-style false footprints and keeps carry aligned with platform shape/scale.
         this.gameObjects.forEach((go) => {
             if (!go || go.enabled === false || String(go.physicsType || '').toUpperCase() !== 'CHARACTER') return;
-            const supportGo = resolveCharacterSupportByProbe(go);
+            const supportGo = probeCharacterGroundSupport(this, go, RAPIER);
             if (supportGo) {
                 go._standingOn = supportGo;
                 go._hasPlatformContact = true;
