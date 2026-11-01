@@ -54,6 +54,7 @@ export function createRenderMeshController(options = {}) {
         }
 
         go.meshPath = finalPath || null;
+        go.editableMesh = null;
         go.materialSlots = [];
         go.meshVisibilityOverrides = [];
         go.blendShapeOverrides = {};

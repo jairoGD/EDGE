@@ -997,6 +997,14 @@ export function createViewportInteractionController(options = {}) {
                 marqueeSelectionState.endX,
                 marqueeSelectionState.endY
             );
+            if (marqueeSelectionState.boxSelect && window.__meshEditController?.isActive?.()) {
+                const subtractive = marqueeSelectionState.subtractive;
+                resetMarqueeSelectionState();
+                window.__meshEditController.selectInRectangle(selectionRect, { subtractive });
+                event?.preventDefault?.();
+                event?.stopPropagation?.();
+                return true;
+            }
             const host = getViewportHostElement();
             const engine = window.engineRef;
             const viewportRect = host?.getBoundingClientRect?.();
@@ -1383,6 +1391,7 @@ export function createViewportInteractionController(options = {}) {
             window.isFirstDragFrame = true;
             window.lastRotationAngle = null;
             captureActiveDragStartState();
+            window.__meshEditController?.beginTransformDrag?.();
             window.dragContextAction = {
                 mode: window.currentMode,
                 snapApplied: false
@@ -1557,6 +1566,10 @@ export function createViewportInteractionController(options = {}) {
             camera.getWorldDirection(viewForwardWorld).normalize();
             if (viewForwardWorld.lengthSq() < 1e-10) return false;
             const qDelta = new THREE.Quaternion().setFromAxisAngle(viewForwardWorld, rotationAngle);
+            if (window.__meshEditController?.ownsTransformTarget?.(window.activeGizmo?.target)) {
+                window.__meshEditController.setDragWorldRotation(qDelta);
+                return true;
+            }
             const parentWorldQuat = new THREE.Quaternion();
             const individualOrigins = window.transformPivotMode === 'individual'
                 && centerRotateState.entries.length > 1;
@@ -1638,6 +1651,10 @@ export function createViewportInteractionController(options = {}) {
                 verticalAngle
             );
             const qDelta = horizontalRotation.multiply(verticalRotation).normalize();
+            if (window.__meshEditController?.ownsTransformTarget?.(window.activeGizmo?.target)) {
+                window.__meshEditController.setDragWorldRotation(qDelta);
+                return true;
+            }
             const parentWorldQuat = new THREE.Quaternion();
             const individualOrigins = window.transformPivotMode === 'individual'
                 && trackballRotateState.entries.length > 1;
@@ -1852,6 +1869,14 @@ export function createViewportInteractionController(options = {}) {
             const target = window.activeGizmo && window.activeGizmo.target;
             if (!target) return;
 
+            if (window.__meshEditController?.ownsTransformTarget?.(target)) {
+                const delta = new THREE.Quaternion().setFromAxisAngle(axisWorld.clone().normalize(), rotationAmount);
+                const current = target.getWorldQuaternion(new THREE.Quaternion());
+                setTargetWorldQuaternion(target, delta.multiply(current));
+                window.__meshEditController.updateTransformDrag();
+                return;
+            }
+
             const entries = captureWorldTransformEntries();
             const isMultiSelection = target.name === 'MultiSelectionProxy' && entries.length > 1;
             const individualOrigins = isMultiSelection && window.transformPivotMode === 'individual';
@@ -1947,6 +1972,7 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function syncModalNumericPreview() {
+            window.__meshEditController?.updateTransformDrag?.();
             modalTransformState.numericStartEntries.forEach(({ object }) => {
                 if (typeof object?.syncEditorTransform === 'function') object.syncEditorTransform();
                 else if (typeof object?.syncPhysicsToMesh === 'function') object.syncPhysicsToMesh();
@@ -1988,10 +2014,14 @@ export function createViewportInteractionController(options = {}) {
                         .normalize();
                 }
                 const delta = moveDirection.multiplyScalar(amount);
-                modalTransformState.numericStartEntries.forEach((entry) => {
-                    setTargetWorldPosition(entry.target, entry.worldPosition.clone().add(delta));
-                });
-                if (target.name === 'MultiSelectionProxy') translateTargetInWorld(target, delta);
+                if (window.__meshEditController?.ownsTransformTarget?.(target)) {
+                    translateTargetInWorld(target, delta);
+                } else {
+                    modalTransformState.numericStartEntries.forEach((entry) => {
+                        setTargetWorldPosition(entry.target, entry.worldPosition.clone().add(delta));
+                    });
+                    if (target.name === 'MultiSelectionProxy') translateTargetInWorld(target, delta);
+                }
             } else if (modalTransformState.mode === 'rotate') {
                 const rotationAxis = direction || window.engineRef.camera.getWorldDirection(new THREE.Vector3()).normalize();
                 applyWorldRotationToSelection(rotationAxis, THREE.MathUtils.degToRad(amount));
@@ -2244,6 +2274,10 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function maybeOpenViewportObjectContextMenu(event) {
+            if (window.__meshEditController?.isActive?.()) {
+                clearRightClickContextTracking();
+                return false;
+            }
             if (!rightClickContextState.active) return false;
 
             const elapsedMs = Date.now() - rightClickContextState.startTime;
@@ -2271,7 +2305,11 @@ export function createViewportInteractionController(options = {}) {
                 return false;
             }
 
-            if (applyChanges) {
+            const meshEdit = window.__meshEditController;
+            if (meshEdit?.ownsTransformTarget?.(window.activeGizmo.target)) {
+                if (applyChanges) meshEdit.endTransformDrag();
+                else meshEdit.cancelTransformDrag();
+            } else if (applyChanges) {
                 if (window.activeGizmo.target.name === 'MultiSelectionProxy') {
                     if (window.startTransform && Array.isArray(window.startTransform)) {
                         const commands = [];
@@ -2506,6 +2544,7 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function openViewportContextMenuFromKeyboard(triggerEvent = null) {
+            if (window.__meshEditController?.isActive?.()) return false;
             if (typeof window.showGameObjectContextMenu !== 'function') return false;
 
             const seed = resolveViewportSeedEvent(triggerEvent);
@@ -2619,6 +2658,7 @@ export function createViewportInteractionController(options = {}) {
         }, true);
 
         const handleCtrlLeftMouseMarqueeStart = (event) => {
+            if (window.__meshEditController?.isActive?.() && !marqueeSelectionState.armed) return;
             if (window.__terrainViewportEditingController?.isSculptModeActive?.() === true) {
                 if (marqueeSelectionState.armed || marqueeSelectionState.pending) resetMarqueeSelectionState();
                 return;
@@ -2714,6 +2754,7 @@ export function createViewportInteractionController(options = {}) {
         }
 
         const handlePriorityBonePointerDown = (event) => {
+            if (window.__meshEditController?.isActive?.()) return;
             if (event?.button !== 0
                 || event.ctrlKey
                 || modalTransformState.active
@@ -2766,6 +2807,7 @@ export function createViewportInteractionController(options = {}) {
 
         window.addEventListener('mousedown', (event) => {
             if (!isEventInsideViewport(event)) return;
+            if (window.__meshEditController?.isActive?.() && !modalTransformState.active) return;
             rememberViewportPointerEvent(event);
 
             if (modalTransformState.active) {
@@ -3283,6 +3325,7 @@ export function createViewportInteractionController(options = {}) {
                     }
                 }
 
+                window.__meshEditController?.updateTransformDrag?.();
                 window.activeGizmo.updatePosition(window.isLocal);
                 if (modalTransformState.active) {
                     updateModalAxisGuide();

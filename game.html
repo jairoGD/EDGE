@@ -158,7 +158,7 @@
         })();
 
         // Dynamic import of Engine after THREE is available
-        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=365&cv=${encodeURIComponent(cacheVersion)}`);
+        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=369&cv=${encodeURIComponent(cacheVersion)}`);
         setInitialProgress(5);
 
         const scenePath = params.get('scene');

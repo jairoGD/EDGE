@@ -52,9 +52,49 @@ function createHotkeyHarness(options = {}) {
         documentRef,
         getKeydown() {
             return listeners.find((entry) => entry.type === 'keydown' && entry.capture !== true)?.listener;
+        },
+        getKeydownCapture() {
+            return listeners.find((entry) => entry.type === 'keydown' && entry.capture === true)?.listener;
         }
     };
 }
+
+test('mesh edit captures selection, duplication, and loop cut shortcuts before object actions', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const actions = [];
+    let loopPhase = 0;
+    const meshEdit = {
+        isActive: () => true,
+        isLoopCutActive: () => loopPhase > 0,
+        toggleSelectAll: () => actions.push('toggle-all'),
+        clearSelection: () => actions.push('clear'),
+        duplicateSelection: () => actions.push('duplicate-mesh'),
+        loopCut: () => { actions.push('loop-cut'); loopPhase = 1; },
+        confirmLoopCut: () => {
+            if (loopPhase === 1) { actions.push('slide-loop'); loopPhase = 2; }
+            else { actions.push('confirm-loop'); loopPhase = 0; }
+        },
+        cancelLoopCut: () => { actions.push('cancel-loop'); loopPhase = 0; },
+        deleteSelection: () => actions.push('delete-mesh'),
+        focusSelection: () => actions.push('focus-mesh')
+    };
+    const harness = createHotkeyHarness({ windowRef: {
+        layoutMgr: { hoveredPanel: { type: 'viewport' } }, __meshEditController: meshEdit
+    } });
+    createEditorHotkeysController({ windowRef: harness.windowRef, documentRef: harness.documentRef, THREE: {} });
+    const capture = harness.getKeydownCapture();
+    for (const [code, modifiers] of [
+        ['KeyA', {}], ['KeyA', { ctrlKey: true }], ['KeyA', { altKey: true }],
+        ['KeyD', { shiftKey: true }], ['KeyR', { ctrlKey: true }], ['Enter', {}], ['Enter', {}], ['Delete', {}],
+        ['KeyR', { ctrlKey: true }], ['Escape', {}], ['KeyF', {}]
+    ]) {
+        const event = createKeyEvent(code, 100, modifiers);
+        capture(event);
+        assert.equal(event.defaultPrevented, true, code);
+    }
+    assert.deepEqual(actions, ['toggle-all', 'toggle-all', 'clear', 'duplicate-mesh', 'loop-cut',
+        'slide-loop', 'confirm-loop', 'delete-mesh', 'loop-cut', 'cancel-loop', 'focus-mesh']);
+});
 
 test('pressing W, E, or R twice starts its cursor-bound transform without key-repeat activation', async () => {
     const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');

@@ -1532,6 +1532,42 @@ export function createEditorHotkeysController(options = {}) {
 
     function handleKeyDownCapture(event) {
         if (!event) return;
+        const meshEdit = windowRef.__meshEditController;
+        if (meshEdit?.isLoopCutActive?.() && !isTypingInInput()) {
+            if (event.code === 'Escape') meshEdit.cancelLoopCut();
+            else if (event.code === 'Enter' || event.code === 'NumpadEnter') meshEdit.confirmLoopCut();
+            event.preventDefault();
+            event.stopImmediatePropagation?.();
+            event.stopPropagation();
+            return;
+        }
+        if (meshEdit?.isActive?.() && isViewportPanelHovered() && !isTypingInInput()) {
+            const modalActive = windowRef.isViewportModalTransformActive?.() === true;
+            const plainA = event.code === 'KeyA' && !event.shiftKey && !event.metaKey;
+            const duplicate = event.code === 'KeyD' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+            const loopCut = event.code === 'KeyR' && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
+            const dissolve = event.code === 'Delete' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+            const focusMesh = event.code === 'KeyF' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+            const sceneOnly = ['Delete', 'Backspace', 'KeyH', 'KeyL', 'KeyP', 'KeyF'].includes(event.code)
+                || (event.shiftKey && ['KeyW', 'KeyE', 'KeyR'].includes(event.code))
+                || (event.altKey && ['KeyG', 'KeyR', 'KeyS'].includes(event.code))
+                || ((event.ctrlKey || event.metaKey) && ['KeyC', 'KeyV', 'KeyX'].includes(event.code));
+            if (plainA || duplicate || loopCut || focusMesh || sceneOnly) {
+                if (!event.repeat && !modalActive) {
+                    if (plainA) {
+                        if (event.altKey) meshEdit.clearSelection();
+                        else meshEdit.toggleSelectAll();
+                    } else if (duplicate) meshEdit.duplicateSelection();
+                    else if (loopCut) meshEdit.loopCut();
+                    else if (dissolve) meshEdit.deleteSelection();
+                    else if (focusMesh) meshEdit.focusSelection();
+                }
+                event.preventDefault();
+                event.stopImmediatePropagation?.();
+                event.stopPropagation();
+                return;
+            }
+        }
         if (handleGlobalExternalPlayHotkey(event)) {
             if (typeof event.stopImmediatePropagation === 'function') {
                 event.stopImmediatePropagation();

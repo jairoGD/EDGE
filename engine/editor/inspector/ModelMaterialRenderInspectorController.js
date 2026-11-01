@@ -52,6 +52,9 @@ export function createModelMaterialRenderInspectorController(options = {}) {
                 </div>`;
             }).join('')
             : '<div style="padding:6px; color:var(--editor-text-soft); font-size:11px;">No blend shapes loaded.</div>';
+        const isPrimitive = /^engine\/editor\/basicGeometry\/(Cube|Sphere|Cylinder|Capsule|Plane)\.model$/i
+            .test(String(obj.meshPath || '').replace(/\\/g, '/'));
+        const isEditingMesh = windowRef.__meshEditController?.isEditing(obj) === true;
         const meshListContent = meshEntries.length > 0
             ? meshEntries.map((mesh) => {
                 const meshName = String(mesh.name || `Mesh ${Number(mesh.index || 0) + 1}`);
@@ -112,6 +115,7 @@ export function createModelMaterialRenderInspectorController(options = {}) {
                         ${blendShapeContent}
                     </div>
                 </div>
+                ${isPrimitive ? `<button type="button" class="gc-btn-small" id="inspector-edit-mesh" onclick="window.uiEditMesh('${escapeHtml(obj.uuid)}')" style="width:100%; margin-top:10px; padding:7px;">${isEditingMesh ? 'Finish editing mesh' : 'Edit mesh'}</button>` : ''}
             </div>
         `;
 

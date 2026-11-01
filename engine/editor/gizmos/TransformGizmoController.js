@@ -551,6 +551,12 @@ export function createTransformGizmoController(options = {}) {
         const engine = getEngine();
         if (!engine) return;
 
+        if (windowRef.__meshEditController?.isActive?.()) {
+            windowRef.__meshEditController.refreshTransformGizmo();
+            refreshTransformToolbarButtons();
+            return;
+        }
+
         const editableObjects = getTransformableSelection();
         if (editableObjects.length === 1) {
             const target = editableObjects[0];
@@ -782,14 +788,25 @@ export function createTransformGizmoController(options = {}) {
         controls.addEventListener('mouseDown', () => {
             state.selectedAxis = controls.axis;
             setStandardDragging(true);
+            if (windowRef.__meshEditController?.ownsTransformTarget?.(controls.object)) {
+                windowRef.__meshEditController.beginTransformDrag();
+                return;
+            }
             captureStandardDragSession();
         });
         controls.addEventListener('objectChange', () => {
+            if (windowRef.__meshEditController?.ownsTransformTarget?.(controls.object)) {
+                windowRef.__meshEditController.updateTransformDrag();
+                return;
+            }
             applyStandardDragPrecision();
             applyMultiSelectionDelta();
             syncDraggedObjects();
         });
         controls.addEventListener('mouseUp', () => {
+            if (windowRef.__meshEditController?.ownsTransformTarget?.(controls.object)) {
+                windowRef.__meshEditController.endTransformDrag();
+            }
             finishStandardDrag();
         });
         controls.addEventListener('dragging-changed', (event) => {

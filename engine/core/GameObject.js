@@ -59,6 +59,7 @@ export class GameObject extends SceneObject {
         this.editorRenderMode = 'Shaded';
         this.editorUnpickable = false;
         this.meshPath = null; // Path to the 3D model file (e.g., .fbx)
+        this.editableMesh = null; // Per-object polygon mesh for edited primitives
         this.animatorPath = null; // Assigned .anmtr asset
         this.meshAssetUUID = null; // UUID of the source asset file (for rescue)
         this.materialPath = null; // DEPRECATED: Use materialSlots[0]
@@ -1537,6 +1538,7 @@ export class GameObject extends SceneObject {
             editorUnpickable: this.editorUnpickable,
             parentUUID: this.parent ? this.parent.uuid : null,
             meshPath: this.meshPath,
+            editableMesh: this.editableMesh,
             animatorPath: this.animatorPath,
             meshAssetUUID: this.meshAssetUUID,
             materialPath: this.materialPath, // Persist for backward compatibility
@@ -1649,6 +1651,7 @@ export class GameObject extends SceneObject {
         this.editorRenderMode = data.editorRenderMode || 'Shaded';
         this.editorUnpickable = data.editorUnpickable !== undefined ? data.editorUnpickable : false;
         this.meshPath = data.meshPath || null;
+        this.editableMesh = data.editableMesh || null;
         this.animatorPath = data.animatorPath || null;
         this.meshAssetUUID = data.meshAssetUUID || null;
         this.materialPath = data.materialPath || null;

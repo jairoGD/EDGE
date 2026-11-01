@@ -31,7 +31,8 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=186';
+import { GameObject } from './GameObject.js?v=187';
+import { buildEditableGeometry } from './mesh/EditableMesh.js?v=4';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=125';
@@ -11995,6 +11996,11 @@ export class Engine {
                 case 'CAPSULE': geometry = new THREE.CapsuleGeometry(0.5, 1, 4, 16); break;
                 case 'PLANE': geometry = new THREE.PlaneGeometry(1, 1); break;
                 default: geometry = new THREE.BoxGeometry(1, 1, 1);
+            }
+            if (gameObject.editableMesh?.sourcePath === gameObject.meshPath && gameObject.editableMesh.faces?.length) {
+                const sourceGeometry = geometry;
+                geometry = buildEditableGeometry(gameObject.editableMesh);
+                sourceGeometry.dispose();
             }
 
             const material = new THREE.MeshStandardMaterial({ color: 0xcccccc });

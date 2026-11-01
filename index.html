@@ -4661,6 +4661,17 @@
             pointer-events: auto;
         }
 
+        .mesh-edit-tools {
+            display: none;
+            flex-direction: column;
+            gap: 4px;
+            padding-top: 6px;
+            border-top: 1px solid var(--editor-border-strong);
+            pointer-events: auto;
+        }
+
+        .mesh-edit-tools.is-active { display: flex; }
+
         .viewport-pivot-control {
             position: relative;
             width: 38px;
@@ -5569,6 +5580,13 @@
                             data-pivot-mode="individual" aria-checked="false"
                             onclick="setTransformPivotMode('individual')">Individual Origins</button>
                     </div>
+                </div>
+                <div id="mesh-edit-tools" class="mesh-edit-tools" aria-label="Mesh editing tools">
+                    <button class="tool-btn toolbar-gizmo-btn" type="button" data-mesh-edit-tool="vertex" title="Select vertices" aria-label="Select vertices" style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/mesh-vertex.svg');"><span class="toolbar-gizmo-icon"></span></button>
+                    <button class="tool-btn toolbar-gizmo-btn" type="button" data-mesh-edit-tool="edge" title="Select edges" aria-label="Select edges" style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/mesh-edge.svg');"><span class="toolbar-gizmo-icon"></span></button>
+                    <button class="tool-btn toolbar-gizmo-btn" type="button" data-mesh-edit-tool="face" title="Select faces" aria-label="Select faces" style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/mesh-face.svg');"><span class="toolbar-gizmo-icon"></span></button>
+                    <button class="tool-btn toolbar-gizmo-btn" type="button" data-mesh-edit-tool="extrude" title="Extrude selected face" aria-label="Extrude selected face" style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/mesh-extrude.svg');"><span class="toolbar-gizmo-icon"></span></button>
+                    <button class="tool-btn toolbar-gizmo-btn" type="button" data-mesh-edit-tool="subdivide" title="Subdivide selected face or edge" aria-label="Subdivide selected face or edge" style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/mesh-subdivide.svg');"><span class="toolbar-gizmo-icon"></span></button>
                 </div>
             </div>
         </template>
