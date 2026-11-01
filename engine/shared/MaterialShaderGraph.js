@@ -3212,6 +3212,7 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     value: color.value,
                     channel: color.channel || 'Color',
                     strength: Math.max(0, getFloatResultValue(strength, 1)),
+                    invertGreen: node.invertGreen === true,
                     space: String(node.space || 'Tangent'),
                     sourceNodeId: color.nodeId || '',
                     sourceMapProp: color.mapProp || ''
@@ -4230,9 +4231,9 @@ mat3 shaderGraphTangentFrame( vec3 eyePosition, vec3 surfaceNormal, vec2 uv ) {
     return mat3( tangent * scale, bitangent * scale, surfaceNormal );
 }
 
-vec3 shaderGraphTangentSpaceNormal( vec3 mapColor, float strength, vec3 eyePosition, vec3 surfaceNormal, vec2 uv ) {
+vec3 shaderGraphTangentSpaceNormal( vec3 mapColor, float strength, float invertGreen, vec3 eyePosition, vec3 surfaceNormal, vec2 uv ) {
     vec3 mapNormal = mapColor * 2.0 - 1.0;
-    mapNormal.xy *= max( strength, 0.0 );
+    mapNormal.xy *= vec2( max( strength, 0.0 ), max( strength, 0.0 ) * ( 1.0 - 2.0 * invertGreen ) );
     return normalize( shaderGraphTangentFrame( eyePosition, surfaceNormal, uv ) * mapNormal );
 }`.trim();
 }
@@ -6603,6 +6604,9 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 expression = {
                     glslType: scalarChannel ? 'float' : 'vec3',
                     code: scalarChannel ? `${sampleCode}.${scalarChannel}` : `${sampleCode}.rgb`,
+                    normalUvCode: !projectionMapping && !scalarChannel
+                        ? `( ( ${vector.code} ) * ${tiling.code} ) + ${offset.code}`
+                        : null,
                     uniforms: mergeShaderGraphGpuUniforms(sampler, vector, tiling, offset, triplanarBlend),
                     helpers: mergeShaderGraphGpuHelpers(vector, tiling, offset, projectionMapping ? { helpers: ['geometryData'] } : null),
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
@@ -6617,15 +6621,23 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
         } else if (type === 'normalMap' && socket === 'Normal' && String(node.space || 'Tangent') === 'Tangent') {
             const color = getShaderGraphGpuInputExpression(context, node, 'Color', null, 'vec3');
             const strength = getShaderGraphGpuInputExpression(context, node, 'Strength', 'strength', 'float');
-            if (color && strength) {
+            const invertGreen = createShaderGraphUniformExpression(context, node, 'invertGreen', 'float');
+            if (color && strength && invertGreen) {
+                const normalColor = {
+                    ...color,
+                    uniforms: (color.uniforms || []).map((uniform) => uniform.type === 'sampler2D'
+                        ? { ...uniform, mapProp: 'normalMap' }
+                        : uniform)
+                };
                 expression = {
                     glslType: 'vec3',
-                    code: `shaderGraphTangentSpaceNormal( ${color.code}, ${strength.code}, -vViewPosition, normal, vUv )`,
-                    uniforms: mergeShaderGraphGpuUniforms(color, strength),
-                    helpers: mergeShaderGraphGpuHelpers(color, strength, { helpers: ['normalMap'] }),
+                    code: `shaderGraphTangentSpaceNormal( ${normalColor.code}, ${strength.code}, ${invertGreen.code}, -vViewPosition, normal, ${normalColor.normalUvCode || 'vUv'} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(normalColor, strength, invertGreen),
+                    helpers: mergeShaderGraphGpuHelpers(normalColor, strength, invertGreen, { helpers: ['normalMap'] }),
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
-                        color,
+                        normalColor,
                         strength,
+                        invertGreen,
                         { helperDeclarations: [createShaderGraphNormalMapHelperDeclaration()] }
                     ),
                     usesUv: true,
@@ -10363,7 +10375,7 @@ function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
     }
     if (values.normal && values.normal.kind === 'normalTexture') {
         const strength = Math.max(0, Number.isFinite(Number(values.normal.strength)) ? Number(values.normal.strength) : 1);
-        patch.vectors.normalScale = [strength, strength];
+        patch.vectors.normalScale = [strength, values.normal.invertGreen ? -strength : strength];
     }
     if (values.normal && values.normal.kind === 'bumpTexture') {
         const strength = Math.max(0, Number.isFinite(Number(values.normal.strength)) ? Number(values.normal.strength) : 1);
@@ -10528,11 +10540,14 @@ function getNodeUniformSpecs(node) {
         type: 'vec2',
         value: normalizeShaderGraphVectorUniformValue(node.linearVelocity, 2, [0, 0])
     }];
-    if (type === 'normalMap') return [{
-        key: 'strength',
-        type: 'float',
-        value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1)
-    }];
+    if (type === 'normalMap') return [
+        {
+            key: 'strength',
+            type: 'float',
+            value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1)
+        },
+        { key: 'invertGreen', type: 'float', value: node.invertGreen === true ? 1 : 0 }
+    ];
     if (type === 'bump') {
         return [
             { key: 'strength', type: 'float', value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1) },

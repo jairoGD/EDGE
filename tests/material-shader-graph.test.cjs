@@ -6926,6 +6926,11 @@ test('MaterialShaderGraph routes Normal Map node to native normalMap and normalS
     assert.equal(texture.offset.y, 0.2);
     assert.equal(material.normalScale.x, 0.42);
     assert.equal(material.normalScale.y, 0.42);
+
+    material.userData.shaderGraph.nodes.find((node) => node.id === 'normal').invertGreen = true;
+    mod.applyMaterialShaderGraphToMaterial(material, { loadTexture: () => texture });
+    assert.equal(material.normalScale.x, 0.42);
+    assert.equal(material.normalScale.y, -0.42);
 });
 
 test('MaterialShaderGraph applies vector-driven Normal Map nodes through the GPU backend', async () => {
@@ -6938,7 +6943,7 @@ test('MaterialShaderGraph applies vector-driven Normal Map nodes through the GPU
             { id: 'speed', type: 'math', operation: 'Multiply', valueA: 0, valueB: 0.1, valueC: 0, inputs: ['Value A', 'Value B', 'Value C'], outputs: ['Value'] },
             { id: 'offset', type: 'combineXYZ', inputs: ['X', 'Y', 'Z'], outputs: ['Vector'] },
             { id: 'image', type: 'imageTexture', path: 'textures/normal.png', tiling: [3, 2], offset: [0, 0], inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] },
-            { id: 'normal', type: 'normalMap', strength: 0.75, space: 'Tangent', inputs: ['Color', 'Strength'], outputs: ['Normal'] },
+            { id: 'normal', type: 'normalMap', strength: 0.75, invertGreen: true, space: 'Tangent', inputs: ['Color', 'Strength'], outputs: ['Normal'] },
             { id: 'bsdf', type: 'principledBsdf', inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] }
         ],
         links: [
@@ -6976,6 +6981,11 @@ test('MaterialShaderGraph applies vector-driven Normal Map nodes through the GPU
     assert.ok(program.expressions.normal);
     assert.match(program.expressions.normal.code, /shaderGraphTangentSpaceNormal/);
     assert.match(program.expressions.normal.code, /u_time_time/);
+    assert.match(program.expressions.normal.code, /u_image_tiling/);
+    assert.match(program.expressions.normal.code, /u_image_offset/);
+    assert.match(program.expressions.normal.code, /u_normal_invert_green/);
+    assert.equal(program.uniforms.find((uniform) => uniform.nodeId === 'normal' && uniform.key === 'invertGreen')?.value, 1);
+    assert.equal(program.uniforms.find((uniform) => uniform.nodeId === 'image' && uniform.key === 'path')?.mapProp, 'normalMap');
     assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'image' && uniform.key === 'path'), true);
 
     mod.applyMaterialShaderGraphToMaterial(material, {

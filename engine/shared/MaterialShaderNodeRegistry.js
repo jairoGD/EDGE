@@ -292,8 +292,9 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('angle', 'Angle', 0, { step: 0.01 }),
         vector('rotation', 'Rotation', [0, 0, 0])
     ], { width: 320 }),
-    node('normalMap', 'Vector', 'Normal Map', 'Convert normal map color into usable normals.', ['Color', 'Strength'], ['Normal'], [
+    node('normalMap', 'Vector', 'Normal Map', 'Convert normal map color into tangent-space normals. Invert Green (Y) for maps with the opposite Y convention.', ['Color', 'Strength'], ['Normal'], [
         number('strength', 'Strength', 1, { min: 0, step: 0.01 }),
+        checkbox('invertGreen', 'Invert Green (Y)', false, { labelWidth: 112 }),
         select('space', 'Space', 'Tangent', ['Tangent', 'Object', 'World'])
     ]),
     node('bump', 'Vector', 'Bump', 'Convert image or procedural height values into surface relief.', ['Height', 'Strength', 'Distance', 'Normal'], ['Normal'], [
