@@ -468,7 +468,7 @@ export class PropertyChangeCommand {
         // --- Handle Side Effects ---
 
         // 1. Physics Sync
-        const physicsProps = ['physicsType', 'colliderType', 'mass', 'friction', 'restitution', 'linearDamping', 'angularDamping', 'linearFactor', 'angularFactor', 'fallSpeed'];
+        const physicsProps = ['physicsType', 'colliderType', 'meshColliderReduction', 'mass', 'friction', 'restitution', 'linearDamping', 'angularDamping', 'linearFactor', 'angularFactor', 'fallSpeed'];
         const isPhysicsProp = physicsProps.some(p => this.propertyPath.startsWith(p));
 
         if (isPhysicsProp && go.initPhysicsBody) {

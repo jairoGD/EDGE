@@ -33,7 +33,7 @@ import {
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
 } from '../../shared/GUIAsset.js?v=80';
-import { SnapshotCommand } from '../history/Commands.js?v=28';
+import { SnapshotCommand } from '../history/Commands.js?v=29';
 import {
     extractScriptFunctionNames,
     normalizeScriptExecutionMode,

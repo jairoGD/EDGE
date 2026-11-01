@@ -99,6 +99,7 @@ export function createInspectorValueSyncController(options = {}) {
         if (go.type === 'GameObject') {
             updateInput('inspector-physics-type', go.physicsType);
             updateInput('inspector-collider-type', go.colliderType);
+            updateInput('inspector-mesh-collider-reduction', go.meshColliderReduction ?? 0);
             updateInput('inspector-mass', go.mass);
             updateInput('inspector-restitution', go.restitution || 0);
             updateInput('inspector-friction-static', go.friction !== undefined ? go.friction : 1.0);

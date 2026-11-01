@@ -40,6 +40,7 @@ import {
 import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1';
 import { GPUInstancer } from './GPUInstancer.js?v=8';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
+import { simplifyMeshCollider } from './physics/MeshColliderSimplifier.js?v=1';
 
 export class GameObject extends SceneObject {
     get animator() {
@@ -136,6 +137,7 @@ export class GameObject extends SceneObject {
         this.characterSurfaceFrictionScale = 1.0; // Relative ground friction multiplier for CHARACTER movement
         this._vVel = 0; // Vertical velocity for custom gravity
         this.colliderType = 'BOX'; // BOX, SPHERE, CAPSULE, CYLINDER, CONVEX, MESH
+        this.meshColliderReduction = 0; // Target triangle reduction for concave mesh colliders (0-90%).
         this.colliderOffset = new THREE.Vector3(0, 0, 0);
         this.colliderScale = new THREE.Vector3(1, 1, 1);
 
@@ -1340,6 +1342,8 @@ export class GameObject extends SceneObject {
             if (node.isMesh && node.geometry) {
                 const pos = node.geometry.attributes.position;
                 const index = node.geometry.index;
+                const meshVertices = [];
+                const meshIndices = [];
 
                 for (let i = 0; i < pos.count; i++) {
                     const v = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i));
@@ -1347,19 +1351,26 @@ export class GameObject extends SceneObject {
                     v.x *= this.colliderScale.x;
                     v.y *= this.colliderScale.y;
                     v.z *= this.colliderScale.z;
-                    vertices.push(v.x, v.y, v.z);
+                    meshVertices.push(v.x, v.y, v.z);
                 }
 
                 if (index) {
                     for (let i = 0; i < index.count; i++) {
-                        indices.push(index.getX(i) + vertexOffset);
+                        meshIndices.push(index.getX(i));
                     }
                 } else {
                     for (let i = 0; i < pos.count; i++) {
-                        indices.push(i + vertexOffset);
+                        meshIndices.push(i);
                     }
                 }
-                vertexOffset += pos.count;
+                const colliderMesh = simplifyMeshCollider(
+                    new Float32Array(meshVertices), new Uint32Array(meshIndices), this.meshColliderReduction
+                );
+                for (let i = 0; i < colliderMesh.vertices.length; i++) vertices.push(colliderMesh.vertices[i]);
+                for (let i = 0; i < colliderMesh.indices.length; i++) {
+                    indices.push(colliderMesh.indices[i] + vertexOffset);
+                }
+                vertexOffset += colliderMesh.vertices.length / 3;
             }
             for (let i = 0; i < node.children.length; i++) {
                 const child = node.children[i];
@@ -1562,6 +1573,7 @@ export class GameObject extends SceneObject {
                 linearDamping: this.linearDamping,
                 angularDamping: this.angularDamping,
                 colliderType: this.colliderType,
+                meshColliderReduction: this.meshColliderReduction,
                 colliderOffset: { x: this.colliderOffset.x, y: this.colliderOffset.y, z: this.colliderOffset.z },
                 colliderScale: { x: this.colliderScale.x, y: this.colliderScale.y, z: this.colliderScale.z },
                 linearFactor: { x: this.linearFactor.x, y: this.linearFactor.y, z: this.linearFactor.z },
@@ -1715,6 +1727,9 @@ export class GameObject extends SceneObject {
             if (p.linearDamping !== undefined) this.linearDamping = p.linearDamping;
             if (p.angularDamping !== undefined) this.angularDamping = p.angularDamping;
             if (p.colliderType !== undefined) this.colliderType = p.colliderType;
+            if (p.meshColliderReduction !== undefined) {
+                this.meshColliderReduction = Math.max(0, Math.min(90, Number(p.meshColliderReduction) || 0));
+            }
 
             if (p.colliderOffset) this.colliderOffset.set(p.colliderOffset.x, p.colliderOffset.y, p.colliderOffset.z);
             if (p.colliderScale) this.colliderScale.set(p.colliderScale.x, p.colliderScale.y, p.colliderScale.z);

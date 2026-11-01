@@ -28,8 +28,8 @@ import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudio
 import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=24';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=7';
-import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
-import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=2';
+import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=3';
+import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=3';
 import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=35';
 import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=35';
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
@@ -37,7 +37,7 @@ import { createFileInspectorController } from '../inspector/FileInspectorControl
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
 import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=41';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=4';
-import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=3';
+import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=4';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
 import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=40';
@@ -76,7 +76,7 @@ import {
     SelectionCommand,
     SetTransformCommand,
     CompositeCommand
-} from '../history/Commands.js?v=28';
+} from '../history/Commands.js?v=29';
 
 export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
     return {

@@ -184,6 +184,19 @@ export function createPhysicsInspectorBindingController(options = {}) {
         bindPhysicsProp('inspector-restitution', 'restitution');
         bindPhysicsProp('inspector-linear-damping', 'linearDamping');
         bindPhysicsProp('inspector-angular-damping', 'angularDamping');
+        const meshReductionInput = document.getElementById('inspector-mesh-collider-reduction');
+        if (meshReductionInput) {
+            meshReductionInput.addEventListener('change', () => {
+                const value = Number(meshReductionInput.value);
+                if (!Number.isFinite(value)) return;
+                const reduction = Math.max(0, Math.min(90, Math.round(value)));
+                meshReductionInput.value = String(reduction);
+                if (reduction === obj.meshColliderReduction) return;
+                executeCommand(createPropertyChangeCommand(
+                    obj, 'meshColliderReduction', obj.meshColliderReduction, reduction
+                ));
+            });
+        }
         bindPhysicsProp('inspector-fall-speed', 'fallSpeed');
         bindPhysicsProp('inspector-character-friction-scale', 'characterSurfaceFrictionScale');
         bindPhysicsProp('inspector-character-step-height', 'characterStepHeight');

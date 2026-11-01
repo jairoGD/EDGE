@@ -64,6 +64,11 @@ export function createPhysicsInspectorController(options = {}) {
                     { value: 'MESH', label: 'Mesh (Concave)' }
                 ], obj.colliderType)) : ''}
 
+                ${obj.colliderType === 'MESH' && obj.physicsType !== 'CHARACTER' ? `
+                    ${ui.row('Mesh Reduction (%)', ui.input('inspector-mesh-collider-reduction', obj.meshColliderReduction ?? 0, 'number', 'min="0" max="90" step="5"'))}
+                    <div style="padding: 0 5px 8px; color: var(--editor-text-soft); font-size: 10px;">Approximate collision mesh reduction. High values can remove small gaps.</div>
+                ` : ''}
+
                 ${ui.header('Collider Offset')}
                 <div style="display: flex; gap: 4px; padding-left: 5px; margin-bottom: 8px;">
                     ${ui.input('inspector-collider-offset-x', (obj.colliderOffset?.x || 0).toFixed(2), 'number', 'step="0.1" style="width:33%"')}

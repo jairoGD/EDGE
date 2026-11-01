@@ -18,7 +18,7 @@ import {
     CompositeCommand,
     DuplicateObjectCommand,
     SetTransformCommand
-} from '../history/Commands.js?v=28';
+} from '../history/Commands.js?v=29';
 
 export function getEditorStartupInteractionBootstrapDependencies() {
     return {
