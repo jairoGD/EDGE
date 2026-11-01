@@ -1493,16 +1493,16 @@ export class GuiNodeExecutionService {
     }
 
     _handleManageInterface(node, runtime) {
-        const edge = this._getEdgeApi();
+        const gui = this._getGuiApi();
         const actionRaw = runtime.resolveData(node, 'action');
         const interfaceNameRaw = runtime.resolveData(node, 'interfaceName');
         const action = typeof actionRaw === 'string' ? actionRaw.trim().toLowerCase() : 'set';
         const interfaceName = interfaceNameRaw == null ? '' : String(interfaceNameRaw).trim();
 
-        if (edge && interfaceName) {
-            if (action === 'add') edge.addInterface(interfaceName);
-            else if (action === 'remove') edge.removeInterface(interfaceName);
-            else edge.setInterface(interfaceName);
+        if (gui && interfaceName) {
+            if (action === 'add') gui.addInterface(interfaceName);
+            else if (action === 'remove') gui.removeInterface(interfaceName);
+            else gui.setInterface(interfaceName);
         }
 
         runtime.followExec('execOut');

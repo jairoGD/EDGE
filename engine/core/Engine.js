@@ -57,7 +57,7 @@ import { Speaker } from './Speaker.js?v=9';
 import { Text3D } from './Text3D.js?v=21';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
 import { Terrain } from './Terrain.js?v=40';
-import { LogicRunner } from './LogicRunner.js?v=276';
+import { LogicRunner } from './LogicRunner.js?v=277';
 import {
     addCharacterHorizontalMotion,
     resetCharacterRootMotionState,
