@@ -8,6 +8,16 @@ EDGE currently exposes three gameplay light types:
 
 Use light objects from the scene hierarchy and tune them in the Inspector.
 
+## Scene Ambient Lighting
+
+In the Scene Inspector, `Ambient Mode` offers `Solid Color` and `Hemisphere Light`.
+Solid Color keeps the uniform ambient color. Hemisphere Light blends `Sky Color`
+and `Ground Color` according to each surface's orientation, using the shared
+`Ambient Intensity` control. `Tilt X` and `Tilt Z` rotate its sky-to-ground axis
+away from vertical. It does not cast shadows. When the procedural sky
+is enabled, its atmospheric ambient lighting takes precedence; the selected
+ambient mode returns when the sky is disabled.
+
 ## Quick Light Selection Guide
 
 - `DirectionalLight`: global sun/moon style lighting.

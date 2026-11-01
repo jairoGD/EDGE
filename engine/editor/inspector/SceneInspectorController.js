@@ -143,6 +143,7 @@ export function createSceneInspectorController(options = {}) {
             ? String(background.mode || '').toLowerCase()
             : 'solid';
         const sky = engine?.sceneSky || { enabled: false, overrideBackground: false };
+        const ambient = engine?.sceneAmbient || { mode: 'solid', skyColor: 0xbfdcff, groundColor: 0x5b5060, tiltX: 0, tiltZ: 0 };
         const lighting = engine && engine.sceneLighting ? engine.sceneLighting : {
             method: 'default',
             timeOfDay: 12,
@@ -428,9 +429,38 @@ export function createSceneInspectorController(options = {}) {
                 </div>
                 <div id="scene-default-lighting-options" style="display: ${sky.enabled ? 'none' : 'block'}; border-top: 1px solid var(--editor-border-strong); padding-top: 8px;">
                     <div style="margin-bottom: 8px;">
-                        <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Ambient Color:</label>
-                        <input type="color" id="scene-ambient-color" value="#${engine ? new THREERef.Color(engine.ambientColor).getHexString() : 'ffffff'}"
-                               style="width: 100%; height: 24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
+                        <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Ambient Mode:</label>
+                        <select id="scene-ambient-mode" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                            <option value="solid" ${ambient.mode !== 'hemisphere' ? 'selected' : ''}>Solid Color</option>
+                            <option value="hemisphere" ${ambient.mode === 'hemisphere' ? 'selected' : ''}>Hemisphere Light</option>
+                        </select>
+                    </div>
+                    <div id="scene-ambient-solid-controls" style="display: ${ambient.mode === 'hemisphere' ? 'none' : 'block'};">
+                        <div style="margin-bottom: 8px;">
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Ambient Color:</label>
+                            <input type="color" id="scene-ambient-color" value="#${engine ? new THREERef.Color(engine.ambientColor).getHexString() : 'ffffff'}"
+                                   style="width: 100%; height: 24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
+                        </div>
+                    </div>
+                    <div id="scene-ambient-hemisphere-controls" style="display: ${ambient.mode === 'hemisphere' ? 'block' : 'none'};">
+                        <div style="margin-bottom: 8px;">
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Sky Color:</label>
+                            <input type="color" id="scene-ambient-sky-color" value="#${new THREERef.Color(ambient.skyColor).getHexString()}"
+                                   style="width: 100%; height: 24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
+                        </div>
+                        <div style="margin-bottom: 8px;">
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Ground Color:</label>
+                            <input type="color" id="scene-ambient-ground-color" value="#${new THREERef.Color(ambient.groundColor).getHexString()}"
+                                   style="width: 100%; height: 24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
+                        </div>
+                        <div style="margin-bottom: 8px;">
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 4px;">Tilt X <span id="scene-ambient-tilt-x-value">${ambient.tiltX ?? 0}°</span></label>
+                            <input type="range" id="scene-ambient-tilt-x" min="-90" max="90" step="1" value="${ambient.tiltX ?? 0}" style="width: 100%;">
+                        </div>
+                        <div style="margin-bottom: 8px;">
+                            <label style="color: var(--editor-text-soft); font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 4px;">Tilt Z <span id="scene-ambient-tilt-z-value">${ambient.tiltZ ?? 0}°</span></label>
+                            <input type="range" id="scene-ambient-tilt-z" min="-90" max="90" step="1" value="${ambient.tiltZ ?? 0}" style="width: 100%;">
+                        </div>
                     </div>
                     <div style="margin-bottom: 8px;">
                         <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Ambient Intensity:</label>
@@ -1313,6 +1343,41 @@ export function createSceneInspectorController(options = {}) {
                     engine.setGravity(value);
                     markSceneDirty();
                 }
+            };
+        }
+
+        const ambientModeInput = document.getElementById('scene-ambient-mode');
+        if (ambientModeInput) {
+            ambientModeInput.onchange = () => {
+                const useHemisphere = ambientModeInput.value === 'hemisphere';
+                document.getElementById('scene-ambient-solid-controls').style.display = useHemisphere ? 'none' : 'block';
+                document.getElementById('scene-ambient-hemisphere-controls').style.display = useHemisphere ? 'block' : 'none';
+                engine?.setSceneAmbientSettings({ mode: ambientModeInput.value });
+                markSceneDirty();
+            };
+        }
+
+        for (const [id, key] of [
+            ['scene-ambient-sky-color', 'skyColor'],
+            ['scene-ambient-ground-color', 'groundColor']
+        ]) {
+            const input = document.getElementById(id);
+            if (!input) continue;
+            input.oninput = () => {
+                engine?.setSceneAmbientSettings({ [key]: input.value });
+                markSceneDirty();
+            };
+        }
+
+        for (const [axis, key] of [['x', 'tiltX'], ['z', 'tiltZ']]) {
+            const input = document.getElementById(`scene-ambient-tilt-${axis}`);
+            const value = document.getElementById(`scene-ambient-tilt-${axis}-value`);
+            if (!input) continue;
+            input.oninput = () => {
+                const angle = Number(input.value);
+                if (value) value.textContent = `${angle}°`;
+                engine?.setSceneAmbientSettings({ [key]: angle });
+                markSceneDirty();
             };
         }
 

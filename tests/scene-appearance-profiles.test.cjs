@@ -15,6 +15,7 @@ test('scene appearance profiles capture, compare, and apply visual scene setting
     const engine = {
         ambientIntensity: 0.7,
         ambientColor: '#aabbcc',
+        sceneAmbient: { mode: 'hemisphere', skyColor: '#badaff', groundColor: '#443322', tiltX: 25, tiltZ: -15 },
         isLit: true,
         sceneLighting: { method: 'atmospheric', timeOfDay: 18, directionalLightUUID: 'local-light' },
         sceneSky: { enabled: true, overrideBackground: true },
@@ -28,6 +29,7 @@ test('scene appearance profiles capture, compare, and apply visual scene setting
             this.ambientIntensity = intensity;
             this.ambientColor = color;
         },
+        setSceneAmbientSettings(value) { calls.push(['sceneAmbient', value]); this.sceneAmbient = { ...value }; },
         setLightingEnabled(value) { calls.push(['lit', value]); this.isLit = value; },
         setSceneLightingSettings(value) { calls.push(['lighting', value]); this.sceneLighting = { ...value }; },
         setSceneSkySettings(value) { calls.push(['sky', value]); this.sceneSky = { ...value }; },
@@ -43,6 +45,7 @@ test('scene appearance profiles capture, compare, and apply visual scene setting
     assert.equal(captured.sceneLighting.timeOfDay, 18);
     assert.deepEqual(captured.sceneSky, { enabled: true, overrideBackground: true });
     assert.equal(captured.sceneClouds.seed, 12);
+    assert.deepEqual(captured.sceneAmbient, { mode: 'hemisphere', skyColor: '#badaff', groundColor: '#443322', tiltX: 25, tiltZ: -15 });
 
     const target = {
         ...captured,
@@ -53,6 +56,7 @@ test('scene appearance profiles capture, compare, and apply visual scene setting
     };
     profilesModule.applySceneAppearanceSettings(engine, target);
     assert.deepEqual(calls.find((entry) => entry[0] === 'ambient'), ['ambient', 1.25, '#aabbcc']);
+    assert.ok(calls.some((entry) => entry[0] === 'sceneAmbient' && entry[1].mode === 'hemisphere'));
     assert.equal(engine.sceneLighting.timeOfDay, 6);
     assert.equal(engine.sceneLighting.directionalLightUUID, 'local-light');
     assert.equal(engine.sceneClouds.seed, 99);

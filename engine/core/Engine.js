@@ -40,6 +40,7 @@ import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRendere
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=126';
+import { createDefaultSceneAmbientSettings, normalizeSceneAmbientSettings, syncSceneAmbientLights } from './SceneAmbientLighting.js';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=112';
 import { PointLight } from './PointLight.js?v=120';
 import { SpotLight } from './SpotLight.js?v=120';
@@ -580,8 +581,12 @@ export class Engine {
         // Lighting System
         this.ambientIntensity = 0.5;
         this.ambientColor = 0xffffff;
+        this.sceneAmbient = createDefaultSceneAmbientSettings();
         this.ambientLight = new THREE.AmbientLight(this.ambientColor, this.ambientIntensity);
         this.scene.add(this.ambientLight);
+        this.hemisphereLight = new THREE.HemisphereLight(this.sceneAmbient.skyColor, this.sceneAmbient.groundColor, 0);
+        this.hemisphereLight.visible = false;
+        this.scene.add(this.hemisphereLight);
         this.sceneLighting = createDefaultSceneLightingSettings();
         this._atmosphericAmbient = computeAtmosphericAmbient(this.sceneLighting);
         this._sceneCelestialLayer = new SceneCelestialLayer(THREE, {
@@ -4651,6 +4656,15 @@ export class Engine {
         }
     }
 
+    setSceneAmbientSettings(settings = {}) {
+        this.sceneAmbient = normalizeSceneAmbientSettings({
+            ...(this.sceneAmbient || createDefaultSceneAmbientSettings()),
+            ...settings
+        });
+        this.updateLighting();
+        return { ...this.sceneAmbient };
+    }
+
     _normalizeSceneBackgroundMode(mode) {
         const normalized = String(mode || '').trim().toLowerCase();
         if (normalized === 'gradient') return 'gradient';
@@ -5690,15 +5704,7 @@ export class Engine {
             this._sceneAtmosphericSkyLayer.apply(this.scene, { ...this.sceneLighting, method: 'atmospheric' });
         }
 
-        if (this.ambientLight) {
-            const effective = this._getEffectiveAmbientLighting();
-            if (Array.isArray(effective.color)) {
-                this.ambientLight.color.setRGB(effective.color[0], effective.color[1], effective.color[2]);
-            } else {
-                this.ambientLight.color.set(effective.color);
-            }
-            this.ambientLight.intensity = this.isLit === false ? 0 : effective.intensity;
-        }
+        syncSceneAmbientLights(this);
         if (this.sceneClouds?.colorProfile === 'atmospheric') {
             this.applySceneCloudSettings();
         }
@@ -6081,20 +6087,7 @@ export class Engine {
         this.migrateLegacyDirectionalLightsInScene();
 
         const isLitValue = (this.isLit !== false);
-        if (this.ambientLight) {
-            const effectiveAmbient = this._getEffectiveAmbientLighting();
-            if (Array.isArray(effectiveAmbient.color)) {
-                this.ambientLight.color.setRGB(
-                    effectiveAmbient.color[0],
-                    effectiveAmbient.color[1],
-                    effectiveAmbient.color[2]
-                );
-            } else {
-                this.ambientLight.color.set(effectiveAmbient.color);
-            }
-            this.ambientLight.intensity = isLitValue ? effectiveAmbient.intensity : 0;
-            this.ambientLight.visible = isLitValue;
-        }
+        syncSceneAmbientLights(this);
         this.applySceneMistSettings();
         this._applyAtmosphericDirectionalLightControl();
         this.applySceneDirectionalLightSettings();
@@ -10377,7 +10370,8 @@ export class Engine {
         const isSystemSceneRoot = (node) => {
             if (!node) return true;
             if (node === this.scene) return true;
-            if (this.ambientLight && node === this.ambientLight) return true;
+            if ((this.ambientLight && node === this.ambientLight)
+                || (this.hemisphereLight && node === this.hemisphereLight)) return true;
             if (node.type === 'GridHelper') return true;
             if (node.isCamera && node.type === 'CubeCamera') return true;
             if (node.userData && node.userData.isHelper) return true;
@@ -10484,6 +10478,7 @@ export class Engine {
         const allowedRoots = new Set();
 
         if (this.ambientLight) allowedRoots.add(this.ambientLight);
+        if (this.hemisphereLight) allowedRoots.add(this.hemisphereLight);
         roots.forEach((node) => {
             if (!node) return;
             if (node.type === 'GridHelper') allowedRoots.add(node);
@@ -11725,6 +11720,7 @@ export class Engine {
             gravity: this.gravity,
             ambientIntensity: this.ambientIntensity,
             ambientColor: this.ambientColor,
+            sceneAmbient: { ...this.sceneAmbient },
             isLit: this.isLit,
             sceneLighting: this.sceneLighting ? { ...this.sceneLighting } : createDefaultSceneLightingSettings(),
             sceneSky: this.sceneSky ? { ...this.sceneSky } : createDefaultSceneSkySettings(),
@@ -11800,6 +11796,7 @@ export class Engine {
         });
         this.setSceneCloudSettings(createDefaultSceneCloudSettings());
         this.setSceneLightingSettings(createDefaultSceneLightingSettings());
+        this.sceneAmbient = createDefaultSceneAmbientSettings();
         this.setScenePostProcessStack([]);
         this.currentSceneInitialCamera = String(json && json.initialCamera || '').trim();
 
@@ -11809,6 +11806,7 @@ export class Engine {
         }
         if (json.ambientIntensity !== undefined) this.ambientIntensity = json.ambientIntensity;
         if (json.ambientColor !== undefined) this.ambientColor = json.ambientColor;
+        if (json.sceneAmbient) this.sceneAmbient = normalizeSceneAmbientSettings(json.sceneAmbient);
         if (json.isLit !== undefined) this.isLit = json.isLit;
         if (json.sceneBackground) this.setSceneBackgroundSettings(json.sceneBackground);
         if (json.sceneClouds) this.setSceneCloudSettings(json.sceneClouds);

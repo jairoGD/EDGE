@@ -67,7 +67,9 @@ test('scene inspector isolates procedural sky controls and retains other section
     }
     for (const id of [
         'scene-appearance-profile-select', 'scene-gravity',
-        'scene-ambient-color', 'scene-atmosphere-intensity',
+        'scene-ambient-mode', 'scene-ambient-color', 'scene-ambient-sky-color', 'scene-ambient-ground-color',
+        'scene-ambient-tilt-x', 'scene-ambient-tilt-z',
+        'scene-atmosphere-intensity',
         'scene-atmosphere-directional-light', 'scene-lighting-enabled', 'scene-mist-enabled'
     ]) {
         assert.match(general, new RegExp(`id="${id}"`));

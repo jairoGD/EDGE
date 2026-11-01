@@ -1,4 +1,5 @@
 import { normalizeSceneSkySettings } from '../../core/SceneSkySettings.js?v=1';
+import { normalizeSceneAmbientSettings } from '../../core/SceneAmbientLighting.js';
 
 export const SCENE_APPEARANCE_PROFILE_VERSION = 1;
 
@@ -31,6 +32,7 @@ export function normalizeSceneAppearanceSettings(source = {}) {
     return {
         ambientIntensity: Number.isFinite(intensity) ? intensity : 0.5,
         ambientColor: source.ambientColor !== undefined ? cloneJson(source.ambientColor, 0xffffff) : 0xffffff,
+        sceneAmbient: normalizeSceneAmbientSettings(source.sceneAmbient),
         isLit: source.isLit !== false,
         sceneLighting: cloneLightingWithoutSceneBinding(source.sceneLighting),
         sceneSky: normalizeSceneSkySettings(source.sceneSky),
@@ -93,6 +95,7 @@ export function captureSceneAppearanceSettings(engine) {
     return normalizeSceneAppearanceSettings({
         ambientIntensity: engine.ambientIntensity,
         ambientColor: engine.ambientColor,
+        sceneAmbient: engine.sceneAmbient,
         isLit: engine.isLit,
         sceneLighting: engine.sceneLighting,
         sceneSky: engine.sceneSky,
@@ -117,6 +120,9 @@ export function applySceneAppearanceSettings(engine, source = {}) {
 
     if (typeof engine.setAmbientLight === 'function') {
         engine.setAmbientLight(settings.ambientIntensity, settings.ambientColor);
+    }
+    if (typeof engine.setSceneAmbientSettings === 'function') {
+        engine.setSceneAmbientSettings(settings.sceneAmbient);
     }
     if (typeof engine.setLightingEnabled === 'function') {
         engine.setLightingEnabled(settings.isLit);

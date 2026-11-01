@@ -9,8 +9,10 @@ async function loadEngineForSkyTest() {
     const source = await fs.readFile(path.join(root, 'engine/core/Engine.js'), 'utf8');
     const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
     const skyModuleUrl = pathToFileURL(path.join(root, 'engine/core/SceneSkySettings.js')).href;
+    const ambientModuleUrl = pathToFileURL(path.join(root, 'engine/core/SceneAmbientLighting.js')).href;
     const stubs = `
         import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from '${skyModuleUrl}';
+        import { syncSceneAmbientLights } from '${ambientModuleUrl}';
         const THREE = {
             Color: class { constructor(value) { this.value = value; } },
             MathUtils: { clamp(value, min, max) { return Math.max(min, Math.min(max, value)); } }
