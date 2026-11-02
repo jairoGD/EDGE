@@ -1,4 +1,5 @@
-import { collectEditableEdgeRing } from './EditableMesh.js?v=6';
+import { collectEditableEdgeRing } from './EditableMesh.js?v=7';
+import { splitEditableSeams } from './EditableMeshSeams.js?v=1';
 
 const keyOf = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 
@@ -109,6 +110,7 @@ export function cutEditableEdgeRing(data, startEdge, requestedCuts = 1, requeste
         for (let index = 0; index + 1 < ids.length; index++) newEdgeKeys.add(keyOf(ids[index], ids[index + 1]));
     }
     data.faces = faces;
+    splitEditableSeams(data,new Map([...newPoints].map(([key,entry])=>[key,[entry.a,...entry.ids,entry.b]])));
     return { cuts, slide, faceSources, newEdgeKeys: [...newEdgeKeys], loopEdgeKeys: [...loopEdgeKeys],
         vertices: [...newPoints.values()].flatMap((entry) => entry.ids) };
 }

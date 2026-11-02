@@ -1601,6 +1601,8 @@ export function createEditorHotkeysController(options = {}) {
             const knife = event.code === 'KeyK' && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
             const linked = event.code === 'KeyL' && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
             const invert = event.code === 'KeyI' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+            const hide = event.code==='KeyH'&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&!event.metaKey;
+            const reveal = event.code==='KeyH'&&event.altKey&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey;
             const resizeModifiers = event.ctrlKey && !event.altKey && !event.metaKey;
             const grow = resizeModifiers && (['NumpadAdd', 'Equal'].includes(event.code) || event.key === '+');
             const shrink = resizeModifiers && (['NumpadSubtract', 'Minus'].includes(event.code) || event.key === '-');
@@ -1608,10 +1610,12 @@ export function createEditorHotkeysController(options = {}) {
                 || (event.shiftKey && ['KeyW', 'KeyE', 'KeyR'].includes(event.code))
                 || (event.altKey && ['KeyG', 'KeyR', 'KeyS'].includes(event.code))
                 || ((event.ctrlKey || event.metaKey) && ['KeyC', 'KeyV', 'KeyX'].includes(event.code));
-            if (grow || shrink) {
+            if (grow || shrink || hide || reveal) {
                 if (!event.repeat && !modalActive) {
                     if (grow) meshEdit.growSelection();
-                    else meshEdit.shrinkSelection();
+                    else if(shrink) meshEdit.shrinkSelection();
+                    else if(hide) meshEdit.hideSelection();
+                    else meshEdit.revealHidden();
                 }
                 event.preventDefault(); event.stopImmediatePropagation?.(); event.stopPropagation(); return;
             }

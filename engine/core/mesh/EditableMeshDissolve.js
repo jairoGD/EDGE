@@ -1,4 +1,5 @@
-import { listEditableEdges } from './EditableMesh.js?v=6';
+import { listEditableEdges } from './EditableMesh.js?v=7';
+import { remapEditableSeams } from './EditableMeshSeams.js?v=1';
 
 const edgeKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 
@@ -56,6 +57,7 @@ function compactVertices(data) {
     });
     data.faces.forEach((face) => { face.vertices = face.vertices.map((id) => mapping.get(id)); });
     data.vertices = vertices;
+    remapEditableSeams(data,mapping);
 }
 
 function dissolveRedundantEdgeVertices(data, candidates) {

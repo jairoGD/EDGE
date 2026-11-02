@@ -1,6 +1,7 @@
 // Local projection and quad-rectification algorithms. Follow Active Quads
 // reference: Blender scripts/startup/bl_operators/uvcalc_follow_active.py.
 // This implementation operates directly on EDGE polygon corners.
+import { getEditableSeamKeys, splitFacesAtSeams } from '../../core/mesh/EditableMeshSeams.js?v=1';
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
 const dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -27,13 +28,17 @@ function packGroups(data,groups){
         for(const id of group)data.faces[id].uvs=data.faces[id].uvs.map(uv=>[x+(uv[0]-b.x)*scale,y+(uv[1]-b.y)*scale]);});
 }
 
-function planar(data,ids){
+function projectPlanarGroup(data,ids){
     const normals=ids.map(id=>normal(data,data.faces[id]));
     let n=normals.reduce((sum,v)=>sum.map((value,i)=>value+v[i]),[0,0,0]);
     if(length(n)<1e-9)n=normals.reduce((best,v)=>length(v)>length(best)?v:best,[0,0,1]);
     n=unit(n);const u=unit(cross(Math.abs(n[1])<0.9?[0,1,0]:[1,0,0],n)),v=cross(n,u);
     for(const id of ids)data.faces[id].uvs=data.faces[id].vertices.map(vertex=>[dot(data.vertices[vertex],u),dot(data.vertices[vertex],v)]);
-    packGroups(data,[ids]);return ids;
+}
+
+function planar(data,ids){
+    const groups=getEditableSeamKeys(data).size?splitFacesAtSeams(data,ids):[ids];
+    groups.forEach(group=>projectPlanarGroup(data,group));packGroups(data,groups);return ids;
 }
 
 function box(data,ids){
@@ -42,7 +47,8 @@ function box(data,ids){
         const group=`${axis}:${sign}`;if(!groups.has(group))groups.set(group,[]);groups.get(group).push(id);
         face.uvs=face.vertices.map(vertex=>{const p=data.vertices[vertex];return axis===0?[-sign*p[2],p[1]]:axis===1?[p[0],-sign*p[2]]:[sign*p[0],p[1]];});
     }
-    packGroups(data,[...groups.values()]);return ids;
+    const islands=getEditableSeamKeys(data).size?[...groups.values()].flatMap(group=>splitFacesAtSeams(data,group)):[...groups.values()];
+    packGroups(data,islands);return ids;
 }
 
 function rectify(data,ids,activeFace){
@@ -50,7 +56,7 @@ function rectify(data,ids,activeFace){
     for(const id of pending){const face=data.faces[id];original.set(id,face.uvs.map(uv=>[...uv]));
         face.vertices.forEach((a,i)=>{const k=key(a,face.vertices[(i+1)%4]);if(!owners.has(k))owners.set(k,[]);owners.get(k).push(id);});}
     const continuous=(a,b,v)=>{const p=original.get(a)[data.faces[a].vertices.indexOf(v)],q=original.get(b)[data.faces[b].vertices.indexOf(v)];return Math.hypot(p[0]-q[0],p[1]-q[1])<1e-6;};
-    const groups=[];
+    const groups=[],seams=getEditableSeamKeys(data);
     while(pending.size){const seed=pending.has(activeFace)?activeFace:pending.values().next().value,face=data.faces[seed],v=face.vertices;
         const width=Math.max(1e-9,(distance(data,v[0],v[1])+distance(data,v[3],v[2]))/2),height=Math.max(1e-9,(distance(data,v[1],v[2])+distance(data,v[0],v[3]))/2);
         face.uvs=[[0,0],[width,0],[width,height],[0,height]];
@@ -58,8 +64,10 @@ function rectify(data,ids,activeFace){
         for(let cursor=0;cursor<queue.length;cursor++){
             const current=queue[cursor],f=data.faces[current];
             f.vertices.forEach((a,side)=>{const b=f.vertices[(side+1)%4],adjacent=owners.get(key(a,b));
+                if(seams.has(key(a,b)))return;
                 if(adjacent.length!==2)return;
-                const next=adjacent.find(id=>id!==current);if(!pending.has(next)||!continuous(current,next,a)||!continuous(current,next,b))return;
+                const next=adjacent.find(id=>id!==current);
+                if(!pending.has(next)||(!Array.isArray(data.seams)&&(!continuous(current,next,a)||!continuous(current,next,b))))return;
                 const nf=data.faces[next],na=nf.vertices.indexOf(a),nb=nf.vertices.indexOf(b);
                 const oa=[(na+1)%4,(na+3)%4].find(i=>i!==nb),ob=[(nb+1)%4,(nb+3)%4].find(i=>i!==na);
                 const p=f.uvs[side],q=f.uvs[(side+1)%4],dx=q[0]-p[0],dy=q[1]-p[1],uvLength=Math.hypot(dx,dy)||1;

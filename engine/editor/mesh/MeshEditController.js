@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { createMeshEditSubdivideTool } from './MeshEditSubdivideTool.js?v=1';
+import { createMeshEditVisibility } from './MeshEditVisibility.js?v=1';
+import { getEditableSeamKeys, setEditableSeams, pruneEditableSeams, editableSeamKey } from '../../core/mesh/EditableMeshSeams.js?v=1';
+import { createMeshEditSubdivideTool } from './MeshEditSubdivideTool.js?v=2';
 import { createMeshEditCornerAngleTool } from './MeshEditCornerAngleTool.js?v=2';
-import { buildMeshEditMenu } from './MeshEditContextMenu.js?v=3';
-import { selectedFacesForDuplication, duplicateEditableSelection } from '../../core/mesh/EditableMeshDuplicate.js?v=1';
+import { buildMeshEditMenu } from './MeshEditContextMenu.js?v=4';
+import { selectedFacesForDuplication, duplicateEditableSelection } from '../../core/mesh/EditableMeshDuplicate.js?v=2';
 import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=2';
 import { selectionForMeshResult } from './MeshEditResultSelection.js?v=1';
-import { createMeshEditKnifeTool } from './MeshEditKnifeTool.js?v=4';
+import { createMeshEditKnifeTool } from './MeshEditKnifeTool.js?v=6';
 import { createMeshEditInflateTool } from './MeshEditInflateTool.js?v=2';
 import { connectEditableVertices } from '../../core/mesh/EditableMeshConnect.js?v=2';
 import { syncEditableMeshMaterialSlots } from '../../core/mesh/EditableMeshMaterials.js?v=2';
@@ -14,16 +16,16 @@ import { addSelectionLines, addSelectionFaces, addSelectionDepthSurface, biasOve
 import { createMeshEditSlideTool } from './MeshEditSlideTool.js?v=1';
 import { collectMeshElementsInRect } from './MeshEditSelection.js?v=1';
 import { collectEdgeLoop, collectFaceLoop, shortestMeshSelectionPath, collectLinkedMeshSelection, resizeMeshSelection } from './MeshEditTopology.js?v=3';
-import { createMeshEditBevelTool } from './MeshEditBevelTool.js?v=10';
-import { cutEditableEdgeRing } from '../../core/mesh/EditableMeshLoopCut.js?v=4';
-import { deleteEditableFaces, dissolveEditableSelection } from '../../core/mesh/EditableMeshDissolve.js?v=5';
-import { fillEditableBoundary, extrudeEditableRegion, flipEditableFaceNormals } from '../../core/mesh/EditableMeshFaceOperations.js?v=6';
-import { extrudeEditableEdges } from '../../core/mesh/EditableMeshEdgeExtrude.js?v=1';
+import { createMeshEditBevelTool } from './MeshEditBevelTool.js?v=11';
+import { cutEditableEdgeRing } from '../../core/mesh/EditableMeshLoopCut.js?v=5';
+import { deleteEditableFaces, dissolveEditableSelection } from '../../core/mesh/EditableMeshDissolve.js?v=6';
+import { fillEditableBoundary, extrudeEditableRegion, flipEditableFaceNormals } from '../../core/mesh/EditableMeshFaceOperations.js?v=7';
+import { extrudeEditableEdges } from '../../core/mesh/EditableMeshEdgeExtrude.js?v=2';
 import {
     buildEditableGeometry,
     createEditableMeshFromGeometry,
     listEditableEdges
-} from '../../core/mesh/EditableMesh.js?v=6';
+} from '../../core/mesh/EditableMesh.js?v=7';
 
 const cloneMeshData = (data) => JSON.parse(JSON.stringify(data));
 
@@ -35,6 +37,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         drag: null, lastPointer: null, loopCut: null, loopPreview: null, loopLabel: null,
         suppressContextMenu: false, showOccluded: false };
     const getEngine = () => windowRef.engineRef;
+    const visibility=createMeshEditVisibility(buildEditableGeometry,listEditableEdges);
     const overlayMaterials = new Map();
     const getCanvas = () => documentRef?.getElementById('gl-canvas');
     const cornerAngleTool = createMeshEditCornerAngleTool({ windowRef, getState: () => state, getCanvas, applyData });
@@ -48,7 +51,8 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         selectedVertexIds, getCanvas, applyData, refreshTransformGizmo });
     const inflateSelection = () => !state.loopCut && !state.drag && !bevelTool.isActive() && !slideTool.isActive()
         && !windowRef.isViewportModalTransformActive?.() && inflateTool.begin();
-    const knifeTool = createMeshEditKnifeTool({ windowRef, getState: () => state, getCanvas, applyData, refreshTransformGizmo, syncToolbar });
+    const knifeTool = createMeshEditKnifeTool({ windowRef, getState: () => state, getCanvas, applyData, refreshTransformGizmo, syncToolbar,
+        getVisibleFaces: () => state.object&&visibility.isHidden()?visibility.visibleFaces(state.object.editableMesh):null });
     const knife = () => !state.loopCut && !state.drag && !bevelTool.isActive() && !slideTool.isActive()
         && !inflateTool.isActive() && !windowRef.isViewportModalTransformActive?.() && knifeTool.begin();
 
@@ -115,6 +119,10 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         if (!object?.mesh?.geometry || !object.editableMesh) return;
         const data = object.editableMesh;
         const group = new THREE.Group();
+        const visibleFaces=visibility.visibleFaces(data),visibleVertices=visibility.visibleElements(data,'vertex');
+        const selectable=visibility.visibleElements(data,state.mode);
+        state.selection=new Set([...state.selection].filter(id=>selectable.has(id)));
+        if(!state.selection.has(state.activeSelection))state.activeSelection=[...state.selection].at(-1)??-1;
         group.name = '__editorMeshEditOverlay';
         group.userData.isHelper = true;
         group.userData.materialCache = overlayMaterials;
@@ -123,8 +131,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         state.overlay = group;
         addSelectionDepthSurface(group, object.mesh.geometry);
         const edges = listEditableEdges(data);
-        addLines(group, edges.flatMap(({ a, b }) => [data.vertices[a], data.vertices[b]]), 0xffffff);
-        addPoints(group, data.vertices, 0xffffff, 6, true);
+        addLines(group, edges.filter(edge=>edge.faces.some(id=>visibleFaces.has(id))).flatMap(({ a, b }) => [data.vertices[a], data.vertices[b]]), 0xffffff);
+        const seams=getEditableSeamKeys(data),seamPoints=edges.filter(edge=>edge.faces.some(id=>visibleFaces.has(id))&&seams.has(editableSeamKey(edge.a,edge.b)))
+            .flatMap(edge=>[data.vertices[edge.a],data.vertices[edge.b]]);
+        if(seamPoints.length){addSelectionLines(group,seamPoints,0xff5360,2);const line=group.children.at(-1);line.renderOrder=10002;line.name='__editorMeshSeams';}
+        addPoints(group, [...visibleVertices].map(id=>data.vertices[id]), 0xffffff, 6, true);
         if (state.mode === 'vertex') {
             addPoints(group, [...state.selection].filter((id) => data.vertices[id]).map((id) => data.vertices[id]), 0xffb947, 13);
         } else if (state.mode === 'edge') {
@@ -149,13 +160,16 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         // Destroy the previous edit overlay before geometry replacement and
         // collider rebuild. Its screen-space quads are never physical geometry.
         if (state.object === object) removeOverlay();
+        visibility.restore(object);
         object.editableMesh = cloneMeshData(data);
+        pruneEditableSeams(object.editableMesh);
         const oldGeometry = object.mesh.geometry;
         object.mesh.geometry = buildEditableGeometry(object.editableMesh);
         syncEditableMeshMaterialSlots(object);
         oldGeometry?.dispose?.();
         if (updatePhysics && object.physicsType !== 'NONE' && getEngine()?.physicsWorld) object.initPhysicsBody(getEngine());
         if (state.object === object) {
+            visibility.apply(object);
             const limit = state.mode === 'vertex' ? object.editableMesh.vertices.length
                 : state.mode === 'edge' ? listEditableEdges(object.editableMesh).length
                     : object.editableMesh.faces.length;
@@ -373,6 +387,16 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         return true;
     }
 
+    function hideSelection(){
+        if(!state.object||!state.selection.size)return false;
+        removeOverlay();const changed=visibility.hide(state.object,state.mode,state.selection);
+        if(changed)state.selection.clear();refreshOverlay();refreshTransformGizmo();return changed;
+    }
+    function revealHidden(){
+        if(!state.object)return false;
+        removeOverlay();const changed=visibility.reveal(state.object);refreshOverlay();refreshTransformGizmo();return changed;
+    }
+
     function pickEdgeAt(point) {
         if (!point || !state.object?.editableMesh || !getEngine()?.camera) return -1;
         const rect = getCanvas()?.getBoundingClientRect?.();
@@ -383,7 +407,9 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         const surface = state.showOccluded ? null : createMeshSurfaceQuery(state.object.mesh.geometry, state.object.mesh.matrixWorld, camera);
         const vertices = state.object.editableMesh.vertices.map((vertex) => projectPoint(vertex, rect));
         let closest = 12, closestDepth = Infinity, found = -1;
+        const visibleEdges=visibility.visibleElements(state.object.editableMesh,'edge');
         listEditableEdges(state.object.editableMesh).forEach(({ a, b }, index) => {
+            if(!visibleEdges.has(index))return;
             const p = vertices[a], q = vertices[b];
             if (p.z < -1 || p.z > 1 || q.z < -1 || q.z > 1) return;
             const dx = q.x - p.x, dy = q.y - p.y;
@@ -527,6 +553,16 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         if (windowRef.historyRef?.execute) windowRef.historyRef.execute(command);
         else command.execute();
         return true;
+    }
+
+    function markSeams(marked=true){
+        if(!state.object||state.mode!=='edge'||!state.selection.size)return false;
+        const object=state.object,before=cloneMeshData(object.editableMesh),after=cloneMeshData(before);
+        const edges=listEditableEdges(after),chosen=[...state.selection].map(id=>edges[id]).filter(Boolean);
+        if(!setEditableSeams(after,chosen,marked))return false;
+        const command={name:marked?'Mark Seam':'Clear Seam',
+            execute:()=>applyData(after,object,{updatePhysics:false}),undo:()=>applyData(before,object,{updatePhysics:false})};
+        if(windowRef.historyRef?.execute)windowRef.historyRef.execute(command);else command.execute();return true;
     }
 
     function deleteSelection() {
@@ -675,6 +711,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         overlayMaterials.clear();
         state.proxy?.parent?.remove(state.proxy);
         state.proxy = null;
+        visibility.reveal(state.object);
         // Rebuild after removing all previews, so a collider created during an
         // edit cannot retain any of their old triangles after leaving edit mode.
         if (state.object?.physicsType !== 'NONE' && getEngine()?.physicsWorld) state.object?.initPhysicsBody?.(getEngine());
@@ -756,8 +793,10 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         } else if (state.mode === 'vertex') {
             const surface = state.showOccluded ? null : createMeshSurfaceQuery(object.mesh.geometry, object.mesh.matrixWorld, camera);
             const screenVertices = data.vertices.map((point) => projectPoint(point, rect));
+            const visibleVertexIds=visibility.visibleElements(data,'vertex');
             let nearest = 12;
             screenVertices.forEach((point, index) => {
+                if(!visibleVertexIds.has(index))return;
                 if (point.z < -1 || point.z > 1) return;
                 const distance = Math.hypot(event.clientX - point.x, event.clientY - point.y);
                 if (distance < nearest && (!surface || surface.visibleLocal(new THREE.Vector3(...data.vertices[index])))) { nearest = distance; selection = { index }; }
@@ -962,6 +1001,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
                 material: () => setSelectionMaterial(event), selectAll: toggleSelectAll, selectLinked,
                 invert: invertSelection, grow: () => resizeSelection(), shrink: () => resizeSelection(true),
                 focus: focusSelection, delete: deleteSelection, dissolve: dissolveSelection,
+                markSeam: () => markSeams(true), clearSeam: () => markSeams(false),
                 toggleOccluded: () => { state.showOccluded = !state.showOccluded; refreshOverlay(); }
             }
         }));
@@ -1012,6 +1052,8 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         growSelection: () => resizeSelection(),
         shrinkSelection: () => resizeSelection(true),
         clearSelection,
+        hideSelection,
+        revealHidden,
         loopCut,
         knife,
         isKnifeActive: knifeTool.isActive,
@@ -1035,6 +1077,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         confirmLoopCut,
         cancelLoopCut,
         duplicateSelection,
+        markSeams,
         applyUVData(uuid, data, { markDirty = true } = {}) {
             const object = getEngine()?.gameObjects?.find(entry => entry.uuid === uuid);
             if (!object?.editableMesh || getEngine()?.isPlaying) return false;

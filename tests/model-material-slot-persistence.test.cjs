@@ -12,7 +12,7 @@ test('edited primitive face material slots survive repeated scene reload and mat
     const slotsUrl = pathToFileURL(path.join(REPO_ROOT,'engine/core/mesh/EditableMeshMaterials.js')).href;
     const THREE = await import(coreUrl);
     const meshSource = (await fs.readFile(path.join(REPO_ROOT,'engine/core/mesh/EditableMesh.js'),'utf8'))
-        .replace("from 'three'",`from '${coreUrl}'`);
+        .replace("from 'three'",`from '${coreUrl}'`).replace("'./EditableMeshSeams.js?v=1'",`'${pathToFileURL(path.join(REPO_ROOT,'engine/core/mesh/EditableMeshSeams.js')).href}'`);
     const { createEditableMeshFromGeometry,buildEditableGeometry } = await import(`data:text/javascript;base64,${Buffer.from(meshSource).toString('base64')}`);
     const source = await fs.readFile(path.join(REPO_ROOT,'engine/core/Engine.js'),'utf8');
     const begin = source.indexOf('    discoverMaterialSlots(gameObject, rootNode) {');

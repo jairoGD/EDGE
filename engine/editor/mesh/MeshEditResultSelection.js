@@ -1,4 +1,4 @@
-import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=6';
+import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=7';
 
 // Select an operation's result using the user's existing selection mode.
 export function selectionForMeshResult(data, mode, { edgeKeys = [], faceIndices = [], vertexIds = [] }) {

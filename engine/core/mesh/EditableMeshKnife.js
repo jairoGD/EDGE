@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { getEditableSeamKeys, splitEditableSeams, remapEditableSeams } from './EditableMeshSeams.js?v=1';
 import { calculateVertexIdsNormal } from './kokraf/AlignedNormalUtils.js';
 import { KnifeCut } from './kokraf/KnifeCut.js?v=2';
-import { buildEditableGeometry } from './EditableMesh.js?v=6';
+import { buildEditableGeometry } from './EditableMesh.js?v=7';
 import { createMeshSurfaceQuery } from './MeshSurfaceQuery.js?v=2';
 import { MeshData } from './kokraf/MeshData.js';
 
@@ -102,7 +103,7 @@ function splitFaceGraph(segments, to2, pointAt, addPoint) {
 
 // Interactive cut planes follow Kokraf KnifeOps. The planar graph also handles
 // chained bends and closed strokes entirely inside a face.
-export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrough = false } = {}) {
+export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrough = false, visibleFaceIndices = null } = {}) {
     const empty = { changed: false, newEdgeKeys: [] };
     if (!camera || !strokes.some(stroke => stroke.length > 1)) return empty;
     const before = data, vertices = data.vertices.map(point => [...point]);
@@ -113,7 +114,10 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
         if (!vertexMap.has(token)) vertexMap.set(token, vertices.push(coords) - 1);
         return vertexMap.get(token);
     };
-    const sourceGeometry = buildEditableGeometry(data);
+    const visible=visibleFaceIndices?new Set(visibleFaceIndices):null;
+    const faceIds=data.faces.flatMap((_,id)=>!visible||visible.has(id)?[id]:[]);
+    const sourceGeometry = buildEditableGeometry({...data,faces:faceIds.map(id=>data.faces[id])});
+    sourceGeometry.userData.triangleFaceIndices=sourceGeometry.userData.triangleFaceIndices.map(id=>faceIds[id]);
     const surface = createMeshSurfaceQuery(sourceGeometry, matrixWorld, camera, { data });
     const topology = new MeshData();
     data.vertices.forEach(point => topology.addVertex(new THREE.Vector3(...point)));
@@ -173,6 +177,7 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
             if (intersection && withinScreenSegment(a,b,intersection,camera)) breaks.push(intersection.project(camera));
         }
         for (const plan of facePlans) {
+            if(visible&&!visible.has(plan.index))continue;
             const intersections = [];
             for (const point of cutPlan.points) {
                 const local = point.position.clone().applyMatrix4(inverse);
@@ -197,7 +202,7 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
         }
     }
     const boundaryPoints = vertices.map((_, id) => id).filter(id => id >= before.vertices.length);
-    const faces = [], cutEdges = new Set();
+    const faces = [], cutEdges = new Set(),seams=getEditableSeamKeys(data),seamChains=new Map();
     for (const plan of facePlans) {
         const face = plan.face, segments = [...plan.segments];
         let splitBoundary = false;
@@ -206,6 +211,7 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
             const ids = [a, ...boundaryPoints.filter(id => onSegment(pointAt(id), pointAt(a), pointAt(b)) !== null), b]
                 .sort((p,q) => pointAt(p).distanceToSquared(pointAt(a)) - pointAt(q).distanceToSquared(pointAt(a)));
             if (ids.length > 2) splitBoundary = true;
+            if(seams.has(edgeKey(a,b)))seamChains.set(edgeKey(a,b),ids);
             for (let i = 1; i < ids.length; i++) segments.push([ids[i-1], ids[i]]);
         }
         if (!segments.length || (!plan.segments.length && !splitBoundary)) {
@@ -235,12 +241,14 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
     }
     surface.dispose(); sourceGeometry.dispose();
     if (!cutEdges.size) return empty;
+    if(data.seams){data.faces=faces;splitEditableSeams(data,seamChains);}
     const used = new Set(faces.flatMap(face => face.vertices)), remap = new Map();
     data.vertices = vertices.filter((point, id) => {
         if (id >= before.vertices.length && !used.has(id)) return false;
         remap.set(id, remap.size); return true;
     });
     data.faces = faces.map(face => ({ ...face, vertices: face.vertices.map(id => remap.get(id)) }));
+    remapEditableSeams(data,remap);
     return { changed: true, newEdgeKeys: [...cutEdges].map(token => {
         const [a,b] = token.split(':').map(Number); return edgeKey(remap.get(a),remap.get(b));
     }) };

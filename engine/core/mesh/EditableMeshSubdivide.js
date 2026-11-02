@@ -1,4 +1,5 @@
-import { listEditableEdges, subdivideEditableEdges } from './EditableMesh.js?v=6';
+import { listEditableEdges, subdivideEditableEdges } from './EditableMesh.js?v=7';
+import { splitEditableSeams } from './EditableMeshSeams.js?v=1';
 
 const keyOf = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 const mix = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
@@ -94,6 +95,7 @@ export function subdivideEditableSelection(data, selectedEdges, requestedCuts = 
         }
     });
     data.faces = faces;
+    splitEditableSeams(data,chains);
     return { faceSources, midpoints: [...chains.values()].flatMap(ids => ids.slice(1,-1)),
         newEdgeKeys: listEditableEdges(data).map(e => keyOf(e.a,e.b)).filter(key => !originalKeys.has(key)) };
 }

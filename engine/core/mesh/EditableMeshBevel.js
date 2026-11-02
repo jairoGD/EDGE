@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { listEditableEdges } from './EditableMesh.js?v=6';
+import { remapEditableSeams } from './EditableMeshSeams.js?v=1';
+import { listEditableEdges } from './EditableMesh.js?v=7';
 import { MeshData } from './kokraf/MeshData.js';
 import { BevelBuilder } from './kokraf/BevelBuilder.js';
 import { VertexTopology } from './kokraf/VertexTopology.js';
@@ -69,5 +70,6 @@ export function bevelEditableEdges(data, selectedIndices, requestedWidth, reques
     orientBevelFaces(faces, new Set(newFaceIndices));
     data.vertices = outputVertices.map(vertex => vertex.position.toArray());
     data.faces = faces;
+    remapEditableSeams(data,new Map(vertices.map((vertex,index)=>[index,remap.get(vertex.id)])));
     return { changed: newFaceIndices.length > 0, newFaceIndices, newEdgeKeys: [...newEdgeKeys], width, segments };
 }

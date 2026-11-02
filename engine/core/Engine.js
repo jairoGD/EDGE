@@ -32,7 +32,7 @@ import {
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=188';
-import { buildEditableGeometry } from './mesh/EditableMesh.js?v=6';
+import { buildEditableGeometry } from './mesh/EditableMesh.js?v=7';
 import { syncEditableMeshMaterialSlots, restoreEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=2';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';

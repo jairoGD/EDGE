@@ -1,5 +1,5 @@
-import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=6';
-import { subdivideEditableSelection } from '../../core/mesh/EditableMeshSubdivide.js?v=1';
+import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=7';
+import { subdivideEditableSelection } from '../../core/mesh/EditableMeshSubdivide.js?v=2';
 
 const clone = data => JSON.parse(JSON.stringify(data));
 

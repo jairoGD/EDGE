@@ -9,20 +9,22 @@ const flattenMenuItems = items => items.flatMap(item => item.submenu ? flattenMe
 async function loadEditableMesh() {
     const root = path.resolve(__dirname, '..');
     const coreUrl = pathToFileURL(path.join(root, 'engine/Core.js')).href;
+    const seamsUrl = pathToFileURL(path.join(root, 'engine/core/mesh/EditableMeshSeams.js')).href;
     const source = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMesh.js'), 'utf8');
-    const moduleSource = source.replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`);
+    const moduleSource = source.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`).replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`);
     return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(moduleSource)}`) };
 }
 
 async function loadMeshEditController() {
     const root = path.resolve(__dirname, '..');
     const coreUrl = pathToFileURL(path.join(root, 'engine/Core.js')).href;
+    const seamsUrl = pathToFileURL(path.join(root, 'engine/core/mesh/EditableMeshSeams.js')).href;
     const meshSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMesh.js'), 'utf8');
-    const meshUrl = `data:text/javascript;base64,${Buffer.from(meshSource.replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)).toString('base64')}`;
+    const meshUrl = `data:text/javascript;base64,${Buffer.from(meshSource.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`).replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)).toString('base64')}`;
     const loopSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMeshLoopCut.js'), 'utf8');
-    const loopUrl = `data:text/javascript;base64,${Buffer.from(loopSource.replace("'./EditableMesh.js?v=6'", `'${meshUrl}'`)).toString('base64')}`;
+    const loopUrl = `data:text/javascript;base64,${Buffer.from(loopSource.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`).replace("'./EditableMesh.js?v=7'", `'${meshUrl}'`)).toString('base64')}`;
     const dissolveSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMeshDissolve.js'), 'utf8');
-    const dissolveUrl = `data:text/javascript;base64,${Buffer.from(dissolveSource.replace("'./EditableMesh.js?v=6'", `'${meshUrl}'`)).toString('base64')}`;
+    const dissolveUrl = `data:text/javascript;base64,${Buffer.from(dissolveSource.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`).replace("'./EditableMesh.js?v=7'", `'${meshUrl}'`)).toString('base64')}`;
     const moduleUrls = new Map();
     async function loadLocalModule(file) {
         if (moduleUrls.has(file)) return moduleUrls.get(file);
@@ -63,34 +65,37 @@ async function loadMeshEditController() {
     const bevelToolSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditBevelTool.js'), 'utf8');
     const bevelToolUrl = `data:text/javascript;base64,${Buffer.from(bevelToolSource
         .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
-        .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
-        .replace("'../../core/mesh/EditableMesh.js?v=6'", `'${meshUrl}'`)).toString('base64')}`;
+        .replace("'../../core/mesh/EditableMeshBevel.js?v=10'", `'${bevelUrl}'`)
+        .replace("'../../core/mesh/EditableMesh.js?v=7'", `'${meshUrl}'`)).toString('base64')}`;
     const controllerSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditController.js'), 'utf8');
+    const visibilityUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditVisibility.js'));
     const controllerModule = controllerSource
-        .replace("'../../core/mesh/EditableMeshDuplicate.js?v=1'", `'${duplicateUrl}'`)
-        .replace("'./MeshEditSubdivideTool.js?v=1'", `'${subdivideToolUrl}'`)
+        .replace("'./MeshEditVisibility.js?v=1'", `'${visibilityUrl}'`)
+        .replace("'../../core/mesh/EditableMeshSeams.js?v=1'", `'${seamsUrl}'`)
+        .replace("'../../core/mesh/EditableMeshDuplicate.js?v=2'", `'${duplicateUrl}'`)
+        .replace("'./MeshEditSubdivideTool.js?v=2'", `'${subdivideToolUrl}'`)
         .replace("'./MeshEditCornerAngleTool.js?v=2'", `'${cornerAngleToolUrl}'`)
-        .replace("'./MeshEditContextMenu.js?v=3'", `'${contextMenuUrl}'`)
+        .replace("'./MeshEditContextMenu.js?v=4'", `'${contextMenuUrl}'`)
         .replace("'../../core/mesh/MeshSurfaceQuery.js?v=2'", `'${surfaceQueryUrl}'`)
         .replace("'./MeshEditResultSelection.js?v=1'", `'${resultSelectionUrl}'`)
-        .replace("'./MeshEditKnifeTool.js?v=4'", `'${knifeToolUrl}'`)
+        .replace("'./MeshEditKnifeTool.js?v=6'", `'${knifeToolUrl}'`)
         .replace("'./MeshEditInflateTool.js?v=2'", `'${inflateToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshConnect.js?v=2'", `'${connectUrl}'`)
         .replace("'./MeshEditMaterialTool.js?v=1'", `'${materialToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshMaterials.js?v=2'", `'${materialSlotsUrl}'`)
         .replace("'./MeshEditSelectionOverlay.js?v=5'", `'${overlayUrl}'`)
         .replace("'./MeshEditSlideTool.js?v=1'", `'${slideToolUrl}'`)
-        .replace("'../../core/mesh/EditableMeshEdgeExtrude.js?v=1'", `'${edgeExtrudeUrl}'`)
-        .replace("'../../core/mesh/EditableMeshFaceOperations.js?v=6'", `'${faceOpsUrl}'`)
+        .replace("'../../core/mesh/EditableMeshEdgeExtrude.js?v=2'", `'${edgeExtrudeUrl}'`)
+        .replace("'../../core/mesh/EditableMeshFaceOperations.js?v=7'", `'${faceOpsUrl}'`)
         .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
         .replace("'./MeshEditSelection.js?v=1'", `'${selectionUrl}'`)
         .replace("'./MeshEditTopology.js?v=3'", `'${topologyUrl}'`)
-        .replace("'./MeshEditBevelTool.js?v=10'", `'${bevelToolUrl}'`)
-        .replace("'../../core/mesh/EditableMeshLoopCut.js?v=4'", `'${loopUrl}'`)
-        .replace("'../../core/mesh/EditableMeshDissolve.js?v=5'", `'${dissolveUrl}'`)
-        .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
-        .replace("'../../core/mesh/EditableMesh.js?v=6'", `'${meshUrl}'`);
-    return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(controllerModule)}`),
+        .replace("'./MeshEditBevelTool.js?v=11'", `'${bevelToolUrl}'`)
+        .replace("'../../core/mesh/EditableMeshLoopCut.js?v=5'", `'${loopUrl}'`)
+        .replace("'../../core/mesh/EditableMeshDissolve.js?v=6'", `'${dissolveUrl}'`)
+        .replace("'../../core/mesh/EditableMeshBevel.js?v=10'", `'${bevelUrl}'`)
+        .replace("'../../core/mesh/EditableMesh.js?v=7'", `'${meshUrl}'`);
+    return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(controllerModule)}`), ...await import(seamsUrl),
         ...await import(duplicateUrl), ...await import(contextMenuUrl), ...await import(subdivideToolUrl), ...await import(subdivideUrl), ...await import(cornerAngleToolUrl), ...await import(knifeToolUrl), ...await import(knifeUrl), ...await import(inflateToolUrl), ...await import(inflateUrl), ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
 }
 
@@ -279,8 +284,11 @@ test('mesh context menu groups operations and omits unavailable entries and empt
     const calls = [];
     const actions = { duplicate: () => calls.push('duplicate'), toggleOccluded: () => calls.push('toggle') };
     const all = buildMeshEditMenu({mode:'face',count:6,showOccluded:false,canDuplicate:true,actions});
-    assert.deepEqual(all.map(item=>item.label),['Mesh','Transform','Shading','Selection','Delete']);
+    assert.deepEqual(all.map(item=>item.label),['Mesh','Transform','Shading','Selection']);
     assert.ok(all.every(item=>item.submenu.length>0));
+    assert.ok(!all.some(item=>item.label==='Delete'));
+    assert.ok(all.find(item=>item.label==='Mesh').submenu.some(item=>item.label==='Dissolve Faces'));
+    assert.ok(all.find(item=>item.label==='Mesh').submenu.some(item=>item.label==='Delete Faces (Delete)'));
     assert.ok(flattenMenuItems(all).every(item=>!item.disabled));
     all.find(item=>item.label==='Mesh').submenu.find(item=>item.label==='Duplicate (Shift+D)').action();
     const checkbox = all.find(item=>item.label==='Selection').submenu.find(item=>typeof item.checked==='boolean');
@@ -290,6 +298,47 @@ test('mesh context menu groups operations and omits unavailable entries and empt
     assert.ok(flattenMenuItems(empty).every(item=>!item.disabled));
     assert.ok(!flattenMenuItems(empty).some(item=>item.label==='Duplicate (Shift+D)'));
     assert.deepEqual(availableMeshMenuItems([{label:'Empty',submenu:[{label:'Hidden',disabled:true}]}]),[]);
+    const edgeMenu=buildMeshEditMenu({mode:'edge',count:2,showOccluded:false,canDuplicate:false,actions});
+    assert.deepEqual(edgeMenu.find(item=>item.label==='UV').submenu.map(item=>item.label),['Mark Seam','Clear Seam']);
+    assert.ok(!edgeMenu.some(item=>item.label==='Delete'));
+});
+
+test('Mark Seam and Clear Seam persist edge marks, display them, undo and avoid physics rebuilds',async()=>{
+    const {THREE,createMeshEditController}=await loadMeshEditController();
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());mesh.userData.isPrimitive=true;
+    let physics=0;const commands=[];
+    const object={uuid:'seam-cube',mesh,meshPath:'cube',physicsType:'STATIC',initPhysicsBody(){physics++;}};
+    const windowRef={document:{getElementById(){return null;},addEventListener(){}},
+        engineRef:{scene:new THREE.Scene(),gameObjects:[object],physicsWorld:{}},addEventListener(){},
+        historyRef:{execute(command){commands.push(command);command.execute();}}};
+    const controller=createMeshEditController({windowRef});controller.enter(object.uuid);controller.setMode('edge');controller.selectAll();
+    const before=structuredClone(object.editableMesh),baseline=physics;
+    assert.equal(controller.markSeams(),true);assert.equal(object.editableMesh.seams.length,12);
+    assert.equal(physics,baseline);assert.deepEqual(object.editableMesh.faces,before.faces);
+    assert.deepEqual(JSON.parse(JSON.stringify(object.editableMesh)).seams,object.editableMesh.seams);
+    controller.clearSelection();assert.equal(mesh.getObjectByName('__editorMeshSeams').geometry.instanceCount,12);
+    controller.selectAll();assert.equal(controller.markSeams(false),true);assert.deepEqual(object.editableMesh.seams,[]);
+    assert.equal(mesh.getObjectByName('__editorMeshSeams'),undefined);assert.equal(physics,baseline);
+    commands.at(-1).undo();assert.equal(object.editableMesh.seams.length,12);
+    commands[0].undo();assert.deepEqual(object.editableMesh,before);controller.exit();
+});
+
+test('seam marks follow subdivision, copying, loop cuts and vertex compaction',async()=>{
+    const {THREE,createEditableMeshFromGeometry,listEditableEdges,subdivideEditableEdges}=await loadEditableMesh();
+    const {setEditableSeams,duplicateEditableSelection,deleteEditableFaces,subdivideEditableSelection,cutEditableEdgeRing}=await loadMeshEditController();
+    const original=createEditableMeshFromGeometry(new THREE.BoxGeometry());
+    const first=listEditableEdges(original)[0];setEditableSeams(original,[first],true);
+    const split=structuredClone(original);subdivideEditableEdges(split,[first]);assert.equal(split.seams.length,2);
+    const many=structuredClone(original);subdivideEditableSelection(many,[first],3);assert.equal(many.seams.length,4);
+    const loop=structuredClone(original);cutEditableEdgeRing(loop,first,2);assert.equal(loop.seams.length,3);
+    const copied=structuredClone(original);duplicateEditableSelection(copied,'face',[0,1,2,3,4,5]);assert.equal(copied.seams.length,2);
+    const remappedBefore=copied.seams[1].split(':').map(Number).map(id=>copied.vertices[id]);
+    deleteEditableFaces(copied,[0,1,2,3,4,5]);assert.equal(copied.seams.length,1);
+    assert.deepEqual(copied.seams[0].split(':').map(Number).map(id=>copied.vertices[id]),remappedBefore);
+    for(const data of [split,many,loop,copied]){
+        const keys=new Set(listEditableEdges(data).map(e=>e.a<e.b?`${e.a}:${e.b}`:`${e.b}:${e.a}`));
+        assert.ok(data.seams.every(key=>keys.has(key)));
+    }
 });
 
 test('whole-mesh duplication works in face, edge and vertex modes and selects only each copy', async () => {
@@ -369,6 +418,54 @@ test('UV changes update the primitive and persist without changing geometry or r
     const restored=JSON.parse(JSON.stringify(object.editableMesh));assert.deepEqual(restored.faces[0].uvs[0],[0.23,0.84]);
     windowRef.engineRef.isPlaying=true;assert.equal(controller.applyUVData(object.uuid,before),false);
     windowRef.engineRef.isPlaying=false;controller.exit();
+});
+
+test('H hides editor geometry without deleting it and Alt+H or Finish restores the full model',async()=>{
+    const {THREE,createMeshEditController}=await loadMeshEditController();
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());mesh.userData.isPrimitive=true;
+    let dirty=0,physics=0;
+    const object={uuid:'hidden-mesh',mesh,meshPath:'cube',physicsType:'STATIC',initPhysicsBody(){
+        assert.equal(mesh.geometry.attributes.position.count,36,'Physics must always receive the complete cube');physics++;}};
+    const windowRef={document:{getElementById(){return null;},addEventListener(){}},engineRef:{scene:new THREE.Scene(),physicsWorld:{},gameObjects:[object]},
+        addEventListener(){},markSceneDirty(){dirty++;}};
+    const controller=createMeshEditController({windowRef});controller.enter(object.uuid);controller.selectAll();
+    const original=structuredClone(object.editableMesh),baselineDirty=dirty,baselinePhysics=physics;
+    assert.equal(controller.hideSelection(),true);assert.equal(mesh.geometry.attributes.position.count,0);
+    assert.deepEqual(object.editableMesh,original);assert.equal(dirty,baselineDirty);assert.equal(physics,baselinePhysics);
+    for(const mode of ['face','edge','vertex']){controller.setMode(mode);controller.selectAll();assert.deepEqual(controller.getSelectionSnapshot().selection,[]);}
+    assert.equal(controller.revealHidden(),true);assert.equal(mesh.geometry.attributes.position.count,36);
+    controller.selectAll();assert.equal(controller.hideSelection(),true);
+    const edited=structuredClone(original);edited.faces[0].uvs[0]=[0.25,0.5];controller.applyUVData(object.uuid,edited);
+    assert.equal(mesh.geometry.attributes.position.count,0,'A UV refresh must preserve the edit-session mask');
+    assert.deepEqual(object.editableMesh,edited);assert.equal(physics,baselinePhysics);
+    controller.exit();assert.equal(mesh.geometry.attributes.position.count,36);assert.equal(physics,baselinePhysics+1);
+    assert.deepEqual(JSON.parse(JSON.stringify(object.editableMesh)),edited,'No hidden flag may leak into saved mesh data');
+    assert.equal(controller.revealHidden(),false);assert.equal(mesh.visible,true);
+});
+
+test('hiding one mesh island leaves the other selectable and model edits keep the hidden island intact',async()=>{
+    const {THREE,createEditableMeshFromGeometry,buildEditableGeometry}=await loadEditableMesh();
+    const {createMeshEditController}=await loadMeshEditController();
+    const data=createEditableMeshFromGeometry(new THREE.BoxGeometry());
+    data.vertices.forEach(p=>p[0]-=1.5);const other=createEditableMeshFromGeometry(new THREE.BoxGeometry());
+    data.vertices.push(...other.vertices.map(p=>[p[0]+1.5,p[1],p[2]]));
+    data.faces.push(...other.faces.map(face=>({...face,vertices:face.vertices.map(id=>id+8)})));data.sourcePath='two-cubes';
+    const mesh=new THREE.Mesh(buildEditableGeometry(data),new THREE.MeshBasicMaterial());mesh.userData.isPrimitive=true;
+    const object={uuid:'islands',mesh,meshPath:data.sourcePath,editableMesh:data,physicsType:'NONE'};
+    const camera=new THREE.OrthographicCamera(-3,3,2,-2,0.1,100);camera.position.z=5;camera.updateMatrixWorld(true);
+    const canvas={getBoundingClientRect:()=>({left:0,top:0,width:600,height:400})};
+    const windowRef={document:{getElementById:id=>id==='gl-canvas'?canvas:null,addEventListener(){}},
+        engineRef:{scene:new THREE.Scene(),gameObjects:[object],camera},addEventListener(){}};
+    const controller=createMeshEditController({windowRef});controller.enter(object.uuid);
+    controller.selectInRectangle({left:0,top:0,right:299,bottom:400});controller.selectLinked();
+    assert.equal(controller.getSelectionSnapshot().faceIndices.length,6);controller.hideSelection();
+    assert.equal(mesh.geometry.userData.triangleFaceIndices.length,12);
+    assert.ok(mesh.geometry.userData.triangleFaceIndices.every(id=>id>=6));
+    controller.selectAll();assert.equal(controller.getSelectionSnapshot().faceIndices.length,6);
+    assert.ok(controller.getSelectionSnapshot().faceIndices.every(id=>id>=6));
+    controller.duplicateSelection();assert.equal(object.editableMesh.faces.length,18);
+    assert.equal(mesh.geometry.userData.triangleFaceIndices.length,24);
+    controller.exit();assert.equal(mesh.geometry.userData.triangleFaceIndices.length,36);
 });
 
 test('edge extrusion shares duplicate vertices and bridges the boundary with outward faces', async () => {
@@ -828,6 +925,18 @@ test('Knife never cuts a close rear layer even with a far camera', async () => {
     assert.equal(knifeEditableMesh(data,[[[-1,0,0.00001],[1,0,0.00001]]],new THREE.Matrix4(),camera).changed,true);
     assert.equal(data.faces.filter(face=>face.materialIndex===0).length,1);
     assert.equal(data.faces.filter(face=>face.materialIndex===1).length,2);
+});
+
+test('Knife ignores temporarily hidden faces both as cutters and occluders',async()=>{
+    const {THREE}=await loadEditableMesh();const {knifeEditableMesh}=await loadMeshEditController();
+    const camera=new THREE.OrthographicCamera(-2,2,2,-2,0.1,100);camera.position.z=5;camera.updateMatrixWorld(true);
+    const data={vertices:[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0],[-1,-1,0.1],[1,-1,0.1],[1,1,0.1],[-1,1,0.1]],faces:[
+        {vertices:[0,1,2,3],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:0},
+        {vertices:[4,5,6,7],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:1}]};
+    const hidden=structuredClone(data.faces[1]);
+    assert.equal(knifeEditableMesh(data,[[[-1,0,0],[1,0,0]]],new THREE.Matrix4(),camera,{visibleFaceIndices:new Set([0])}).changed,true);
+    assert.equal(data.faces.filter(face=>face.materialIndex===0).length,2);
+    assert.deepEqual(data.faces.find(face=>face.materialIndex===1),hidden);
 });
 
 test('Knife clips partially occluded spans instead of trusting only their midpoint', async () => {

@@ -91,6 +91,8 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
         invertSelection: () => actions.push('invert-selection'),
         growSelection: () => actions.push('grow-selection'),
         shrinkSelection: () => actions.push('shrink-selection'),
+        hideSelection: () => actions.push('hide-mesh'),
+        revealHidden: () => actions.push('reveal-mesh'),
         clearSelection: () => actions.push('clear'),
         duplicateSelection: () => actions.push('duplicate-mesh'),
         loopCut: () => { actions.push('loop-cut'); loopPhase = 1; },
@@ -124,7 +126,7 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
         ['KeyL', {}], ['KeyI', { ctrlKey: true }],
         ['Equal', {ctrlKey:true,shiftKey:true}], ['NumpadAdd', {ctrlKey:true}],
         ['Minus', {ctrlKey:true}], ['NumpadSubtract', {ctrlKey:true}],
-        ['Equal', {ctrlKey:true,repeat:true}]
+        ['Equal', {ctrlKey:true,repeat:true}], ['KeyH', {}], ['KeyH', {altKey:true}]
     ]) {
         const event = createKeyEvent(code, 100, modifiers);
         capture(event);
@@ -134,7 +136,7 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
         'confirm-loop', 'delete-mesh', 'loop-cut', 'cancel-loop', 'focus-mesh',
         'bevel', 'confirm-bevel', 'bevel', 'cancel-bevel', 'move', 'cancel-move', 'slide-selection', 'confirm-slide', 'connect-vertices',
         'inflate', 'inflate-Digit2', 'cancel-inflate', 'knife', 'knife-stroke', 'confirm-knife', 'knife', 'cancel-knife', 'select-linked', 'invert-selection',
-        'grow-selection','grow-selection','shrink-selection','shrink-selection']);
+        'grow-selection','grow-selection','shrink-selection','shrink-selection','hide-mesh','reveal-mesh']);
 });
 
 test('pressing W, E, or R twice starts its cursor-bound transform without key-repeat activation', async () => {

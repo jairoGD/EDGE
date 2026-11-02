@@ -1,4 +1,5 @@
-import { listEditableEdges } from './EditableMesh.js?v=6';
+import { listEditableEdges } from './EditableMesh.js?v=7';
+import { copyEditableSeams } from './EditableMeshSeams.js?v=1';
 
 // Kokraf ExtrudeOps: duplicate shared vertices once and bridge each selected
 // edge to its duplicate. EDGE stores these edges as polygon boundaries.
@@ -17,5 +18,6 @@ export function extrudeEditableEdges(data, indices) {
         data.faces.push({ ...face, vertices: [a, b, nb, na], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]] });
         keys.push(na < nb ? `${na}:${nb}` : `${nb}:${na}`);
     }
+    copyEditableSeams(data,mapped);
     return keys;
 }

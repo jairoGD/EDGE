@@ -3,8 +3,8 @@ import { createUVEditorCanvas } from './UVEditorCanvas.js?v=3';
 import { createUVEditorToolbar } from './UVEditorToolbar.js?v=1';
 import { uvSelectionPivot, transformUVSelection, uvTransformParameters } from './UVEditorTransform.js?v=2';
 import { hitUVGizmo } from './UVEditorGizmo.js?v=1';
-import { createUVEditorHeaderTools } from './UVEditorHeaderTools.js?v=1';
-import { unwrapEditableUVs, UV_UNWRAP_METHODS } from './UVEditorUnwrap.js?v=1';
+import { createUVEditorHeaderTools } from './UVEditorHeaderTools.js?v=2';
+import { unwrapEditableUVs, UV_UNWRAP_METHODS } from './UVEditorUnwrap.js?v=2';
 import { editUVNumericText, uvNumericParameters } from './UVEditorNumericInput.js?v=1';
 import { collectUVVertexChain, collectUVFaceLoop } from './UVEditorSelection.js?v=1';
 

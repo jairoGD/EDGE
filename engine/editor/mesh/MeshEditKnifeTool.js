@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=6';
-import { knifeEditableMesh } from '../../core/mesh/EditableMeshKnife.js?v=3';
+import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=7';
+import { knifeEditableMesh } from '../../core/mesh/EditableMeshKnife.js?v=5';
 import { selectionForMeshResult } from './MeshEditResultSelection.js?v=1';
 import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=2';
 import { addSelectionDepthSurface, biasOverlayMaterial } from './MeshEditSelectionOverlay.js?v=3';
 const clone = data => JSON.parse(JSON.stringify(data));
 
-export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyData, refreshTransformGizmo, syncToolbar }) {
+export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyData, refreshTransformGizmo, syncToolbar, getVisibleFaces=()=>null }) {
     let active = null;
     const raycaster = new THREE.Raycaster();
     function pick(point) {
@@ -160,7 +160,7 @@ export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyD
         if(!active)return false;
         const tool=active,after=clone(tool.before),camera=windowRef.engineRef.camera;
         tool.object.mesh.updateMatrixWorld(true);
-        const result=knifeEditableMesh(after,tool.strokes,tool.object.mesh.matrixWorld,camera);
+        const result=knifeEditableMesh(after,tool.strokes,tool.object.mesh.matrixWorld,camera,{visibleFaceIndices:getVisibleFaces()});
         cleanup();if(!result.changed)return false;
         const selected = selectionForMeshResult(after, tool.mode, { edgeKeys: result.newEdgeKeys });
         function apply(data,selection){const state=getState();if(state.object===tool.object){state.selection=new Set(state.mode===tool.mode?selection:[]);}applyData(data,tool.object);}

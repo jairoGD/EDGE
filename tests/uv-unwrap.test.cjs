@@ -52,3 +52,21 @@ test('quad rectification makes a continuous rectangular strip and respects exist
     unwrapEditableUVs(seam,[0,1],'rectify');
     assert.notDeepEqual(seam.faces[0].uvs[1],seam.faces[1].uvs[0],'Separated islands must not be welded by rectification');
 });
+
+test('marked seams split projected and rectified islands and Clear Seam allows unwrapping them together again',async()=>{
+    const {unwrapEditableUVs}=await loadEsmModuleFromRepo('engine/editor/uv/UVEditorUnwrap.js');
+    const {setEditableSeams}=await loadEsmModuleFromRepo('engine/core/mesh/EditableMeshSeams.js');
+    const original={vertices:[[0,0,0],[1,0,0],[2,0,0],[0,1,0],[1,1,0],[2,1,0]],faces:[
+        {vertices:[0,1,4,3],uvs:[[0,0],[1,0],[1,1],[0,1]]},
+        {vertices:[1,2,5,4],uvs:[[1,0],[2,0],[2,1],[1,1]]}]};
+    for(const method of ['planar','box','rectify']){
+        const data=structuredClone(original);setEditableSeams(data,[{a:1,b:4}],true);
+        unwrapEditableUVs(data,[0,1],method);
+        assert.notDeepEqual(data.faces[0].uvs[1],data.faces[1].uvs[0],`${method} must cut the marked shared edge`);
+        assert.deepEqual(data.seams,['1:4']);
+        setEditableSeams(data,[{a:1,b:4}],false);unwrapEditableUVs(data,[0,1],method);
+        assert.deepEqual(data.faces[0].uvs[1],data.faces[1].uvs[0],`${method} must respect cleared seam metadata`);
+        assert.deepEqual(data.faces[0].uvs[2],data.faces[1].uvs[3]);
+        assert.deepEqual(data.vertices,original.vertices);
+    }
+});

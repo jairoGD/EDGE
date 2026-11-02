@@ -26,7 +26,12 @@ export function buildMeshEditMenu({ mode, count, showOccluded, canDuplicate, act
             { label: 'Fill Hole (F)', disabled: !edges || !selected, action: a.fill },
             { label: 'Connect Vertices (J)', disabled: mode !== 'vertex' || count !== 2, action: a.connect },
             { label: 'Extrude (E)', disabled: mode === 'vertex' || !selected, action: a.extrude },
-            { label: 'Duplicate (Shift+D)', disabled: !canDuplicate, action: a.duplicate }
+            { label: 'Duplicate (Shift+D)', disabled: !canDuplicate, action: a.duplicate },
+            { separator: true },
+            ...(faces ? [
+                { label: 'Delete Faces (Delete)', disabled: !selected, action: a.delete },
+                { label: 'Dissolve Faces', disabled: count < 2, action: a.dissolve }
+            ] : [{ label: 'Dissolve (Delete)', disabled: !selected, action: a.delete }])
         ] },
         { label: 'Transform', submenu: [
             { label: 'Slide (G, G)', disabled: faces || !selected, action: a.slide },
@@ -48,9 +53,9 @@ export function buildMeshEditMenu({ mode, count, showOccluded, canDuplicate, act
             { separator: true },
             { label: 'Show Occluded Edges / Vertices', checked: showOccluded, action: a.toggleOccluded }
         ] },
-        { label: 'Delete', submenu: faces ? [
-            { label: 'Delete Faces (Delete)', disabled: !selected, action: a.delete },
-            { label: 'Dissolve Faces', disabled: count < 2, action: a.dissolve }
-        ] : [{ label: 'Dissolve (Delete)', disabled: !selected, action: a.delete }] }
+        { label: 'UV', submenu: [
+            { label: 'Mark Seam', disabled: !edges || !selected, action: a.markSeam },
+            { label: 'Clear Seam', disabled: !edges || !selected, action: a.clearSeam }
+        ] }
     ]);
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { splitEditableSeams } from './EditableMeshSeams.js?v=1';
 
 const coordinateKey = (x, y, z) => `${x.toFixed(5)}:${y.toFixed(5)}:${z.toFixed(5)}`;
 const uvAt = (attribute, index) => attribute ? [attribute.getX(index), attribute.getY(index)] : [0, 0];
@@ -207,6 +208,7 @@ export function subdivideEditableEdge(data, edge) {
         face.vertices = ids;
         face.uvs = uvs;
     });
+    splitEditableSeams(data,new Map([[edge.a<edge.b?`${edge.a}:${edge.b}`:`${edge.b}:${edge.a}`,[edge.a,midpoint,edge.b]]]));
     return midpoint;
 }
 
@@ -312,6 +314,7 @@ export function subdivideEditableEdges(data, selectedEdges) {
         }
     });
     data.faces = faces;
+    splitEditableSeams(data,new Map([...midpointByEdge].map(([key,id])=>{const [a,b]=key.split(':').map(Number);return[key,[a,id,b]];})));
     return { midpoints: [...midpointByEdge.values()], newEdgeKeys: [...newEdgeKeys], faceSources };
 }
 

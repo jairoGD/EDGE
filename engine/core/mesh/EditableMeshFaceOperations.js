@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { listEditableEdges, faceNormal } from './EditableMesh.js?v=6';
+import { getEditableSeamKeys, copyEditableSeams } from './EditableMeshSeams.js?v=1';
+import { listEditableEdges, faceNormal } from './EditableMesh.js?v=7';
 import { VertexFill } from './kokraf/VertexFill.js';
 
 export function flipEditableFaceNormals(data, selectedIndices) {
@@ -89,6 +90,7 @@ export function fillEditableBoundary(data, selectedIndices) {
 export function extrudeEditableRegion(data, selectedIndices, distance = 0.25) {
     const selected = new Set(selectedIndices.filter(index => data.faces[index]));
     if (!selected.size) return [];
+    const sourceSeams=getEditableSeamKeys(data);
     const edges = listEditableEdges(data), pending = new Set(selected), tops = [];
     while (pending.size) {
         const group = new Set(), queue = [pending.values().next().value];
@@ -116,6 +118,7 @@ export function extrudeEditableRegion(data, selectedIndices, distance = 0.25) {
             const top = { ...face, vertices: face.vertices.map(id => mapped.get(id)), uvs: face.uvs.map(uv => [...uv]) };
             data.faces[index] = top; tops.push(index);
         }
+        if(sourceSeams.size)copyEditableSeams(data,mapped,sourceSeams);
     }
     return tops;
 }

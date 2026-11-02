@@ -1,4 +1,5 @@
-import { listEditableEdges } from './EditableMesh.js?v=6';
+import { listEditableEdges } from './EditableMesh.js?v=7';
+import { copyEditableSeams } from './EditableMeshSeams.js?v=1';
 
 const keyOf = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 
@@ -22,5 +23,6 @@ export function duplicateEditableSelection(data, mode, selection) {
         });
         faceIndices.push(data.faces.push({ ...face, vertices, uvs: face.uvs.map(uv => [...uv]) })-1);
     }
+    copyEditableSeams(data,vertexCopies);
     return { faceIndices, vertexIds: [...vertexCopies.values()] };
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildEditableGeometry } from './EditableMesh.js?v=6';
+import { buildEditableGeometry } from './EditableMesh.js?v=7';
 
 // Preserve UV seams on retained faces; new bevel faces sample a single source
 // face so their corners do not jump between UV islands.
