@@ -43,6 +43,8 @@ async function loadMeshEditController() {
     const materialToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditMaterialTool.js'));
     const materialSlotsUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshMaterials.js'));
     const connectUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshConnect.js'));
+    const inflateToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditInflateTool.js'));
+    const inflateUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshInflate.js'));
     const selectionSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditSelection.js'), 'utf8');
     const selectionUrl = `data:text/javascript;base64,${Buffer.from(selectionSource).toString('base64')}`;
     const topologySource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditTopology.js'), 'utf8');
@@ -54,6 +56,7 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
     const controllerSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditController.js'), 'utf8');
     const controllerModule = controllerSource
+        .replace("'./MeshEditInflateTool.js?v=1'", `'${inflateToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshConnect.js?v=1'", `'${connectUrl}'`)
         .replace("'./MeshEditMaterialTool.js?v=1'", `'${materialToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshMaterials.js?v=1'", `'${materialSlotsUrl}'`)
@@ -70,7 +73,7 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
         .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`);
     return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(controllerModule)}`),
-        ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
+        ...await import(inflateToolUrl), ...await import(inflateUrl), ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
 }
 
 test('edge extrusion shares duplicate vertices and bridges the boundary with outward faces', async () => {
@@ -306,6 +309,44 @@ test('J cuts through an intermediate edge and interpolates UV seams on both face
         assert.deepEqual(face.uvs[index], [face.materialIndex === 1 ? 1 : 0, 0.5]);
     }
     assert.equal(new Set(buildEditableGeometry(data).userData.triangleFaceIndices).size, 4);
+});
+
+test('inflate offsets selected vertices along world normals and supports even thickness', async () => {
+    const { THREE, createEditableMeshFromGeometry } = await loadEditableMesh();
+    const { buildEditableInflateDirections, inflateEditableVertices } = await loadMeshEditController();
+    const before = createEditableMeshFromGeometry(new THREE.BoxGeometry(2,2,2));
+    const matrix = new THREE.Matrix4().makeScale(2, 1, 0.5);
+    const directions = buildEditableInflateDirections(before, [0], matrix);
+    for (const amount of [-0.2, 0.2]) {
+        const data = structuredClone(before);
+        inflateEditableVertices(data, before, directions, amount, matrix);
+        const a = new THREE.Vector3(...before.vertices[0]).applyMatrix4(matrix);
+        const b = new THREE.Vector3(...data.vertices[0]).applyMatrix4(matrix);
+        assert.ok(Math.abs(a.distanceTo(b) - Math.abs(amount)) < 1e-10);
+        assert.deepEqual(data.vertices.slice(1), before.vertices.slice(1));
+        assert.deepEqual(data.faces, before.faces);
+    }
+    const data = structuredClone(before), identity = new THREE.Matrix4();
+    inflateEditableVertices(data, before, buildEditableInflateDirections(before, [0]), 0.2, identity, true);
+    data.vertices[0].forEach((value, axis) => assert.ok(Math.abs(Math.abs(value - before.vertices[0][axis]) - 0.2) < 1e-10));
+});
+
+test('inflate cursor preview, numeric input, cancel and history use one operation', async () => {
+    const { THREE, createEditableMeshFromGeometry } = await loadEditableMesh();
+    const { createMeshEditInflateTool } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1,1,1));
+    const object = { editableMesh: structuredClone(data), mesh: new THREE.Mesh(new THREE.BoxGeometry(1,1,1)) };
+    const commands = [];
+    const tool = createMeshEditInflateTool({ windowRef: { historyRef: { execute(command) { commands.push(command); command.execute(); } } },
+        getState: () => ({ object, lastPointer: { x: 10, y: 10 } }), selectedVertexIds: () => [0],
+        getCanvas: () => null, applyData: next => object.editableMesh = structuredClone(next), refreshTransformGizmo() {} });
+    assert.equal(tool.begin(), true); tool.updatePointer({ x: 30, y: 10 });
+    assert.notDeepEqual(object.editableMesh.vertices[0], data.vertices[0]);
+    tool.cancel(); assert.deepEqual(object.editableMesh, data); assert.equal(commands.length, 0);
+    tool.begin(); tool.input({ code: 'Minus' }); tool.input({ code: 'Digit1' }); tool.confirm();
+    assert.equal(commands.length, 1);
+    commands[0].undo(); assert.deepEqual(object.editableMesh, data);
+    commands[0].execute(); assert.notDeepEqual(object.editableMesh.vertices[0], data.vertices[0]);
 });
 
 test('primitive cube becomes six editable polygon faces', async () => {
@@ -1065,6 +1106,10 @@ test('Ctrl-click selects intermediate faces and edges in a visible quad strip', 
     const selectedLines = mesh.children.find((child) => child.name === '__editorMeshEditOverlay')
         .children.find((child) => child.name === '__editorMeshSelectedEdges');
     assert.equal(selectedLines.geometry.instanceCount, 3);
+    controller.toggleSelectAll();
+    assert.equal(mesh.getObjectByName('__editorMeshSelectedEdges'), undefined, 'A clears a partial selection');
+    controller.toggleSelectAll();
+    assert.ok(mesh.getObjectByName('__editorMeshSelectedEdges').geometry.instanceCount > 3, 'A selects all when selection is empty');
 });
 
 test('selected mesh face follows move, rotate, and scale gizmo transforms', async () => {

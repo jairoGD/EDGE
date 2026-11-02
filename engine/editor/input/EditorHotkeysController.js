@@ -1534,6 +1534,12 @@ export function createEditorHotkeysController(options = {}) {
     function handleKeyDownCapture(event) {
         if (!event) return;
         const meshEdit = windowRef.__meshEditController;
+        if (meshEdit?.isInflateActive?.() && !isTypingInInput()) {
+            if (event.code === 'Escape') meshEdit.cancelInflate();
+            else if (event.code === 'Enter' || event.code === 'NumpadEnter') meshEdit.confirmInflate();
+            else if (!event.repeat) meshEdit.inputInflate(event);
+            event.preventDefault(); event.stopImmediatePropagation?.(); event.stopPropagation(); return;
+        }
         if (meshEdit?.isSlideActive?.() && !isTypingInInput()) {
             if (event.code === 'Escape') meshEdit.cancelSlide();
             else if (event.code === 'Enter' || event.code === 'NumpadEnter') meshEdit.confirmSlide();
@@ -1581,11 +1587,12 @@ export function createEditorHotkeysController(options = {}) {
             const focusShift = event.code === 'KeyF' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
             const extrude = event.code === 'KeyE' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
             const connect = event.code === 'KeyJ' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+            const inflate = event.code === 'KeyS' && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
             const sceneOnly = ['Delete', 'Backspace', 'KeyH', 'KeyL', 'KeyP', 'KeyF'].includes(event.code)
                 || (event.shiftKey && ['KeyW', 'KeyE', 'KeyR'].includes(event.code))
                 || (event.altKey && ['KeyG', 'KeyR', 'KeyS'].includes(event.code))
                 || ((event.ctrlKey || event.metaKey) && ['KeyC', 'KeyV', 'KeyX'].includes(event.code));
-            if (plainA || duplicate || loopCut || bevel || focusMesh || focusShift || extrude || connect || sceneOnly) {
+            if (plainA || duplicate || loopCut || bevel || focusMesh || focusShift || extrude || connect || inflate || sceneOnly) {
                 if (!event.repeat && !modalActive) {
                     if (plainA) {
                         if (event.altKey) meshEdit.clearSelection();
@@ -1596,6 +1603,7 @@ export function createEditorHotkeysController(options = {}) {
                     else if (dissolve) meshEdit.deleteSelection();
                     else if (extrude) meshEdit.extrudeSelection(event);
                     else if (connect) meshEdit.connectSelection();
+                    else if (inflate) meshEdit.inflateSelection();
                     else if (focusShift) meshEdit.focusSelection();
                     else if (focusMesh) { if (meshEdit.fillOrFocus) meshEdit.fillOrFocus(); else meshEdit.focusSelection(); }
                 }

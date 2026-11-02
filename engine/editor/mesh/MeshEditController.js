@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createMeshEditInflateTool } from './MeshEditInflateTool.js?v=1';
 import { connectEditableVertices } from '../../core/mesh/EditableMeshConnect.js?v=1';
 import { syncEditableMeshMaterialSlots } from '../../core/mesh/EditableMeshMaterials.js?v=1';
 import { createMeshEditMaterialTool } from './MeshEditMaterialTool.js?v=1';
@@ -36,6 +37,10 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         getCanvas, applyData, refreshTransformGizmo, syncToolbar });
     const slideTool = createMeshEditSlideTool({ windowRef, getState: () => state,
         getRect: () => getCanvas()?.getBoundingClientRect?.(), projectPoint, applyData, refreshTransformGizmo });
+    const inflateTool = createMeshEditInflateTool({ windowRef, getState: () => state,
+        selectedVertexIds, getCanvas, applyData, refreshTransformGizmo });
+    const inflateSelection = () => !state.loopCut && !state.drag && !bevelTool.isActive() && !slideTool.isActive()
+        && !windowRef.isViewportModalTransformActive?.() && inflateTool.begin();
 
     function syncToolbar() {
         const toolbar = documentRef?.getElementById('mesh-edit-tools');
@@ -301,13 +306,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
 
     function toggleSelectAll() {
         if (!state.object?.editableMesh) return false;
-        const data = state.object.editableMesh;
-        const count = state.mode === 'vertex' ? data.vertices.length
-            : state.mode === 'edge' ? listEditableEdges(data).length : data.faces.length;
-        if (count > 0 && state.selection.size === count
-            && [...state.selection].every((index) => Number.isInteger(index) && index >= 0 && index < count)) {
-            return clearSelection();
-        }
+        if (state.selection.size) return clearSelection();
         return selectAll();
     }
 
@@ -626,6 +625,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     }
 
     function exit() {
+        if (inflateTool.isActive()) inflateTool.cancel();
         if (slideTool.isActive()) slideTool.cancel();
         if (bevelTool.isActive()) bevelTool.cancel();
         if (state.loopCut) cancelLoopCut();
@@ -773,6 +773,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     });
     windowRef.addEventListener('pointerdown', (event) => {
         if (!state.object || event.target !== getCanvas()) return;
+        if (inflateTool.isActive()) {
+            if (event.button === 0) inflateTool.confirm();
+            else if (event.button === 2) { state.suppressContextMenu = true; inflateTool.cancel(); }
+            event.preventDefault?.(); event.stopImmediatePropagation?.(); return;
+        }
         if (slideTool.isActive()) {
             if (event.button === 0) slideTool.confirm();
             else if (event.button === 2) { state.suppressContextMenu = true; slideTool.cancel(); }
@@ -825,6 +830,10 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     windowRef.addEventListener('pointermove', (event) => {
         if (state.object && event.target === getCanvas()) {
             state.lastPointer = { x: event.clientX, y: event.clientY };
+            if (inflateTool.isActive()) {
+                inflateTool.updatePointer(state.lastPointer);
+                event.preventDefault?.(); event.stopImmediatePropagation?.(); return;
+            }
             if (slideTool.isActive()) {
                 slideTool.updatePointer(state.lastPointer);
                 event.preventDefault?.(); event.stopImmediatePropagation?.(); return;
@@ -848,6 +857,9 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         }
     }, true);
     windowRef.addEventListener('wheel', (event) => {
+        if (inflateTool.isActive() && event.target === getCanvas()) {
+            event.preventDefault?.(); event.stopImmediatePropagation?.(); return;
+        }
         if (bevelTool.isActive() && event.target === getCanvas()) {
             bevelTool.changeSegments(event.deltaY < 0 ? 1 : -1);
             event.preventDefault?.();
@@ -868,6 +880,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         event.preventDefault?.();
         event.stopImmediatePropagation?.();
         if (state.suppressContextMenu) { state.suppressContextMenu = false; return; }
+        if (inflateTool.isActive()) { inflateTool.cancel(); return; }
         if (slideTool.isActive()) { slideTool.cancel(); return; }
         if (bevelTool.isActive()) { bevelTool.cancel(); return; }
         if (state.loopCut) { cancelLoopCut(); return; }
@@ -878,6 +891,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
                 action: () => setSelectionMaterial(event) },
             { label: 'Loop Cut (Ctrl+R)', action: loopCut },
             { label: 'Slide (G, G)', disabled: state.mode === 'face' || !state.selection.size, action: slideTool.begin },
+            { label: 'Inflate / Shrink (Alt+S)', disabled: !state.selection.size, action: inflateSelection },
             { label: 'Bevel (Ctrl+B)', disabled: !state.selection.size || state.mode === 'vertex',
                 action: bevelTool.begin },
             { label: 'Fill Hole (F)', disabled: state.mode !== 'edge' || !state.selection.size, action: fillSelection },
@@ -893,12 +907,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             ]),
             { label: 'Duplicate Faces (Shift+D)', disabled: state.mode !== 'face' || !state.selection.size, action: duplicateSelection },
             { separator: true },
-            { label: 'Select All (A)', action: selectAll },
-            { label: 'Deselect All (Alt+A)', action: clearSelection }
+            { label: 'Select All (A)', action: toggleSelectAll }
         ]);
     }, true);
     windowRef.addEventListener('mousedown', (event) => {
-        if ((slideTool.isActive() || bevelTool.isActive()) && event.target === getCanvas()) {
+        if ((inflateTool.isActive() || slideTool.isActive() || bevelTool.isActive()) && event.target === getCanvas()) {
             event.preventDefault?.();
             event.stopImmediatePropagation?.();
             return;
@@ -932,6 +945,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         toggleSelectAll,
         clearSelection,
         loopCut,
+        inflateSelection,
+        isInflateActive: inflateTool.isActive,
+        confirmInflate: inflateTool.confirm,
+        cancelInflate: inflateTool.cancel,
+        inputInflate: inflateTool.input,
         slideSelection: slideTool.begin,
         isSlideActive: slideTool.isActive,
         confirmSlide: slideTool.confirm,

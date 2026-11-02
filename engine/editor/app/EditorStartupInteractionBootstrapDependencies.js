@@ -7,7 +7,7 @@ import { createAssetSidebarController } from '../assets/AssetSidebarController.j
 import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=8';
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=4';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
-import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=46';
+import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=47';
 import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=85';
 import { createEditorIKController } from '../constraints/EditorIKController.js?v=48';
 import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=19';

@@ -1,4 +1,4 @@
-import { startEditorOrchestrator } from './engine/editor/app/EditorOrchestratorController.js?v=385';
+import { startEditorOrchestrator } from './engine/editor/app/EditorOrchestratorController.js?v=386';
 
 startEditorOrchestrator({
     windowRef: window,

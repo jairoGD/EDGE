@@ -66,8 +66,13 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
     let bevelActive = false;
     let slideActive = false;
     let moveActive = false;
+    let inflateActive = false;
     const meshEdit = {
         isActive: () => true,
+        isInflateActive: () => inflateActive,
+        inflateSelection: () => { inflateActive = true; actions.push('inflate'); },
+        inputInflate: event => actions.push(`inflate-${event.code}`),
+        cancelInflate: () => { inflateActive = false; actions.push('cancel-inflate'); },
         isLoopCutActive: () => loopPhase > 0,
         isBevelActive: () => bevelActive,
         isSlideActive: () => slideActive,
@@ -102,7 +107,8 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
         ['KeyD', { shiftKey: true }], ['KeyR', { ctrlKey: true }], ['Enter', {}], ['Delete', {}],
         ['KeyR', { ctrlKey: true }], ['Escape', {}], ['KeyF', {}],
         ['KeyB', { ctrlKey: true }], ['Enter', {}], ['KeyB', { ctrlKey: true }], ['Escape', {}],
-        ['KeyG', {}], ['KeyG', { repeat: true }], ['KeyG', {}], ['Enter', {}], ['KeyJ', {}]
+        ['KeyG', {}], ['KeyG', { repeat: true }], ['KeyG', {}], ['Enter', {}], ['KeyJ', {}],
+        ['KeyS', { altKey: true }], ['Digit2', {}], ['Escape', {}]
     ]) {
         const event = createKeyEvent(code, 100, modifiers);
         capture(event);
@@ -110,7 +116,8 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
     }
     assert.deepEqual(actions, ['toggle-all', 'toggle-all', 'clear', 'duplicate-mesh', 'loop-cut',
         'confirm-loop', 'delete-mesh', 'loop-cut', 'cancel-loop', 'focus-mesh',
-        'bevel', 'confirm-bevel', 'bevel', 'cancel-bevel', 'move', 'cancel-move', 'slide-selection', 'confirm-slide', 'connect-vertices']);
+        'bevel', 'confirm-bevel', 'bevel', 'cancel-bevel', 'move', 'cancel-move', 'slide-selection', 'confirm-slide', 'connect-vertices',
+        'inflate', 'inflate-Digit2', 'cancel-inflate']);
 });
 
 test('pressing W, E, or R twice starts its cursor-bound transform without key-repeat activation', async () => {
