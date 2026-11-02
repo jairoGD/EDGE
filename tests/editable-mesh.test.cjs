@@ -47,6 +47,8 @@ async function loadMeshEditController() {
     const inflateUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshInflate.js'));
     const knifeUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshKnife.js'));
     const knifeToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditKnifeTool.js'));
+    const resultSelectionUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditResultSelection.js'));
+    const surfaceQueryUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/MeshSurfaceQuery.js'));
     const selectionSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditSelection.js'), 'utf8');
     const selectionUrl = `data:text/javascript;base64,${Buffer.from(selectionSource).toString('base64')}`;
     const topologySource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditTopology.js'), 'utf8');
@@ -58,19 +60,21 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
     const controllerSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditController.js'), 'utf8');
     const controllerModule = controllerSource
-        .replace("'./MeshEditKnifeTool.js?v=1'", `'${knifeToolUrl}'`)
-        .replace("'./MeshEditInflateTool.js?v=1'", `'${inflateToolUrl}'`)
-        .replace("'../../core/mesh/EditableMeshConnect.js?v=1'", `'${connectUrl}'`)
+        .replace("'../../core/mesh/MeshSurfaceQuery.js?v=2'", `'${surfaceQueryUrl}'`)
+        .replace("'./MeshEditResultSelection.js?v=1'", `'${resultSelectionUrl}'`)
+        .replace("'./MeshEditKnifeTool.js?v=4'", `'${knifeToolUrl}'`)
+        .replace("'./MeshEditInflateTool.js?v=2'", `'${inflateToolUrl}'`)
+        .replace("'../../core/mesh/EditableMeshConnect.js?v=2'", `'${connectUrl}'`)
         .replace("'./MeshEditMaterialTool.js?v=1'", `'${materialToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshMaterials.js?v=1'", `'${materialSlotsUrl}'`)
-        .replace("'./MeshEditSelectionOverlay.js?v=2'", `'${overlayUrl}'`)
+        .replace("'./MeshEditSelectionOverlay.js?v=3'", `'${overlayUrl}'`)
         .replace("'./MeshEditSlideTool.js?v=1'", `'${slideToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshEdgeExtrude.js?v=1'", `'${edgeExtrudeUrl}'`)
         .replace("'../../core/mesh/EditableMeshFaceOperations.js?v=3'", `'${faceOpsUrl}'`)
         .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
         .replace("'./MeshEditSelection.js?v=1'", `'${selectionUrl}'`)
         .replace("'./MeshEditTopology.js?v=1'", `'${topologyUrl}'`)
-        .replace("'./MeshEditBevelTool.js?v=9'", `'${bevelToolUrl}'`)
+        .replace("'./MeshEditBevelTool.js?v=10'", `'${bevelToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshLoopCut.js?v=4'", `'${loopUrl}'`)
         .replace("'../../core/mesh/EditableMeshDissolve.js?v=5'", `'${dissolveUrl}'`)
         .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
@@ -344,6 +348,8 @@ test('inflate cursor preview, numeric input, cancel and history use one operatio
         getState: () => ({ object, lastPointer: { x: 10, y: 10 } }), selectedVertexIds: () => [0],
         getCanvas: () => null, applyData: next => object.editableMesh = structuredClone(next), refreshTransformGizmo() {} });
     assert.equal(tool.begin(), true); tool.updatePointer({ x: 30, y: 10 });
+    assert.deepEqual(object.editableMesh, data);
+    tool.updatePointer({ x: 30, y: -10 });
     assert.notDeepEqual(object.editableMesh.vertices[0], data.vertices[0]);
     tool.cancel(); assert.deepEqual(object.editableMesh, data); assert.equal(commands.length, 0);
     tool.begin(); tool.input({ code: 'Minus' }); tool.input({ code: 'Digit1' }); tool.confirm();
@@ -389,6 +395,42 @@ test('Knife cuts visible surfaces by default and cuts through when enabled', asy
     }
 });
 
+test('Knife never cuts a close rear layer even with a far camera', async () => {
+    const { THREE } = await loadEditableMesh();
+    const { knifeEditableMesh } = await loadMeshEditController();
+    const camera=new THREE.OrthographicCamera(-2,2,2,-2,0.1,10000);camera.position.z=1000;camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+    const data={vertices:[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0],[-1,-1,0.00001],[1,-1,0.00001],[1,1,0.00001],[-1,1,0.00001]],
+        faces:[{vertices:[0,1,2,3],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:0},{vertices:[4,5,6,7],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:1}]};
+    assert.equal(knifeEditableMesh(data,[[[-1,0,0.00001],[1,0,0.00001]]],new THREE.Matrix4(),camera).changed,true);
+    assert.equal(data.faces.filter(face=>face.materialIndex===0).length,1);
+    assert.equal(data.faces.filter(face=>face.materialIndex===1).length,2);
+});
+
+test('Knife clips partially occluded spans instead of trusting only their midpoint', async () => {
+    const { THREE } = await loadEditableMesh();
+    const { knifeEditableMesh } = await loadMeshEditController();
+    const camera=new THREE.OrthographicCamera(-3,3,3,-3,0.1,100);camera.position.z=5;camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+    const data={vertices:[[-2,-1,0],[2,-1,0],[2,1,0],[-2,1,0],[0.75,-1,0.1],[1.25,-1,0.1],[1.25,1,0.1],[0.75,1,0.1]],
+        faces:[{vertices:[0,1,2,3],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:0},{vertices:[4,5,6,7],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:1}]};
+    const result=knifeEditableMesh(data,[[[-2,0,0],[2,0,0]]],new THREE.Matrix4(),camera);
+    assert.equal(result.changed,true);
+    assert.equal(data.faces.filter(face=>face.materialIndex===0).length,1,'Occluded portions must not complete a cut on the rear polygon');
+    assert.equal(data.faces.filter(face=>face.materialIndex===1).length,2);
+});
+
+test('Knife consistently splits transformed faces when endpoints lie on their boundary', async () => {
+    const { THREE } = await loadEditableMesh();
+    const { knifeEditableMesh } = await loadMeshEditController();
+    const position=new THREE.Vector3(1.3,-2.7,0.4);
+    const matrix=new THREE.Matrix4().compose(position,new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2,0.8,0.3)),new THREE.Vector3(2,0.5,1));
+    const camera=new THREE.PerspectiveCamera(63,1,0.1,100);camera.position.copy(position).add(new THREE.Vector3(5,2,12));camera.lookAt(position);camera.updateMatrixWorld(true);
+    for(const y of [-0.76,0.123456,0.999]){
+        const data={vertices:[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]],faces:[{vertices:[0,1,2,3],uvs:[[0,0],[1,0],[1,1],[0,1]]}]};
+        assert.equal(knifeEditableMesh(data,[[[-1,y,0],[1,y,0]]],matrix,camera).changed,true);
+        assert.equal(data.faces.length,2);assert.equal(data.vertices.length,6);
+    }
+});
+
 test('Knife ignores retraced edges and unfinished face-interior strokes', async () => {
     const { THREE, createEditableMeshFromGeometry } = await loadEditableMesh();
     const { knifeEditableMesh } = await loadMeshEditController();
@@ -398,6 +440,54 @@ test('Knife ignores retraced edges and unfinished face-interior strokes', async 
         assert.equal(knifeEditableMesh(data,[stroke],new THREE.Matrix4(),camera).changed,false);
         assert.deepEqual(data,before);
     }
+});
+
+test('Knife cursor closes cuts on walls and floors using the editable face plane', async () => {
+    const { THREE, buildEditableGeometry } = await loadEditableMesh();
+    const { createMeshEditKnifeTool } = await loadMeshEditController();
+    for(const axis of [0,1,2]){
+        const axes=[0,1,2].filter(index=>index!==axis),constant=123.123456789;
+        const point=(a,b)=>{const result=[0,0,0];result[axis]=constant;result[axes[0]]=a;result[axes[1]]=b;return result;};
+        const data={vertices:[point(-5,-5),point(5,-5),point(5,5),point(-5,5)],faces:[{vertices:[0,1,2,3],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:2}]};
+        const center=new THREE.Vector3(...point(0,0)),camera=new THREE.OrthographicCamera(-5,5,5,-5,0.1,100);
+        camera.position.copy(center);camera.position.setComponent(axis,constant+20);if(axis===1)camera.up.set(0,0,1);camera.lookAt(center);camera.updateMatrixWorld(true);
+        const mesh=new THREE.Mesh(buildEditableGeometry(data),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+        const object={mesh,editableMesh:structuredClone(data)},state={object,mode:'face',selection:new Set()};
+        const canvas={style:{},getBoundingClientRect:()=>({left:0,top:0,width:200,height:200})};
+        const tool=createMeshEditKnifeTool({windowRef:{engineRef:{camera}},getState:()=>state,getCanvas:()=>canvas,
+            applyData:next=>object.editableMesh=structuredClone(next),refreshTransformGizmo(){},syncToolbar(){}});
+        tool.begin();
+        for(const [a,b] of [[-2,-2],[2,-2],[2,2],[-2,2],[-2,-2]]){
+            const p=new THREE.Vector3(...point(a,b)).project(camera);tool.click({x:(p.x+1)*100,y:(1-p.y)*100});
+        }
+        assert.equal(tool.confirm(),true,`Face with normal axis ${axis} must cut from actual pointer hits`);
+        assert.equal(object.editableMesh.faces.length,9);
+        assert.ok(object.editableMesh.faces.every(face=>face.materialIndex===2));
+    }
+});
+
+test('Knife hover never snaps to a rear edge near the cursor on a visible face', async () => {
+    const { THREE, buildEditableGeometry } = await loadEditableMesh();
+    const { createMeshEditKnifeTool,knifeEditableMesh } = await loadMeshEditController();
+    const depth=0.000001;
+    const data={vertices:[[-0.6,-1,0],[0,-1,0],[0,1,0],[-0.6,1,0],[-1,-1,depth],[1,-1,depth],[1,1,depth],[-1,1,depth]],
+        faces:[{vertices:[0,1,2,3],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:0},{vertices:[4,5,6,7],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:1}]};
+    const camera=new THREE.OrthographicCamera(-1,1,1,-1,0.1,100);camera.position.z=5;camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+    const mesh=new THREE.Mesh(buildEditableGeometry(data),new THREE.MeshBasicMaterial({side:THREE.DoubleSide,transparent:true,opacity:0.5,depthWrite:false}));
+    const object={mesh,editableMesh:structuredClone(data)},state={object,mode:'face',selection:new Set(),showOccluded:true};
+    const canvas={style:{},getBoundingClientRect:()=>({left:0,top:0,width:200,height:200})};
+    const tool=createMeshEditKnifeTool({windowRef:{engineRef:{camera}},getState:()=>state,getCanvas:()=>canvas,applyData(){},refreshTransformGizmo(){},syncToolbar(){}});
+    tool.begin();tool.updatePointer({x:103,y:83});
+    const group=mesh.getObjectByName('__editorMeshKnifePreview'),marker=group.children.find(child=>child.isPoints);
+    const p=marker.geometry.getAttribute('position');
+    assert.equal(p.count,1);assert.ok(Math.abs(p.getX(0)-0.03)<1e-7,'Do not snap sideways to a nearby rear edge');
+    assert.ok(Math.abs(p.getZ(0)-depth)<1e-12,'Hover must stay on the front surface');
+    assert.ok(group.children.every(child=>child.material.depthTest));
+    assert.ok(group.children.some(child=>child.userData.sharedGeometry));
+    tool.cancel();
+    const cut=structuredClone(data);
+    assert.equal(knifeEditableMesh(cut,[[[-1,0,depth],[1,0,depth]]],new THREE.Matrix4(),camera).changed,true);
+    assert.equal(cut.faces.filter(face=>face.materialIndex===0).length,1,'Face identity must reject a close rear layer');
 });
 
 test('Knife click and drag preview commits all strokes as one undo step and cancels cleanly', async () => {
@@ -413,10 +503,57 @@ test('Knife click and drag preview commits all strokes as one undo step and canc
     assert.equal(tool.begin(),true);tool.click({x:50,y:100});tool.updatePointer({x:150,y:100});
     assert.deepEqual(object.editableMesh,data);tool.release({x:150,y:100});
     assert.equal(tool.confirm(),true);assert.equal(commands.length,1);assert.equal(object.editableMesh.faces.length,2);
+    assert.equal(state.mode,'face','Knife keeps face selection mode');
     assert.equal(mesh.getObjectByName('__editorMeshKnifePreview'),undefined);assert.equal(canvas.style.cursor,'default');
-    commands[0].undo();assert.deepEqual(object.editableMesh,data);
+    state.mode='vertex';
+    commands[0].undo();assert.deepEqual(object.editableMesh,data);assert.equal(state.mode,'vertex');
+    commands[0].execute();assert.equal(state.mode,'vertex');
+    commands[0].undo();state.mode='face';
     tool.begin();tool.click({x:50,y:100});tool.click({x:150,y:100});tool.cancel();
     assert.deepEqual(object.editableMesh,data);assert.equal(commands.length,1);
+    tool.begin();tool.click({x:50,y:100});tool.click({x:100,y:75});tool.closeStroke();
+    tool.click({x:150,y:100});
+    assert.equal(tool.confirm(),true,'A double-click after only two points must not discard an unfinished stroke');
+    assert.equal(object.editableMesh.faces.length,2);
+});
+
+test('Fill Hole and history preserve the manually chosen selection mode', async () => {
+    const { THREE, createEditableMeshFromGeometry, buildEditableGeometry } = await loadEditableMesh();
+    const { createMeshEditController } = await loadMeshEditController();
+    const data=createEditableMeshFromGeometry(new THREE.BoxGeometry(1,1,1));
+    const front=data.faces.findIndex(face=>face.vertices.every(id=>data.vertices[id][2]===0.5));data.faces.splice(front,1);data.sourcePath='cube';
+    const mesh=new THREE.Mesh(buildEditableGeometry(data),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));mesh.userData.isPrimitive=true;
+    const object={uuid:'fill-mode',meshPath:'cube',mesh,editableMesh:data,physicsType:'NONE'};
+    const scene=new THREE.Scene();scene.add(mesh);
+    const camera=new THREE.PerspectiveCamera(60,1,0.1,100);camera.position.z=5;camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+    const canvas={getBoundingClientRect:()=>({left:0,top:0,width:200,height:200})},listeners=new Map(),commands=[];
+    const buttons=['vertex','edge','face'].map(mode=>{const button={dataset:{meshEditTool:mode},setAttribute(){}};button.classList={toggle(name,value){if(name==='active')button.active=value;}};return button;});
+    const toolbar={classList:{toggle(){}},querySelectorAll:()=>buttons};
+    const windowRef={document:{getElementById:id=>id==='gl-canvas'?canvas:id==='mesh-edit-tools'?toolbar:null,addEventListener(){}},
+        engineRef:{scene,camera,gameObjects:[object]},addEventListener:(name,callback)=>listeners.set(name,callback),
+        historyRef:{execute(command){commands.push(command);command.execute();}}};
+    const controller=createMeshEditController({windowRef});controller.enter(object.uuid);controller.setMode('edge');
+    let contextItems;
+    windowRef.showContextMenu=(event,items)=>contextItems=items;
+    const openContext=()=>listeners.get('contextmenu')({target:canvas,clientX:100,clientY:100,preventDefault(){},stopImmediatePropagation(){}});
+    openContext();
+    const checkbox=contextItems.find(item=>typeof item.checked==='boolean');
+    assert.equal(checkbox.checked,false);
+    let disposed=0;mesh.geometry.addEventListener('dispose',()=>disposed++);
+    const overlay=()=>mesh.getObjectByName('__editorMeshEditOverlay');
+    assert.ok(overlay().children.some(child=>child.userData.sharedGeometry));
+    assert.ok(overlay().children.filter(child=>child.isPoints||child.isLineSegments).every(child=>child.material.depthTest));
+    checkbox.action();assert.equal(disposed,0,'The shared depth surface must not dispose the object geometry');
+    assert.ok(overlay().children.filter(child=>child.isPoints||child.isLineSegments).every(child=>!child.material.depthTest));
+    openContext();assert.equal(contextItems.find(item=>typeof item.checked==='boolean').checked,true);
+    contextItems.find(item=>typeof item.checked==='boolean').action();
+    const click=(x,y,shiftKey)=>listeners.get('pointerdown')({target:canvas,button:0,clientX:x,clientY:y,shiftKey,preventDefault(){},stopImmediatePropagation(){}});
+    click(81,100,false);click(100,81,true);
+    assert.equal(controller.fillSelection(),true);assert.equal(buttons[1].active,true);
+    commands.at(-1).undo();assert.equal(buttons[1].active,true);
+    controller.setMode('vertex');commands.at(-1).execute();assert.equal(buttons[0].active,true);
+    commands.at(-1).undo();assert.equal(buttons[0].active,true);
+    controller.exit();controller.enter(object.uuid);assert.equal(buttons[0].active,true);
 });
 
 test('primitive cube becomes six editable polygon faces', async () => {
@@ -1390,6 +1527,7 @@ test('multi-selected mesh components transform together and rectangle selection 
     assert.equal(object.editableMesh.vertices.length, 16);
     commands.at(-1).undo();
     assert.equal(object.editableMesh.faces.length, 6);
+    controller.setMode('edge');
     listeners.get('pointermove')({ target: canvas, clientX: 50, clientY: 40 });
     assert.equal(controller.loopCut(), true);
     assert.equal(controller.isLoopCutActive(), true);

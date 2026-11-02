@@ -125,7 +125,7 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
     assert.deepEqual(actions, ['toggle-all', 'toggle-all', 'clear', 'duplicate-mesh', 'loop-cut',
         'confirm-loop', 'delete-mesh', 'loop-cut', 'cancel-loop', 'focus-mesh',
         'bevel', 'confirm-bevel', 'bevel', 'cancel-bevel', 'move', 'cancel-move', 'slide-selection', 'confirm-slide', 'connect-vertices',
-        'inflate', 'inflate-Digit2', 'cancel-inflate', 'knife', 'knife-stroke', 'knife-through', 'confirm-knife', 'knife', 'cancel-knife']);
+        'inflate', 'inflate-Digit2', 'cancel-inflate', 'knife', 'knife-stroke', 'confirm-knife', 'knife', 'cancel-knife']);
 });
 
 test('pressing W, E, or R twice starts its cursor-bound transform without key-repeat activation', async () => {

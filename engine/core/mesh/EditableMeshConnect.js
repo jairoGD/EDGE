@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MeshData } from './kokraf/MeshData.js';
-import { KnifeCut } from './kokraf/KnifeCut.js';
+import { KnifeCut } from './kokraf/KnifeCut.js?v=2';
 
 // Convert EDGE polygon arrays to Kokraf's cut topology; keep face attributes and
 // interpolate UVs on every crossed edge independently, preserving UV seams.

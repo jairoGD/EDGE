@@ -21,10 +21,11 @@ export function addSelectionLines(group, points, color, width = 3) {
     geometry.setAttribute('segmentEnd', new THREE.InstancedBufferAttribute(ends, 3));
     geometry.setIndex([0,2,1, 2,3,1]);
     geometry.instanceCount = points.length / 2;
-    const material = getOverlayMaterial(group, `selected-lines:${color}:${width}`, () => new THREE.ShaderMaterial({
+    const showOccluded = group.userData.showOccluded === true;
+    const material = getOverlayMaterial(group, `selected-lines:${color}:${width}:${showOccluded}`, () => new THREE.ShaderMaterial({
         uniforms: { tint: { value: new THREE.Color(color) }, resolution: { value: new THREE.Vector2(1, 1) },
             width: { value: width }, nearPlane: { value: 0.1 } },
-        depthTest: true, depthWrite: false, side: THREE.DoubleSide,
+        depthTest: !showOccluded, depthWrite: false, side: THREE.DoubleSide,
         vertexShader: `attribute vec3 segmentStart;
             attribute vec3 segmentEnd;
             uniform vec2 resolution;
@@ -43,7 +44,7 @@ export function addSelectionLines(group, points, color, width = 3) {
                 vec2 perpendicular = magnitude > 0.0001 ? vec2(-direction.y, direction.x) / magnitude : vec2(0.0, 1.0);
                 vec4 point = mix(a, b, position.x);
                 point.xy += perpendicular * position.y * width / resolution * point.w;
-                point.z -= 0.00001 * point.w;
+                point.z -= 0.0000001 * point.w;
                 gl_Position = point;
             }`,
         toneMapped: false,
@@ -62,6 +63,27 @@ export function addSelectionLines(group, points, color, width = 3) {
         material.uniforms.nearPlane.value = camera.near;
     };
     group.add(line);
+}
+
+export function addSelectionDepthSurface(group, geometry) {
+    if (group.userData.showOccluded) return;
+    const material = getOverlayMaterial(group, 'surface-depth', () => new THREE.MeshBasicMaterial({
+        colorWrite: false, depthWrite: true, depthTest: true, side: THREE.DoubleSide
+    }));
+    const surface = new THREE.Mesh(geometry, material);
+    surface.renderOrder = 9999;
+    surface.userData.isHelper = true;
+    surface.userData.sharedGeometry = true;
+    group.add(surface);
+}
+
+export function biasOverlayMaterial(material) {
+    material.onBeforeCompile = shader => {
+        shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+            '#include <project_vertex>\ngl_Position.z -= 0.0000001 * gl_Position.w;');
+    };
+    material.customProgramCacheKey = () => 'mesh-overlay-bias-1';
+    return material;
 }
 
 export function addSelectionFaces(group, sourceGeometry, selected) {

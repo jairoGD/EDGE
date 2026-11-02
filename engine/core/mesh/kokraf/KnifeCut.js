@@ -16,7 +16,7 @@ export class KnifeCut {
 
     let cameraDir;
     if (camera.isPerspectiveCamera) {
-      cameraDir = new THREE.Vector3().subVectors(camera.position, midPoint).normalize();
+      cameraDir = camera.getWorldPosition(new THREE.Vector3()).sub(midPoint).normalize();
     } else if (camera.isOrthographicCamera) {
       cameraDir = new THREE.Vector3();
       camera.getWorldDirection(cameraDir).normalize().negate();
@@ -67,7 +67,9 @@ export class KnifeCut {
     if (abLen === 0) return false;
 
     const projLen = ai.dot(ab.normalize());
-    return projLen >= 0 && projLen <= abLen;
+    // EDGE: allow endpoint roundoff when a pointer hit lies on a boundary.
+    const epsilon = Math.max(1e-12,abLen*1e-6);
+    return projLen >= -epsilon && projLen <= abLen + epsilon;
   }
 
   // Sort along the cut (distance from aPos) and drop near-coincident points, keeping the first.

@@ -1,11 +1,19 @@
 import * as THREE from 'three';
 import { calculateVertexIdsNormal } from './kokraf/AlignedNormalUtils.js';
-import { KnifeCut } from './kokraf/KnifeCut.js';
+import { KnifeCut } from './kokraf/KnifeCut.js?v=2';
 import { buildEditableGeometry } from './EditableMesh.js?v=5';
+import { createMeshSurfaceQuery } from './MeshSurfaceQuery.js?v=2';
+import { MeshData } from './kokraf/MeshData.js';
 
 const cross = (a, b) => a.x * b.y - a.y * b.x;
 const key = point => point.map(value => Math.round(value * 1e8)).join(':');
 const edgeKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
+function withinScreenSegment(a, b, point, camera) {
+    const start = a.clone().project(camera), end = b.clone().project(camera), p = point.clone().project(camera);
+    const dx = end.x - start.x, dy = end.y - start.y, lengthSq = dx * dx + dy * dy;
+    const t = ((p.x - start.x) * dx + (p.y - start.y) * dy) / (lengthSq || 1);
+    return lengthSq > 1e-18 && t >= -1e-6 && t <= 1 + 1e-6;
+}
 const area = points => points.reduce((sum, a, i) => sum + cross(a, points[(i + 1) % points.length]), 0) / 2;
 function inside(point, polygon) {
     let result = false;
@@ -105,25 +113,45 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
         if (!vertexMap.has(token)) vertexMap.set(token, vertices.push(coords) - 1);
         return vertexMap.get(token);
     };
-    const sourceGeometry = buildEditableGeometry(data), sourceMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-    const sourceMesh = new THREE.Mesh(sourceGeometry, sourceMaterial);
-    sourceMesh.matrixAutoUpdate = false; sourceMesh.matrixWorld.copy(matrixWorld);
-    const raycaster = new THREE.Raycaster(), cameraPosition = camera.getWorldPosition(new THREE.Vector3());
+    const sourceGeometry = buildEditableGeometry(data);
+    const surface = createMeshSurfaceQuery(sourceGeometry, matrixWorld, camera, { data });
+    const topology = new MeshData();
+    data.vertices.forEach(point => topology.addVertex(new THREE.Vector3(...point)));
+    data.faces.forEach(face => topology.addFace(face.vertices.map(id => topology.getVertex(id))));
+    const cameraPosition = camera.getWorldPosition(new THREE.Vector3());
     camera.updateMatrixWorld(true);
-    function visible(local) {
-        if (cutThrough) return true;
-        const world = local.clone().applyMatrix4(matrixWorld), screen = world.clone().project(camera);
-        raycaster.setFromCamera(new THREE.Vector2(screen.x, screen.y), camera);
-        const hit = raycaster.intersectObject(sourceMesh, false)[0];
-        return !!hit && hit.point.distanceTo(world) < 1e-5 * Math.max(1, world.distanceTo(cameraPosition));
+    function visibleIntervals(p, q, breaks, faceIndex) {
+        if (cutThrough) return [[p, q]];
+        const a = p.clone().applyMatrix4(matrixWorld).project(camera), b = q.clone().applyMatrix4(matrixWorld).project(camera);
+        const dx = b.x - a.x, dy = b.y - a.y, lengthSq = dx * dx + dy * dy;
+        if (lengthSq < 1e-18) return [];
+        const cuts = [0, 1];
+        for (const point of breaks) {
+            const t = ((point.x-a.x)*dx+(point.y-a.y)*dy)/lengthSq;
+            if (t > 1e-7 && t < 1-1e-7) cuts.push(t);
+        }
+        const sorted = [...new Set(cuts.map(t => Math.round(t*1e9)/1e9))].sort((a,b)=>a-b);
+        const view = point => point.clone().applyMatrix4(matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+        const wa = camera.isPerspectiveCamera ? -view(p).z : 1, wb = camera.isPerspectiveCamera ? -view(q).z : 1;
+        const at = t => p.clone().lerp(q, t * wa / (wb*(1-t)+t*wa));
+        const intervals = [];
+        let start = null;
+        for (let i=1;i<sorted.length;i++) {
+            const visible = surface.visibleLocal(at((sorted[i-1]+sorted[i])/2), { faceIndex, boundaryTolerance: false });
+            if (visible && start === null) start = sorted[i-1];
+            if (start !== null && (!visible || i === sorted.length-1)) {
+                intervals.push([at(start),at(visible ? sorted[i] : sorted[i-1])]); start = null;
+            }
+        }
+        return intervals;
     }
-    const facePlans = data.faces.map(face => {
+    const facePlans = data.faces.map((face,index) => {
         const points = face.vertices.map(pointAt), origin = points[0];
         const normal = calculateVertexIdsNormal({ getVertex: id => ({ position: pointAt(id) }) }, face.vertices);
         const u = points.find(point => point.distanceToSquared(origin) > 1e-16)?.clone().sub(origin).normalize() || new THREE.Vector3(1,0,0);
         const v = normal.clone().cross(u).normalize();
         const to2 = point => { const delta = point.clone().sub(origin); return new THREE.Vector2(delta.dot(u), delta.dot(v)); };
-        return { face, points, normal, origin, to2, polygon: points.map(to2), segments: [] };
+        return { face, index, points, normal, origin, to2, polygon: points.map(to2), segments: [] };
     });
     for (const stroke of strokes) for (let index = 1; index < stroke.length; index++) {
         const a = new THREE.Vector3(...stroke[index - 1]).applyMatrix4(matrixWorld), b = new THREE.Vector3(...stroke[index]).applyMatrix4(matrixWorld);
@@ -132,12 +160,23 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
         const planeNormal = b.clone().sub(a).cross(view).normalize();
         if (planeNormal.lengthSq() < 1e-12) continue;
         const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(planeNormal, a);
+        const localA = stroke[index-1], localB = stroke[index];
+        const endpoint = (position, local) => ({ position, snapVertexId: vertexMap.get(key(local)) ?? null });
+        const cutPlan = KnifeCut.computeCutPlan(topology,matrixWorld,camera,endpoint(a,localA),endpoint(b,localB),[...topology.edges.keys()]);
+        // Visibility can change at any projected occluder edge, even when both
+        // endpoints and the center of a long cut happen to be visible.
+        const breaks = [], sourcePosition = sourceGeometry.getAttribute('position');
+        for (let i=0;!cutThrough && i<sourcePosition.count;i+=3) for (let j=0;j<3;j++) {
+            const p = new THREE.Vector3().fromBufferAttribute(sourcePosition,i+j).applyMatrix4(matrixWorld);
+            const q = new THREE.Vector3().fromBufferAttribute(sourcePosition,i+(j+1)%3).applyMatrix4(matrixWorld);
+            const intersection = plane.intersectLine(new THREE.Line3(p,q),new THREE.Vector3());
+            if (intersection && withinScreenSegment(a,b,intersection,camera)) breaks.push(intersection.project(camera));
+        }
         for (const plan of facePlans) {
             const intersections = [];
-            for (let side = 0; side < plan.points.length; side++) {
-                const p = plan.points[side].clone().applyMatrix4(matrixWorld), q = plan.points[(side + 1) % plan.points.length].clone().applyMatrix4(matrixWorld);
-                const point = plane.intersectLine(new THREE.Line3(p, q), new THREE.Vector3());
-                if (point && KnifeCut.isIntersectionWithinScreenSegment(a, b, point, camera)) intersections.push(point);
+            for (const point of cutPlan.points) {
+                const local = point.position.clone().applyMatrix4(inverse);
+                if (plan.points.some((p,side) => onSegment(local,p,plan.points[(side+1)%plan.points.length]) !== null)) intersections.push(point.position);
             }
             for (const endpoint of [a, b]) {
                 const local = endpoint.clone().applyMatrix4(inverse);
@@ -152,8 +191,8 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
                     return onSegment(p, start, end) !== null && onSegment(q, start, end) !== null;
                 });
                 if (retracesBoundary) continue;
-                if (!inside(plan.to2(midpoint), plan.polygon) || !visible(midpoint)) continue;
-                plan.segments.push([addPoint(p), addPoint(q)]);
+                if (!inside(plan.to2(midpoint), plan.polygon)) continue;
+                for (const [start,end] of visibleIntervals(p,q,breaks,plan.index)) plan.segments.push([addPoint(start),addPoint(end)]);
             }
         }
     }
@@ -194,7 +233,7 @@ export function knifeEditableMesh(data, strokes, matrixWorld, camera, { cutThrou
             });
         }
     }
-    sourceGeometry.dispose(); sourceMaterial.dispose();
+    surface.dispose(); sourceGeometry.dispose();
     if (!cutEdges.size) return empty;
     const used = new Set(faces.flatMap(face => face.vertices)), remap = new Map();
     data.vertices = vertices.filter((point, id) => {

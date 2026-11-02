@@ -1539,7 +1539,6 @@ export function createEditorHotkeysController(options = {}) {
                 if (event.code === 'Escape') meshEdit.cancelKnife();
                 else if (['Enter', 'NumpadEnter', 'Space'].includes(event.code)) meshEdit.confirmKnife();
                 else if (event.code === 'KeyE') meshEdit.newKnifeStroke();
-                else if (event.code === 'KeyZ') meshEdit.toggleKnifeThrough();
             }
             event.preventDefault(); event.stopImmediatePropagation?.(); event.stopPropagation(); return;
         }

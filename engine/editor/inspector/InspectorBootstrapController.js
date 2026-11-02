@@ -1,6 +1,6 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
-import { createMeshEditController } from '../mesh/MeshEditController.js?v=29';
+import { createMeshEditController } from '../mesh/MeshEditController.js?v=33';
 
 export function createInspectorBootstrapController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

@@ -22,6 +22,17 @@ export function createContextMenuController(options = {}) {
         const hasSubmenu = !disabled && Array.isArray(item?.submenu) && item.submenu.length > 0;
         element.className = `menu-item${disabled ? ' disabled' : ''}${hasSubmenu ? ' has-submenu' : ''}`;
         element.textContent = item?.label || '';
+        if (typeof item?.checked === 'boolean') {
+            element.textContent = '';
+            element.setAttribute('role', 'menuitemcheckbox');
+            element.setAttribute('aria-checked', String(item.checked));
+            const checkbox = documentRef.createElement('input');
+            checkbox.type = 'checkbox'; checkbox.checked = item.checked; checkbox.disabled = disabled;
+            checkbox.tabIndex = -1;
+            checkbox.style.pointerEvents = 'none'; checkbox.style.marginRight = '7px';
+            const label = documentRef.createElement('span'); label.textContent = item.label || '';
+            element.appendChild(checkbox); element.appendChild(label);
+        }
         if (disabled) {
             element.style.opacity = '0.55';
             element.style.cursor = 'default';

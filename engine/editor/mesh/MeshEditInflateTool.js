@@ -42,7 +42,7 @@ export function createMeshEditInflateTool({ windowRef, getState, selectedVertexI
     }
     function updatePointer(point) {
         if (!active || active.numeric) return false;
-        const amount = (point.x - active.anchor.x) * active.unitsPerPixel;
+        const amount = (active.anchor.y - point.y) * active.unitsPerPixel;
         if (Math.abs(amount - active.amount) < 1e-7) return true;
         active.amount = amount; preview(); return true;
     }

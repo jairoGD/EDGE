@@ -141,8 +141,7 @@ export function createMeshEditBevelTool({ windowRef, documentRef, getState, getC
             execute() {
                 const state = getState();
                 if (state.object === tool.object) {
-                    state.mode = tool.mode;
-                    state.selection = new Set(nextSelection);
+                    state.selection = new Set(state.mode === tool.mode ? nextSelection : []);
                     state.activeSelection = nextSelection.at(-1) ?? -1;
                     syncToolbar();
                 }
@@ -151,8 +150,7 @@ export function createMeshEditBevelTool({ windowRef, documentRef, getState, getC
             undo() {
                 const state = getState();
                 if (state.object === tool.object) {
-                    state.mode = tool.mode;
-                    state.selection = new Set(tool.selection);
+                    state.selection = new Set(state.mode === tool.mode ? tool.selection : []);
                     state.activeSelection = tool.activeSelection;
                     syncToolbar();
                 }

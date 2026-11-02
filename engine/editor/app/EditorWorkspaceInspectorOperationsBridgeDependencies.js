@@ -7,7 +7,7 @@ import {
 } from '../state/SelectionStore.js?v=1';
 import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=2';
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
-import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=34';
+import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=38';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
 import { createSelectionController } from '../selection/SelectionController.js?v=26';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
@@ -49,7 +49,7 @@ import { createPrefabActionsController } from '../prefabs/PrefabActionsControlle
 import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=15';
 import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=6';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
-import { createContextMenuController } from '../ui/ContextMenuController.js?v=3';
+import { createContextMenuController } from '../ui/ContextMenuController.js?v=4';
 import { createFilePickerController } from '../ui/FilePickerController.js?v=12';
 import { createProjectWorkflowBootstrapController } from '../project/ProjectWorkflowBootstrapController.js?v=30';
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';

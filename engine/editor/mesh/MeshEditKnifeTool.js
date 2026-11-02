@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=5';
-import { knifeEditableMesh } from '../../core/mesh/EditableMeshKnife.js?v=1';
+import { knifeEditableMesh } from '../../core/mesh/EditableMeshKnife.js?v=3';
+import { selectionForMeshResult } from './MeshEditResultSelection.js?v=1';
+import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=2';
+import { addSelectionDepthSurface, biasOverlayMaterial } from './MeshEditSelectionOverlay.js?v=3';
 const clone = data => JSON.parse(JSON.stringify(data));
 
 export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyData, refreshTransformGizmo, syncToolbar }) {
@@ -11,30 +14,33 @@ export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyD
         camera.updateMatrixWorld(true); object.mesh.updateMatrixWorld(true);
         const ndc = new THREE.Vector2((point.x-rect.left)/rect.width*2-1, 1-(point.y-rect.top)/rect.height*2);
         raycaster.setFromCamera(ndc, camera);
-        const hit = raycaster.intersectObject(object.mesh, false)[0];
+        active.surfaceMatrix.copy(object.mesh.matrixWorld);
+        const hit = active.surface.hitAt(ndc);
+        const hitFaceIndex = active.surface.faceAt(hit);
         const data = active.before;
+        const hitFace = data.faces[hitFaceIndex];
         function project(local) {
             const projected = object.mesh.localToWorld(new THREE.Vector3(...local)).project(camera);
             return { x: rect.left+(projected.x+1)*rect.width/2, y: rect.top+(1-projected.y)*rect.height/2, z: projected.z };
         }
         function visible(local) {
-            const world = object.mesh.localToWorld(new THREE.Vector3(...local)), p = world.clone().project(camera);
-            const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(p.x,p.y),camera);
-            const first = ray.intersectObject(object.mesh,false)[0];
-            return first && first.point.distanceTo(world) < Math.max(1,first.distance)*1e-5;
+            return active.surface.visibleLocal(new THREE.Vector3(...local));
         }
         let nearest = 10, snapped = null;
         const candidates = [...data.vertices, ...active.strokes.flat()];
         const projectedVertices = data.vertices.map(project);
         for (let index = 0; index < candidates.length; index++) {
             const local = candidates[index];
+            if (hitFace && index < data.vertices.length && !hitFace.vertices.includes(index)) continue;
+            if (hitFace && index >= data.vertices.length && !active.surface.sameFaceLocal(new THREE.Vector3(...local),hitFaceIndex)) continue;
             const p = index < data.vertices.length ? projectedVertices[index] : project(local);
             const distance = Math.hypot(p.x-point.x,p.y-point.y);
             if (p.z >= -1 && p.z <= 1 && distance < nearest && visible(local)) { nearest = distance; snapped = [...local]; }
         }
         if (snapped) return snapped;
         let edgeDistance = 8;
-        for (const { a,b } of active.edges) {
+        for (const { a,b,faces } of active.edges) {
+            if (hitFace && !faces.includes(hitFaceIndex)) continue;
             const p = projectedVertices[a], q = projectedVertices[b];
             if (p.z < -1 || p.z > 1 || q.z < -1 || q.z > 1) continue;
             const dx=q.x-p.x,dy=q.y-p.y, t=THREE.MathUtils.clamp(((point.x-p.x)*dx+(point.y-p.y)*dy)/(dx*dx+dy*dy||1),0,1);
@@ -76,22 +82,26 @@ export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyD
             node.geometry.computeBoundingSphere();
         }
         updateGeometry(active.lines, lines); updateGeometry(active.dots, points);
-        active.label && (active.label.textContent = `Knife · click to cut · Enter confirm · E new stroke · Z cut through ${active.cutThrough?'On':'Off'} · Esc cancel`);
+        active.label && (active.label.textContent = 'Knife · visible surfaces only · Enter confirm · E new stroke · Esc cancel');
     }
     function begin() {
         const state = getState();
         if (!state.object || state.drag || active) return false;
         const group = new THREE.Group(); group.name='__editorMeshKnifePreview';group.userData.isHelper=true;
-        const lines = new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffd54a,depthTest:false,depthWrite:false}));
-        const dots = new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0x55ffbb,size:8,sizeAttenuation:false,depthTest:false,depthWrite:false}));
+        const lines = new THREE.LineSegments(new THREE.BufferGeometry(),biasOverlayMaterial(new THREE.LineBasicMaterial({color:0xffd54a,depthTest:true,depthWrite:false})));
+        const dots = new THREE.Points(new THREE.BufferGeometry(),biasOverlayMaterial(new THREE.PointsMaterial({color:0x55ffbb,size:8,sizeAttenuation:false,depthTest:true,depthWrite:false})));
         for (const node of [lines,dots]) { node.userData.isHelper=true;node.renderOrder=10005;group.add(node); }
         state.object.mesh.add(group);
+        addSelectionDepthSurface(group,state.object.mesh.geometry);
         const canvas=getCanvas(), oldCursor=canvas.style?.cursor;
         if(canvas.style) canvas.style.cursor='crosshair';
         const document=windowRef.document, label=document?.body?document.createElement('div'):null;
         if(label){label.style.cssText='position:fixed;bottom:30px;left:50%;z-index:2147483001;pointer-events:none;padding:6px 10px;background:#20232b;color:white;font:12px sans-serif;';document.body.appendChild(label);}
         active={object:state.object,before:clone(state.object.editableMesh),selection:[...state.selection],mode:state.mode,
-            strokes:[[]],edges:listEditableEdges(state.object.editableMesh),hover:null,group,lines,dots,label,oldCursor,cutThrough:false,press:null};
+            strokes:[[]],edges:listEditableEdges(state.object.editableMesh),hover:null,group,lines,dots,label,oldCursor,press:null};
+        state.object.mesh.updateMatrixWorld(true);
+        active.surfaceMatrix = state.object.mesh.matrixWorld.clone();
+        active.surface = createMeshSurfaceQuery(state.object.mesh.geometry, active.surfaceMatrix, windowRef.engineRef.camera, { data: active.before });
         if(windowRef.activeGizmo)windowRef.activeGizmo.visible=false;
         redraw();syncToolbar();return true;
     }
@@ -134,13 +144,14 @@ export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyD
     function closeStroke() {
         if (!active) return;
         const stroke = active.strokes.at(-1);
-        if (stroke.length >= 3) stroke.push([...stroke[0]]);
+        if (stroke.length < 3) return;
+        if (new THREE.Vector3(...stroke[0]).distanceToSquared(new THREE.Vector3(...stroke.at(-1))) > 1e-14) stroke.push([...stroke[0]]);
         newStroke();
     }
-    function toggleThrough() { if(active){active.cutThrough=!active.cutThrough;redraw();} }
     function cleanup() {
         const tool=active;if(!tool)return null;active=null;
-        tool.group.parent?.remove(tool.group);tool.group.traverse(node=>{node.geometry?.dispose();node.material?.dispose();});tool.label?.remove();
+        tool.surface.dispose();
+        tool.group.parent?.remove(tool.group);tool.group.traverse(node=>{if(!node.userData.sharedGeometry)node.geometry?.dispose();node.material?.dispose();});tool.label?.remove();
         const canvas=getCanvas();if(canvas?.style)canvas.style.cursor=tool.oldCursor||'';
         syncToolbar();refreshTransformGizmo();return tool;
     }
@@ -149,12 +160,12 @@ export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyD
         if(!active)return false;
         const tool=active,after=clone(tool.before),camera=windowRef.engineRef.camera;
         tool.object.mesh.updateMatrixWorld(true);
-        const result=knifeEditableMesh(after,tool.strokes,tool.object.mesh.matrixWorld,camera,{cutThrough:tool.cutThrough});
+        const result=knifeEditableMesh(after,tool.strokes,tool.object.mesh.matrixWorld,camera);
         cleanup();if(!result.changed)return false;
-        const keys=new Set(result.newEdgeKeys),selected=listEditableEdges(after).flatMap((edge,index)=>keys.has([edge.a,edge.b].sort((a,b)=>a-b).join(':'))?[index]:[]);
-        function apply(data,mode,selection){const state=getState();if(state.object===tool.object){state.mode=mode;state.selection=new Set(selection);syncToolbar();}applyData(data,tool.object);}
-        const command={name:'Knife Mesh',execute:()=>apply(after,'edge',selected),undo:()=>apply(tool.before,tool.mode,tool.selection)};
+        const selected = selectionForMeshResult(after, tool.mode, { edgeKeys: result.newEdgeKeys });
+        function apply(data,selection){const state=getState();if(state.object===tool.object){state.selection=new Set(state.mode===tool.mode?selection:[]);}applyData(data,tool.object);}
+        const command={name:'Knife Mesh',execute:()=>apply(after,selected),undo:()=>apply(tool.before,tool.selection)};
         if(windowRef.historyRef?.execute)windowRef.historyRef.execute(command);else command.execute();return true;
     }
-    return {begin,updatePointer,click,release,newStroke,closeStroke,toggleThrough,cancel,confirm,isActive:()=>!!active};
+    return {begin,updatePointer,click,release,newStroke,closeStroke,cancel,confirm,isActive:()=>!!active};
 }

@@ -13,7 +13,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { SAOPass } from './postprocess/passes/SAOPass.js?v=2';
-import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
+import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=4';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import {

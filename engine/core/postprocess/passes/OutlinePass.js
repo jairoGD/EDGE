@@ -150,6 +150,7 @@ class OutlinePass extends Pass {
 
 		this._visibilityCache = new Map();
 		this._selectionCache = new Set();
+		this._helperVisibilityCache = new Map();
 
 		/**
 		 * The effect's resolution.
@@ -328,6 +329,7 @@ class OutlinePass extends Pass {
 			renderer.setClearColor( 0xffffff, 1 );
 
 			this._updateSelectionCache();
+			this._hideEditorHelpers();
 
 			// Make selected objects invisible
 			this._changeVisibilityOfSelectedObjects( false );
@@ -364,6 +366,7 @@ class OutlinePass extends Pass {
 
 			this.renderScene.background = currentBackground;
 			this.renderScene.overrideMaterial = currentOverrideMaterial;
+			this._restoreEditorHelpers();
 
 			// 2. Downsample to Half resolution
 			this._fsQuad.material = this.materialCopy;
@@ -459,13 +462,39 @@ class OutlinePass extends Pass {
 
 	// internals
 
+	_hideEditorHelpers() {
+
+		this._helperVisibilityCache.clear();
+		this.renderScene.traverse( object => {
+
+			if ( ! object.userData?.isHelper ) return;
+			this._helperVisibilityCache.set( object, object.visible );
+			object.visible = false;
+
+		} );
+
+	}
+
+	_restoreEditorHelpers() {
+
+		for ( const [ object, visible ] of this._helperVisibilityCache ) object.visible = visible;
+		this._helperVisibilityCache.clear();
+
+	}
+
 	_updateSelectionCache() {
 
 		const cache = this._selectionCache;
 
 		function gatherSelectedMeshesCallBack( object ) {
 
-			if ( object.isMesh ) cache.add( object );
+			if ( ! object.isMesh ) return;
+			for ( let ancestor = object; ancestor; ancestor = ancestor.parent ) {
+
+				if ( ancestor.userData?.isHelper ) return;
+
+			}
+			cache.add( object );
 
 		}
 
