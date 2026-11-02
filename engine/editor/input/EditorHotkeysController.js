@@ -1599,11 +1599,23 @@ export function createEditorHotkeysController(options = {}) {
             const connect = event.code === 'KeyJ' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
             const inflate = event.code === 'KeyS' && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
             const knife = event.code === 'KeyK' && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
+            const linked = event.code === 'KeyL' && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
+            const invert = event.code === 'KeyI' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+            const resizeModifiers = event.ctrlKey && !event.altKey && !event.metaKey;
+            const grow = resizeModifiers && (['NumpadAdd', 'Equal'].includes(event.code) || event.key === '+');
+            const shrink = resizeModifiers && (['NumpadSubtract', 'Minus'].includes(event.code) || event.key === '-');
             const sceneOnly = ['Delete', 'Backspace', 'KeyH', 'KeyL', 'KeyP', 'KeyF'].includes(event.code)
                 || (event.shiftKey && ['KeyW', 'KeyE', 'KeyR'].includes(event.code))
                 || (event.altKey && ['KeyG', 'KeyR', 'KeyS'].includes(event.code))
                 || ((event.ctrlKey || event.metaKey) && ['KeyC', 'KeyV', 'KeyX'].includes(event.code));
-            if (plainA || duplicate || loopCut || bevel || focusMesh || focusShift || extrude || connect || inflate || knife || sceneOnly) {
+            if (grow || shrink) {
+                if (!event.repeat && !modalActive) {
+                    if (grow) meshEdit.growSelection();
+                    else meshEdit.shrinkSelection();
+                }
+                event.preventDefault(); event.stopImmediatePropagation?.(); event.stopPropagation(); return;
+            }
+            if (plainA || duplicate || loopCut || bevel || focusMesh || focusShift || extrude || connect || inflate || knife || linked || invert || sceneOnly) {
                 if (!event.repeat && !modalActive) {
                     if (plainA) {
                         if (event.altKey) meshEdit.clearSelection();
@@ -1616,6 +1628,8 @@ export function createEditorHotkeysController(options = {}) {
                     else if (connect) meshEdit.connectSelection();
                     else if (inflate) meshEdit.inflateSelection();
                     else if (knife) meshEdit.knife();
+                    else if (linked) meshEdit.selectLinked();
+                    else if (invert) meshEdit.invertSelection();
                     else if (focusShift) meshEdit.focusSelection();
                     else if (focusMesh) { if (meshEdit.fillOrFocus) meshEdit.fillOrFocus(); else meshEdit.focusSelection(); }
                 }

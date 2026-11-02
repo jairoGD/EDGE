@@ -87,6 +87,10 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
         confirmSlide: () => { actions.push('confirm-slide'); slideActive = false; },
         cancelSlide: () => { actions.push('cancel-slide'); slideActive = false; },
         toggleSelectAll: () => actions.push('toggle-all'),
+        selectLinked: () => actions.push('select-linked'),
+        invertSelection: () => actions.push('invert-selection'),
+        growSelection: () => actions.push('grow-selection'),
+        shrinkSelection: () => actions.push('shrink-selection'),
         clearSelection: () => actions.push('clear'),
         duplicateSelection: () => actions.push('duplicate-mesh'),
         loopCut: () => { actions.push('loop-cut'); loopPhase = 1; },
@@ -116,7 +120,11 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
         ['KeyB', { ctrlKey: true }], ['Enter', {}], ['KeyB', { ctrlKey: true }], ['Escape', {}],
         ['KeyG', {}], ['KeyG', { repeat: true }], ['KeyG', {}], ['Enter', {}], ['KeyJ', {}],
         ['KeyS', { altKey: true }], ['Digit2', {}], ['Escape', {}],
-        ['KeyK', {}], ['KeyE', {}], ['KeyZ', {}], ['Enter', {}], ['KeyK', {}], ['Escape', {}]
+        ['KeyK', {}], ['KeyE', {}], ['KeyZ', {}], ['Enter', {}], ['KeyK', {}], ['Escape', {}],
+        ['KeyL', {}], ['KeyI', { ctrlKey: true }],
+        ['Equal', {ctrlKey:true,shiftKey:true}], ['NumpadAdd', {ctrlKey:true}],
+        ['Minus', {ctrlKey:true}], ['NumpadSubtract', {ctrlKey:true}],
+        ['Equal', {ctrlKey:true,repeat:true}]
     ]) {
         const event = createKeyEvent(code, 100, modifiers);
         capture(event);
@@ -125,7 +133,8 @@ test('mesh edit captures selection, duplication, and loop cut shortcuts before o
     assert.deepEqual(actions, ['toggle-all', 'toggle-all', 'clear', 'duplicate-mesh', 'loop-cut',
         'confirm-loop', 'delete-mesh', 'loop-cut', 'cancel-loop', 'focus-mesh',
         'bevel', 'confirm-bevel', 'bevel', 'cancel-bevel', 'move', 'cancel-move', 'slide-selection', 'confirm-slide', 'connect-vertices',
-        'inflate', 'inflate-Digit2', 'cancel-inflate', 'knife', 'knife-stroke', 'confirm-knife', 'knife', 'cancel-knife']);
+        'inflate', 'inflate-Digit2', 'cancel-inflate', 'knife', 'knife-stroke', 'confirm-knife', 'knife', 'cancel-knife', 'select-linked', 'invert-selection',
+        'grow-selection','grow-selection','shrink-selection','shrink-selection']);
 });
 
 test('pressing W, E, or R twice starts its cursor-bound transform without key-repeat activation', async () => {

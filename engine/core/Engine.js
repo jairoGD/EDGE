@@ -33,7 +33,7 @@ import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './Scen
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=188';
 import { buildEditableGeometry } from './mesh/EditableMesh.js?v=6';
-import { syncEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=1';
+import { syncEditableMeshMaterialSlots, restoreEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=2';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=125';
@@ -11385,6 +11385,10 @@ export class Engine {
      * @param {THREE.Object3D} rootNode 
      */
     discoverMaterialSlots(gameObject, rootNode) {
+        if (restoreEditableMeshMaterialSlots(gameObject, rootNode)) {
+            if (window.refreshInspector) window.refreshInspector();
+            return;
+        }
         if (gameObject.type === 'Camera' || gameObject.type === 'GlobalLight') {
             gameObject.materialSlots = [];
             gameObject.materialSlotNames = [];

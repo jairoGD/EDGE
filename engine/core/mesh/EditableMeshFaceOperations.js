@@ -17,8 +17,22 @@ export function flipEditableFaceNormals(data, selectedIndices) {
 // EDGE boundary-loop adapter for Kokraf's VertexFill.createFaceFromVertices.
 export function fillEditableBoundary(data, selectedIndices) {
     const edges = listEditableEdges(data);
-    const chosen = [...new Set(selectedIndices)].map(index => edges[index]);
-    if (chosen.length < 2 || chosen.some(edge => !edge || edge.faces.length !== 1)) return [];
+    let chosen = [...new Set(selectedIndices)].map(index => edges[index]);
+    if (!chosen.length || chosen.some(edge => !edge || edge.faces.length !== 1)) return [];
+    if (chosen.length === 1) {
+        // Local quad construction, following Kokraf VertexFill/EditActions.
+        // Consume the selected boundary edge and one adjoining edge at each
+        // end, rather than walking and capping its whole boundary component.
+        const seed = chosen[0];
+        const incident = id => edges.filter(edge => edge.faces.length === 1 && (edge.a === id || edge.b === id));
+        const atA = incident(seed.a), atB = incident(seed.b);
+        if (atA.length !== 2 || atB.length !== 2) return [];
+        const sideA = atA.find(edge => edge !== seed), sideB = atB.find(edge => edge !== seed);
+        const outerA = sideA.a === seed.a ? sideA.b : sideA.a;
+        const outerB = sideB.a === seed.b ? sideB.b : sideB.a;
+        if (new Set([outerA, seed.a, seed.b, outerB]).size !== 4) return [];
+        chosen = [sideA, seed, sideB];
+    }
     const adjacency = new Map();
     for (const edge of chosen) for (const [a, b] of [[edge.a, edge.b], [edge.b, edge.a]]) {
         if (!adjacency.has(a)) adjacency.set(a, []);

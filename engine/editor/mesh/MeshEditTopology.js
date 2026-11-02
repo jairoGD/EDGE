@@ -1,5 +1,59 @@
 const edgeKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 
+export function resizeMeshSelection(data, edges, mode, selection, shrink = false) {
+    const count = mode === 'vertex' ? data.vertices.length : mode === 'edge' ? edges.length : data.faces.length;
+    const selected = new Set([...selection].filter(id => id >= 0 && id < count));
+    const result = new Set(selected), boundary = new Set();
+    let groups;
+    if (mode === 'vertex') groups = edges.map(edge => [edge.a, edge.b]);
+    else if (mode === 'face') groups = edges.map(edge => edge.faces);
+    else {
+        groups = data.vertices.map(() => []);
+        edges.forEach((edge, index) => { groups[edge.a].push(index); groups[edge.b].push(index); });
+    }
+    // Read only the original selection, so one invocation changes one layer.
+    for (const group of groups) {
+        if (shrink) {
+            if (group.some(id => !selected.has(id))) group.forEach(id => result.delete(id));
+        } else if (group.some(id => selected.has(id))) group.forEach(id => result.add(id));
+    }
+    if (shrink) {
+        edges.forEach((edge, index) => {
+            if (edge.faces.length >= 2) return;
+            if (mode === 'vertex') { boundary.add(edge.a); boundary.add(edge.b); }
+            else if (mode === 'edge') boundary.add(index);
+            else edge.faces.forEach(id => boundary.add(id));
+        });
+        boundary.forEach(id => result.delete(id));
+        if (mode === 'vertex') {
+            const incident = new Set(edges.flatMap(edge => [edge.a, edge.b]));
+            for (const id of result) if (!incident.has(id)) result.delete(id);
+        }
+    }
+    return [...result];
+}
+
+export function collectLinkedMeshSelection(data, edges, mode, selection) {
+    const pending = [];
+    for (const id of selection) {
+        if (mode === 'vertex' && data.vertices[id]) pending.push(id);
+        else if (mode === 'edge' && edges[id]) pending.push(edges[id].a, edges[id].b);
+        else if (mode === 'face' && data.faces[id]) pending.push(...data.faces[id].vertices);
+    }
+    const neighbors = data.vertices.map(() => []);
+    edges.forEach(({a,b}) => { neighbors[a].push(b); neighbors[b].push(a); });
+    const visited = new Set();
+    while (pending.length) {
+        const id = pending.pop();
+        if (visited.has(id)) continue;
+        visited.add(id);
+        for (const neighbor of neighbors[id]) if (!visited.has(neighbor)) pending.push(neighbor);
+    }
+    if (mode === 'vertex') return [...visited];
+    if (mode === 'edge') return edges.flatMap((edge, index) => visited.has(edge.a) ? [index] : []);
+    return data.faces.flatMap((face, index) => face.vertices.some(id => visited.has(id)) ? [index] : []);
+}
+
 export function collectEdgeLoop(data, edges, startIndex) {
     const start = edges[startIndex];
     if (!start) return [];
