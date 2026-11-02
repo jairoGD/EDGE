@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=5';
+import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=6';
 import { knifeEditableMesh } from '../../core/mesh/EditableMeshKnife.js?v=3';
 import { selectionForMeshResult } from './MeshEditResultSelection.js?v=1';
 import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=2';

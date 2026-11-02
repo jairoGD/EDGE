@@ -1,4 +1,4 @@
-import { listEditableEdges } from './EditableMesh.js?v=5';
+import { listEditableEdges } from './EditableMesh.js?v=6';
 
 // A slide follows the existing edges outside the selected chain. Propagate
 // the two rail sides through neighboring quads so a loop moves together.

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Empty } from './Empty.js?v=117';
+import { Empty } from './Empty.js?v=118';
 
 const MIN_LIFETIME = 0.016;
 const MIN_PARTICLE_SIZE = 0.001;

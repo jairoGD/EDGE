@@ -1,4 +1,4 @@
-import { listEditableEdges } from './EditableMesh.js?v=5';
+import { listEditableEdges } from './EditableMesh.js?v=6';
 
 const edgeKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 

@@ -1,4 +1,4 @@
-import { collectEditableEdgeRing } from './EditableMesh.js?v=5';
+import { collectEditableEdgeRing } from './EditableMesh.js?v=6';
 
 const keyOf = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 

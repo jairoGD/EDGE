@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { createMeshEditSubdivideTool } from './MeshEditSubdivideTool.js?v=1';
+import { createMeshEditCornerAngleTool } from './MeshEditCornerAngleTool.js?v=2';
+import { availableMeshMenuItems } from './MeshEditContextMenu.js?v=1';
 import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=2';
 import { selectionForMeshResult } from './MeshEditResultSelection.js?v=1';
 import { createMeshEditKnifeTool } from './MeshEditKnifeTool.js?v=4';
@@ -6,22 +9,20 @@ import { createMeshEditInflateTool } from './MeshEditInflateTool.js?v=2';
 import { connectEditableVertices } from '../../core/mesh/EditableMeshConnect.js?v=2';
 import { syncEditableMeshMaterialSlots } from '../../core/mesh/EditableMeshMaterials.js?v=1';
 import { createMeshEditMaterialTool } from './MeshEditMaterialTool.js?v=1';
-import { addSelectionLines, addSelectionFaces, addSelectionDepthSurface, biasOverlayMaterial, getOverlayMaterial } from './MeshEditSelectionOverlay.js?v=3';
+import { addSelectionLines, addSelectionFaces, addSelectionDepthSurface, biasOverlayMaterial, getOverlayMaterial, useInverseOverlayColor } from './MeshEditSelectionOverlay.js?v=4';
 import { createMeshEditSlideTool } from './MeshEditSlideTool.js?v=1';
 import { collectMeshElementsInRect } from './MeshEditSelection.js?v=1';
 import { collectEdgeLoop, collectFaceLoop, shortestMeshSelectionPath } from './MeshEditTopology.js?v=1';
 import { createMeshEditBevelTool } from './MeshEditBevelTool.js?v=10';
 import { cutEditableEdgeRing } from '../../core/mesh/EditableMeshLoopCut.js?v=4';
 import { deleteEditableFaces, dissolveEditableSelection } from '../../core/mesh/EditableMeshDissolve.js?v=5';
-import { fillEditableBoundary, extrudeEditableRegion } from '../../core/mesh/EditableMeshFaceOperations.js?v=3';
+import { fillEditableBoundary, extrudeEditableRegion, flipEditableFaceNormals } from '../../core/mesh/EditableMeshFaceOperations.js?v=4';
 import { extrudeEditableEdges } from '../../core/mesh/EditableMeshEdgeExtrude.js?v=1';
 import {
     buildEditableGeometry,
-    collectEditableEdgeRing,
     createEditableMeshFromGeometry,
-    listEditableEdges,
-    subdivideEditableEdges
-} from '../../core/mesh/EditableMesh.js?v=5';
+    listEditableEdges
+} from '../../core/mesh/EditableMesh.js?v=6';
 
 const cloneMeshData = (data) => JSON.parse(JSON.stringify(data));
 
@@ -35,6 +36,8 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     const getEngine = () => windowRef.engineRef;
     const overlayMaterials = new Map();
     const getCanvas = () => documentRef?.getElementById('gl-canvas');
+    const cornerAngleTool = createMeshEditCornerAngleTool({ windowRef, getState: () => state, getCanvas, applyData });
+    const subdivideTool = createMeshEditSubdivideTool({ windowRef, getState: () => state, getCanvas, applyData, refreshTransformGizmo });
     const setSelectionMaterial = createMeshEditMaterialTool({ windowRef, getState: () => state, applyData });
     const bevelTool = createMeshEditBevelTool({ windowRef, documentRef, getState: () => state,
         getCanvas, applyData, refreshTransformGizmo, syncToolbar });
@@ -82,21 +85,25 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     function addLines(group, points, color, opacity = 1) {
         if (!points.length) return;
         const geometry = new THREE.BufferGeometry().setFromPoints(points.map((point) => new THREE.Vector3(...point)));
-        const line = new THREE.LineSegments(geometry, getOverlayMaterial(group, `lines:${color}:${opacity}:${state.showOccluded}`, () => biasOverlayMaterial(new THREE.LineBasicMaterial({
+        const material = getOverlayMaterial(group, `lines:${color}:${opacity}:${state.showOccluded}`, () => useInverseOverlayColor(biasOverlayMaterial(new THREE.LineBasicMaterial({
             color, transparent: true, opacity, depthTest: !state.showOccluded, depthWrite: false
         }))));
+        const line = new THREE.LineSegments(geometry, material);
         line.renderOrder = 10001;
         line.userData.isHelper = true;
         group.add(line);
     }
 
-    function addPoints(group, points, color, size) {
+    function addPoints(group, points, color, size, inverse = false) {
         if (!points.length) return;
         const geometry = new THREE.BufferGeometry().setFromPoints(points.map((point) => new THREE.Vector3(...point)));
-        const dots = new THREE.Points(geometry, getOverlayMaterial(group, `points:${color}:${size}:${state.showOccluded}`, () => biasOverlayMaterial(new THREE.PointsMaterial({
-            color, size, sizeAttenuation: false, depthTest: !state.showOccluded, depthWrite: false
-        }))));
-        dots.renderOrder = 10002;
+        const dots = new THREE.Points(geometry, getOverlayMaterial(group, `points:${color}:${size}:${state.showOccluded}:${inverse}`, () => {
+            const material = biasOverlayMaterial(new THREE.PointsMaterial({
+                color, size, transparent: true, sizeAttenuation: false, depthTest: !state.showOccluded, depthWrite: false
+            }));
+            return inverse ? useInverseOverlayColor(material) : material;
+        }));
+        dots.renderOrder = inverse ? 10002 : 10004;
         dots.userData.isHelper = true;
         group.add(dots);
     }
@@ -115,8 +122,8 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         state.overlay = group;
         addSelectionDepthSurface(group, object.mesh.geometry);
         const edges = listEditableEdges(data);
-        addLines(group, edges.flatMap(({ a, b }) => [data.vertices[a], data.vertices[b]]), 0x78c9ff, 0.55);
-        addPoints(group, data.vertices, 0xffffff, 6);
+        addLines(group, edges.flatMap(({ a, b }) => [data.vertices[a], data.vertices[b]]), 0xffffff);
+        addPoints(group, data.vertices, 0xffffff, 6, true);
         if (state.mode === 'vertex') {
             addPoints(group, [...state.selection].filter((id) => data.vertices[id]).map((id) => data.vertices[id]), 0xffb947, 13);
         } else if (state.mode === 'edge') {
@@ -133,6 +140,9 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
 
     function applyData(data, object = state.object, { updatePhysics = true, markDirty = true } = {}) {
         if (!object?.mesh) return;
+        // Destroy the previous edit overlay before geometry replacement and
+        // collider rebuild. Its screen-space quads are never physical geometry.
+        if (state.object === object) removeOverlay();
         object.editableMesh = cloneMeshData(data);
         const oldGeometry = object.mesh.geometry;
         object.mesh.geometry = buildEditableGeometry(object.editableMesh);
@@ -324,38 +334,6 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         state.activeSelection = -1;
         refreshOverlay();
         refreshTransformGizmo();
-        return true;
-    }
-
-    function subdivideEdges(selected, { loop = false } = {}) {
-        const object = state.object;
-        if (!object?.editableMesh || !selected.length) return false;
-        const before = cloneMeshData(object.editableMesh);
-        const after = cloneMeshData(before);
-        const edges = listEditableEdges(before);
-        const chosen = loop ? collectEditableEdgeRing(before, edges[selected[0]]) : selected.map((id) => edges[id]);
-        const result = subdivideEditableEdges(after, chosen);
-        if (!result.midpoints.length) return false;
-        const newKeys = new Set(result.newEdgeKeys);
-        const nextSelection = listEditableEdges(after).flatMap((edge, index) => {
-            const key = edge.a < edge.b ? `${edge.a}:${edge.b}` : `${edge.b}:${edge.a}`;
-            return newKeys.has(key) ? [index] : [];
-        });
-        const oldMode = state.mode;
-        const oldSelection = [...state.selection];
-        const command = {
-            name: loop ? 'Loop Cut' : 'Subdivide Edges',
-            execute() {
-                if (state.object === object) { state.selection = new Set(state.mode === oldMode ? nextSelection : []); }
-                applyData(after, object);
-            },
-            undo() {
-                if (state.object === object) { state.selection = new Set(state.mode === oldMode ? oldSelection : []); }
-                applyData(before, object);
-            }
-        };
-        if (windowRef.historyRef?.execute) windowRef.historyRef.execute(command);
-        else command.execute();
         return true;
     }
 
@@ -587,6 +565,20 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         return true;
     }
 
+    function flipNormalsSelection() {
+        if (!state.object || state.mode !== 'face' || !state.selection.size || state.drag) return false;
+        const object = state.object, before = cloneMeshData(object.editableMesh), after = cloneMeshData(before);
+        const selected = [...state.selection];
+        if (!flipEditableFaceNormals(after, selected)) return false;
+        const apply = data => {
+            if (state.object === object) state.selection = new Set(state.mode === 'face' ? selected : []);
+            applyData(data, object);
+        };
+        const command = { name: 'Flip Face Normals', execute: () => apply(after), undo: () => apply(before) };
+        if (windowRef.historyRef?.execute) windowRef.historyRef.execute(command); else command.execute();
+        return true;
+    }
+
     function fillSelection() {
         if (!state.object || state.mode !== 'edge' || !state.selection.size) return false;
         const object = state.object, before = cloneMeshData(object.editableMesh);
@@ -607,9 +599,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     }
 
     function editFace(action) {
-        if (action === 'subdivide' && state.object && state.mode === 'edge' && state.selection.size) {
-            return subdivideEdges([...state.selection]);
-        }
+        if (action === 'subdivide') { cornerAngleTool.finish(); return subdivideTool.begin(); }
         if (!state.object || state.mode !== 'face' || !state.selection.size) {
             windowRef.showToast?.(action === 'extrude' ? 'Select a face first.' : 'Select a face or edge first.');
             return false;
@@ -618,18 +608,10 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         const after = cloneMeshData(before);
         const object = state.object;
         const selectedFaces = [...state.selection].sort((a, b) => b - a);
-        let nextFaces;
-        if (action === 'subdivide') {
-            const selected = new Set(selectedFaces);
-            const edges = listEditableEdges(before).filter((edge) => edge.faces.some((id) => selected.has(id)));
-            const result = subdivideEditableEdges(after, edges);
-            nextFaces = result.faceSources.flatMap((source, index) => selected.has(source) ? [index] : []);
-        } else {
-            nextFaces = extrudeEditableRegion(after, selectedFaces);
-        }
+        const nextFaces = extrudeEditableRegion(after, selectedFaces);
         if (!nextFaces.length) return false;
         const command = {
-            name: action === 'extrude' ? 'Extrude Faces' : 'Subdivide Faces',
+            name: 'Extrude Faces',
             execute() {
                 if (state.object === object) state.selection = new Set(nextFaces);
                 applyData(after, object);
@@ -645,6 +627,8 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     }
 
     function exit() {
+        subdivideTool.finish();
+        cornerAngleTool.finish();
         if (knifeTool.isActive()) knifeTool.cancel();
         if (inflateTool.isActive()) inflateTool.cancel();
         if (slideTool.isActive()) slideTool.cancel();
@@ -656,6 +640,9 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         overlayMaterials.clear();
         state.proxy?.parent?.remove(state.proxy);
         state.proxy = null;
+        // Rebuild after removing all previews, so a collider created during an
+        // edit cannot retain any of their old triangles after leaving edit mode.
+        if (state.object?.physicsType !== 'NONE' && getEngine()?.physicsWorld) state.object?.initPhysicsBody?.(getEngine());
         state.object = null;
         state.selection = new Set();
         state.activeSelection = -1;
@@ -928,8 +915,8 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         if (bevelTool.isActive()) { bevelTool.cancel(); return; }
         if (state.loopCut) { cancelLoopCut(); return; }
         state.lastPointer = { x: event.clientX, y: event.clientY };
-        windowRef.showContextMenu?.(event, [
-            { label: 'Subdivide', disabled: !state.selection.size, action: () => editFace('subdivide') },
+        windowRef.showContextMenu?.(event, availableMeshMenuItems([
+            { label: 'Subdivide', disabled: !['edge','face'].includes(state.mode) || !state.selection.size, action: () => editFace('subdivide') },
             { label: 'Set Material…', disabled: state.mode !== 'face' || !state.selection.size,
                 action: () => setSelectionMaterial(event) },
             { label: 'Loop Cut (Ctrl+R)', action: loopCut },
@@ -941,6 +928,8 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             { label: 'Fill Hole (F)', disabled: state.mode !== 'edge' || !state.selection.size, action: fillSelection },
             { label: 'Connect Vertices (J)', disabled: state.mode !== 'vertex' || state.selection.size !== 2, action: connectSelection },
             { label: 'Extrude (E)', disabled: !['edge', 'face'].includes(state.mode) || !state.selection.size, action: () => extrudeSelection(event) },
+            { label: 'Flip Normals', disabled: state.mode !== 'face' || !state.selection.size, action: flipNormalsSelection },
+            { label: 'Corner Angle', disabled: state.mode !== 'face' || !state.selection.size, action: cornerAngleTool.begin },
             { label: 'Focus Selection (Shift+F)', disabled: !state.selection.size, action: focusSelection },
             { separator: true },
             ...(state.mode === 'face' ? [
@@ -954,7 +943,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             { label: 'Select All (A)', action: toggleSelectAll },
             { label: 'Show Occluded Edges / Vertices', checked: state.showOccluded,
                 action: () => { state.showOccluded = !state.showOccluded; refreshOverlay(); } }
-        ]);
+        ]));
     }, true);
     windowRef.addEventListener('mousedown', (event) => {
         if (knifeTool.isActive() && event.button === 1) return;
@@ -986,6 +975,10 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         setSelectionMaterial,
         extrudeSelection,
         fillSelection,
+        flipNormalsSelection,
+        adjustCornerAngle: cornerAngleTool.begin,
+        handleCornerAngleKey: cornerAngleTool.handleKey,
+        handleSubdivideKey: subdivideTool.handleKey,
         connectSelection,
         fillOrFocus: () => state.mode === 'edge' ? fillSelection() : focusSelection(),
         selectAll,

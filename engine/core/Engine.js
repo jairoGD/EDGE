@@ -31,8 +31,8 @@ import {
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=187';
-import { buildEditableGeometry } from './mesh/EditableMesh.js?v=5';
+import { GameObject } from './GameObject.js?v=188';
+import { buildEditableGeometry } from './mesh/EditableMesh.js?v=6';
 import { syncEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=1';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
@@ -54,11 +54,11 @@ import { EditorCamera } from '../editor/camera/EditorCamera.js?v=113';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=104';
 import { LogicAPI } from './api/LogicAPI.js?v=87';
 import { PrefabActor } from './PrefabActor.js?v=111';
-import { Empty } from './Empty.js?v=117';
+import { Empty } from './Empty.js?v=118';
 import { Speaker } from './Speaker.js?v=9';
-import { Text3D } from './Text3D.js?v=21';
+import { Text3D } from './Text3D.js?v=22';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
-import { Terrain } from './Terrain.js?v=40';
+import { Terrain } from './Terrain.js?v=41';
 import { LogicRunner } from './LogicRunner.js?v=277';
 import {
     addCharacterHorizontalMotion,

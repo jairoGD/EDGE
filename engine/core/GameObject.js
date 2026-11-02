@@ -1102,6 +1102,7 @@ export class GameObject extends SceneObject {
 
         const box = new THREE.Box3();
         const calculateLocalBox = (node, targetBox) => {
+            if (node.userData?.isHelper) return;
             if (node.isMesh) {
                 if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
                 const nodeBox = node.geometry.boundingBox.clone();
@@ -1298,6 +1299,7 @@ export class GameObject extends SceneObject {
             Math.max(0.000001, Math.abs(Number(rootWorldScale.z) || 1))
         );
         const traverseAndAddPoints = (node, parentMatrix, isRoot = false) => {
+            if (node.userData?.isHelper) return;
             const localMatrix = isRoot
                 ? parentMatrix
                 : new THREE.Matrix4().copy(parentMatrix).multiply(node.matrix);
@@ -1337,6 +1339,7 @@ export class GameObject extends SceneObject {
         );
 
         const traverseAndAddTriangles = (node, parentMatrix, isRoot = false) => {
+            if (node.userData?.isHelper) return;
             const localMatrix = isRoot
                 ? parentMatrix
                 : new THREE.Matrix4().copy(parentMatrix).multiply(node.matrix);

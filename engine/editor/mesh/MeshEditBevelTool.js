@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { bevelEditableEdges } from '../../core/mesh/EditableMeshBevel.js?v=9';
-import { buildEditableGeometry, listEditableEdges } from '../../core/mesh/EditableMesh.js?v=5';
+import { buildEditableGeometry, listEditableEdges } from '../../core/mesh/EditableMesh.js?v=6';
 
 const cloneData = (data) => JSON.parse(JSON.stringify(data));
 const keyOf = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;

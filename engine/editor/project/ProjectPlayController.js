@@ -105,6 +105,7 @@ export function createProjectPlayController(options = {}) {
         }
 
         clearEditorConsoleOnPlay(windowRef);
+        windowRef.__meshEditController?.exit?.();
         windowRef.uiActionEditorPrepareForGameplay?.();
 
         if (!await saveBeforePlay()) return;
@@ -161,6 +162,7 @@ export function createProjectPlayController(options = {}) {
         if (engine && engine.isPlaying) return true;
 
         try {
+            windowRef.__meshEditController?.exit?.();
             windowRef.uiActionEditorPrepareForGameplay?.();
             if (!await saveBeforePlay()) return false;
             if (!await compilePythonScriptsBeforePlay(projectRoot)) return false;

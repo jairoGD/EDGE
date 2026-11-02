@@ -81,6 +81,7 @@ test('in-editor Play waits for project and Terrain autosave before starting', as
     let finishSave;
     const windowRef = {
         projectRoot: 'C:/project',
+        __meshEditController: { exit() { events.push('clean-mesh-edit'); } },
         fetch: async () => {
             events.push('compile');
             const encoder = new TextEncoder();
@@ -103,10 +104,10 @@ test('in-editor Play waits for project and Terrain autosave before starting', as
     });
     const play = controller.playGameInEditor();
     await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(events, ['save']);
+    assert.deepEqual(events, ['clean-mesh-edit', 'save']);
     finishSave(true);
     assert.equal(await play, true);
-    assert.deepEqual(events, ['save', 'compile', 'start']);
+    assert.deepEqual(events, ['clean-mesh-edit', 'save', 'compile', 'start']);
 });
 
 test('in-editor Play stops when autosave fails', async () => {

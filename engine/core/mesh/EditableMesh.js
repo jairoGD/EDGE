@@ -95,6 +95,17 @@ export function buildEditableGeometry(data) {
     const faceNormals = data.faces.map((face) => faceNormal(data, face));
     const incident = data.vertices.map(() => []);
     data.faces.forEach((face, index) => face.vertices.forEach((id) => incident[id]?.push(index)));
+    const cornerTargets = data.vertices.map(() => new THREE.Vector3());
+    if (data.faces.some(face => Number.isFinite(face.cornerAngle))) {
+        data.faces.forEach((face, index) => face.vertices.forEach((id, corner, ids) => {
+            const p = new THREE.Vector3(...data.vertices[id]);
+            const a = new THREE.Vector3(...data.vertices[ids[(corner + ids.length - 1) % ids.length]]).sub(p);
+            const b = new THREE.Vector3(...data.vertices[ids[(corner + 1) % ids.length]]).sub(p);
+            const weight = a.lengthSq() > 1e-14 && b.lengthSq() > 1e-14 ? a.angleTo(b) : 1;
+            cornerTargets[id].addScaledVector(faceNormals[index], weight);
+        }));
+        cornerTargets.forEach(normal => normal.normalize());
+    }
     data.faces.forEach((face, faceIndex) => {
         const ids = face.vertices;
         for (const candidate of triangulateFace(data, face, faceNormals[faceIndex])) {
@@ -117,6 +128,18 @@ export function buildEditableGeometry(data) {
                     if (faceNormals[neighbor].dot(faceNormals[faceIndex]) > 0.707) normal.add(faceNormals[neighbor]);
                 }
                 normal.normalize();
+                if (Number.isFinite(face.cornerAngle)) {
+                    // Match NormalCornerEditHelper: angle-weighted target, with a
+                    // maximum angular deflection from this polygon's flat normal.
+                    normal.copy(faceNormals[faceIndex]);
+                    const target = cornerTargets[id];
+                    const tangent = target.clone().addScaledVector(normal, -target.dot(normal));
+                    if (target.lengthSq() > 1e-14 && tangent.lengthSq() > 1e-14) {
+                        const angle = Math.min(normal.angleTo(target), THREE.MathUtils.degToRad(89.9),
+                            THREE.MathUtils.degToRad(Math.max(0, Math.min(90, face.cornerAngle))));
+                        normal.multiplyScalar(Math.cos(angle)).addScaledVector(tangent.normalize(), Math.sin(angle)).normalize();
+                    }
+                }
                 positions.push(point[0], point[1], point[2]);
                 normals.push(normal.x, normal.y, normal.z);
                 const uv = face.uvs?.[corner] || [0, 0];

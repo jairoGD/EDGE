@@ -1,5 +1,23 @@
 import * as THREE from 'three';
 
+export function useInverseOverlayColor(material) {
+    // White * (1 - destination RGB): adapt to the rendered surface without
+    // sampling a texture, reading pixels, or adding another render pass.
+    material.color.set(0xffffff);
+    material.toneMapped = false;
+    material.transparent = true;
+    material.opacity = 1;
+    material.blending = THREE.CustomBlending;
+    material.blendEquation = THREE.AddEquation;
+    material.blendSrc = THREE.OneMinusDstColorFactor;
+    material.blendDst = THREE.ZeroFactor;
+    // Keep the render target's alpha intact for subsequent editor passes.
+    material.blendEquationAlpha = THREE.AddEquation;
+    material.blendSrcAlpha = THREE.ZeroFactor;
+    material.blendDstAlpha = THREE.OneFactor;
+    return material;
+}
+
 export function getOverlayMaterial(group, key, create) {
     const cache = group.userData.materialCache;
     if (!cache) return create();
@@ -25,7 +43,7 @@ export function addSelectionLines(group, points, color, width = 3) {
     const material = getOverlayMaterial(group, `selected-lines:${color}:${width}:${showOccluded}`, () => new THREE.ShaderMaterial({
         uniforms: { tint: { value: new THREE.Color(color) }, resolution: { value: new THREE.Vector2(1, 1) },
             width: { value: width }, nearPlane: { value: 0.1 } },
-        depthTest: !showOccluded, depthWrite: false, side: THREE.DoubleSide,
+        transparent: true, depthTest: !showOccluded, depthWrite: false, side: THREE.DoubleSide,
         vertexShader: `attribute vec3 segmentStart;
             attribute vec3 segmentEnd;
             uniform vec2 resolution;
@@ -57,7 +75,7 @@ export function addSelectionLines(group, points, color, width = 3) {
     const line = new THREE.Mesh(geometry, material);
     line.name = '__editorMeshSelectedEdges';
     line.frustumCulled = false;
-    line.renderOrder = 10001; line.userData.isHelper = true;
+    line.renderOrder = 10003; line.userData.isHelper = true;
     line.onBeforeRender = (renderer, scene, camera) => {
         renderer.getSize(material.uniforms.resolution.value);
         material.uniforms.nearPlane.value = camera.near;

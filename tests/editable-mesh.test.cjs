@@ -18,9 +18,9 @@ async function loadMeshEditController() {
     const meshSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMesh.js'), 'utf8');
     const meshUrl = `data:text/javascript;base64,${Buffer.from(meshSource.replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)).toString('base64')}`;
     const loopSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMeshLoopCut.js'), 'utf8');
-    const loopUrl = `data:text/javascript;base64,${Buffer.from(loopSource.replace("'./EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
+    const loopUrl = `data:text/javascript;base64,${Buffer.from(loopSource.replace("'./EditableMesh.js?v=6'", `'${meshUrl}'`)).toString('base64')}`;
     const dissolveSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMeshDissolve.js'), 'utf8');
-    const dissolveUrl = `data:text/javascript;base64,${Buffer.from(dissolveSource.replace("'./EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
+    const dissolveUrl = `data:text/javascript;base64,${Buffer.from(dissolveSource.replace("'./EditableMesh.js?v=6'", `'${meshUrl}'`)).toString('base64')}`;
     const moduleUrls = new Map();
     async function loadLocalModule(file) {
         if (moduleUrls.has(file)) return moduleUrls.get(file);
@@ -48,6 +48,10 @@ async function loadMeshEditController() {
     const knifeUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshKnife.js'));
     const knifeToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditKnifeTool.js'));
     const resultSelectionUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditResultSelection.js'));
+    const subdivideToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditSubdivideTool.js'));
+    const subdivideUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshSubdivide.js'));
+    const cornerAngleToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditCornerAngleTool.js'));
+    const contextMenuUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditContextMenu.js'));
     const surfaceQueryUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/MeshSurfaceQuery.js'));
     const selectionSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditSelection.js'), 'utf8');
     const selectionUrl = `data:text/javascript;base64,${Buffer.from(selectionSource).toString('base64')}`;
@@ -57,9 +61,12 @@ async function loadMeshEditController() {
     const bevelToolUrl = `data:text/javascript;base64,${Buffer.from(bevelToolSource
         .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
         .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
-        .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
+        .replace("'../../core/mesh/EditableMesh.js?v=6'", `'${meshUrl}'`)).toString('base64')}`;
     const controllerSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditController.js'), 'utf8');
     const controllerModule = controllerSource
+        .replace("'./MeshEditSubdivideTool.js?v=1'", `'${subdivideToolUrl}'`)
+        .replace("'./MeshEditCornerAngleTool.js?v=2'", `'${cornerAngleToolUrl}'`)
+        .replace("'./MeshEditContextMenu.js?v=1'", `'${contextMenuUrl}'`)
         .replace("'../../core/mesh/MeshSurfaceQuery.js?v=2'", `'${surfaceQueryUrl}'`)
         .replace("'./MeshEditResultSelection.js?v=1'", `'${resultSelectionUrl}'`)
         .replace("'./MeshEditKnifeTool.js?v=4'", `'${knifeToolUrl}'`)
@@ -67,10 +74,10 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMeshConnect.js?v=2'", `'${connectUrl}'`)
         .replace("'./MeshEditMaterialTool.js?v=1'", `'${materialToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshMaterials.js?v=1'", `'${materialSlotsUrl}'`)
-        .replace("'./MeshEditSelectionOverlay.js?v=3'", `'${overlayUrl}'`)
+        .replace("'./MeshEditSelectionOverlay.js?v=4'", `'${overlayUrl}'`)
         .replace("'./MeshEditSlideTool.js?v=1'", `'${slideToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshEdgeExtrude.js?v=1'", `'${edgeExtrudeUrl}'`)
-        .replace("'../../core/mesh/EditableMeshFaceOperations.js?v=3'", `'${faceOpsUrl}'`)
+        .replace("'../../core/mesh/EditableMeshFaceOperations.js?v=4'", `'${faceOpsUrl}'`)
         .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
         .replace("'./MeshEditSelection.js?v=1'", `'${selectionUrl}'`)
         .replace("'./MeshEditTopology.js?v=1'", `'${topologyUrl}'`)
@@ -78,10 +85,190 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMeshLoopCut.js?v=4'", `'${loopUrl}'`)
         .replace("'../../core/mesh/EditableMeshDissolve.js?v=5'", `'${dissolveUrl}'`)
         .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
-        .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`);
+        .replace("'../../core/mesh/EditableMesh.js?v=6'", `'${meshUrl}'`);
     return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(controllerModule)}`),
-        ...await import(knifeToolUrl), ...await import(knifeUrl), ...await import(inflateToolUrl), ...await import(inflateUrl), ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
+        ...await import(subdivideToolUrl), ...await import(subdivideUrl), ...await import(cornerAngleToolUrl), ...await import(knifeToolUrl), ...await import(knifeUrl), ...await import(inflateToolUrl), ...await import(inflateUrl), ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
 }
+
+test('corner angle matches addon deflection, preserves unselected normals and survives serialization', async () => {
+    const { THREE, createEditableMeshFromGeometry, buildEditableGeometry, faceNormal } = await loadEditableMesh();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(2, 2, 2));
+    const original = structuredClone(data);
+    const baseline = buildEditableGeometry(data);
+    const flat = faceNormal(data, data.faces[0]);
+    const normalForFace = (geometry, faceIndex) => {
+        const triangle = geometry.userData.triangleFaceIndices.indexOf(faceIndex);
+        return new THREE.Vector3().fromBufferAttribute(geometry.getAttribute('normal'), triangle * 3);
+    };
+    data.faces[0].cornerAngle = 0;
+    assert.ok(normalForFace(buildEditableGeometry(data), 0).distanceTo(flat) < 1e-6);
+    data.faces[0].cornerAngle = 20;
+    const partial = buildEditableGeometry(data);
+    assert.ok(Math.abs(THREE.MathUtils.radToDeg(normalForFace(partial, 0).angleTo(flat)) - 20) < 1e-5);
+    assert.ok(normalForFace(partial, 1).distanceTo(normalForFace(baseline, 1)) < 1e-6);
+    data.faces[0].cornerAngle = 90;
+    const smooth = buildEditableGeometry(JSON.parse(JSON.stringify(data)));
+    const normal = normalForFace(smooth, 0);
+    assert.ok(Math.abs(Math.abs(normal.x) - 1 / Math.sqrt(3)) < 1e-6);
+    assert.ok(Math.abs(Math.abs(normal.y) - 1 / Math.sqrt(3)) < 1e-6);
+    assert.ok(Math.abs(Math.abs(normal.z) - 1 / Math.sqrt(3)) < 1e-6);
+    delete data.faces[0].cornerAngle;
+    assert.deepEqual(data, original);
+    assert.deepEqual(Array.from(smooth.attributes.position.array), Array.from(baseline.attributes.position.array));
+    assert.deepEqual(Array.from(smooth.attributes.uv.array), Array.from(baseline.attributes.uv.array));
+});
+
+test('corner angle panel previews selected faces, confirms before another action and supports cancel and undo', async () => {
+    const { createMeshEditCornerAngleTool } = await loadMeshEditController();
+    const makeElement = tag => ({ tagName: tag, style: {}, children: [], listeners: {},
+        append(...children) { this.children.push(...children); },
+        addEventListener(type, callback) { this.listeners[type] = callback; },
+        contains(target) { return this === target || this.children.some(child => child.contains(target)); },
+        remove() { this.removed = true; }, focus() {}, select() {} });
+    const body = makeElement('body'), listeners = new Map(), history = [];
+    const before = { vertices: [[0,0,0],[1,0,0],[0,1,0]], faces: [
+        { vertices: [0,1,2], uvs: [[0,0],[1,0],[0,1]], materialIndex: 2 },
+        { vertices: [2,1,0] }
+    ] };
+    const object = { editableMesh: structuredClone(before) };
+    const windowRef = { innerHeight: 700, document: { body, createElement: makeElement },
+        addEventListener(type, callback) { listeners.set(type, callback); },
+        historyRef: { execute(command) { history.push(command); command.execute(); } } };
+    const tool = createMeshEditCornerAngleTool({ windowRef,
+        getState: () => ({ object, mode: 'face', selection: new Set([0]) }),
+        getCanvas: () => ({ getBoundingClientRect: () => ({ left: 0, right: 800, top: 0, bottom: 600 }) }),
+        applyData(data, target, options) { assert.equal(options.updatePhysics, false); target.editableMesh = structuredClone(data); }
+    });
+    assert.equal(tool.begin(), true);
+    const panel = body.children.at(-1), input = panel.children[1].children[0];
+    assert.equal(panel.style.left, '12px');
+    assert.equal(panel.style.bottom, '112px');
+    input.value = '15'; input.listeners.input();
+    input.value = '25'; input.listeners.input();
+    assert.equal(object.editableMesh.faces[0].cornerAngle, 25);
+    assert.deepEqual(object.editableMesh.faces[1], before.faces[1]);
+    assert.equal(history.length, 0);
+    listeners.get('pointerdown')({ target: body });
+    assert.equal(panel.removed, true); assert.equal(history.length, 1);
+    history[0].undo(); assert.deepEqual(object.editableMesh, before);
+    history[0].execute(); assert.equal(object.editableMesh.faces[0].cornerAngle, 25);
+    tool.begin();
+    const nextPanel = body.children.at(-1), nextInput = nextPanel.children[1].children[0];
+    nextInput.value = '0'; nextInput.listeners.input();
+    assert.equal(tool.handleKey({ key: 'Escape', target: nextInput }), true);
+    assert.equal(object.editableMesh.faces[0].cornerAngle, 25);
+    assert.equal(nextPanel.removed, true); assert.equal(history.length, 1);
+    tool.begin();
+    assert.equal(tool.handleKey({ key: 'Enter', target: body.children.at(-1) }), true);
+    assert.equal(body.children.at(-1).removed, true);
+});
+
+test('multiple subdivision cuts create uniform shared quad grids and preserve face attributes', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { subdivideEditableSelection } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(2,2,2));
+    data.faces.forEach((face, index) => { face.materialIndex = index; face.cornerAngle = 25; });
+    const original = structuredClone(data);
+    const result = subdivideEditableSelection(data, listEditableEdges(data), 3);
+    assert.equal(data.faces.length, 96);
+    assert.equal(data.vertices.length, 98);
+    assert.ok(listEditableEdges(data).every(edge => edge.faces.length === 2));
+    assert.equal(new Set(data.vertices.map(p => p.join(':'))).size, data.vertices.length);
+    data.faces.forEach((face, index) => {
+        assert.equal(face.vertices.length, 4);
+        assert.equal(face.materialIndex, original.faces[result.faceSources[index]].materialIndex);
+        assert.equal(face.cornerAngle, 25);
+        assert.ok(face.uvs.every(uv => uv.every(value => value >= 0 && value <= 1)));
+    });
+    assert.equal(buildEditableGeometry(data).attributes.position.count, 96*6);
+    const strip = { vertices: [[0,0,0],[4,0,0],[4,4,0],[0,4,0]],
+        faces: [{ vertices: [0,1,2,3], uvs: [[0,0],[1,0],[1,1],[0,1]], materialIndex: 2 }] };
+    subdivideEditableSelection(strip, [{a:0,b:1},{a:2,b:3}], 3);
+    assert.equal(strip.faces.length, 4);
+    assert.ok(strip.faces.every(face => face.vertices.length === 4 && face.materialIndex === 2));
+    const geometry = buildEditableGeometry(strip);
+    assert.equal(geometry.attributes.position.count, 24);
+});
+
+test('subdivide panel replaces its preview from baseline and commits one undoable operation', async () => {
+    const { THREE, createMeshEditSubdivideTool } = await loadMeshEditController();
+    const { createEditableMeshFromGeometry } = await loadEditableMesh();
+    const makeElement = tag => ({ tagName: tag, style: {}, children: [], listeners: {},
+        append(...children) { this.children.push(...children); },
+        addEventListener(type, callback) { this.listeners[type] = callback; },
+        contains(target) { return this === target || this.children.some(child => child.contains(target)); },
+        remove() { this.removed = true; }, focus() {}, select() {} });
+    const body = makeElement('body'), listeners = new Map(), commands = [];
+    const object = { editableMesh: createEditableMeshFromGeometry(new THREE.BoxGeometry(2,2,2)) };
+    const original = structuredClone(object.editableMesh);
+    const state = { object, mode: 'face', selection: new Set([0,1,2,3,4,5]) };
+    const windowRef = { innerHeight: 600, document: { body, createElement: makeElement },
+        addEventListener(type, callback) { listeners.set(type, callback); },
+        historyRef: { execute(command) { commands.push(command); command.execute(); } } };
+    const tool = createMeshEditSubdivideTool({ windowRef, getState: () => state,
+        getCanvas: () => ({ getBoundingClientRect: () => ({left:10,right:800,top:0,bottom:600}) }),
+        applyData(data, target) { target.editableMesh = structuredClone(data); }, refreshTransformGizmo() {} });
+    assert.equal(tool.begin(), true);
+    assert.equal(object.editableMesh.faces.length, 24);
+    const panel = body.children.at(-1), input = panel.children[1].children[0];
+    assert.equal(panel.style.left, '22px'); assert.equal(panel.style.bottom, '12px');
+    input.value = '3'; input.listeners.input();
+    assert.equal(object.editableMesh.faces.length, 96);
+    input.value = '2'; input.listeners.input();
+    assert.equal(object.editableMesh.faces.length, 54);
+    assert.equal(state.selection.size, 54); assert.equal(commands.length, 0);
+    assert.equal(tool.handleKey({key:'Enter',target:input}), true);
+    assert.equal(panel.removed, true); assert.equal(commands.length, 1);
+    commands[0].undo(); assert.deepEqual(object.editableMesh, original); assert.equal(state.selection.size, 6);
+    commands[0].execute(); assert.equal(object.editableMesh.faces.length, 54);
+    tool.begin(); tool.handleKey({key:'Escape',target:body});
+    assert.equal(object.editableMesh.faces.length, 54); assert.equal(commands.length, 1);
+    tool.begin(); listeners.get('pointerdown')({ target: body });
+    assert.equal(commands.length, 2); assert.equal(body.children.at(-1).removed, true);
+});
+
+test('leaving mesh edit destroys every overlay and rebuilds collision from only the model', async () => {
+    const { THREE, createMeshEditController } = await loadMeshEditController();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial());
+    mesh.userData.isPrimitive = true;
+    const scene = new THREE.Scene(); scene.add(mesh);
+    let rebuilds = 0;
+    const object = { uuid: 'clean-edit', mesh, meshPath: 'cube', physicsType: 'STATIC',
+        initPhysicsBody() {
+            // Deliberately inspect every descendant without filtering helper
+            // flags: cleanup itself must remove them before physics runs.
+            const meshes = [];
+            mesh.traverse(node => {
+                assert.ok(!node.userData.isHelper, 'No auxiliary may remain when rebuilding collision');
+                if (node.isMesh) meshes.push(node);
+            });
+            assert.deepEqual(meshes, [mesh]); rebuilds++;
+        } };
+    const windowRef = { document: { getElementById() { return null; }, addEventListener() {} },
+        engineRef: { scene, physicsWorld: {}, gameObjects: [object] }, addEventListener() {} };
+    const controller = createMeshEditController({ windowRef });
+    assert.equal(controller.enter(object.uuid), true);
+    controller.selectAll();
+    assert.ok(mesh.getObjectByName('__editorMeshSelectedEdges'));
+    assert.equal(controller.editFace('subdivide'), true);
+    const overlay = mesh.getObjectByName('__editorMeshEditOverlay');
+    let disposed = 0;
+    const auxiliaries = [];
+    overlay.traverse(node => {
+        if (node.geometry && !node.userData.sharedGeometry) {
+            auxiliaries.push(node.geometry);
+            node.geometry.addEventListener('dispose', () => disposed++);
+        }
+    });
+    const beforeExit = rebuilds;
+    controller.exit();
+    assert.equal(rebuilds, beforeExit+1, 'Exit replaces any collider created earlier in edit mode');
+    assert.equal(disposed, auxiliaries.length);
+    assert.equal(mesh.getObjectByName('__editorMeshEditOverlay'), undefined);
+    assert.equal(overlay.parent, null);
+    assert.equal(controller.isActive(), false);
+    assert.ok(!scene.children.some(node => node.userData.isHelper), 'No detached auxiliary is left in the scene');
+});
 
 test('edge extrusion shares duplicate vertices and bridges the boundary with outward faces', async () => {
     const { THREE, listEditableEdges, createEditableMeshFromGeometry } = await loadEditableMesh();
@@ -554,6 +741,24 @@ test('Fill Hole and history preserve the manually chosen selection mode', async 
     controller.setMode('vertex');commands.at(-1).execute();assert.equal(buttons[0].active,true);
     commands.at(-1).undo();assert.equal(buttons[0].active,true);
     controller.exit();controller.enter(object.uuid);assert.equal(buttons[0].active,true);
+    openContext();
+    assert.ok(contextItems.every(item=>!item.disabled));
+    assert.ok(!contextItems.some(item=>item.label==='Flip Normals'));
+    assert.ok(!contextItems[0].separator && !contextItems.at(-1).separator);
+    assert.ok(contextItems.every((item,index)=>!item.separator||!contextItems[index-1]?.separator));
+    controller.setMode('face');controller.selectAll();openContext();
+    const beforeFlip=structuredClone(object.editableMesh);
+    const flipItem=contextItems.find(item=>item.label==='Flip Normals');assert.ok(flipItem);
+    flipItem.action();
+    object.editableMesh.faces.forEach((face,index)=>{
+        assert.deepEqual(face.vertices,[...beforeFlip.faces[index].vertices].reverse());
+        assert.deepEqual(face.uvs,[...beforeFlip.faces[index].uvs].reverse());
+    });
+    commands.at(-1).undo();assert.deepEqual(object.editableMesh,beforeFlip);
+    commands.at(-1).execute();assert.notDeepEqual(object.editableMesh,beforeFlip);
+    controller.setMode('edge');openContext();
+    assert.ok(!contextItems.some(item=>item.label==='Flip Normals'||item.label==='Set Material…'));
+    assert.ok(contextItems.every(item=>!item.disabled));
 });
 
 test('primitive cube becomes six editable polygon faces', async () => {
@@ -1352,10 +1557,10 @@ test('selected mesh face follows move, rotate, and scale gizmo transforms', asyn
     controller.enter(object.uuid);
     listeners.get('contextmenu')({ target: canvas, clientX: 50, clientY: 50,
         preventDefault() {}, stopImmediatePropagation() {} });
-    assert.ok(contextItems.some((item) => item.label === 'Delete Faces (Delete)'));
-    assert.ok(contextItems.some((item) => item.label === 'Dissolve Faces'));
+    assert.ok(!contextItems.some((item) => item.label === 'Delete Faces (Delete)'));
+    assert.ok(!contextItems.some((item) => item.label === 'Dissolve Faces'));
     assert.ok(contextItems.some((item) => item.label === 'Loop Cut (Ctrl+R)'));
-    assert.ok(contextItems.some((item) => item.label === 'Bevel (Ctrl+B)'));
+    assert.ok(!contextItems.some((item) => item.label === 'Bevel (Ctrl+B)'));
     assert.ok(!contextItems.some((item) => item.label === 'Copy World Transform'));
     assert.equal(controller.loopCut(), true);
     listeners.get('pointerdown')({ target: canvas, button: 2, preventDefault() {}, stopImmediatePropagation() {} });

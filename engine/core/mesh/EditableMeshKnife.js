@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { calculateVertexIdsNormal } from './kokraf/AlignedNormalUtils.js';
 import { KnifeCut } from './kokraf/KnifeCut.js?v=2';
-import { buildEditableGeometry } from './EditableMesh.js?v=5';
+import { buildEditableGeometry } from './EditableMesh.js?v=6';
 import { createMeshSurfaceQuery } from './MeshSurfaceQuery.js?v=2';
 import { MeshData } from './kokraf/MeshData.js';
 

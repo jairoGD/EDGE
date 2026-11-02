@@ -353,6 +353,7 @@ export function createDebugDisplayController(options = {}) {
     }
 
     async function startSimulation(engine) {
+        windowRef.__meshEditController?.exit?.();
         clearEditorConsoleOnPlay(windowRef);
         const snapshot = engine.toJSON();
         simulationSession = {

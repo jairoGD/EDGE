@@ -1,6 +1,18 @@
 import * as THREE from 'three';
-import { listEditableEdges, faceNormal } from './EditableMesh.js?v=5';
+import { listEditableEdges, faceNormal } from './EditableMesh.js?v=6';
 import { VertexFill } from './kokraf/VertexFill.js';
+
+export function flipEditableFaceNormals(data, selectedIndices) {
+    let changed = false;
+    for (const index of new Set(selectedIndices)) {
+        const face = data.faces[index];
+        if (!face || face.vertices.length < 3) continue;
+        face.vertices.reverse();
+        face.uvs.reverse();
+        changed = true;
+    }
+    return changed;
+}
 
 // EDGE boundary-loop adapter for Kokraf's VertexFill.createFaceFromVertices.
 export function fillEditableBoundary(data, selectedIndices) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { listEditableEdges } from './EditableMesh.js?v=5';
+import { listEditableEdges } from './EditableMesh.js?v=6';
 import { MeshData } from './kokraf/MeshData.js';
 import { BevelBuilder } from './kokraf/BevelBuilder.js';
 import { VertexTopology } from './kokraf/VertexTopology.js';

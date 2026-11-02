@@ -1,4 +1,4 @@
-import { listEditableEdges } from './EditableMesh.js?v=5';
+import { listEditableEdges } from './EditableMesh.js?v=6';
 
 // Kokraf ExtrudeOps: duplicate shared vertices once and bridge each selected
 // edge to its duplicate. EDGE stores these edges as polygon boundaries.

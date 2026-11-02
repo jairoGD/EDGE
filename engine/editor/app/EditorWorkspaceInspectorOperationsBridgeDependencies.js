@@ -7,7 +7,7 @@ import {
 } from '../state/SelectionStore.js?v=1';
 import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=2';
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
-import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=38';
+import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=46';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
 import { createSelectionController } from '../selection/SelectionController.js?v=26';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
@@ -61,7 +61,7 @@ import { createGameControllerDataController } from '../project/GameControllerDat
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=22';
 import { createProjectSaveController } from '../project/ProjectSaveController.js?v=9';
-import { createProjectPlayController } from '../project/ProjectPlayController.js?v=9';
+import { createProjectPlayController } from '../project/ProjectPlayController.js?v=10';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
 import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=2';

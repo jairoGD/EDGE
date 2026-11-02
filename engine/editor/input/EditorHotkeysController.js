@@ -1534,6 +1534,8 @@ export function createEditorHotkeysController(options = {}) {
     function handleKeyDownCapture(event) {
         if (!event) return;
         const meshEdit = windowRef.__meshEditController;
+        if (meshEdit?.handleSubdivideKey?.(event)) return;
+        if (meshEdit?.handleCornerAngleKey?.(event)) return;
         if (meshEdit?.isKnifeActive?.() && !isTypingInInput()) {
             if (!event.repeat) {
                 if (event.code === 'Escape') meshEdit.cancelKnife();

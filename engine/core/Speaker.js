@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Empty } from './Empty.js?v=117';
+import { Empty } from './Empty.js?v=118';
 import { SpeakerHelper } from '../helpers/SpeakerHelper.js';
 
 export class Speaker extends Empty {
