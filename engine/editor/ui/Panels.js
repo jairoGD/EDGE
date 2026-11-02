@@ -1,4 +1,5 @@
 // Panels.js
+import { createUVEditorPanelContent } from '../uv/UVEditorPanel.js?v=4';
 import { LogicSystem } from '../logic/LogicSystem.js?v=174';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=187';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=10';
@@ -5736,6 +5737,7 @@ function createShaderEditorPanelContent(container, panel) {
 }
 
 export function createPanelContent(type, panel) {
+    if (type === 'uveditor') return createUVEditorPanelContent(panel);
     if (type === 'actioneditor') return createActionEditorPanelContent(panel);
     if (type === 'animatoreditor') return createAnimatorEditorPanelContent(panel);
     const databasePanel = createDatabasePanelContent(type, panel);

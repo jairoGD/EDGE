@@ -119,7 +119,7 @@ export function addSelectionFaces(group, sourceGeometry, selected) {
     });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const material = getOverlayMaterial(group, 'selected-faces', () => new THREE.MeshBasicMaterial({ color: 0xff9400, transparent: true, opacity: 0.46,
+    const material = getOverlayMaterial(group, 'selected-faces', () => new THREE.MeshBasicMaterial({ color: 0xff9400, transparent: true, opacity: 0.1,
         depthTest: true, depthWrite: false, side: THREE.DoubleSide,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     material.forceSinglePass = true;

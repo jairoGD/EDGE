@@ -10,7 +10,7 @@ import { createMeshEditInflateTool } from './MeshEditInflateTool.js?v=2';
 import { connectEditableVertices } from '../../core/mesh/EditableMeshConnect.js?v=2';
 import { syncEditableMeshMaterialSlots } from '../../core/mesh/EditableMeshMaterials.js?v=2';
 import { createMeshEditMaterialTool } from './MeshEditMaterialTool.js?v=1';
-import { addSelectionLines, addSelectionFaces, addSelectionDepthSurface, biasOverlayMaterial, getOverlayMaterial, useInverseOverlayColor } from './MeshEditSelectionOverlay.js?v=4';
+import { addSelectionLines, addSelectionFaces, addSelectionDepthSurface, biasOverlayMaterial, getOverlayMaterial, useInverseOverlayColor } from './MeshEditSelectionOverlay.js?v=5';
 import { createMeshEditSlideTool } from './MeshEditSlideTool.js?v=1';
 import { collectMeshElementsInRect } from './MeshEditSelection.js?v=1';
 import { collectEdgeLoop, collectFaceLoop, shortestMeshSelectionPath, collectLinkedMeshSelection, resizeMeshSelection } from './MeshEditTopology.js?v=3';
@@ -137,6 +137,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             addSelectionLines(group, edges.filter(edge => edge.faces.some(id => state.selection.has(id)))
                 .flatMap(edge => [data.vertices[edge.a], data.vertices[edge.b]]), 0xffb947);
         }
+        notifyMeshSelectionChanged();
+    }
+
+    function notifyMeshSelectionChanged() {
+        if(windowRef.CustomEvent&&windowRef.dispatchEvent)windowRef.dispatchEvent(new windowRef.CustomEvent('edge-mesh-selection-changed',{detail:{uuid:state.object?.uuid||null}}));
     }
 
     function applyData(data, object = state.object, { updatePhysics = true, markDirty = true } = {}) {
@@ -160,6 +165,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             if (updatePhysics && !state.drag) refreshTransformGizmo();
         }
         if (markDirty) windowRef.markSceneDirty?.();
+        if (windowRef.CustomEvent && windowRef.dispatchEvent) windowRef.dispatchEvent(new windowRef.CustomEvent('edge-mesh-data-changed', { detail: { uuid: object.uuid } }));
     }
 
     function selectedVertexIds() {
@@ -673,6 +679,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         // edit cannot retain any of their old triangles after leaving edit mode.
         if (state.object?.physicsType !== 'NONE' && getEngine()?.physicsWorld) state.object?.initPhysicsBody?.(getEngine());
         state.object = null;
+        notifyMeshSelectionChanged();
         state.selection = new Set();
         state.activeSelection = -1;
         state.lastPointer = null;
@@ -982,6 +989,9 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     const controller = {
         isEditing: (object) => state.object === object,
         isActive: () => !!state.object,
+        getSelectionSnapshot: () => ({ uuid: state.object?.uuid || null, mode: state.mode,
+            selection: [...state.selection], activeFace: state.mode === 'face' ? state.activeSelection : -1,
+            faceIndices: state.object?.editableMesh ? selectedFacesForDuplication(state.object.editableMesh,state.mode,state.selection) : [] }),
         enter,
         exit,
         setMode,
@@ -1025,6 +1035,12 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         confirmLoopCut,
         cancelLoopCut,
         duplicateSelection,
+        applyUVData(uuid, data, { markDirty = true } = {}) {
+            const object = getEngine()?.gameObjects?.find(entry => entry.uuid === uuid);
+            if (!object?.editableMesh || getEngine()?.isPlaying) return false;
+            applyData(data, object, { updatePhysics: false, markDirty });
+            return true;
+        },
         dissolveSelection,
         deleteSelection,
         selectInRectangle,

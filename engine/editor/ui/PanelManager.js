@@ -8,6 +8,7 @@ const FLOATING_PANEL_DEFAULT_SIZES = Object.freeze({
     scripteditor: Object.freeze({ width: 800, height: 600 }),
     logiceditor: Object.freeze({ width: 1000, height: 600 }),
     shadereditor: Object.freeze({ width: 1000, height: 620 }),
+    uveditor: Object.freeze({ width: 820, height: 560 }),
     actioneditor: Object.freeze({ width: 1120, height: 680 }),
     animatoreditor: Object.freeze({ width: 1120, height: 680 }),
     databaseeditor: Object.freeze({ width: 920, height: 640 }),
@@ -20,6 +21,7 @@ const FLOATING_PANEL_DEFAULT_SIZES = Object.freeze({
 const FLOATING_PANEL_Z_INDEX_MIN = 6000;
 const FLOATING_PANEL_Z_INDEX_MAX = 9400;
 export const PANEL_DEFAULT_OPEN_PLACEMENTS = Object.freeze({
+    uveditor: Object.freeze({ tabTarget: 'files' }),
     actioneditor: Object.freeze({
         tabTarget: 'files',
         fallbacks: Object.freeze([
@@ -51,6 +53,7 @@ const PANEL_ICON_NAMES = Object.freeze({
     scripteditor: 'scripteditor',
     logiceditor: 'logiceditor',
     shadereditor: 'node',
+    uveditor: 'node',
     actioneditor: 'action',
     animatoreditor: 'animator',
     console: 'console',
@@ -70,6 +73,7 @@ const PANEL_DISPLAY_NAMES = Object.freeze({
     scripteditor: 'Script Editor',
     logiceditor: 'Logic Editor',
     shadereditor: 'Shader Editor',
+    uveditor: 'UV Editor',
     actioneditor: 'Action Editor',
     animatoreditor: 'Animator',
     databaseeditor: 'Database Editor',

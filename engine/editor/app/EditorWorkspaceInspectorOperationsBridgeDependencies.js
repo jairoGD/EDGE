@@ -7,7 +7,7 @@ import {
 } from '../state/SelectionStore.js?v=1';
 import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=2';
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
-import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=52';
+import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=55';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
 import { createSelectionController } from '../selection/SelectionController.js?v=26';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
@@ -27,7 +27,7 @@ import { createParticleEmitterRenderInspectorController } from '../inspector/Par
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
 import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=24';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
-import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=9';
+import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=10';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=3';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=3';
 import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=35';

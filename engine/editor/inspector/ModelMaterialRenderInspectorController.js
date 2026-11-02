@@ -115,7 +115,10 @@ export function createModelMaterialRenderInspectorController(options = {}) {
                         ${blendShapeContent}
                     </div>
                 </div>
-                ${isPrimitive ? `<button type="button" class="gc-btn-small" id="inspector-edit-mesh" onclick="window.uiEditMesh('${escapeHtml(obj.uuid)}')" style="width:100%; margin-top:10px; padding:7px;">${isEditingMesh ? 'Finish editing mesh' : 'Edit mesh'}</button>` : ''}
+                ${isPrimitive ? `<div style="display:flex; gap:6px; margin-top:10px;">
+                    <button type="button" class="gc-btn-small" id="inspector-edit-mesh" onclick="window.uiEditMesh('${escapeHtml(obj.uuid)}')" style="flex:1; padding:7px;">${isEditingMesh ? 'Finish editing mesh' : 'Edit mesh'}</button>
+                    <button type="button" class="gc-btn-small" id="inspector-edit-uv" onclick="window.uiEditUV('${escapeHtml(obj.uuid)}')" style="flex:1; padding:7px;">Edit UV</button>
+                </div>` : ''}
             </div>
         `;
 

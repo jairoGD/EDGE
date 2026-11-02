@@ -78,7 +78,7 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMeshConnect.js?v=2'", `'${connectUrl}'`)
         .replace("'./MeshEditMaterialTool.js?v=1'", `'${materialToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshMaterials.js?v=2'", `'${materialSlotsUrl}'`)
-        .replace("'./MeshEditSelectionOverlay.js?v=4'", `'${overlayUrl}'`)
+        .replace("'./MeshEditSelectionOverlay.js?v=5'", `'${overlayUrl}'`)
         .replace("'./MeshEditSlideTool.js?v=1'", `'${slideToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshEdgeExtrude.js?v=1'", `'${edgeExtrudeUrl}'`)
         .replace("'../../core/mesh/EditableMeshFaceOperations.js?v=6'", `'${faceOpsUrl}'`)
@@ -331,6 +331,44 @@ test('duplicating a connected vertex selection preserves UVs, materials and shar
         assert.equal(data.faces[id].materialIndex,i);assert.equal(data.faces[id].cornerAngle,20);
     });
     assert.ok(listEditableEdges(data).every(edge=>edge.faces.length===2));
+});
+
+test('mesh selection exposes selected faces and notifies the UV filter on selection and edit exit', async () => {
+    const {THREE,createMeshEditController}=await loadMeshEditController();
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());mesh.userData.isPrimitive=true;
+    const object={uuid:'uv-selection',mesh,meshPath:'cube',physicsType:'NONE'},events=[];
+    const windowRef={document:{getElementById(){return null;},addEventListener(){}},
+        engineRef:{scene:new THREE.Scene(),gameObjects:[object]},addEventListener(){},
+        CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}},dispatchEvent(event){events.push(event);}};
+    const controller=createMeshEditController({windowRef});controller.enter(object.uuid);controller.selectAll();
+    assert.equal(controller.getSelectionSnapshot().faceIndices.length,6);
+    assert.equal(events.filter(event=>event.type==='edge-mesh-selection-changed').at(-1).detail.uuid,object.uuid);
+    controller.setMode('edge');controller.selectAll();assert.equal(controller.getSelectionSnapshot().faceIndices.length,6);
+    controller.invertSelection();assert.deepEqual(controller.getSelectionSnapshot().faceIndices,[]);
+    controller.exit();assert.equal(controller.getSelectionSnapshot().uuid,null);
+    assert.equal(events.filter(event=>event.type==='edge-mesh-selection-changed').at(-1).detail.uuid,null);
+});
+
+test('UV changes update the primitive and persist without changing geometry or rebuilding physics', async () => {
+    const {THREE,createMeshEditController}=await loadMeshEditController();
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());mesh.userData.isPrimitive=true;
+    let physics=0,dirty=0;
+    const object={uuid:'uv-apply',mesh,meshPath:'cube',physicsType:'STATIC',initPhysicsBody(){physics++;}};
+    const windowRef={document:{getElementById(){return null;},addEventListener(){}},
+        engineRef:{scene:new THREE.Scene(),physicsWorld:{},gameObjects:[object]},addEventListener(){},markSceneDirty(){dirty++;}};
+    const controller=createMeshEditController({windowRef});controller.enter(object.uuid);
+    const before=structuredClone(object.editableMesh),positions=Array.from(mesh.geometry.attributes.position.array);
+    const baselinePhysics=physics,baselineDirty=dirty;
+    const data=structuredClone(before);data.faces[0].uvs[0]=[0.23,0.84];
+    assert.equal(controller.applyUVData(object.uuid,data,{markDirty:false}),true);
+    assert.equal(physics,baselinePhysics);assert.equal(dirty,baselineDirty);
+    assert.deepEqual(Array.from(mesh.geometry.attributes.position.array),positions);
+    assert.deepEqual(object.editableMesh.vertices,before.vertices);
+    assert.ok(Array.from(mesh.geometry.attributes.uv.array).some(value=>Math.abs(value-0.23)<1e-6));
+    controller.applyUVData(object.uuid,data);assert.equal(dirty,baselineDirty+1);
+    const restored=JSON.parse(JSON.stringify(object.editableMesh));assert.deepEqual(restored.faces[0].uvs[0],[0.23,0.84]);
+    windowRef.engineRef.isPlaying=true;assert.equal(controller.applyUVData(object.uuid,before),false);
+    windowRef.engineRef.isPlaying=false;controller.exit();
 });
 
 test('edge extrusion shares duplicate vertices and bridges the boundary with outward faces', async () => {
@@ -1581,6 +1619,8 @@ test('Geometry inspector offers mesh editing only for built-in primitives', asyn
     const html = inspector.buildModelMaterialRenderInspectorState(object, {}).modelSectionHtml;
     assert.match(html, /id="inspector-edit-mesh"/);
     assert.ok(html.indexOf('id="inspector-edit-mesh"') > html.indexOf('id="inspector-blend-shape-list"'));
+    assert.ok(html.indexOf('id="inspector-edit-uv"') > html.indexOf('id="inspector-edit-mesh"'));
+    assert.match(html, /window\.uiEditUV\('primitive'\)/);
     assert.doesNotMatch(inspector.buildModelMaterialRenderInspectorState({ ...object, meshPath: 'models/house.model' }, {}).modelSectionHtml, /id="inspector-edit-mesh"/);
 });
 
