@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createMeshEditKnifeTool } from './MeshEditKnifeTool.js?v=1';
 import { createMeshEditInflateTool } from './MeshEditInflateTool.js?v=1';
 import { connectEditableVertices } from '../../core/mesh/EditableMeshConnect.js?v=1';
 import { syncEditableMeshMaterialSlots } from '../../core/mesh/EditableMeshMaterials.js?v=1';
@@ -41,13 +42,16 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         selectedVertexIds, getCanvas, applyData, refreshTransformGizmo });
     const inflateSelection = () => !state.loopCut && !state.drag && !bevelTool.isActive() && !slideTool.isActive()
         && !windowRef.isViewportModalTransformActive?.() && inflateTool.begin();
+    const knifeTool = createMeshEditKnifeTool({ windowRef, getState: () => state, getCanvas, applyData, refreshTransformGizmo, syncToolbar });
+    const knife = () => !state.loopCut && !state.drag && !bevelTool.isActive() && !slideTool.isActive()
+        && !inflateTool.isActive() && !windowRef.isViewportModalTransformActive?.() && knifeTool.begin();
 
     function syncToolbar() {
         const toolbar = documentRef?.getElementById('mesh-edit-tools');
         if (!toolbar) return;
         toolbar.classList.toggle('is-active', !!state.object);
         toolbar.querySelectorAll('[data-mesh-edit-tool]').forEach((button) => {
-            const active = !!state.object && button.dataset.meshEditTool === state.mode;
+            const active = !!state.object && (knifeTool.isActive() ? button.dataset.meshEditTool === 'knife' : button.dataset.meshEditTool === state.mode);
             button.classList.toggle('active', active);
             button.setAttribute('aria-pressed', String(active));
         });
@@ -625,6 +629,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     }
 
     function exit() {
+        if (knifeTool.isActive()) knifeTool.cancel();
         if (inflateTool.isActive()) inflateTool.cancel();
         if (slideTool.isActive()) slideTool.cancel();
         if (bevelTool.isActive()) bevelTool.cancel();
@@ -667,6 +672,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
 
     function setMode(mode) {
         if (!state.object || !['vertex', 'edge', 'face'].includes(mode)) return false;
+        if (knifeTool.isActive()) knifeTool.cancel();
         state.mode = mode;
         state.selection = new Set();
         state.activeSelection = -1;
@@ -767,12 +773,20 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         const button = event.target?.closest?.('[data-mesh-edit-tool]');
         if (!button || !state.object) return;
         const tool = button.dataset.meshEditTool;
-        if (tool === 'extrude') extrudeSelection();
-        else if (tool === 'subdivide') editFace(tool);
+        if (tool === 'knife') { if (knifeTool.isActive()) knifeTool.cancel(); else knife(); }
         else setMode(tool);
     });
     windowRef.addEventListener('pointerdown', (event) => {
         if (!state.object || event.target !== getCanvas()) return;
+        if (knifeTool.isActive()) {
+            if (event.button === 0) {
+                knifeTool.click({ x: event.clientX, y: event.clientY });
+                if (event.detail >= 2) knifeTool.closeStroke();
+            }
+            else if (event.button === 2) { state.suppressContextMenu = true; knifeTool.newStroke(); }
+            else return;
+            event.preventDefault?.(); event.stopImmediatePropagation?.(); return;
+        }
         if (inflateTool.isActive()) {
             if (event.button === 0) inflateTool.confirm();
             else if (event.button === 2) { state.suppressContextMenu = true; inflateTool.cancel(); }
@@ -821,6 +835,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         event.stopImmediatePropagation();
     }, true);
     windowRef.addEventListener('dblclick', (event) => {
+        if (knifeTool.isActive()) { event.preventDefault?.(); event.stopImmediatePropagation?.(); return; }
         if (!state.object || state.mode !== 'edge' || event.button !== 0 || event.target !== getCanvas()) return;
         if (windowRef.isViewportBoxSelectActive?.() || windowRef.isViewportModalTransformActive?.()) return;
         if (!selectAt(event, { edgeLoop: true })) return;
@@ -830,6 +845,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     windowRef.addEventListener('pointermove', (event) => {
         if (state.object && event.target === getCanvas()) {
             state.lastPointer = { x: event.clientX, y: event.clientY };
+            if (knifeTool.isActive()) {
+                if (event.buttons & 4) return;
+                knifeTool.updatePointer(state.lastPointer);
+                event.preventDefault?.(); event.stopImmediatePropagation?.(); return;
+            }
             if (inflateTool.isActive()) {
                 inflateTool.updatePointer(state.lastPointer);
                 event.preventDefault?.(); event.stopImmediatePropagation?.(); return;
@@ -856,6 +876,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             }
         }
     }, true);
+    windowRef.addEventListener('pointerup', (event) => {
+        if (!knifeTool.isActive() || event.target !== getCanvas() || event.button !== 0) return;
+        knifeTool.release({ x: event.clientX, y: event.clientY });
+        event.preventDefault?.(); event.stopImmediatePropagation?.();
+    }, true);
     windowRef.addEventListener('wheel', (event) => {
         if (inflateTool.isActive() && event.target === getCanvas()) {
             event.preventDefault?.(); event.stopImmediatePropagation?.(); return;
@@ -880,6 +905,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         event.preventDefault?.();
         event.stopImmediatePropagation?.();
         if (state.suppressContextMenu) { state.suppressContextMenu = false; return; }
+        if (knifeTool.isActive()) { knifeTool.newStroke(); return; }
         if (inflateTool.isActive()) { inflateTool.cancel(); return; }
         if (slideTool.isActive()) { slideTool.cancel(); return; }
         if (bevelTool.isActive()) { bevelTool.cancel(); return; }
@@ -890,6 +916,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             { label: 'Set Material…', disabled: state.mode !== 'face' || !state.selection.size,
                 action: () => setSelectionMaterial(event) },
             { label: 'Loop Cut (Ctrl+R)', action: loopCut },
+            { label: 'Knife (K)', action: knife },
             { label: 'Slide (G, G)', disabled: state.mode === 'face' || !state.selection.size, action: slideTool.begin },
             { label: 'Inflate / Shrink (Alt+S)', disabled: !state.selection.size, action: inflateSelection },
             { label: 'Bevel (Ctrl+B)', disabled: !state.selection.size || state.mode === 'vertex',
@@ -911,7 +938,8 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         ]);
     }, true);
     windowRef.addEventListener('mousedown', (event) => {
-        if ((inflateTool.isActive() || slideTool.isActive() || bevelTool.isActive()) && event.target === getCanvas()) {
+        if (knifeTool.isActive() && event.button === 1) return;
+        if ((knifeTool.isActive() || inflateTool.isActive() || slideTool.isActive() || bevelTool.isActive()) && event.target === getCanvas()) {
             event.preventDefault?.();
             event.stopImmediatePropagation?.();
             return;
@@ -945,6 +973,12 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         toggleSelectAll,
         clearSelection,
         loopCut,
+        knife,
+        isKnifeActive: knifeTool.isActive,
+        confirmKnife: knifeTool.confirm,
+        cancelKnife: knifeTool.cancel,
+        newKnifeStroke: knifeTool.newStroke,
+        toggleKnifeThrough: knifeTool.toggleThrough,
         inflateSelection,
         isInflateActive: inflateTool.isActive,
         confirmInflate: inflateTool.confirm,

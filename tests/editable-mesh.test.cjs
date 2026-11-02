@@ -45,6 +45,8 @@ async function loadMeshEditController() {
     const connectUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshConnect.js'));
     const inflateToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditInflateTool.js'));
     const inflateUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshInflate.js'));
+    const knifeUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshKnife.js'));
+    const knifeToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditKnifeTool.js'));
     const selectionSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditSelection.js'), 'utf8');
     const selectionUrl = `data:text/javascript;base64,${Buffer.from(selectionSource).toString('base64')}`;
     const topologySource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditTopology.js'), 'utf8');
@@ -56,6 +58,7 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
     const controllerSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditController.js'), 'utf8');
     const controllerModule = controllerSource
+        .replace("'./MeshEditKnifeTool.js?v=1'", `'${knifeToolUrl}'`)
         .replace("'./MeshEditInflateTool.js?v=1'", `'${inflateToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshConnect.js?v=1'", `'${connectUrl}'`)
         .replace("'./MeshEditMaterialTool.js?v=1'", `'${materialToolUrl}'`)
@@ -73,7 +76,7 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
         .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`);
     return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(controllerModule)}`),
-        ...await import(inflateToolUrl), ...await import(inflateUrl), ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
+        ...await import(knifeToolUrl), ...await import(knifeUrl), ...await import(inflateToolUrl), ...await import(inflateUrl), ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
 }
 
 test('edge extrusion shares duplicate vertices and bridges the boundary with outward faces', async () => {
@@ -347,6 +350,73 @@ test('inflate cursor preview, numeric input, cancel and history use one operatio
     assert.equal(commands.length, 1);
     commands[0].undo(); assert.deepEqual(object.editableMesh, data);
     commands[0].execute(); assert.notDeepEqual(object.editableMesh.vertices[0], data.vertices[0]);
+});
+
+test('Knife partitions faces with straight, bent, crossing and closed interior strokes', async () => {
+    const { THREE, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { knifeEditableMesh } = await loadMeshEditController();
+    const camera = new THREE.PerspectiveCamera(60,1,0.1,100); camera.position.z=5;camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+    for (const [strokes, expectedFaces] of [
+        [[[[-1,0,0],[1,0,0]]],2],
+        [[[[-1,0,0],[0,0.5,0],[1,0,0]]],2],
+        [[[[-1,0,0],[1,0,0]],[[0,-1,0],[0,1,0]]],4],
+        [[[[-0.5,-0.5,0],[0.5,-0.5,0],[0.5,0.5,0],[-0.5,0.5,0],[-0.5,-0.5,0]]],9]
+    ]) {
+        const data={vertices:[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]],faces:[{vertices:[0,1,2,3],uvs:[[0,0],[1,0],[1,1],[0,1]],materialIndex:2}]};
+        const result=knifeEditableMesh(data,strokes,new THREE.Matrix4(),camera);
+        assert.equal(result.changed,true,JSON.stringify(strokes));assert.equal(data.faces.length,expectedFaces);
+        assert.ok(data.faces.every(face=>face.materialIndex===2));
+        data.faces.forEach(face=>face.vertices.forEach((id,i)=>{
+            assert.ok(Math.abs(face.uvs[i][0]-(data.vertices[id][0]+1)/2)<1e-6);
+            assert.ok(Math.abs(face.uvs[i][1]-(data.vertices[id][1]+1)/2)<1e-6);
+        }));
+        assert.ok(listEditableEdges(data).every(edge=>edge.faces.length<=2));
+        const geometry=buildEditableGeometry(data),p=geometry.getAttribute('position');let area=0;
+        for(let i=0;i<p.count;i+=3){const a=new THREE.Vector3().fromBufferAttribute(p,i),b=new THREE.Vector3().fromBufferAttribute(p,i+1),c=new THREE.Vector3().fromBufferAttribute(p,i+2);area+=b.sub(a).cross(c.sub(a)).length()/2;}
+        assert.ok(Math.abs(area-4)<1e-6,`Knife must preserve total surface area: ${area}`);
+    }
+});
+
+test('Knife cuts visible surfaces by default and cuts through when enabled', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges } = await loadEditableMesh();
+    const { knifeEditableMesh } = await loadMeshEditController();
+    const camera=new THREE.PerspectiveCamera(60,1,0.1,100);camera.position.z=5;camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+    for(const cutThrough of [false,true]){
+        const data=createEditableMeshFromGeometry(new THREE.BoxGeometry(1,1,1));
+        const result=knifeEditableMesh(data,[[[-0.5,0,0.5],[0.5,0,0.5]]],new THREE.Matrix4(),camera,{cutThrough});
+        assert.equal(result.changed,true);assert.equal(data.faces.length,cutThrough?10:7);
+        assert.ok(listEditableEdges(data).every(edge=>edge.faces.length===2));
+    }
+});
+
+test('Knife ignores retraced edges and unfinished face-interior strokes', async () => {
+    const { THREE, createEditableMeshFromGeometry } = await loadEditableMesh();
+    const { knifeEditableMesh } = await loadMeshEditController();
+    const camera=new THREE.PerspectiveCamera(60,1,0.1,100);camera.position.z=5;camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+    for(const stroke of [[[-0.5,-0.5,0.5],[0.5,-0.5,0.5]],[[-0.2,0,0.5],[0.2,0,0.5]]]){
+        const data=createEditableMeshFromGeometry(new THREE.BoxGeometry(1,1,1)),before=structuredClone(data);
+        assert.equal(knifeEditableMesh(data,[stroke],new THREE.Matrix4(),camera).changed,false);
+        assert.deepEqual(data,before);
+    }
+});
+
+test('Knife click and drag preview commits all strokes as one undo step and cancels cleanly', async () => {
+    const { THREE, buildEditableGeometry } = await loadEditableMesh();
+    const { createMeshEditKnifeTool } = await loadMeshEditController();
+    const data={vertices:[[-0.5,-0.5,0],[0.5,-0.5,0],[0.5,0.5,0],[-0.5,0.5,0]],faces:[{vertices:[0,1,2,3],uvs:[[0,0],[1,0],[1,1],[0,1]]}]};
+    const camera=new THREE.OrthographicCamera(-1,1,1,-1,0.1,100);camera.position.z=5;camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
+    const mesh=new THREE.Mesh(buildEditableGeometry(data),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+    const object={mesh,editableMesh:structuredClone(data)},state={object,mode:'face',selection:new Set()};
+    const canvas={style:{cursor:'default'},getBoundingClientRect:()=>({left:0,top:0,width:200,height:200})},commands=[];
+    const tool=createMeshEditKnifeTool({windowRef:{engineRef:{camera},historyRef:{execute(command){commands.push(command);command.execute();}}},
+        getState:()=>state,getCanvas:()=>canvas,applyData:next=>{object.editableMesh=structuredClone(next);mesh.geometry=buildEditableGeometry(next);},refreshTransformGizmo(){},syncToolbar(){}});
+    assert.equal(tool.begin(),true);tool.click({x:50,y:100});tool.updatePointer({x:150,y:100});
+    assert.deepEqual(object.editableMesh,data);tool.release({x:150,y:100});
+    assert.equal(tool.confirm(),true);assert.equal(commands.length,1);assert.equal(object.editableMesh.faces.length,2);
+    assert.equal(mesh.getObjectByName('__editorMeshKnifePreview'),undefined);assert.equal(canvas.style.cursor,'default');
+    commands[0].undo();assert.deepEqual(object.editableMesh,data);
+    tool.begin();tool.click({x:50,y:100});tool.click({x:150,y:100});tool.cancel();
+    assert.deepEqual(object.editableMesh,data);assert.equal(commands.length,1);
 });
 
 test('primitive cube becomes six editable polygon faces', async () => {
