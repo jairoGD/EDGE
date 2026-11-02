@@ -1,4 +1,4 @@
-import { collectEditableEdgeRing } from './EditableMesh.js?v=4';
+import { collectEditableEdgeRing } from './EditableMesh.js?v=5';
 
 const keyOf = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 
@@ -78,7 +78,7 @@ export function cutEditableEdgeRing(data, startEdge, requestedCuts = 1, requeste
             const aUvs = uvChain(a, b, face.uvs[first], face.uvs[(first + 1) % 4]);
             const bUvs = uvChain(d, c, face.uvs[(first + 3) % 4], face.uvs[(first + 2) % 4]);
             for (let strip = 0; strip <= cuts; strip++) {
-                faces.push({ vertices: [aChain[strip], aChain[strip + 1], bChain[strip + 1], bChain[strip]],
+                faces.push({ ...face, vertices: [aChain[strip], aChain[strip + 1], bChain[strip + 1], bChain[strip]],
                     uvs: [aUvs[strip], aUvs[strip + 1], bUvs[strip + 1], bUvs[strip]].map((uv) => [...uv]) });
                 faceSources.push(faceIndex);
             }
@@ -100,7 +100,7 @@ export function cutEditableEdgeRing(data, startEdge, requestedCuts = 1, requeste
                         value * (1 - t) + face.uvs[(side + 1) % count][axis] * t));
                 });
             }
-            faces.push({ vertices: ids, uvs });
+            faces.push({ ...face, vertices: ids, uvs });
             faceSources.push(faceIndex);
         }
     });

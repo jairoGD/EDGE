@@ -153,6 +153,7 @@ export function createModelMaterialRenderInspectorController(options = {}) {
                         <span style="font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${slotDisplayName}</span>
                         <span style="font-size: 9px; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${matFileName}</span>
                     </div>
+                    ${isPrimitive && index > 0 ? `<button type="button" class="gc-btn-small" title="Delete material slot" aria-label="Delete material slot ${index}" onclick="event.stopPropagation(); uiRemoveMaterialSlot('${escapeHtml(obj.uuid)}', ${index})" style="flex-shrink:0; width:22px; height:22px; padding:0; font-size:16px; line-height:1;">&times;</button>` : ''}
                 </div>
             `;
         });

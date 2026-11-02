@@ -7,7 +7,7 @@ import {
 } from '../state/SelectionStore.js?v=1';
 import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=2';
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
-import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=16';
+import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=32';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
 import { createSelectionController } from '../selection/SelectionController.js?v=26';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
@@ -27,7 +27,7 @@ import { createParticleEmitterRenderInspectorController } from '../inspector/Par
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
 import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=24';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
-import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=8';
+import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=9';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=3';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=3';
 import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=35';
@@ -42,7 +42,7 @@ import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneC
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
 import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=40';
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
-import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=4';
+import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=5';
 import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=35';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=3';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
@@ -64,7 +64,7 @@ import { createProjectSaveController } from '../project/ProjectSaveController.js
 import { createProjectPlayController } from '../project/ProjectPlayController.js?v=9';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
-import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=1';
+import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=2';
 import { createTexturePickerController } from '../inspector/TexturePickerController.js?v=3';
 import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=40';
 import {

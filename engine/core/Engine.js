@@ -32,7 +32,8 @@ import {
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=187';
-import { buildEditableGeometry } from './mesh/EditableMesh.js?v=4';
+import { buildEditableGeometry } from './mesh/EditableMesh.js?v=5';
+import { syncEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=1';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=125';
@@ -11467,6 +11468,7 @@ export class Engine {
      */
     async applyMaterialsToMesh(gameObject) {
         if (!gameObject || !gameObject.mesh) return;
+        syncEditableMeshMaterialSlots(gameObject);
         const slots = gameObject.materialSlots || [];
         if (gameObject.type === 'Terrain' && typeof gameObject.setTerrainMaterialAsset === 'function') {
             await gameObject.setTerrainMaterialAsset(slots[0] || gameObject.terrainMaterialPath || null, this);
@@ -11492,6 +11494,7 @@ export class Engine {
 
         const applyNodePriority = () => {
             gameObject.mesh.traverse((node) => {
+                if (node.userData.isHelper) return;
                 if (!node.isMesh || !node.material) return;
                 if (node.userData.gameObject && node.userData.gameObject !== gameObject) return;
                 this._applyNodeRenderPriorityFromMaterials(node);
@@ -11499,6 +11502,7 @@ export class Engine {
         };
         const applyNodeShadowState = () => {
             gameObject.mesh.traverse((node) => {
+                if (node.userData.isHelper) return;
                 if (!node.isMesh || !node.material) return;
                 if (node.userData.gameObject && node.userData.gameObject !== gameObject) return;
                 this._applyNodeShadowStateFromMaterials(node);
@@ -11506,6 +11510,7 @@ export class Engine {
         };
         const applyFaceOrientationBindings = () => {
             gameObject.mesh.traverse((node) => {
+                if (node.userData.isHelper) return;
                 if (!node.isMesh || !node.material) return;
                 if (node.userData.gameObject && node.userData.gameObject !== gameObject) return;
                 this._ensureMaterialFaceOrientationRenderBinding(node);
@@ -11518,6 +11523,7 @@ export class Engine {
                 const mat = await this.loadMaterial(gameObject.materialPath);
                 if (mat) {
                     gameObject.mesh.traverse(node => {
+                if (node.userData.isHelper) return;
                         if (node.isMesh) {
                             // Only apply to meshes owned by this GameObject
                             if (!node.userData.gameObject || node.userData.gameObject === gameObject) {
@@ -11538,6 +11544,7 @@ export class Engine {
 
             // Absolute fallback: Gray material so it's not invisible
             gameObject.mesh.traverse(node => {
+                if (node.userData.isHelper) return;
                 if (node.isMesh) {
                     // Only apply to meshes owned by this GameObject
                     if (!node.userData.gameObject || node.userData.gameObject === gameObject) {
@@ -11556,6 +11563,7 @@ export class Engine {
         const loadPromises = [];
 
         gameObject.mesh.traverse(node => {
+                if (node.userData.isHelper) return;
             if (node.isMesh && node.material) {
                 // Ignore meshes belonging to child GameObjects
                 if (node.userData.gameObject && node.userData.gameObject !== gameObject) return;

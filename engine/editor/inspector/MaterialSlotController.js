@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { removePrimitiveMaterialSlot } from './PrimitiveMaterialSlotRemoval.js?v=1';
 
 export function createMaterialSlotController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -145,6 +146,10 @@ export function createMaterialSlotController(options = {}) {
         refreshInspector();
     }
 
+    function uiRemoveMaterialSlot(uuid, index) {
+        return removePrimitiveMaterialSlot(getGameObject(uuid), index, windowRef);
+    }
+
     async function uiSetMaterialSlot(uuid, slotIndex, matPath) {
         const engine = getEngine();
         if (!engine) {
@@ -199,9 +204,11 @@ export function createMaterialSlotController(options = {}) {
 
     const controller = {
         uiSelectMaterialSlot,
+        uiRemoveMaterialSlot,
         uiSetMaterialSlot,
         installGlobals() {
             windowRef.uiSelectMaterialSlot = uiSelectMaterialSlot;
+            windowRef.uiRemoveMaterialSlot = uiRemoveMaterialSlot;
             windowRef.uiSetMaterialSlot = uiSetMaterialSlot;
             return controller;
         }

@@ -18,21 +18,295 @@ async function loadMeshEditController() {
     const meshSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMesh.js'), 'utf8');
     const meshUrl = `data:text/javascript;base64,${Buffer.from(meshSource.replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)).toString('base64')}`;
     const loopSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMeshLoopCut.js'), 'utf8');
-    const loopUrl = `data:text/javascript;base64,${Buffer.from(loopSource.replace("'./EditableMesh.js?v=4'", `'${meshUrl}'`)).toString('base64')}`;
+    const loopUrl = `data:text/javascript;base64,${Buffer.from(loopSource.replace("'./EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
     const dissolveSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMeshDissolve.js'), 'utf8');
-    const dissolveUrl = `data:text/javascript;base64,${Buffer.from(dissolveSource.replace("'./EditableMesh.js?v=4'", `'${meshUrl}'`)).toString('base64')}`;
+    const dissolveUrl = `data:text/javascript;base64,${Buffer.from(dissolveSource.replace("'./EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
+    const moduleUrls = new Map();
+    async function loadLocalModule(file) {
+        if (moduleUrls.has(file)) return moduleUrls.get(file);
+        let source = await fs.readFile(file, 'utf8');
+        source = source.replace("from 'three'", `from '${coreUrl}'`);
+        for (const match of [...source.matchAll(/from '(\.[^']+)'/g)]) {
+            const dependency = path.resolve(path.dirname(file), match[1].split('?')[0]);
+            source = source.replace(match[0], `from '${await loadLocalModule(dependency)}'`);
+        }
+        const url = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
+        moduleUrls.set(file, url);
+        return url;
+    }
+    const bevelUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshBevel.js'));
+    const faceOpsUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshFaceOperations.js'));
+    const edgeExtrudeUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshEdgeExtrude.js'));
+    const slideUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshSlide.js'));
+    const slideToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditSlideTool.js'));
+    const overlayUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditSelectionOverlay.js'));
+    const materialToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditMaterialTool.js'));
+    const materialSlotsUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshMaterials.js'));
+    const connectUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshConnect.js'));
     const selectionSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditSelection.js'), 'utf8');
     const selectionUrl = `data:text/javascript;base64,${Buffer.from(selectionSource).toString('base64')}`;
+    const topologySource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditTopology.js'), 'utf8');
+    const topologyUrl = `data:text/javascript;base64,${Buffer.from(topologySource).toString('base64')}`;
+    const bevelToolSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditBevelTool.js'), 'utf8');
+    const bevelToolUrl = `data:text/javascript;base64,${Buffer.from(bevelToolSource
+        .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
+        .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
+        .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`)).toString('base64')}`;
     const controllerSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditController.js'), 'utf8');
     const controllerModule = controllerSource
+        .replace("'../../core/mesh/EditableMeshConnect.js?v=1'", `'${connectUrl}'`)
+        .replace("'./MeshEditMaterialTool.js?v=1'", `'${materialToolUrl}'`)
+        .replace("'../../core/mesh/EditableMeshMaterials.js?v=1'", `'${materialSlotsUrl}'`)
+        .replace("'./MeshEditSelectionOverlay.js?v=2'", `'${overlayUrl}'`)
+        .replace("'./MeshEditSlideTool.js?v=1'", `'${slideToolUrl}'`)
+        .replace("'../../core/mesh/EditableMeshEdgeExtrude.js?v=1'", `'${edgeExtrudeUrl}'`)
+        .replace("'../../core/mesh/EditableMeshFaceOperations.js?v=3'", `'${faceOpsUrl}'`)
         .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
         .replace("'./MeshEditSelection.js?v=1'", `'${selectionUrl}'`)
-        .replace("'../../core/mesh/EditableMeshLoopCut.js?v=3'", `'${loopUrl}'`)
-        .replace("'../../core/mesh/EditableMeshDissolve.js?v=4'", `'${dissolveUrl}'`)
-        .replace("'../../core/mesh/EditableMesh.js?v=4'", `'${meshUrl}'`);
+        .replace("'./MeshEditTopology.js?v=1'", `'${topologyUrl}'`)
+        .replace("'./MeshEditBevelTool.js?v=9'", `'${bevelToolUrl}'`)
+        .replace("'../../core/mesh/EditableMeshLoopCut.js?v=4'", `'${loopUrl}'`)
+        .replace("'../../core/mesh/EditableMeshDissolve.js?v=5'", `'${dissolveUrl}'`)
+        .replace("'../../core/mesh/EditableMeshBevel.js?v=9'", `'${bevelUrl}'`)
+        .replace("'../../core/mesh/EditableMesh.js?v=5'", `'${meshUrl}'`);
     return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(controllerModule)}`),
-        ...await import(loopUrl), ...await import(dissolveUrl) };
+        ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
 }
+
+test('edge extrusion shares duplicate vertices and bridges the boundary with outward faces', async () => {
+    const { THREE, listEditableEdges, createEditableMeshFromGeometry } = await loadEditableMesh();
+    const { extrudeEditableEdges } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    data.faces.splice(0, 1);
+    const boundary = listEditableEdges(data).flatMap((edge, index) => edge.faces.length === 1 ? [index] : []);
+    assert.equal(extrudeEditableEdges(data, boundary).length, 4);
+    assert.equal(data.vertices.length, 12);
+    assert.equal(data.faces.length, 9);
+    assert.equal(listEditableEdges(data).filter(edge => edge.faces.length === 1).length, 4);
+    assert.ok(listEditableEdges(data).every(edge => edge.faces.length <= 2));
+});
+
+test('fill closes a selected hole and rejects incomplete boundary selections', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { fillEditableBoundary } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    data.faces.splice(0, 1);
+    const boundary = listEditableEdges(data).flatMap((edge, index) => edge.faces.length === 1 ? [index] : []);
+    const before = structuredClone(data);
+    assert.deepEqual(fillEditableBoundary(data, boundary.slice(0, 1)), []);
+    assert.deepEqual(data, before);
+    assert.equal(fillEditableBoundary(data, boundary).length, 1);
+    assert.ok(listEditableEdges(data).every(edge => edge.faces.length === 2));
+    assert.equal(buildEditableGeometry(data).userData.triangleFaceIndices.length, 12);
+    const winding = new Map();
+    data.faces.forEach(face => face.vertices.forEach((a, corner) => {
+        const b = face.vertices[(corner + 1) % face.vertices.length], key = [a, b].sort().join(':');
+        winding.set(key, (winding.get(key) || 0) + (a < b ? 1 : -1));
+    }));
+    assert.ok([...winding.values()].every(value => value === 0));
+});
+
+test('fill accepts two adjacent edges, two opposite edges, and three edges', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges } = await loadEditableMesh();
+    const { fillEditableBoundary } = await loadMeshEditController();
+    for (const kind of ['adjacent', 'opposite', 'three']) {
+        const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+        data.faces.splice(0, 1);
+        const edges = listEditableEdges(data), boundary = edges.flatMap((edge, index) => edge.faces.length === 1 ? [index] : []);
+        const first = edges[boundary[0]];
+        const second = boundary.slice(1).find(index => {
+            const edge = edges[index], touches = [edge.a, edge.b].some(id => id === first.a || id === first.b);
+            return kind === 'opposite' ? !touches : touches;
+        });
+        const selected = kind === 'three' ? boundary.slice(0, 3) : [boundary[0], second];
+        const filled = fillEditableBoundary(data, selected);
+        assert.equal(filled.length, 1, kind);
+        assert.equal(data.faces[filled[0]].vertices.length, kind === 'adjacent' ? 3 : 4);
+        assert.ok(listEditableEdges(data).every(edge => edge.faces.length <= 2));
+    }
+});
+
+test('adjacent faces extrude as one connected region without internal side faces', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges } = await loadEditableMesh();
+    const { extrudeEditableRegion } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const selected = listEditableEdges(data)[0].faces;
+    assert.equal(extrudeEditableRegion(data, selected).length, 2);
+    assert.equal(data.faces.length, 12);
+    assert.equal(data.vertices.length, 14);
+    assert.ok(listEditableEdges(data).every(edge => edge.faces.length === 2));
+});
+
+test('extrusion starts cursor translation and commits geometry plus movement in one undo step', async () => {
+    const { THREE, createMeshEditController } = await loadMeshEditController();
+    const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) };
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+    mesh.userData.isPrimitive = true; scene.add(mesh);
+    const object = { uuid: 'extrude-test', mesh, meshPath: 'engine/editor/basicGeometry/Cube.model', physicsType: 'NONE' };
+    const controls = { object: null }, commands = [];
+    let controller;
+    const windowRef = { document: { getElementById: id => id === 'gl-canvas' ? canvas : null, addEventListener() {} },
+        engineRef: { scene, camera, gameObjects: [object] }, standardTransformControls: controls,
+        addEventListener() {}, updateGizmoWithTarget: target => { controls.object = target; },
+        historyRef: { execute(command) { commands.push(command); command.execute(); } },
+        startViewportModalTransform(mode) { assert.equal(mode, 'translate'); return controller.beginTransformDrag(); }
+    };
+    controller = createMeshEditController({ windowRef }); controller.enter(object.uuid);
+    for (const mode of ['face', 'edge']) {
+        controller.setMode(mode); controller.selectAll();
+        const before = structuredClone(object.editableMesh), historyCount = commands.length;
+        assert.equal(controller.extrudeSelection({ clientX: 50, clientY: 50 }), true);
+        assert.equal(commands.length, historyCount);
+        controls.object.position.x += 1;
+        assert.equal(controller.updateTransformDrag(), true);
+        controller.endTransformDrag();
+        assert.equal(commands.length, historyCount + 1);
+        commands.at(-1).undo(); assert.deepEqual(object.editableMesh, before);
+        assert.equal(controller.extrudeSelection(), true);
+        controller.cancelTransformDrag(); assert.deepEqual(object.editableMesh, before);
+    }
+});
+
+test('selected cut edges and vertices slide along both sides without changing topology', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges } = await loadEditableMesh();
+    const { cutEditableEdgeRing, buildEditableSlideRails, slideEditableVertices } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(2, 2, 2));
+    const cut = cutEditableEdgeRing(data, listEditableEdges(data)[0], 1, 0);
+    const keys = new Set(cut.loopEdgeKeys), edges = listEditableEdges(data);
+    const indices = edges.flatMap((edge, index) => keys.has([edge.a, edge.b].sort((a,b) => a-b).join(':')) ? [index] : []);
+    const vertexIds = [...new Set(indices.flatMap(index => [edges[index].a, edges[index].b]))];
+    for (const [mode, selection] of [['edge', indices], ['vertex', vertexIds]]) {
+        const rails = buildEditableSlideRails(data, mode, selection);
+        assert.equal(rails.size, vertexIds.length);
+        for (const factor of [-0.5, 0.5]) {
+            const after = structuredClone(data);
+            slideEditableVertices(after, data, rails, factor);
+            assert.deepEqual(after.faces, data.faces);
+            for (const id of vertexIds) {
+                const target = rails.get(id)[factor > 0 ? 0 : 1];
+                assert.deepEqual(after.vertices[id], data.vertices[id].map((value, axis) => (value + data.vertices[target][axis]) / 2));
+            }
+        }
+    }
+});
+
+test('face material picker adds a slot, limits assignment to selection, and undoes atomically', async () => {
+    const { THREE, createEditableMeshFromGeometry, buildEditableGeometry } = await loadEditableMesh();
+    const { createMeshEditMaterialTool, syncEditableMeshMaterialSlots } = await loadMeshEditController();
+    const originalMaterial = new THREE.MeshStandardMaterial(), assignedMaterial = new THREE.MeshStandardMaterial();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const object = { uuid: 'material-cube', editableMesh: data, materialSlots: ['materials/base.mat'],
+        mesh: new THREE.Mesh(buildEditableGeometry(data), originalMaterial) };
+    let picker; const commands = [];
+    const state = { object, mode: 'face', selection: new Set([1, 3]) };
+    const setMaterial = createMeshEditMaterialTool({ getState: () => state,
+        windowRef: { engineRef: { loadMaterial: async path => { assert.equal(path, 'materials/test.mat'); return assignedMaterial; } },
+            uiShowMaterialPicker(uuid, slot, anchor, options) { picker = options; },
+            historyRef: { execute(command) { commands.push(command); command.execute(); } } },
+        applyData(next) { object.editableMesh = structuredClone(next); object.mesh.geometry = buildEditableGeometry(next); syncEditableMeshMaterialSlots(object); }
+    });
+    assert.equal(setMaterial({ clientX: 100, clientY: 100 }), true);
+    assert.equal(commands.length, 0);
+    await picker.onSelect('materials/test.mat');
+    assert.deepEqual(object.materialSlots, ['materials/base.mat', 'materials/test.mat']);
+    assert.equal(object.mesh.material[1], assignedMaterial);
+    assert.deepEqual(object.editableMesh.faces.map(face => face.materialIndex || 0), [0, 1, 0, 1, 0, 0]);
+    assert.deepEqual(object.mesh.geometry.groups.map(group => group.materialIndex), [0, 1, 0, 1, 0]);
+    const reopened = JSON.parse(JSON.stringify(object.editableMesh));
+    assert.deepEqual(buildEditableGeometry(reopened).groups, object.mesh.geometry.groups);
+    commands[0].undo();
+    assert.deepEqual(object.materialSlots, ['materials/base.mat']);
+    assert.ok(object.editableMesh.faces.every(face => !face.materialIndex));
+    commands[0].execute();
+    assert.equal(object.editableMesh.faces[1].materialIndex, 1);
+});
+
+test('subdivision, loop cuts and region extrusion preserve face material slots', async () => {
+    const { THREE, createEditableMeshFromGeometry, subdivideEditableFace, listEditableEdges } = await loadEditableMesh();
+    const { cutEditableEdgeRing, extrudeEditableRegion } = await loadMeshEditController();
+    const make = () => { const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1)); data.faces.forEach(face => face.materialIndex = 2); return data; };
+    for (const operation of [data => subdivideEditableFace(data, 0),
+        data => cutEditableEdgeRing(data, listEditableEdges(data)[0], 2), data => extrudeEditableRegion(data, [0])]) {
+        const data = make(); operation(data);
+        assert.ok(data.faces.every(face => face.materialIndex === 2));
+    }
+});
+
+test('removing extra material slots remaps faces to the preceding slot and preserves undo', async () => {
+    const { removePrimitiveMaterialSlot } = await import(pathToFileURL(path.join(__dirname, '../engine/editor/inspector/PrimitiveMaterialSlotRemoval.js')).href);
+    const { THREE, createEditableMeshFromGeometry, buildEditableGeometry } = await loadEditableMesh();
+    for (const removed of [1, 2, 3]) {
+        const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+        data.faces.forEach((face, index) => face.materialIndex = index % 4);
+        const materials = Array.from({ length: 4 }, () => new THREE.MeshStandardMaterial());
+        const mesh = new THREE.Mesh(buildEditableGeometry(data), materials); mesh.userData.isPrimitive = true;
+        const object = { mesh, editableMesh: data, materialSlots: ['base', 'one', 'two', 'three'],
+            materialSlotNames: ['Base', 'One', 'Two', 'Three'], materialUUIDs: ['0', '1', '2', '3'], activeMaterialSlotIndex: removed };
+        const before = JSON.parse(JSON.stringify(data)), groups = structuredClone(mesh.geometry.groups), geometry = mesh.geometry;
+        const commands = [], windowRef = { historyRef: { execute(command) { commands.push(command); command.execute(); } } };
+        assert.equal(removePrimitiveMaterialSlot(object, 0, windowRef), false);
+        assert.equal(removePrimitiveMaterialSlot(object, removed, windowRef), true);
+        assert.equal(object.materialSlots.length, 3);
+        assert.equal(mesh.geometry, geometry);
+        assert.deepEqual(object.editableMesh.faces.map(face => face.materialIndex), before.faces.map(face => face.materialIndex >= removed ? face.materialIndex - 1 : face.materialIndex));
+        assert.equal(object.activeMaterialSlotIndex, removed - 1);
+        assert.equal(mesh.material[removed - 1], materials[removed - 1]);
+        commands[0].undo();
+        assert.deepEqual(object.editableMesh, before);
+        assert.deepEqual(mesh.geometry.groups, groups);
+        assert.equal(object.materialSlots.length, 4);
+        commands[0].execute(); assert.equal(object.materialSlots.length, 3);
+    }
+});
+
+test('J cuts a face between two vertices and preserves its UVs and material slot', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { connectEditableVertices } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    data.faces[0].materialIndex = 2;
+    const face = structuredClone(data.faces[0]), chosen = [face.vertices[0], face.vertices[2]];
+    const result = connectEditableVertices(data, chosen);
+    assert.equal(result.changed, true);
+    assert.equal(data.faces.length, 7);
+    assert.equal(data.vertices.length, 8);
+    assert.equal(data.faces.filter(face => face.materialIndex === 2).length, 2);
+    for (const cut of data.faces.filter(face => face.materialIndex === 2)) cut.vertices.forEach((id, corner) =>
+        assert.deepEqual(cut.uvs[corner], face.uvs[face.vertices.indexOf(id)]));
+    assert.ok(listEditableEdges(data).every(edge => edge.faces.length === 2));
+    assert.equal(buildEditableGeometry(data).userData.triangleFaceIndices.length, 12);
+    const before = structuredClone(data);
+    assert.equal(connectEditableVertices(data, chosen).changed, false);
+    assert.deepEqual(data, before);
+    const viewed = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const front = viewed.faces.find(face => face.vertices.every(id => viewed.vertices[id][2] === 0.5));
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100); camera.position.z = 5;
+    camera.lookAt(0,0,0); camera.updateMatrixWorld(true);
+    assert.equal(connectEditableVertices(viewed, [front.vertices[0], front.vertices[2]], new THREE.Matrix4(), camera).changed, true);
+    assert.equal(viewed.faces.length, 7, 'J must not split the rear face under the same screen line');
+    assert.equal(viewed.vertices.length, 8);
+});
+
+test('J cuts through an intermediate edge and interpolates UV seams on both faces', async () => {
+    const { THREE, buildEditableGeometry } = await loadEditableMesh();
+    const { connectEditableVertices } = await loadMeshEditController();
+    const data = { vertices: [[-1,-1,0],[0,-1,0],[1,-1,0],[-1,1,0],[0,1,0],[1,1,0]],
+        faces: [{ vertices: [0,1,4,3], uvs: [[0,0],[1,0],[1,1],[0,1]], materialIndex: 1 },
+            { vertices: [1,2,5,4], uvs: [[0,0],[1,0],[1,1],[0,1]], materialIndex: 2 }] };
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100); camera.position.z = 5;
+    camera.lookAt(0,0,0); camera.updateMatrixWorld(true);
+    const result = connectEditableVertices(data, [0,5], new THREE.Matrix4(), camera);
+    assert.equal(result.changed, true);
+    assert.equal(data.faces.length, 4);
+    assert.equal(data.vertices.length, 7);
+    assert.ok(new THREE.Vector3(...data.vertices[6]).length() < 1e-8);
+    assert.deepEqual(new Set(result.newEdgeKeys), new Set(['0:6','5:6']));
+    for (const face of data.faces) {
+        const index = face.vertices.indexOf(6);
+        assert.deepEqual(face.uvs[index], [face.materialIndex === 1 ? 1 : 0, 0.5]);
+    }
+    assert.equal(new Set(buildEditableGeometry(data).userData.triangleFaceIndices).size, 4);
+});
 
 test('primitive cube becomes six editable polygon faces', async () => {
     const { THREE, createEditableMeshFromGeometry, buildEditableGeometry, listEditableEdges } = await loadEditableMesh();
@@ -200,6 +474,404 @@ test('loop cut slide shifts the cut while preserving its connected quad strip', 
     }
 });
 
+test('edge double-click topology follows a cut loop through quad vertices', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges } = await loadEditableMesh();
+    const { cutEditableEdgeRing, collectEdgeLoop } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const result = cutEditableEdgeRing(data, listEditableEdges(data)[0], 1, 0);
+    const edges = listEditableEdges(data);
+    const keys = new Set(result.loopEdgeKeys);
+    const loop = edges.flatMap((edge, index) => keys.has(edge.a < edge.b
+        ? `${edge.a}:${edge.b}` : `${edge.b}:${edge.a}`) ? [index] : []);
+    assert.equal(loop.length, 4);
+    assert.deepEqual(new Set(collectEdgeLoop(data, edges, loop[0])), new Set(loop));
+});
+
+test('Alt face loop crosses opposite edges and Ctrl selects connected shortest paths', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges } = await loadEditableMesh();
+    const { collectFaceLoop, shortestMeshSelectionPath } = await loadMeshEditController();
+    const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const edges = listEditableEdges(data);
+    const faces = collectFaceLoop(data, edges, 0);
+    assert.equal(faces.length, 4);
+    assert.equal(new Set(faces).size, 4);
+    const facePath = shortestMeshSelectionPath(data, edges, 'face', faces[0], faces[2]);
+    assert.equal(facePath.length, 3);
+    assert.equal(facePath[0], faces[0]);
+    assert.equal(facePath.at(-1), faces[2]);
+    const first = edges.findIndex((edge) => edge.faces.includes(faces[0]));
+    const last = edges.findIndex((edge) => edge.faces.includes(faces[2])
+        && ![edges[first].a, edges[first].b].includes(edge.a)
+        && ![edges[first].a, edges[first].b].includes(edge.b));
+    const edgePath = shortestMeshSelectionPath(data, edges, 'edge', first, last);
+    assert.ok(edgePath.length >= 3);
+    assert.equal(edgePath[0], first);
+    assert.equal(edgePath.at(-1), last);
+    for (let i = 1; i < edgePath.length; i++) {
+        const a = edges[edgePath[i - 1]], b = edges[edgePath[i]];
+        assert.ok(a.a === b.a || a.a === b.b || a.b === b.a || a.b === b.b);
+    }
+});
+
+test('bevel closes corners for a single edge, an edge loop, and a selected face', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { bevelEditableEdges, cutEditableEdgeRing } = await loadMeshEditController();
+    const verify = (data, selected, segments) => {
+        const originalFaces = data.faces.length;
+        const result = bevelEditableEdges(data, selected, 0.15, segments);
+        assert.equal(result.changed, true);
+        assert.ok(data.faces.length > originalFaces);
+        assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2),
+            JSON.stringify({ bad: listEditableEdges(data).filter((edge) => edge.faces.length !== 2),
+                newFaces: data.faces.slice(originalFaces).map((face) => face.vertices) }));
+        assert.ok(data.faces.every((face) => face.vertices.length >= 3
+            && face.vertices.length === face.uvs.length
+            && new Set(face.vertices).size === face.vertices.length));
+        const winding = new Map();
+        data.faces.forEach((face) => face.vertices.forEach((a, index) => {
+            const b = face.vertices[(index + 1) % face.vertices.length];
+            const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+            if (!winding.has(key)) winding.set(key, []);
+            winding.get(key).push(a < b ? 1 : -1);
+        }));
+        assert.ok([...winding.values()].every((sides) => sides.length === 2 && sides[0] === -sides[1]),
+            JSON.stringify([...winding].filter(([, sides]) => sides.length !== 2 || sides[0] !== -sides[1])));
+        assert.ok(buildEditableGeometry(data).userData.triangleFaceIndices.length > 12);
+        return result;
+    };
+    const single = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    verify(single, [0], 3);
+    const face = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const faceEdges = listEditableEdges(face).flatMap((edge, index) => edge.faces.includes(0) ? [index] : []);
+    assert.equal(faceEdges.length, 4);
+    verify(face, faceEdges, 2);
+    const loop = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const cut = cutEditableEdgeRing(loop, listEditableEdges(loop)[0], 1, 0);
+    const keys = new Set(cut.loopEdgeKeys);
+    const loopEdges = listEditableEdges(loop).flatMap((edge, index) =>
+        keys.has(edge.a < edge.b ? `${edge.a}:${edge.b}` : `${edge.b}:${edge.a}`) ? [index] : []);
+    assert.equal(loopEdges.length, 4);
+    verify(loop, loopEdges, 4);
+    const all = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    verify(all, listEditableEdges(all).map((_, index) => index), 3);
+});
+
+test('bevel width grows beyond the selected edge length without clamping', async () => {
+    const { THREE, createEditableMeshFromGeometry } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const outputs = [];
+    for (const width of [0.6, 1.2, 2.4]) {
+        const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+        const result = bevelEditableEdges(data, [0], width, 3);
+        assert.equal(result.changed, true);
+        assert.equal(result.width, width);
+        assert.ok(data.vertices.flat().every(Number.isFinite));
+        outputs.push(data.vertices);
+    }
+    assert.notDeepEqual(outputs[0], outputs[1]);
+    assert.notDeepEqual(outputs[1], outputs[2]);
+});
+
+test('Kokraf bevel rejects open boundary edges without changing the mesh', async () => {
+    const { listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    for (const selectAll of [false, true]) {
+        const data = { vertices: [[-0.5, -0.5, 0], [0.5, -0.5, 0],
+            [0.5, 0.5, 0], [-0.5, 0.5, 0]],
+        faces: [{ vertices: [0, 1, 2, 3], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]] }] };
+        const before = listEditableEdges(data);
+        assert.ok(before.every((edge) => edge.faces.length === 1));
+        const selected = selectAll ? before.map((_, index) => index) : [0];
+        const original = structuredClone(data);
+        assert.equal(bevelEditableEdges(data, selected, 0.15, 3).changed, false);
+        assert.deepEqual(data, original);
+        assert.ok(listEditableEdges(data).every((edge) => edge.faces.length <= 2));
+        const boundary = listEditableEdges(data).filter((edge) => edge.faces.length === 1);
+        const degree = new Map();
+        boundary.forEach(({ a, b }) => {
+            degree.set(a, (degree.get(a) || 0) + 1);
+            degree.set(b, (degree.get(b) || 0) + 1);
+        });
+        assert.ok([...degree.values()].every((count) => count === 2));
+        assert.equal(buildEditableGeometry(data).userData.triangleFaceIndices.length, 2);
+    }
+});
+
+test('bevel keeps triangulated primitives connected', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    for (const geometry of [new THREE.SphereGeometry(1, 8, 6), new THREE.CylinderGeometry(1, 1, 2, 8)]) {
+        const data = createEditableMeshFromGeometry(geometry);
+        const before = listEditableEdges(data);
+        const selected = before.findIndex((edge) => edge.faces.length === 2);
+        assert.ok(selected >= 0);
+        assert.equal(bevelEditableEdges(data, [selected], 0.08, 3).changed, true);
+        assert.ok(listEditableEdges(data).every((edge) => edge.faces.length <= 2));
+        assert.ok(buildEditableGeometry(data).userData.triangleFaceIndices.length > 0);
+    }
+});
+
+test('bevel at an L-shaped concave corner keeps the top face inside the solid', async () => {
+    const { listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const outline = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]];
+    const vertices = [...outline.map(([x, y]) => [x, y, 1]),
+        ...outline.map(([x, y]) => [x, y, 0])];
+    const uvs = (ids) => ids.map((id) => [...outline[id % outline.length]]);
+    const faces = [
+        { vertices: [0, 1, 2, 3, 4, 5], uvs: uvs([0, 1, 2, 3, 4, 5]) },
+        { vertices: [11, 10, 9, 8, 7, 6], uvs: uvs([11, 10, 9, 8, 7, 6]) }
+    ];
+    for (let index = 0; index < outline.length; index++) {
+        const next = (index + 1) % outline.length;
+        faces.push({ vertices: [next, index, index + 6, next + 6],
+            uvs: [[0, 1], [1, 1], [1, 0], [0, 0]] });
+    }
+    const data = { vertices, faces };
+    const edges = listEditableEdges(data);
+    const selected = edges.flatMap((edge, index) =>
+        [[2, 3], [3, 4]].some(([a, b]) =>
+            (edge.a === a && edge.b === b) || (edge.a === b && edge.b === a)) ? [index] : []);
+    assert.equal(selected.length, 2);
+    assert.equal(bevelEditableEdges(data, selected, 0.15, 3).changed, true);
+    const corner = data.vertices[data.faces[0].vertices[3]];
+    assert.ok(corner[0] < 1 && corner[1] < 1 && Math.abs(corner[2] - 1) < 1e-6,
+        `Top corner moved outside the L: ${corner}`);
+    assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2));
+    const geometry = buildEditableGeometry(data);
+    const positions = geometry.getAttribute('position');
+    geometry.userData.triangleFaceIndices.forEach((faceIndex, triangle) => {
+        if (faceIndex !== 0) return;
+        const cx = [0, 1, 2].reduce((sum, cornerIndex) =>
+            sum + positions.getX(triangle * 3 + cornerIndex), 0) / 3;
+        const cy = [0, 1, 2].reduce((sum, cornerIndex) =>
+            sum + positions.getY(triangle * 3 + cornerIndex), 0) / 3;
+        assert.ok(!(cx > 1 + 1e-6 && cy > 1 + 1e-6));
+    });
+});
+
+test('bevel at an L-shaped corner also adapts a triangulated top surface', async () => {
+    const { THREE, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const outline = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]];
+    const vertices = [...outline.map(([x, y]) => [x, y, 1]),
+        ...outline.map(([x, y]) => [x, y, 0])];
+    const top = THREE.ShapeUtils.triangulateShape(outline.map(([x, y]) => new THREE.Vector2(x, y)), [])
+        .map((triangle) => {
+            const [a, b, c] = triangle;
+            const ab = [outline[b][0] - outline[a][0], outline[b][1] - outline[a][1]];
+            const ac = [outline[c][0] - outline[a][0], outline[c][1] - outline[a][1]];
+            const oriented = ab[0] * ac[1] - ab[1] * ac[0] > 0 ? triangle : [a, c, b];
+            return { vertices: oriented, uvs: oriented.map((id) => [...outline[id]]) };
+        });
+    const faces = [...top, { vertices: [11, 10, 9, 8, 7, 6],
+        uvs: [11, 10, 9, 8, 7, 6].map((id) => [...outline[id % 6]]) }];
+    for (let index = 0; index < outline.length; index++) {
+        const next = (index + 1) % outline.length;
+        faces.push({ vertices: [next, index, index + 6, next + 6],
+            uvs: [[0, 1], [1, 1], [1, 0], [0, 0]] });
+    }
+    const data = { vertices, faces };
+    assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2));
+    const selected = listEditableEdges(data).flatMap((edge, index) =>
+        [[2, 3], [3, 4]].some(([a, b]) =>
+            (edge.a === a && edge.b === b) || (edge.a === b && edge.b === a)) ? [index] : []);
+    assert.equal(bevelEditableEdges(data, selected, 0.15, 3).changed, true);
+    assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2));
+    const geometry = buildEditableGeometry(data);
+    const positions = geometry.getAttribute('position');
+    geometry.userData.triangleFaceIndices.forEach((faceIndex, triangle) => {
+        if (faceIndex >= top.length) return;
+        const cx = [0, 1, 2].reduce((sum, i) => sum + positions.getX(triangle * 3 + i), 0) / 3;
+        const cy = [0, 1, 2].reduce((sum, i) => sum + positions.getY(triangle * 3 + i), 0) / 3;
+        assert.ok(!(cx > 1 + 1e-6 && cy > 1 + 1e-6));
+    });
+});
+
+test('Kokraf bevel leaves collinear open boundary selections unchanged', async () => {
+    const { listEditableEdges } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const outline = [[0, 0], [1, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]];
+    const data = { vertices: outline.map(([x, y]) => [x, y, 0]),
+        faces: [{ vertices: outline.map((_, index) => index), uvs: outline.map((point) => [...point]) }] };
+    const selected = listEditableEdges(data).flatMap((edge, index) =>
+        [[3, 4], [4, 5]].some(([a, b]) =>
+            (edge.a === a && edge.b === b) || (edge.a === b && edge.b === a)) ? [index] : []);
+    const original = structuredClone(data);
+    assert.equal(bevelEditableEdges(data, selected, 0.15, 2).changed, false);
+    assert.deepEqual(data, original);
+});
+
+test('three-way bevel at the inner L corner preserves a compact closed junction', async () => {
+    const { listEditableEdges, buildEditableGeometry, faceNormal } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const outline = [[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]];
+    const vertices = [...outline.map(([x, y]) => [x, y, 1]),
+        ...outline.map(([x, y]) => [x, y, 0])];
+    const faces = [
+        { vertices: [0, 1, 2, 3, 4, 5], uvs: outline.map((point) => [...point]) },
+        { vertices: [11, 10, 9, 8, 7, 6], uvs: [...outline].reverse().map((point) => [...point]) }
+    ];
+    for (let index = 0; index < outline.length; index++) {
+        const next = (index + 1) % outline.length;
+        faces.push({ vertices: [next, index, index + 6, next + 6],
+            uvs: [[0, 1], [1, 1], [1, 0], [0, 0]] });
+    }
+    const data = { vertices, faces };
+    const selected = listEditableEdges(data).flatMap((edge, index) =>
+        [[2, 3], [3, 4], [3, 9]].some(([a, b]) =>
+            (edge.a === a && edge.b === b) || (edge.a === b && edge.b === a)) ? [index] : []);
+    assert.equal(selected.length, 3);
+    const result = bevelEditableEdges(data, selected, 0.15, 4);
+    assert.equal(result.changed, true);
+    assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2));
+    const junction = result.newFaceIndices.map((index) => data.faces[index])
+        .filter((face) => face.vertices.every((id) => {
+            const [x, y, z] = data.vertices[id];
+            return Math.abs(x - 1) < 0.25 && Math.abs(y - 1) < 0.25 && z > 0.8;
+        }));
+    assert.ok(junction.length >= 8);
+    assert.ok(junction.every((face) => face.vertices.length === 3 || face.vertices.length === 4));
+    assert.ok(junction.every((face) => {
+        const normal = faceNormal(data, face);
+        return normal.z > 0.05;
+    }), JSON.stringify(junction.map((face) => faceNormal(data, face).toArray())));
+    const winding = new Map();
+    data.faces.forEach((face) => face.vertices.forEach((a, index) => {
+        const b = face.vertices[(index + 1) % face.vertices.length];
+        const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+        if (!winding.has(key)) winding.set(key, []);
+        winding.get(key).push(a < b ? 1 : -1);
+    }));
+    assert.ok([...winding.values()].every((sides) => sides.length === 2 && sides[0] === -sides[1]));
+    assert.ok(buildEditableGeometry(data).userData.triangleFaceIndices.length > 0);
+});
+
+test('two selected roof edges form a continuous bevel through the L corner', async () => {
+    const { listEditableEdges, faceNormal, buildEditableGeometry } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const data = JSON.parse(await fs.readFile(path.join(__dirname, 'fixtures/bevel-roof-l.json'), 'utf8'));
+    const cornerOrigin = [...data.vertices[21]];
+    const selectedKeys = new Set(['20:21', '21:28']);
+    const selected = listEditableEdges(data).flatMap((edge, index) =>
+        selectedKeys.has(`${Math.min(edge.a, edge.b)}:${Math.max(edge.a, edge.b)}`) ? [index] : []);
+    assert.equal(selected.length, selectedKeys.size);
+    const result = bevelEditableEdges(data, selected, 0.16, 5);
+    assert.equal(result.changed, true);
+    assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2));
+    const junction = result.newFaceIndices.map((index) => data.faces[index])
+        .filter((face) =>
+            face.vertices.every((id) => Math.hypot(...data.vertices[id].map((value, axis) =>
+                value - cornerOrigin[axis])) < 0.4));
+    const localEdges = listEditableEdges(data).filter(edge => [edge.a, edge.b].every(id =>
+        Math.hypot(...data.vertices[id].map((v, axis) => v - cornerOrigin[axis])) < 0.4));
+    assert.ok(localEdges.length >= 5, 'Bevel strips must share a continuous segmented miter');
+    const normals = junction.map((face) => faceNormal(data, face));
+    junction.forEach((face, index) => junction.slice(index + 1).forEach((neighbor, offset) => {
+        if (face.vertices.filter((id) => neighbor.vertices.includes(id)).length < 2) return;
+        assert.ok(normals[index].dot(normals[index + 1 + offset]) > 0,
+            `The roof corner folded between cap triangles ${index} and ${index + 1 + offset}`);
+    }));
+    const rendered = new Set(buildEditableGeometry(data).userData.triangleFaceIndices);
+    assert.equal(rendered.size, data.faces.length);
+});
+
+test('two selected top edges keep their corner cap closed without inverted triangles', async () => {
+    const { listEditableEdges, faceNormal } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const data = JSON.parse(await fs.readFile(path.join(__dirname, 'fixtures/bevel-roof-l.json'), 'utf8'));
+    const cornerOrigin = [...data.vertices[21]];
+    const selectedKeys = new Set(['21:22', '21:28']);
+    const selected = listEditableEdges(data).flatMap((edge, index) =>
+        selectedKeys.has(`${Math.min(edge.a, edge.b)}:${Math.max(edge.a, edge.b)}`) ? [index] : []);
+    assert.equal(selected.length, 2);
+    const result = bevelEditableEdges(data, selected, 0.16, 5);
+    assert.equal(result.changed, true);
+    assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2));
+    const junction = result.newFaceIndices.map((index) => data.faces[index])
+        .filter((face) => face.vertices.every((id) =>
+            Math.hypot(...data.vertices[id].map((value, axis) =>
+                value - cornerOrigin[axis])) < 0.4));
+    const localEdges = listEditableEdges(data).filter(edge => [edge.a, edge.b].every(id =>
+        Math.hypot(...data.vertices[id].map((v, axis) => v - cornerOrigin[axis])) < 0.4));
+    assert.ok(localEdges.length >= 5, 'Bevel strips must share a continuous segmented miter');
+    const normals = junction.map((face) => faceNormal(data, face));
+    junction.forEach((face, index) => junction.slice(index + 1).forEach((neighbor, offset) => {
+        if (face.vertices.filter((id) => neighbor.vertices.includes(id)).length < 2) return;
+        assert.ok(normals[index].dot(normals[index + 1 + offset]) > 0,
+            `Top edge bevel folds between cap triangles ${index} and ${index + 1 + offset}`);
+    }));
+});
+
+test('roof bevel remains closed as the wheel changes its segment count', async () => {
+    const { THREE, listEditableEdges, buildEditableGeometry, faceNormal } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const source = JSON.parse(await fs.readFile(path.join(__dirname, 'fixtures/bevel-roof-l.json'), 'utf8'));
+    for (const keys of [['20:21', '21:28'], ['21:22', '21:28'],
+        ['13:21', '20:21', '21:28']]) {
+        for (const segments of [1, 2, 3, 5, 8]) {
+            const data = structuredClone(source), chosen = new Set(keys);
+            const cornerOrigin = [...source.vertices[21]];
+            const selected = listEditableEdges(data).flatMap((edge, index) =>
+                chosen.has(`${Math.min(edge.a, edge.b)}:${Math.max(edge.a, edge.b)}`) ? [index] : []);
+            const result = bevelEditableEdges(data, selected, 0.16, segments);
+            assert.equal(result.changed, true);
+            assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2),
+                `${keys} at ${segments} segments has an open edge`);
+            const rendered = new Set(buildEditableGeometry(data).userData.triangleFaceIndices);
+            assert.equal(rendered.size, data.faces.length,
+                `${keys} at ${segments} segments has a missing rendered face`);
+            const junction = result.newFaceIndices.map((index) => data.faces[index])
+                .filter((face) => face.vertices.every((id) =>
+                    Math.hypot(...data.vertices[id].map((value, axis) =>
+                        value - cornerOrigin[axis])) < 0.4));
+            const normals = junction.map((face) => faceNormal(data, face));
+            junction.forEach((face, index) => junction.slice(index + 1).forEach((neighbor, offset) => {
+                if (face.vertices.filter((id) => neighbor.vertices.includes(id)).length < 2) return;
+                assert.ok(normals[index].dot(normals[index + 1 + offset]) > 0,
+                    `${keys} at ${segments} segments has inverted corner triangles`);
+            }));
+            // Kokraf retains nonplanar corner quads. Check their actual render
+            // triangles instead of assuming that every quad uses diagonal AC.
+            const geometry = buildEditableGeometry(data), positions = geometry.getAttribute('position');
+            geometry.userData.triangleFaceIndices.forEach((faceIndex, triangle) => {
+                if (!result.newFaceIndices.includes(faceIndex)) return;
+                const [a, b, c] = [0, 1, 2].map(corner => new THREE.Vector3()
+                    .fromBufferAttribute(positions, triangle * 3 + corner));
+                assert.ok(b.sub(a).cross(c.sub(a)).lengthSq() > 1e-12);
+            });
+            geometry.dispose();
+        }
+    }
+});
+
+test('three-edge roof corner bevel forms a smooth triangular junction', async () => {
+    const { listEditableEdges, faceNormal } = await loadEditableMesh();
+    const { bevelEditableEdges } = await loadMeshEditController();
+    const data = JSON.parse(await fs.readFile(path.join(__dirname, 'fixtures/bevel-roof-l.json'), 'utf8'));
+    const cornerOrigin = [...data.vertices[21]];
+    const selectedKeys = new Set(['13:21', '20:21', '21:28']);
+    const selected = listEditableEdges(data).flatMap((edge, index) =>
+        selectedKeys.has(`${Math.min(edge.a, edge.b)}:${Math.max(edge.a, edge.b)}`) ? [index] : []);
+    assert.equal(selected.length, selectedKeys.size);
+    const result = bevelEditableEdges(data, selected, 0.16, 5);
+    assert.equal(result.changed, true);
+    assert.ok(listEditableEdges(data).every((edge) => edge.faces.length === 2));
+    const junction = result.newFaceIndices.map((index) => data.faces[index])
+        .filter((face) => face.vertices.every((id) =>
+            Math.hypot(...data.vertices[id].map((value, axis) =>
+                value - cornerOrigin[axis])) < 0.4));
+    assert.ok(junction.length >= 8);
+    const normals = junction.map((face) => faceNormal(data, face));
+    junction.forEach((face, index) => {
+        junction.slice(index + 1).forEach((neighbor, offset) => {
+            if (face.vertices.filter((id) => neighbor.vertices.includes(id)).length < 2) return;
+            assert.ok(normals[index].dot(normals[index + 1 + offset]) > 0,
+                `Roof bevel folds between junction triangles ${index} and ${index + 1 + offset}`);
+        });
+    });
+});
+
 test('dissolve merges selected edges, face patches, and vertex fans without holes', async () => {
     const { THREE, createEditableMeshFromGeometry, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
     const { dissolveEditableSelection } = await loadMeshEditController();
@@ -293,6 +965,108 @@ test('mesh edit viewport selects a face, extrudes it, and undoes the edit', asyn
     assert.equal(object.editableMesh.faces.length, 6);
 });
 
+test('viewport double-click selects an entire edge loop and Alt-click selects a face loop', async () => {
+    const { THREE, createEditableMeshFromGeometry, listEditableEdges, buildEditableGeometry } = await loadEditableMesh();
+    const { createMeshEditController, cutEditableEdgeRing } = await loadMeshEditController();
+    const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 }) };
+    const listeners = new Map();
+    const documentRef = { getElementById: (id) => id === 'gl-canvas' ? canvas : null, addEventListener() {} };
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    camera.position.set(0, 0, 5);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(true);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+    mesh.userData.isPrimitive = true;
+    const object = { uuid: 'loop-selection', meshPath: 'Cube.model', mesh, physicsType: 'NONE' };
+    const windowRef = { document: documentRef, engineRef: { gameObjects: [object], camera },
+        addEventListener: (name, callback) => listeners.set(name, callback),
+        markSceneDirty() {}, refreshInspector() {} };
+    const controller = createMeshEditController({ windowRef });
+    controller.enter(object.uuid);
+    const frontEdge = listEditableEdges(object.editableMesh).find((edge) =>
+        object.editableMesh.vertices[edge.a][2] === 0.5
+        && object.editableMesh.vertices[edge.b][2] === 0.5);
+    const middle = new THREE.Vector3(...object.editableMesh.vertices[frontEdge.a])
+        .add(new THREE.Vector3(...object.editableMesh.vertices[frontEdge.b])).multiplyScalar(0.5).project(camera);
+    const pointer = (x, y, extras = {}) => ({ target: canvas, button: 0,
+        clientX: (x + 1) * 100, clientY: (1 - y) * 100,
+        preventDefault() {}, stopImmediatePropagation() {}, ...extras });
+    listeners.get('pointerdown')(pointer(middle.x, middle.y, { altKey: true }));
+    assert.equal(controller.deleteSelection(), true);
+    assert.equal(object.editableMesh.faces.length, 2);
+    controller.exit();
+
+    const cut = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const result = cutEditableEdgeRing(cut, listEditableEdges(cut)[0], 1, 0);
+    mesh.geometry.dispose();
+    mesh.geometry = buildEditableGeometry(cut);
+    object.editableMesh = { ...cut, sourcePath: object.meshPath };
+    controller.enter(object.uuid);
+    controller.setMode('edge');
+    const loopKeys = new Set(result.loopEdgeKeys);
+    const visible = listEditableEdges(cut).find((edge) => loopKeys.has(edge.a < edge.b
+        ? `${edge.a}:${edge.b}` : `${edge.b}:${edge.a}`)
+        && cut.vertices[edge.a][2] === 0.5 && cut.vertices[edge.b][2] === 0.5);
+    assert.ok(visible);
+    const point = new THREE.Vector3(...cut.vertices[visible.a])
+        .add(new THREE.Vector3(...cut.vertices[visible.b])).multiplyScalar(0.5).project(camera);
+    listeners.get('pointerdown')(pointer(point.x, point.y, { detail: 2 }));
+    assert.equal(controller.dissolveSelection(), true);
+    assert.equal(object.editableMesh.faces.length, 6);
+    assert.equal(object.editableMesh.vertices.length, 8);
+});
+
+test('Ctrl-click selects intermediate faces and edges in a visible quad strip', async () => {
+    const { THREE, buildEditableGeometry } = await loadEditableMesh();
+    const { createMeshEditController } = await loadMeshEditController();
+    const makeStrip = () => ({
+        vertices: Array.from({ length: 8 }, (_, id) => [id % 4 - 1.5, Math.floor(id / 4) - 0.5, 0]),
+        faces: Array.from({ length: 3 }, (_, id) => ({
+            vertices: [id, id + 1, id + 5, id + 4],
+            uvs: [[0, 0], [1, 0], [1, 1], [0, 1]]
+        })), sourcePath: 'Strip.model'
+    });
+    const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 }) };
+    const listeners = new Map();
+    const documentRef = { getElementById: (id) => id === 'gl-canvas' ? canvas : null, addEventListener() {} };
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    camera.position.set(0, 0, 5);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(true);
+    const strip = makeStrip();
+    const mesh = new THREE.Mesh(buildEditableGeometry(strip), new THREE.MeshStandardMaterial());
+    mesh.userData.isPrimitive = true;
+    const object = { uuid: 'strip', meshPath: 'Strip.model', mesh, editableMesh: strip, physicsType: 'NONE' };
+    const windowRef = { document: documentRef, engineRef: { gameObjects: [object], camera },
+        addEventListener: (name, callback) => listeners.set(name, callback),
+        markSceneDirty() {}, refreshInspector() {} };
+    const controller = createMeshEditController({ windowRef });
+    controller.enter(object.uuid);
+    const click = (x, y, extras = {}) => {
+        const point = new THREE.Vector3(x, y, 0).project(camera);
+        listeners.get('pointerdown')({ target: canvas, button: 0,
+            clientX: (point.x + 1) * 100, clientY: (1 - point.y) * 100,
+            preventDefault() {}, stopImmediatePropagation() {}, ...extras });
+    };
+    click(-1, 0);
+    click(1, 0, { ctrlKey: true });
+    assert.equal(controller.deleteSelection(), true);
+    assert.equal(object.editableMesh.faces.length, 0);
+    controller.exit();
+
+    const fresh = makeStrip();
+    mesh.geometry.dispose();
+    mesh.geometry = buildEditableGeometry(fresh);
+    object.editableMesh = fresh;
+    controller.enter(object.uuid);
+    controller.setMode('edge');
+    click(-1, -0.5);
+    click(1, -0.5, { ctrlKey: true });
+    const selectedLines = mesh.children.find((child) => child.name === '__editorMeshEditOverlay')
+        .children.find((child) => child.name === '__editorMeshSelectedEdges');
+    assert.equal(selectedLines.geometry.instanceCount, 3);
+});
+
 test('selected mesh face follows move, rotate, and scale gizmo transforms', async () => {
     const { THREE, createMeshEditController } = await loadMeshEditController();
     const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) };
@@ -329,6 +1103,7 @@ test('selected mesh face follows move, rotate, and scale gizmo transforms', asyn
     assert.ok(contextItems.some((item) => item.label === 'Delete Faces (Delete)'));
     assert.ok(contextItems.some((item) => item.label === 'Dissolve Faces'));
     assert.ok(contextItems.some((item) => item.label === 'Loop Cut (Ctrl+R)'));
+    assert.ok(contextItems.some((item) => item.label === 'Bevel (Ctrl+B)'));
     assert.ok(!contextItems.some((item) => item.label === 'Copy World Transform'));
     assert.equal(controller.loopCut(), true);
     listeners.get('pointerdown')({ target: canvas, button: 2, preventDefault() {}, stopImmediatePropagation() {} });
@@ -342,6 +1117,26 @@ test('selected mesh face follows move, rotate, and scale gizmo transforms', asyn
     assert.equal(focusBounds.length, 1);
     assert.ok(focusBounds[0].getSize(new THREE.Vector3()).z < 1e-6);
     assert.ok(focusBounds[0].getCenter(new THREE.Vector3()).z > 0.4);
+    assert.equal(controller.bevel(), true);
+    assert.equal(controller.isBevelActive(), true);
+    listeners.get('pointermove')({ target: canvas, clientX: 80, clientY: 50,
+        preventDefault() {}, stopImmediatePropagation() {} });
+    assert.equal(object.editableMesh.faces.length, 6);
+    const firstPreviewFaces = object.mesh.geometry.userData.triangleFaceIndices.length;
+    listeners.get('wheel')({ target: canvas, deltaY: -1,
+        preventDefault() {}, stopImmediatePropagation() {} });
+    assert.ok(object.mesh.geometry.userData.triangleFaceIndices.length > firstPreviewFaces);
+    listeners.get('pointerdown')({ target: canvas, button: 0,
+        preventDefault() {}, stopImmediatePropagation() {} });
+    assert.equal(controller.isBevelActive(), false);
+    assert.ok(object.editableMesh.faces.length > 6);
+    commands.at(-1).undo();
+    assert.equal(object.editableMesh.faces.length, 6);
+    assert.equal(controller.bevel(), true);
+    listeners.get('pointermove')({ target: canvas, clientX: 75, clientY: 50,
+        preventDefault() {}, stopImmediatePropagation() {} });
+    assert.equal(controller.cancelBevel(), true);
+    assert.equal(object.editableMesh.faces.length, 6);
     assert.equal(controller.deleteSelection(), true);
     assert.equal(object.editableMesh.faces.length, 5);
     commands.at(-1).undo();
@@ -472,7 +1267,7 @@ test('multi-selected mesh components transform together and rectangle selection 
     assert.equal(object.editableMesh.faces.length, 6);
 
     assert.equal(controller.editFace('extrude'), true);
-    assert.equal(object.editableMesh.faces.length, 30);
+    assert.equal(object.editableMesh.faces.length, 6); // Closed region has no boundary side faces.
     commands.at(-1).undo();
     assert.equal(object.editableMesh.faces.length, 6);
     assert.equal(controller.duplicateSelection(), true);
@@ -485,13 +1280,6 @@ test('multi-selected mesh components transform together and rectangle selection 
     assert.equal(controller.isLoopCutActive(), true);
     listeners.get('wheel')({ target: canvas, deltaY: -100, preventDefault() {}, stopImmediatePropagation() {} });
     listeners.get('wheel')({ target: canvas, deltaY: -100, preventDefault() {}, stopImmediatePropagation() {} });
-    listeners.get('pointerdown')({ target: canvas, button: 0, preventDefault() {}, stopImmediatePropagation() {} });
-    assert.equal(controller.isLoopCutActive(), true);
-    const centeredPreview = [...mesh.getObjectByName('__editorMeshLoopCutPreview').geometry.getAttribute('position').array];
-    listeners.get('pointermove')({ target: canvas, clientX: 54, clientY: 40,
-        preventDefault() {}, stopImmediatePropagation() {} });
-    const slidPreview = [...mesh.getObjectByName('__editorMeshLoopCutPreview').geometry.getAttribute('position').array];
-    assert.notDeepEqual(slidPreview, centeredPreview);
     listeners.get('pointerdown')({ target: canvas, button: 0, preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(controller.isLoopCutActive(), false);
     assert.equal(object.editableMesh.faces.length, 18);
@@ -513,7 +1301,13 @@ test('multi-selected mesh components transform together and rectangle selection 
     assert.equal(object.editableMesh.vertices.length, 8);
     assert.equal(controller.loopCut(), true);
     assert.equal(controller.confirmLoopCut(), true);
-    assert.equal(controller.confirmLoopCut(), true);
+    assert.equal(controller.isLoopCutActive(), false);
+    const centered = structuredClone(object.editableMesh);
+    assert.equal(controller.slideSelection(), true);
+    listeners.get('pointermove')({ target: canvas, clientX: 70, clientY: 48, preventDefault() {}, stopImmediatePropagation() {} });
+    assert.notDeepEqual(object.editableMesh.vertices, centered.vertices);
+    controller.cancelSlide();
+    assert.deepEqual(object.editableMesh, centered);
     assert.equal(object.editableMesh.vertices.length, 12);
     assert.equal(object.editableMesh.faces.length, 10);
     commands.at(-1).undo();

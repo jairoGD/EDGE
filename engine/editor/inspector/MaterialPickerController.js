@@ -63,7 +63,8 @@ export function createMaterialPickerController(options = {}) {
         return materials;
     }
 
-    async function uiShowMaterialPicker(uuid, slotIndex, targetElement) {
+    async function uiShowMaterialPicker(uuid, slotIndex, targetElement, pickerOptions = {}) {
+        const selectMaterial = path => pickerOptions.onSelect ? pickerOptions.onSelect(path) : setMaterialSlot(uuid, slotIndex, path);
         const existingMenu = documentRef.getElementById('material-picker-menu');
         if (existingMenu) existingMenu.remove();
         if (!targetElement) return;
@@ -130,7 +131,7 @@ export function createMaterialPickerController(options = {}) {
                 emptyDiv.onmouseout = () => { emptyDiv.style.background = 'transparent'; };
                 emptyDiv.onmousedown = (event) => {
                     event.stopPropagation();
-                    setMaterialSlot(uuid, slotIndex, null);
+                    selectMaterial(null);
                     closeMenu();
                 };
                 listContainer.appendChild(emptyDiv);
@@ -168,7 +169,7 @@ export function createMaterialPickerController(options = {}) {
                     if (projectRoot && absolutePath.toLowerCase().startsWith(projectRoot.toLowerCase())) {
                         relativePath = absolutePath.substring(projectRoot.length).replace(/^\//, '');
                     }
-                    setMaterialSlot(uuid, slotIndex, relativePath);
+                    selectMaterial(relativePath);
                     closeMenu();
                 };
                 listContainer.appendChild(itemDiv);

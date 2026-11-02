@@ -105,6 +105,10 @@ export function buildEditableGeometry(data) {
             const triangleNormal = b.sub(a).cross(c.sub(a));
             if (triangleNormal.lengthSq() <= 1e-12) continue;
             if (triangleNormal.dot(faceNormals[faceIndex]) < 0) [corners[1], corners[2]] = [corners[2], corners[1]];
+            const materialIndex = Math.max(0, Math.floor(Number(face.materialIndex) || 0));
+            const lastGroup = geometry.groups.at(-1);
+            if (lastGroup?.materialIndex === materialIndex) lastGroup.count += 3;
+            else geometry.addGroup(positions.length / 3, 3, materialIndex);
             for (const corner of corners) {
                 const id = ids[corner];
                 const point = data.vertices[id];
@@ -152,11 +156,11 @@ export function extrudeEditableFace(data, faceIndex, distance = 0.25) {
         data.vertices.push([point[0] + normal.x * distance, point[1] + normal.y * distance, point[2] + normal.z * distance]);
         return data.vertices.length - 1;
     });
-    const sides = face.vertices.map((id, i) => ({
+    const sides = face.vertices.map((id, i) => ({ ...face,
         vertices: [id, face.vertices[(i + 1) % face.vertices.length], top[(i + 1) % top.length], top[i]],
         uvs: [[0, 0], [1, 0], [1, 1], [0, 1]]
     }));
-    data.faces.splice(faceIndex, 1, ...sides, { vertices: top, uvs: face.uvs.map((uv) => [...uv]) });
+    data.faces.splice(faceIndex, 1, ...sides, { ...face, vertices: top, uvs: face.uvs.map((uv) => [...uv]) });
     return faceIndex + sides.length;
 }
 
@@ -243,11 +247,11 @@ export function subdivideEditableEdges(data, selectedEdges) {
         if (cutPositions.length === 3 && count === 3) {
             for (let index = 0; index < 3; index++) {
                 const start = index * 2;
-                faces.push({ vertices: [ids[start], ids[start + 1], ids[(start + 5) % 6]],
+                faces.push({ ...face, vertices: [ids[start], ids[start + 1], ids[(start + 5) % 6]],
                     uvs: [uvs[start], uvs[start + 1], uvs[(start + 5) % 6]].map((uv) => [...uv]) });
                 faceSources.push(faceIndex);
             }
-            faces.push({ vertices: [ids[1], ids[3], ids[5]], uvs: [uvs[1], uvs[3], uvs[5]].map((uv) => [...uv]) });
+            faces.push({ ...face, vertices: [ids[1], ids[3], ids[5]], uvs: [uvs[1], uvs[3], uvs[5]].map((uv) => [...uv]) });
             faceSources.push(faceIndex);
             newEdgeKeys.add(edgeKey(ids[1], ids[3]));
             newEdgeKeys.add(edgeKey(ids[3], ids[5]));
@@ -262,7 +266,7 @@ export function subdivideEditableEdges(data, selectedEdges) {
             const centerId = data.vertices.push(center) - 1;
             for (let index = 0; index < count; index++) {
                 const start = index * 2;
-                faces.push({ vertices: [ids[start], ids[start + 1], centerId, ids[(start + ids.length - 1) % ids.length]],
+                faces.push({ ...face, vertices: [ids[start], ids[start + 1], centerId, ids[(start + ids.length - 1) % ids.length]],
                     uvs: [uvs[start], uvs[start + 1], centerUv, uvs[(start + ids.length - 1) % ids.length]].map((uv) => [...uv]) });
                 faceSources.push(faceIndex);
                 newEdgeKeys.add(edgeKey(ids[start + 1], centerId));
@@ -276,11 +280,11 @@ export function subdivideEditableEdges(data, selectedEdges) {
             const firstIds = ids.slice(start, end + 1), firstUvs = uvs.slice(start, end + 1);
             const secondIds = ids.slice(end).concat(ids.slice(0, start + 1));
             const secondUvs = uvs.slice(end).concat(uvs.slice(0, start + 1));
-            faces.push({ vertices: firstIds, uvs: firstUvs }, { vertices: secondIds, uvs: secondUvs });
+            faces.push({ ...face, vertices: firstIds, uvs: firstUvs }, { ...face, vertices: secondIds, uvs: secondUvs });
             faceSources.push(faceIndex, faceIndex);
             newEdgeKeys.add(edgeKey(ids[start], ids[end]));
         } else {
-            faces.push({ vertices: ids, uvs });
+            faces.push({ ...face, vertices: ids, uvs });
             faceSources.push(faceIndex);
         }
     });
@@ -326,7 +330,7 @@ export function subdivideEditableFace(data, faceIndex) {
         neighbor.vertices = ids;
         neighbor.uvs = uvs;
     });
-    const newFaces = face.vertices.map((id, i) => ({
+    const newFaces = face.vertices.map((id, i) => ({ ...face,
         vertices: [id, midpoints[i].id, centerId, midpoints[(i + count - 1) % count].id],
         uvs: [face.uvs[i], midpoints[i].uv, centerUv, midpoints[(i + count - 1) % count].uv].map((uv) => [...uv])
     }));

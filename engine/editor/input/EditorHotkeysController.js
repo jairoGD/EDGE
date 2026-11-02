@@ -20,6 +20,7 @@ export function createEditorHotkeysController(options = {}) {
 
     if (!windowRef || !documentRef || !THREERef) return null;
     if (windowRef.__editorHotkeysController) return windowRef.__editorHotkeysController;
+    let lastMeshGrabAt = null;
 
     const getHistory = () => (typeof options.getHistory === 'function' ? options.getHistory() : windowRef.historyRef);
     const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
@@ -1533,6 +1534,19 @@ export function createEditorHotkeysController(options = {}) {
     function handleKeyDownCapture(event) {
         if (!event) return;
         const meshEdit = windowRef.__meshEditController;
+        if (meshEdit?.isSlideActive?.() && !isTypingInInput()) {
+            if (event.code === 'Escape') meshEdit.cancelSlide();
+            else if (event.code === 'Enter' || event.code === 'NumpadEnter') meshEdit.confirmSlide();
+            event.preventDefault(); event.stopImmediatePropagation?.(); event.stopPropagation(); return;
+        }
+        if (meshEdit?.isBevelActive?.() && !isTypingInInput()) {
+            if (event.code === 'Escape') meshEdit.cancelBevel();
+            else if (event.code === 'Enter' || event.code === 'NumpadEnter') meshEdit.confirmBevel();
+            event.preventDefault();
+            event.stopImmediatePropagation?.();
+            event.stopPropagation();
+            return;
+        }
         if (meshEdit?.isLoopCutActive?.() && !isTypingInInput()) {
             if (event.code === 'Escape') meshEdit.cancelLoopCut();
             else if (event.code === 'Enter' || event.code === 'NumpadEnter') meshEdit.confirmLoopCut();
@@ -1542,25 +1556,48 @@ export function createEditorHotkeysController(options = {}) {
             return;
         }
         if (meshEdit?.isActive?.() && isViewportPanelHovered() && !isTypingInInput()) {
+            if (event.code === 'KeyG' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+                if (!event.repeat) {
+                    const now = Date.now();
+                    if (lastMeshGrabAt !== null && now - lastMeshGrabAt < 500) {
+                        lastMeshGrabAt = null;
+                        if (windowRef.isViewportModalTransformActive?.()) windowRef.cancelViewportModalTransform?.();
+                        meshEdit.slideSelection?.();
+                    } else {
+                        lastMeshGrabAt = now;
+                        windowRef.startViewportModalTransform?.('translate', event);
+                    }
+                }
+                event.preventDefault(); event.stopImmediatePropagation?.(); event.stopPropagation(); return;
+            }
+            lastMeshGrabAt = null;
             const modalActive = windowRef.isViewportModalTransformActive?.() === true;
             const plainA = event.code === 'KeyA' && !event.shiftKey && !event.metaKey;
             const duplicate = event.code === 'KeyD' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
             const loopCut = event.code === 'KeyR' && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
+            const bevel = event.code === 'KeyB' && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
             const dissolve = event.code === 'Delete' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
             const focusMesh = event.code === 'KeyF' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+            const focusShift = event.code === 'KeyF' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+            const extrude = event.code === 'KeyE' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+            const connect = event.code === 'KeyJ' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
             const sceneOnly = ['Delete', 'Backspace', 'KeyH', 'KeyL', 'KeyP', 'KeyF'].includes(event.code)
                 || (event.shiftKey && ['KeyW', 'KeyE', 'KeyR'].includes(event.code))
                 || (event.altKey && ['KeyG', 'KeyR', 'KeyS'].includes(event.code))
                 || ((event.ctrlKey || event.metaKey) && ['KeyC', 'KeyV', 'KeyX'].includes(event.code));
-            if (plainA || duplicate || loopCut || focusMesh || sceneOnly) {
+            if (plainA || duplicate || loopCut || bevel || focusMesh || focusShift || extrude || connect || sceneOnly) {
                 if (!event.repeat && !modalActive) {
                     if (plainA) {
                         if (event.altKey) meshEdit.clearSelection();
                         else meshEdit.toggleSelectAll();
                     } else if (duplicate) meshEdit.duplicateSelection();
                     else if (loopCut) meshEdit.loopCut();
+                    else if (bevel) meshEdit.bevel();
                     else if (dissolve) meshEdit.deleteSelection();
-                    else if (focusMesh) meshEdit.focusSelection();
+                    else if (extrude) meshEdit.extrudeSelection(event);
+                    else if (connect) meshEdit.connectSelection();
+                    else if (focusShift) meshEdit.focusSelection();
+                    else if (focusMesh) { if (meshEdit.fillOrFocus) meshEdit.fillOrFocus(); else meshEdit.focusSelection(); }
                 }
                 event.preventDefault();
                 event.stopImmediatePropagation?.();

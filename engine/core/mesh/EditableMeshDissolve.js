@@ -1,4 +1,4 @@
-import { listEditableEdges } from './EditableMesh.js?v=4';
+import { listEditableEdges } from './EditableMesh.js?v=5';
 
 const edgeKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 
@@ -32,7 +32,7 @@ function boundaryOfFaces(data, faceIndices) {
         cursor = edge.b;
     } while (cursor !== start);
     if (vertices.length !== boundary.length || new Set(vertices).size !== vertices.length) return null;
-    return { vertices, uvs };
+    return { ...data.faces[faceIndices[0]], vertices, uvs };
 }
 
 function mergeFaceIndices(data, indices) {
