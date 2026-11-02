@@ -159,6 +159,15 @@ test('UV canvas edits with one undo command, previews textures and releases its 
     unwrap.value='reset';unwrap.listeners.change();flush();
     assert.deepEqual(object.editableMesh.faces[0].uvs,[[0,0],[1,0],[1,1],[0,1]]);
     commands.at(-1).undo();flush();assert.deepEqual(object.editableMesh,beforeUnwrap);commands.at(-1).execute();flush();
+    for(const method of ['angle-based','smart-project']){
+        assert.ok(unwrap.children.some(option=>option.value===method),'New algorithms are available in the header');
+        const before=structuredClone(object.editableMesh),count=commands.length;
+        unwrap.value=method;unwrap.listeners.change();flush();assert.equal(commands.length,count+1);
+        const after=structuredClone(object.editableMesh);assert.deepEqual(after.vertices,before.vertices);
+        assert.ok(after.faces[0].uvs.flat().every(Number.isFinite));
+        commands.at(-1).undo();flush();assert.deepEqual(object.editableMesh,before);
+        commands.at(-1).execute();flush();assert.deepEqual(object.editableMesh,after);
+    }
     const filter=header.children[3];filter.listeners.click();flush();assert.equal(filter.attributes['aria-pressed'],'true');
     assert.equal(panel.options.uvSelectionFilter,true);
     const historyCount=commands.length;

@@ -3,8 +3,8 @@ import { createUVEditorCanvas } from './UVEditorCanvas.js?v=3';
 import { createUVEditorToolbar } from './UVEditorToolbar.js?v=1';
 import { uvSelectionPivot, transformUVSelection, uvTransformParameters } from './UVEditorTransform.js?v=2';
 import { hitUVGizmo } from './UVEditorGizmo.js?v=1';
-import { createUVEditorHeaderTools } from './UVEditorHeaderTools.js?v=2';
-import { unwrapEditableUVs, UV_UNWRAP_METHODS } from './UVEditorUnwrap.js?v=2';
+import { createUVEditorHeaderTools } from './UVEditorHeaderTools.js?v=3';
+import { unwrapEditableUVs, UV_UNWRAP_METHODS } from './UVEditorUnwrap.js?v=3';
 import { editUVNumericText, uvNumericParameters } from './UVEditorNumericInput.js?v=1';
 import { collectUVVertexChain, collectUVFaceLoop } from './UVEditorSelection.js?v=1';
 
@@ -112,7 +112,8 @@ export function createUVEditorPanelContent(panel, {windowRef=globalThis.window}=
         const activeIds=Array.isArray(active)?active:[active];
         const activeFace=handles[activeIds.at(-1)]?.corners.at(-1)?.face??selected3D?.activeFace??ids[0];
         const result=unwrapEditableUVs(after,ids,method,{activeFace});
-        if(!result.length){windowRef.showToast?.(method==='rectify'?'Select quad faces to rectify.':'Select faces to unwrap.');return;}
+        if(!result.length){windowRef.showToast?.(method==='rectify'?'Select quad faces to rectify.':method==='angle-based'?
+            'Unable to unwrap this selection. Mark seams to open closed surfaces, or use Smart UV Project.':'Select faces to unwrap.');return;}
         const affected=new Set(result);
         const set=data=>{windowRef.__meshEditController?.applyUVData(objectUUID,data);
             if(!disposed&&uuid===objectUUID){sync();selection=new Set(handles.flatMap((h,id)=>h.corners.some(c=>affected.has(c.face))?[id]:[]));renderer.fit();}};

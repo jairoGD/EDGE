@@ -2,6 +2,9 @@
 // reference: Blender scripts/startup/bl_operators/uvcalc_follow_active.py.
 // This implementation operates directly on EDGE polygon corners.
 import { getEditableSeamKeys, splitFacesAtSeams } from '../../core/mesh/EditableMeshSeams.js?v=1';
+import { unwrapAngleBased } from './unwrap/UVAngleBased.js?v=1';
+import { smartProjectUVs } from './unwrap/UVSmartProject.js?v=1';
+import { packUVGroups } from './unwrap/UVChartGeometry.js?v=1';
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
 const dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -17,15 +20,7 @@ function normal(data,face){
 }
 
 function packGroups(data,groups){
-    const columns=Math.ceil(Math.sqrt(groups.length)),rows=Math.ceil(groups.length/columns),cw=1/columns,ch=1/rows;
-    const margin=Math.min(0.02,Math.min(cw,ch)*0.08);
-    const bounds=groups.map(group=>{const b={x:Infinity,y:Infinity,maxX:-Infinity,maxY:-Infinity};
-        for(const id of group)for(const uv of data.faces[id].uvs){b.x=Math.min(b.x,uv[0]);b.y=Math.min(b.y,uv[1]);b.maxX=Math.max(b.maxX,uv[0]);b.maxY=Math.max(b.maxY,uv[1]);}
-        return{...b,w:b.maxX-b.x,h:b.maxY-b.y};});
-    let scale=Infinity;
-    for(const b of bounds)scale=Math.min(scale,(cw-2*margin)/Math.max(b.w,1e-9),(ch-2*margin)/Math.max(b.h,1e-9));
-    groups.forEach((group,i)=>{const b=bounds[i],x=(i%columns)*cw+(cw-b.w*scale)/2,y=Math.floor(i/columns)*ch+(ch-b.h*scale)/2;
-        for(const id of group)data.faces[id].uvs=data.faces[id].uvs.map(uv=>[x+(uv[0]-b.x)*scale,y+(uv[1]-b.y)*scale]);});
+    packUVGroups(data,groups);
 }
 
 function projectPlanarGroup(data,ids){
@@ -84,6 +79,8 @@ function rectify(data,ids,activeFace){
 }
 
 export const UV_UNWRAP_METHODS=[
+    {id:'angle-based',label:'Unwrap Angle Based'},
+    {id:'smart-project',label:'Smart UV Project'},
     {id:'planar',label:'Planar Projection'},
     {id:'box',label:'Box Projection'},
     {id:'rectify',label:'Rectify Quads (Follow Active)'},
@@ -93,6 +90,8 @@ export const UV_UNWRAP_METHODS=[
 export function unwrapEditableUVs(data,faceIndices,method,{activeFace=-1}={}){
     const ids=[...new Set(faceIndices)].filter(id=>data.faces[id]?.vertices.length>=3);
     if(!ids.length)return[];
+    if(method==='angle-based')return unwrapAngleBased(data,ids);
+    if(method==='smart-project')return smartProjectUVs(data,ids);
     if(method==='planar')return planar(data,ids);
     if(method==='box')return box(data,ids);
     if(method==='rectify')return rectify(data,ids,activeFace);

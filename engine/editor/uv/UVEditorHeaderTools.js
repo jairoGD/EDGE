@@ -1,4 +1,4 @@
-import { UV_UNWRAP_METHODS } from './UVEditorUnwrap.js?v=2';
+import { UV_UNWRAP_METHODS } from './UVEditorUnwrap.js?v=3';
 
 export function createUVEditorHeaderTools({documentRef,filterEnabled,onUnwrap,onFilter}){
     const unwrap=documentRef.createElement('select');unwrap.className='gc-btn-small';
