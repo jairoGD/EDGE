@@ -53,7 +53,7 @@ const PANEL_ICON_NAMES = Object.freeze({
     scripteditor: 'scripteditor',
     logiceditor: 'logiceditor',
     shadereditor: 'node',
-    uveditor: 'node',
+    uveditor: 'texture',
     actioneditor: 'action',
     animatoreditor: 'animator',
     console: 'console',
