@@ -39,7 +39,7 @@ import {
     getMaterialShaderColorRampStopSocket,
     isMaterialShaderColorRampStopSocket
 } from '../../shared/MaterialShaderColorRamp.js?v=1';
-import { installScriptEditorAutocomplete } from '../script/ScriptEditorAutocomplete.js?v=5';
+import { loadScriptMonaco, loadJavaScriptProjectTypes } from '../script/ScriptEditorMonaco.js';
 import { createShaderGraphSearchSelect } from './ShaderGraphSearchSelect.js?v=1';
 
 const DISCLOSURE_RIGHT = '\u25B8';
@@ -5943,12 +5943,25 @@ export function createPanelContent(type, panel) {
         container.appendChild(toolBar);
 
         const editorDiv = document.createElement('div');
-        editorDiv.id = 'script-editor-ace';
+        editorDiv.id = 'script-editor-monaco';
         editorDiv.className = 'editor-panel-fill';
         container.appendChild(editorDiv);
 
+        let activeScriptEditor = null;
+        let activeScriptModel = null;
+        let scriptLoadId = 0;
+        const scriptEditorObserver = new MutationObserver(() => {
+            if (container.isConnected) return;
+            activeScriptEditor?.dispose();
+            activeScriptModel?.dispose();
+            scriptEditorObserver.disconnect();
+        });
+        scriptEditorObserver.observe(document.body, { childList: true, subtree: true });
         window.uiScriptEditorLoad = function (path) {
             if (!path) return;
+            const loadId = ++scriptLoadId;
+            const wasSameFile = panel?.state?.openFilePath === path;
+            if (!wasSameFile && panel?.state) panel.state.unsavedContent = '';
             const isPython = String(path).toLowerCase().endsWith('.py');
             const info = container.querySelector('#script-editor-file-info');
             if (info) info.innerText = path.split('/').pop();
@@ -6005,15 +6018,26 @@ export function createPanelContent(type, panel) {
                 panel.state.openFilePath = path;
             }
 
-            const initAce = (content) => {
-                const editorDiv = container.querySelector('#script-editor-ace');
-                if (!editorDiv || typeof ace === 'undefined') return;
-                const editor = ace.edit(editorDiv);
-                editor.setTheme("ace/theme/monokai");
-                editor.session.setMode(isPython ? "ace/mode/text" : "ace/mode/javascript");
-                installScriptEditorAutocomplete(editor, isPython);
-                editor.setValue(content, -1);
-                editor.on('change', () => {
+            const initMonaco = async (content) => {
+                const editorDiv = container.querySelector('#script-editor-monaco');
+                if (!editorDiv || loadId !== scriptLoadId) return;
+                const monaco = await loadScriptMonaco();
+                if (loadId !== scriptLoadId) return;
+                activeScriptEditor?.dispose();
+                activeScriptModel?.dispose();
+                if (!isPython) await loadJavaScriptProjectTypes(monaco);
+                if (loadId !== scriptLoadId || !editorDiv.isConnected) return;
+                const model = monaco.editor.createModel(content,
+                    isPython ? 'python' : 'javascript', monaco.Uri.file(path));
+                const editor = monaco.editor.create(editorDiv, {
+                    model, theme: 'vs-dark', automaticLayout: true,
+                    minimap: { enabled: false },
+                    quickSuggestions: true,
+                    suggestOnTriggerCharacters: true
+                });
+                activeScriptEditor = editor;
+                activeScriptModel = model;
+                editor.onDidChangeModelContent(() => {
                     if (panel && panel.state) panel.state.unsavedContent = editor.getValue();
                 });
                 const saveBtn = container.querySelector('#script-editor-save-btn');
@@ -6048,14 +6072,13 @@ export function createPanelContent(type, panel) {
                 }
             };
 
-            const isSameFile = panel && panel.state && panel.state.openFilePath === path;
-            if (isSameFile && panel.state.unsavedContent) {
-                initAce(panel.state.unsavedContent);
+            if (wasSameFile && panel.state.unsavedContent) {
+                initMonaco(panel.state.unsavedContent);
                 return;
             }
 
             fetch('/fs/read?path=' + encodeURIComponent(path))
-                .then(res => res.text()).then(content => initAce(content));
+                .then(res => res.text()).then(content => initMonaco(content));
         };
 
         if (panel && panel.state && panel.state.openFilePath) {

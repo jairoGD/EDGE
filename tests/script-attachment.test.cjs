@@ -271,26 +271,22 @@ test('native script state machine transitions on the next run and isolates scrip
     assert.notEqual(stateA, stateB);
 });
 
-test('script editor autocomplete reads global functions from both API stubs', async () => {
-    const {
-        parseJavaScriptApiCompletions,
-        parsePythonScriptApiCompletions
-    } = await loadEsmModuleFromRepo('engine/editor/script/ScriptEditorAutocomplete.js');
-
-    const javascript = parseJavaScriptApiCompletions(`
-declare global {
-  function lerp(start: EdgeVector3, end: EdgeVector3, amount: number): EdgeVector3;
-}
-`);
-    const python = parsePythonScriptApiCompletions(`
-def lerp(start: EdgeVector3, end: EdgeVector3, amount: float) -> EdgeVector3:
-    ...
-`);
-
-    assert.equal(javascript[0].value, 'lerp');
-    assert.match(javascript[0].caption, /EdgeVector3/);
-    assert.equal(python[0].value, 'lerp');
-    assert.equal(python[0].meta, 'EdgeVector3');
+test('script editor connects local Monaco and Pyright to project stubs', async () => {
+    const [editor, languageServer, monacoEntry] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/script/ScriptEditorMonaco.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/script/python_language_server.py'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'scripts/monaco-entry.mjs'), 'utf8')
+    ]);
+    assert.match(editor, /types\/edge\.d\.ts/);
+    assert.match(editor, /monaco\.typescript\.javascriptDefaults\.addExtraLib/);
+    assert.match(monacoEntry, /basic-languages\/javascript\/javascript\.contribution/);
+    assert.match(monacoEntry, /export \* as typescript/);
+    assert.match(editor, /requestPythonLanguageService\('completion'/);
+    assert.match(editor, /registerSignatureHelpProvider\('python'/);
+    assert.match(editor, /signatureHelpTriggerCharacters: \['\(', ','\]/);
+    assert.match(languageServer, /textDocument\/completion/);
+    assert.match(languageServer, /textDocument\/signatureHelp/);
+    assert.match(languageServer, /langserver\.cjs/);
 });
 
 test('Python global builtins declare lerp without requiring an import', async () => {

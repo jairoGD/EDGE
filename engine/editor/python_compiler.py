@@ -115,6 +115,11 @@ def _find_pylance_builtins_stub():
         if candidate.is_file():
             return candidate.resolve()
 
+    bundled_stub = (ENGINE_ROOT / 'engine' / 'vendor' / 'pyright' / 'dist'
+                    / 'typeshed-fallback' / 'stdlib' / 'builtins.pyi')
+    if bundled_stub.is_file():
+        return bundled_stub
+
     extension_roots = []
     explicit_extensions_root = str(os.environ.get('VSCODE_EXTENSIONS', '')).strip()
     if explicit_extensions_root:

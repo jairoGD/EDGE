@@ -10,12 +10,13 @@
     "start": "npm run electron",
     "test": "node tests/run-tests.cjs",
     "test:watch": "node --watch tests/run-tests.cjs",
+    "build:script-editor": "node scripts/build-script-editor.mjs",
     "docs:dev": "vitepress dev Documentation/site/docs",
     "docs:build": "vitepress build Documentation/site/docs",
     "docs:preview": "vitepress preview Documentation/site/docs",
-    "build:editor": "npm run prepare:python && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win dir --x64",
-    "build:editor:portable": "npm run prepare:python && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable --x64",
-    "build:editor:installer": "npm run prepare:python && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win nsis --x64"
+    "build:editor": "npm run prepare:python && npm run build:script-editor && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win dir --x64",
+    "build:editor:portable": "npm run prepare:python && npm run build:script-editor && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable --x64",
+    "build:editor:installer": "npm run prepare:python && npm run build:script-editor && set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win nsis --x64"
   },
   "keywords": [],
   "author": "",
@@ -23,6 +24,9 @@
   "devDependencies": {
     "electron": "latest",
     "electron-builder": "^24.13.3",
+    "esbuild": "0.25.9",
+    "monaco-editor": "0.55.1",
+    "pyright": "1.1.407",
     "vitepress": "^1.6.3"
   },
   "build": {

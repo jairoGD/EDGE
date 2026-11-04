@@ -32,6 +32,7 @@ if str(ENGINE_ROOT) not in sys.path:
     sys.path.insert(0, str(ENGINE_ROOT))
 
 from engine.editor import python_compiler as _python_compiler_module
+from engine.editor.script.python_language_server import PythonLanguageServer
 from engine.editor.web_build_packager import build_edgepack
 from engine.editor.asset_package import (
     collect_asset_dependencies,
@@ -45,6 +46,7 @@ from engine.editor.asset_package import (
 
 _python_compiler_module_mtime_ns = None
 _python_compiler_reload_lock = threading.Lock()
+_python_language_server = PythonLanguageServer(ENGINE_ROOT)
 
 
 def _get_python_compiler_module():
@@ -1814,6 +1816,10 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_build_android_apk()
         elif parsed_path == '/api/python/compile':
             self.handle_python_compile()
+        elif parsed_path == '/api/python/completion':
+            self.handle_python_completion()
+        elif parsed_path == '/api/python/signature_help':
+            self.handle_python_signature_help()
         elif parsed_path == '/api/python/compile_project':
             self.handle_python_compile_project()
         elif parsed_path == '/api/python/compile_project_stream':
@@ -1863,6 +1869,34 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(compile_python_asset(source_path, force=True))
         except Exception as error:
             self.send_json({'status': 'error', 'error': str(error)}, 500)
+
+    def handle_python_completion(self):
+        try:
+            data = self.read_json_body()
+            items = _python_language_server.complete(
+                data.get('projectRoot', ''), data.get('path', ''),
+                str(data.get('content', '')),
+                int(data.get('line', 0)), int(data.get('character', 0))
+            )
+            self.send_json({'items': items})
+        except ValueError as error:
+            self.send_json({'error': str(error)}, 400)
+        except Exception as error:
+            self.send_json({'error': str(error)}, 500)
+
+    def handle_python_signature_help(self):
+        try:
+            data = self.read_json_body()
+            result = _python_language_server.signature_help(
+                data.get('projectRoot', ''), data.get('path', ''),
+                str(data.get('content', '')),
+                int(data.get('line', 0)), int(data.get('character', 0))
+            )
+            self.send_json(result or {'signatures': []})
+        except ValueError as error:
+            self.send_json({'error': str(error)}, 400)
+        except Exception as error:
+            self.send_json({'error': str(error)}, 500)
 
     def handle_python_compile_project(self):
         try:

@@ -70,11 +70,10 @@ test('editor compile routes reload the Python compiler implementation when it ch
     assert.match(serverSource, /def compile_project_python_assets\(\*args, \*\*kwargs\):/);
 });
 
-test('stubs and autocomplete advertise self as the script owner', () => {
+test('Python and JavaScript stubs advertise self as the script owner', () => {
     const pythonStub = read('Documentation/types/edge.pyi');
     const pythonBuiltinsStub = read('Documentation/types/edge_builtins.pyi');
     const javascriptStub = read('Documentation/types/edge.d.ts');
-    const autocomplete = read('engine/editor/script/ScriptEditorAutocomplete.js');
 
     assert.match(pythonStub, /^self:\s*EdgeScriptOwner$/m);
     assert.match(pythonStub, /^EdgeScriptOwner\s*=\s*Union\[EdgeGameObject, EdgeWidgetScriptOwner\]$/m);
@@ -83,6 +82,4 @@ test('stubs and autocomplete advertise self as the script owner', () => {
     assert.match(javascriptStub, /\bconst self:\s*EdgeScriptOwner;/);
     assert.match(javascriptStub, /type EdgeScriptOwner = EdgeGameObject \| EdgeWidgetScriptOwner;/);
     assert.doesNotMatch(javascriptStub, /\bconst (?:gameObject|owner):\s*EdgeGameObject;/);
-    assert.match(autocomplete, /value:\s*'self'/);
-    assert.doesNotMatch(autocomplete, /value:\s*'(?:gameObject|owner)'/);
 });

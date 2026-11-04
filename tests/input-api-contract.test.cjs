@@ -180,7 +180,7 @@ test('runtime, stubs, autocomplete, and docs expose lowercase input', async () =
         fs.readFile(path.join(REPO_ROOT, 'engine/editor/python_compiler.py'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8'),
-        fs.readFile(path.join(REPO_ROOT, 'engine/editor/script/ScriptEditorAutocomplete.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/script/ScriptEditorMonaco.js'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-input-time-context.md'), 'utf8')
     ]);
 
@@ -200,7 +200,7 @@ test('runtime, stubs, autocomplete, and docs expose lowercase input', async () =
     assert.match(pyi, /def keyboardPressed\(self, key: Union\[EdgeKeyboardKey, str\]\)/);
     assert.match(pyi, /physical key is pressed; does not use Input Mapping/);
     assert.match(pyi, /wheelDown: bool/);
-    assert.match(autocomplete, /value: 'input'/);
+    assert.match(autocomplete, /requestPythonLanguageService\('completion'/);
     assert.match(docs, /input\.mouse\.wheelUp/);
     assert.match(docs, /input\.mouse\.locked/);
     assert.match(docs, /input\.keyboardPressed\('Escape'\)/);
