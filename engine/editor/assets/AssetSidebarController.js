@@ -72,8 +72,8 @@ export function createAssetSidebarController(options = {}) {
             const categoryIconPath = getCategoryIconPath(name);
             if (categoryIconPath) {
                 return `<span aria-hidden="true" style="
-                    width:21px;
-                    height:21px;
+                    width:var(--asset-category-icon-size);
+                    height:var(--asset-category-icon-size);
                     display:inline-block;
                     flex:none;
                     vertical-align:middle;

@@ -160,14 +160,14 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 14px;
-            height: 14px;
-            flex: 0 0 14px;
+            width: var(--outliner-icon-size);
+            height: var(--outliner-icon-size);
+            flex: 0 0 var(--outliner-icon-size);
         }
 
         .outliner-icon .outliner-icon-mask {
-            width: 14px;
-            height: 14px;
+            width: var(--outliner-icon-size);
+            height: var(--outliner-icon-size);
             display: inline-block;
         }
 
@@ -2948,6 +2948,9 @@
 
         /* Default paint before ThemePreload applies the saved editor palette. */
         :root {
+            /* List icons: adjust these sizes independently (pixels). */
+            --asset-category-icon-size: 31.5px; /* Previously 21px; +50%. */
+            --outliner-icon-size: 21px; /* Previously 14px; +50%. */
             --editor-bg: #111111;
             --editor-bg-elevated: #1e1e1e;
             --editor-surface-1: #1e1e1e;

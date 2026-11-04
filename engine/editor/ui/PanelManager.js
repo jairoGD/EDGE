@@ -1,3 +1,7 @@
+// Panel title/tab icon size in pixels. Change this value to resize every panel icon.
+const PANEL_HEADER_ICON_SIZE = 30;
+const PANEL_HEADER_HEIGHT = Math.max(24, PANEL_HEADER_ICON_SIZE + 4);
+
 const FLOATING_PANEL_DEFAULT_SIZES = Object.freeze({
     viewport: Object.freeze({ width: 960, height: 600 }),
     outliner: Object.freeze({ width: 340, height: 560 }),
@@ -98,7 +102,7 @@ function getPanelIconPath(type) {
 function createPanelIconElement(type, options = {}) {
     const iconPath = getPanelIconPath(type);
     const icon = document.createElement('span');
-    const size = options.size || 20;
+    const size = PANEL_HEADER_ICON_SIZE;
     icon.className = options.className || 'panel-title-icon';
     icon.setAttribute('aria-hidden', 'true');
     icon.style.display = 'inline-block';
@@ -141,14 +145,15 @@ export class Panel {
 
         this.isFloating = false;
         this._floatingDragHandlers = null;
-        this.element.style.minHeight = '24px'; // Allow collapse to header only
+        this.element.style.minHeight = `${PANEL_HEADER_HEIGHT}px`; // Allow collapse to header only
         this.element.style.background = 'var(--editor-surface-1)';
         this.element.style.overflow = 'hidden';
 
         // Header
         this.header = document.createElement('div');
         this.header.className = 'panel-header';
-        this.header.style.height = '24px';
+        this.header.style.height = `${PANEL_HEADER_HEIGHT}px`;
+        this.header.style.flexShrink = '0';
         this.header.style.background = 'var(--editor-surface-3)';
         this.header.style.display = 'flex';
         this.header.style.alignItems = 'center';
@@ -174,7 +179,7 @@ export class Panel {
         this.infoDisplay.style.fontSize = '11px';
         this.infoDisplay.style.color = 'var(--editor-text)';
         this.infoDisplay.style.fontWeight = 'bold';
-        this.infoDisplay.style.lineHeight = '24px';
+        this.infoDisplay.style.lineHeight = `${PANEL_HEADER_HEIGHT}px`;
         this.infoDisplay.style.whiteSpace = 'nowrap';
         this.infoDisplay.style.overflow = 'hidden';
         this.infoDisplay.style.textOverflow = 'ellipsis';
@@ -522,13 +527,14 @@ export class TabGroup {
         this.element.style.flexDirection = 'column';
         this.element.style.position = 'relative';
         this.element.style.minWidth = '24px';
-        this.element.style.minHeight = '24px';
+        this.element.style.minHeight = `${PANEL_HEADER_HEIGHT}px`;
         this.element.style.background = 'var(--editor-surface-1)';
         this.element.style.overflow = 'hidden';
 
         this.header = document.createElement('div');
         this.header.className = 'panel-header tab-group-header';
-        this.header.style.height = '24px';
+        this.header.style.height = `${PANEL_HEADER_HEIGHT}px`;
+        this.header.style.flexShrink = '0';
         this.header.style.background = 'var(--editor-surface-3)';
         this.header.style.display = 'flex';
         this.header.style.alignItems = 'center';
@@ -707,8 +713,7 @@ export class TabGroup {
             const tab = document.createElement('button');
             const icon = createPanelIconElement(panel.type, {
                 className: 'panel-tab-icon',
-                color: 'var(--editor-text-muted)',
-                size: 20
+                color: 'var(--editor-text-muted)'
             });
             const label = document.createElement('span');
             const close = document.createElement('span');
@@ -723,7 +728,7 @@ export class TabGroup {
             tab.style.fontSize = '11px';
             tab.style.fontFamily = 'inherit';
             tab.style.fontWeight = 'bold';
-            tab.style.lineHeight = '24px';
+            tab.style.lineHeight = `${PANEL_HEADER_HEIGHT}px`;
             tab.style.cursor = 'pointer';
             tab.style.display = 'flex';
             tab.style.alignItems = 'center';

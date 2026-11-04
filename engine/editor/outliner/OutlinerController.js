@@ -99,8 +99,6 @@ export function createOutlinerController(options = {}) {
     function createOutlinerImageIcon(fileName) {
         const path = `engine/editor/ui/icons/${fileName}`;
         return `<span class="outliner-icon-mask" aria-hidden="true" style="
-            width:14px;
-            height:14px;
             display:inline-block;
             vertical-align:-2px;
             pointer-events:none;
