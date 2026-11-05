@@ -117,7 +117,7 @@ export function normalizeGPUInstancerData(value = {}) {
     const data = value && typeof value === 'object' ? value : {};
     return {
         version: GPU_INSTANCE_LAYER_VERSION,
-        enabled: data.enabled !== false,
+        enabled: data.enabled === true,
         layers: (Array.isArray(data.layers) ? data.layers : []).map(createGPUInstanceLayer)
     };
 }
