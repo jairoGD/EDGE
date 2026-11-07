@@ -112,8 +112,11 @@ Changing a layer on an inactive animation takes effect when that animation is se
 | `self.play(name, restart=False)` | Select an animation; optionally restart. Returns `bool`. |
 | `self.setDirection(index)` | Select the active animation's direction row. Returns `bool`. |
 | `self.setAnimationSpeed(name, speed)` | Set a signed playback multiplier. Returns `bool`. |
+| `self.setSpriteLoop(name, loop)` | Enable or disable looping for an animation. Returns `bool`. |
+| `self.setSpriteFrame(frame)` | Select a one-based frame in the active direction's range. Returns `bool`. |
+| `self.getSpriteCompletion()` | Return `finished` and `atLastFrame` for the active animation. `finished` requires Loop to be off. |
 | `self.setLayerVisible(animationName, layer, visible)` | Set layer visibility by name or index. Returns `bool`. |
 
 Animation names and layer names are case sensitive. Configure animations, frame ranges, and layer sprite sheets in the Inspector; the script API controls which configured assets play and which layers are shown.
 
-See [Python context and lifecycle](/python/context-lifecycle) for script attachment rules and [GameObjects and Components](/engine/game-objects) for the editor setup.
+See [Sprite object nodes](/nodes/sprite-object) for visual logic, [Python context and lifecycle](/python/context-lifecycle) for script attachment rules, and [GameObjects and Components](/engine/game-objects) for the editor setup.

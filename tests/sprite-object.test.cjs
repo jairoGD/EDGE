@@ -221,6 +221,64 @@ test('Editing the active animation to a negative speed starts reverse playback a
     assert.equal(sprite.spriteFrame, 2);
 });
 
+test('Sprite loop and frame controls affect only the active direction range', () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    sprite.setAnimations([{ name: 'walk', columns: 4, rows: 2, directions: 2, fps: 2,
+        ranges: [{ start: 1, end: 4 }, { start: 5, end: 8 }], layers: [] }]);
+    sprite.setDirection(1);
+    assert.equal(sprite.setSpriteFrame(99), true);
+    assert.equal(sprite.spriteFrame, 8);
+    assert.equal(sprite.setSpriteLoop('walk', false), true);
+    assert.equal(sprite.animation.walk.speed, 1);
+    assert.equal(sprite.spriteAnimations[0].loop, false);
+    assert.equal(sprite.setSpriteLoop('missing', true), false);
+    assert.equal(sprite.setSpriteFrame(Number.NaN), false);
+    sprite.setSpriteFrame(6);
+    assert.equal(sprite.spriteFrame, 6);
+});
+
+test('Sprite completion becomes true at a non-looping end and resets on restart', () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    sprite.setAnimations([{ name: 'walk', columns: 3, rows: 1, directions: 1, fps: 2, loop: false,
+        ranges: [{ start: 1, end: 3 }], layers: [] }]);
+    assert.equal(sprite.getSpriteCompletion().finished, false);
+    sprite.updateSprite(0.5);
+    assert.equal(sprite.getSpriteCompletion().finished, false);
+    sprite.updateSprite(0.5);
+    assert.equal(sprite.getSpriteCompletion().finished, true);
+    assert.equal(sprite.getSpriteCompletion().atLastFrame, true);
+    sprite.updateSprite(1);
+    assert.equal(sprite.getSpriteCompletion().finished, true);
+    sprite.play('walk', true);
+    assert.equal(sprite.getSpriteCompletion().finished, false);
+    assert.equal(sprite.getSpriteCompletion().atLastFrame, false);
+});
+
+test('Looping sprites report the last frame without finishing; reverse playback finishes at the first frame', () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    sprite.setAnimations([{ name: 'walk', columns: 3, rows: 1, directions: 1, fps: 2, loop: true,
+        ranges: [{ start: 1, end: 3 }], layers: [] }]);
+    sprite.updateSprite(1);
+    assert.equal(sprite.getSpriteCompletion().finished, false);
+    assert.equal(sprite.getSpriteCompletion().atLastFrame, true);
+    sprite.updateSprite(0.5);
+    assert.equal(sprite.getSpriteCompletion().finished, false);
+    assert.equal(sprite.getSpriteCompletion().atLastFrame, false);
+    sprite.setSpriteLoop('walk', false);
+    sprite.setAnimationSpeed('walk', -1);
+    sprite.play('walk', true);
+    assert.equal(sprite.getSpriteCompletion().finished, false);
+    assert.equal(sprite.getSpriteCompletion().atLastFrame, true);
+    sprite.updateSprite(1);
+    assert.equal(sprite.getSpriteCompletion().finished, true);
+    assert.equal(sprite.getSpriteCompletion().atLastFrame, false);
+    sprite.setSpriteFrame(2);
+    assert.equal(sprite.getSpriteCompletion().finished, false);
+});
+
 test('Sprite sheet picker opens inside the Textures category and stores its relative path', () => {
     const source = fs.readFileSync(path.join(__dirname, '../engine/editor/inspector/SpriteInspector.js'), 'utf8')
         .replace(/export function /g, 'function ');

@@ -88,4 +88,5 @@ This helps answer practical questions quickly:
 
 - [Nodes Overview](/nodes/index)
 - [Animation Nodes](/nodes/animation)
+- [Sprite object Nodes](/nodes/sprite-object)
 - [Scripting: Lifecycle and Events](/scripting/events-lifecycle)

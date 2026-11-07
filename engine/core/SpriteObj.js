@@ -54,6 +54,7 @@ export class SpriteObj extends GameObject {
         this.spriteFrame = 1;
         this.editorPreviewPlaying = true;
         this._spriteElapsed = 0;
+        this._spriteFinished = false;
         this._spriteMeshes = [];
         this._spriteGeneration = 0;
         this._spriteTextureLoader = new THREE.TextureLoader();
@@ -106,6 +107,7 @@ export class SpriteObj extends GameObject {
         if (this.spriteActiveAnimation !== name || restart) {
             this.spriteActiveAnimation = name;
             this._spriteElapsed = 0;
+            this._spriteFinished = false;
             const { start, end } = this._spriteRange(animation);
             this.spriteFrame = animation.speed < 0 ? end : start;
             this.refreshSprite();
@@ -118,6 +120,7 @@ export class SpriteObj extends GameObject {
         if (!animation) return false;
         this.spriteDirection = Math.max(0, Math.min(animation.directions - 1, Math.floor(Number(index) || 0)));
         this._spriteElapsed = 0;
+        this._spriteFinished = false;
         const { start, end } = this._spriteRange(animation);
         this.spriteFrame = animation.speed < 0 ? end : start;
         this._applySpriteFrame();
@@ -129,14 +132,37 @@ export class SpriteObj extends GameObject {
         const speed = Number(value);
         if (!animation || !Number.isFinite(speed)) return false;
         const previousSpeed = animation.speed;
+        if (previousSpeed === speed) return true;
         animation.speed = speed;
         this._spriteElapsed = 0;
+        this._spriteFinished = false;
         if (this.spriteActiveAnimation === name) {
             const { start, end } = this._spriteRange(animation);
             if (speed < 0 && previousSpeed >= 0 && this.spriteFrame === start) this.spriteFrame = end;
             else if (speed > 0 && previousSpeed <= 0 && this.spriteFrame === end) this.spriteFrame = start;
             this._applySpriteFrame();
         }
+        return true;
+    }
+
+    setSpriteLoop(name, value) {
+        const animation = this.spriteAnimations.find(item => item.name === name);
+        if (!animation) return false;
+        if (animation.loop === !!value) return true;
+        animation.loop = !!value;
+        if (this.spriteActiveAnimation === name) this._spriteFinished = false;
+        return true;
+    }
+
+    setSpriteFrame(value) {
+        const animation = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
+        const frame = Number(value);
+        if (!animation || !Number.isFinite(frame)) return false;
+        const { start, end } = this._spriteRange(animation);
+        this.spriteFrame = Math.max(start, Math.min(end, Math.floor(frame)));
+        this._spriteElapsed = 0;
+        this._spriteFinished = false;
+        this._applySpriteFrame();
         return true;
     }
 
@@ -155,6 +181,7 @@ export class SpriteObj extends GameObject {
         const previous = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
         const previousSpeed = previous?.speed;
         this.spriteAnimations = normalizeSpriteAnimations(animations);
+        this._spriteFinished = false;
         if (!this.spriteAnimations.some(item => item.name === this.spriteActiveAnimation)) {
             this.spriteActiveAnimation = this.spriteAnimations[0]?.name || '';
             const animation = this.spriteAnimations[0];
@@ -176,6 +203,13 @@ export class SpriteObj extends GameObject {
         const maximum = animation.columns * animation.rows;
         const start = Math.max(1, Math.min(maximum, range?.start || 1));
         return { start, end: Math.max(start, Math.min(maximum, range?.end || start)) };
+    }
+
+    getSpriteCompletion() {
+        const animation = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
+        if (!animation) return { finished: false, atLastFrame: false };
+        const { end } = this._spriteRange(animation);
+        return { finished: this._spriteFinished === true, atLastFrame: this.spriteFrame === end };
     }
 
     async refreshSprite() {
@@ -270,6 +304,9 @@ export class SpriteObj extends GameObject {
         const current = this.spriteFrame < start || this.spriteFrame > end
             ? (animation.speed < 0 ? end : start) : this.spriteFrame;
         const next = current + steps * Math.sign(animation.speed);
+        if (!animation.loop && (animation.speed < 0 ? next <= start : next >= end)) {
+            this._spriteFinished = true;
+        }
         const frameCount = end - start + 1;
         this.spriteFrame = animation.loop
             ? start + ((next - start) % frameCount + frameCount) % frameCount
@@ -294,6 +331,7 @@ export class SpriteObj extends GameObject {
             this.spriteFrame = animation.speed < 0 ? end : start;
         }
         this._spriteElapsed = 0;
+        this._spriteFinished = false;
         if (this._engine) this.refreshSprite();
     }
 }

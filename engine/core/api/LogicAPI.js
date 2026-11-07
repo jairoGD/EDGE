@@ -6,6 +6,7 @@ import { SystemAPI } from './SystemAPI.js?v=8';
 import { CharacterAPI } from './CharacterAPI.js?v=21';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=18';
 import { CarAPI } from './CarAPI.js?v=1';
+import { SpriteAPI } from './SpriteAPI.js?v=1';
 import { InputNodeExecutionService } from '../services/InputNodeExecutionService.js?v=14';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 
@@ -48,6 +49,7 @@ export class LogicAPI {
         this._objects = new ObjectAPI(engine);
         this.Audio = new AudioAPI(engine);
         this.Camera = new CameraAPI(engine);
+        this.Sprite = new SpriteAPI(engine);
         this._car = null;
         this.System = new SystemAPI(engine);
         this._character = new CharacterAPI(engine);

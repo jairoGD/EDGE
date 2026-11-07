@@ -14,6 +14,7 @@ import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionServic
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=2';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=2';
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=7';
+import { SpriteNodeExecutionService } from './services/SpriteNodeExecutionService.js?v=1';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=12';
@@ -145,7 +146,11 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-look-at',
     'EDGE-face-target',
     'EDGE-replace-mesh',
-    'EDGE-on-action-finished'
+    'EDGE-on-action-finished',
+    'EDGE-sprite-set-animation', 'EDGE-sprite-set-direction',
+    'EDGE-sprite-set-speed', 'EDGE-sprite-set-loop', 'EDGE-sprite-set-frame',
+    'EDGE-sprite-set-layer-visible', 'EDGE-sprite-get-state', 'EDGE-sprite-get-layer-visible',
+    'EDGE-sprite-check-end'
 ]);
 const TARGET_CONTEXT_NODE_TYPES = new Set([
     'EDGE-apply-movement',
@@ -223,6 +228,7 @@ export class LogicRunner {
         this.runtimeInteractionNodeExecution = new RuntimeInteractionNodeExecutionService(engine);
         this.movementNodeExecution = new MovementNodeExecutionService(engine);
         this.actionNodeExecution = new ActionNodeExecutionService(engine);
+        this.spriteNodeExecution = new SpriteNodeExecutionService(engine);
         this.audioNodeExecution = new AudioNodeExecutionService(engine);
         this.systemControlNodeExecution = new SystemControlNodeExecutionService(engine);
         this.controllerCameraNodeExecution = new ControllerCameraNodeExecutionService(engine);
@@ -5113,6 +5119,16 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         });
     }
 
+    _executeSpriteNode(node, logicData, index) {
+        return this.spriteNodeExecution.handleNode(node, {
+            resolveData: (sourceNode, fieldId) => this.resolveData(sourceNode, fieldId, logicData, null, index),
+            resolveTargetFromInput: (sourceNode, fieldId, value, fallback = true) => (
+                this._resolveTargetFromInput(sourceNode, fieldId, value, index, fallback)
+            ),
+            followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
+        });
+    }
+
     _executeAudioNode(node, logicData, index) {
         return this.audioNodeExecution.handleNode(node, {
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
@@ -5385,6 +5401,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',
                         'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-state', 'EDGE-get-global-state', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-animator-state', 'EDGE-get-owner',
+                        'EDGE-sprite-get-state', 'EDGE-sprite-get-layer-visible', 'EDGE-sprite-check-end',
                         'EDGE-gui-sprite',
                         'EDGE-gui-progress-bar',
                         'EDGE-gui-switch',
@@ -8358,6 +8375,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (carExecutionResult && carExecutionResult.stop) return;
         const actionExecutionResult = this._executeActionNode(node, logicData, index, skipFollow);
         if (actionExecutionResult && actionExecutionResult.stop) return;
+        const spriteExecutionResult = this._executeSpriteNode(node, logicData, index);
+        if (spriteExecutionResult && spriteExecutionResult.stop) return;
         const audioExecutionResult = this._executeAudioNode(node, logicData, index);
         if (audioExecutionResult && audioExecutionResult.stop) return;
         const systemControlExecutionResult = this._executeSystemControlNode(node, logicData, index);

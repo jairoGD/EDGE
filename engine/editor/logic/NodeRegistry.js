@@ -30,6 +30,15 @@ const SELF_FALLBACK_INPUTS = Object.freeze({
     'EDGE-set-action-loop': ['targetName'],
     'EDGE-set-action-playback': ['targetName'],
     'EDGE-get-current-action': ['targetName'],
+    'EDGE-sprite-set-animation': ['target'],
+    'EDGE-sprite-set-direction': ['target'],
+    'EDGE-sprite-set-speed': ['target'],
+    'EDGE-sprite-set-loop': ['target'],
+    'EDGE-sprite-set-frame': ['target'],
+    'EDGE-sprite-set-layer-visible': ['target'],
+    'EDGE-sprite-get-state': ['target'],
+    'EDGE-sprite-get-layer-visible': ['target'],
+    'EDGE-sprite-check-end': ['target'],
     'EDGE-play-sound': ['origin'],
     'EDGE-character-controller': ['target'],
     'EDGE-car': ['chassis'],
@@ -505,6 +514,107 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-sprite-set-animation': {
+                type: 'EDGE-sprite-set-animation', title: 'SET ANIMATION', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Sprite', type: 'object', description: 'Sprite object; uses Self when empty.' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'walk' },
+                    { id: 'restart', label: 'Restart', type: 'toggle', inline: true, defaultValue: false,
+                        description: 'Restart the animation even if it is already active.' }
+                ],
+                outputs: [{ id: 'execOut', label: '', type: 'exec' }, { id: 'success', label: 'Found', type: 'boolean' }]
+            },
+            'EDGE-sprite-set-direction': {
+                type: 'EDGE-sprite-set-direction', title: 'SET SPRITE DIRECTION', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Sprite', type: 'object' },
+                    { id: 'direction', label: 'Direction', type: 'int', inline: true, defaultValue: 0, min: 0, max: 7, step: 1,
+                        description: 'Zero-based Frame ranges row; 0 is the first direction.' }
+                ],
+                outputs: [{ id: 'execOut', label: '', type: 'exec' }, { id: 'success', label: 'Found', type: 'boolean' }]
+            },
+            'EDGE-sprite-set-speed': {
+                type: 'EDGE-sprite-set-speed', title: 'SET SPRITE SPEED', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Sprite', type: 'object' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Active if empty' },
+                    { id: 'speed', label: 'Speed', type: 'float', inline: true, defaultValue: 1, step: 0.1,
+                        description: 'Negative plays backward; 0 pauses.' }
+                ],
+                outputs: [{ id: 'execOut', label: '', type: 'exec' }, { id: 'success', label: 'Found', type: 'boolean' }]
+            },
+            'EDGE-sprite-set-loop': {
+                type: 'EDGE-sprite-set-loop', title: 'SET SPRITE LOOP', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Sprite', type: 'object' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Active if empty' },
+                    { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [{ id: 'execOut', label: '', type: 'exec' }, { id: 'success', label: 'Found', type: 'boolean' }]
+            },
+            'EDGE-sprite-set-frame': {
+                type: 'EDGE-sprite-set-frame', title: 'SET SPRITE FRAME', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Sprite', type: 'object' },
+                    { id: 'frame', label: 'Frame', type: 'int', inline: true, defaultValue: 1, min: 1, step: 1,
+                        description: 'One-based sheet frame; clamped to the active direction range.' }
+                ],
+                outputs: [{ id: 'execOut', label: '', type: 'exec' }, { id: 'success', label: 'Found', type: 'boolean' }]
+            },
+            'EDGE-sprite-set-layer-visible': {
+                type: 'EDGE-sprite-set-layer-visible', title: 'SHOW / HIDE SPRITE LAYER', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Sprite', type: 'object' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Active if empty' },
+                    { id: 'layer', label: 'Layer', type: 'string', inline: true, placeholder: 'Sword or 0',
+                        description: 'Case-sensitive layer name or zero-based index.' },
+                    { id: 'visible', label: 'Visible', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [{ id: 'execOut', label: '', type: 'exec' }, { id: 'success', label: 'Found', type: 'boolean' }]
+            },
+            'EDGE-sprite-get-state': {
+                type: 'EDGE-sprite-get-state', title: 'GET SPRITE STATE', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'target', label: 'Sprite', type: 'object' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Active if empty' }
+                ],
+                outputs: [
+                    { id: 'animation', label: 'Active', type: 'string' },
+                    { id: 'visible', label: 'Selected', type: 'boolean' },
+                    { id: 'direction', label: 'Direction', type: 'int' },
+                    { id: 'frame', label: 'Frame', type: 'int' },
+                    { id: 'speed', label: 'Speed', type: 'float' },
+                    { id: 'loop', label: 'Loop', type: 'boolean' }
+                ]
+            },
+            'EDGE-sprite-get-layer-visible': {
+                type: 'EDGE-sprite-get-layer-visible', title: 'GET SPRITE LAYER', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'target', label: 'Sprite', type: 'object' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Active if empty' },
+                    { id: 'layer', label: 'Layer', type: 'string', inline: true, placeholder: 'Sword or 0' }
+                ],
+                outputs: [{ id: 'visible', label: 'Visible', type: 'boolean' }]
+            },
+            'EDGE-sprite-check-end': {
+                type: 'EDGE-sprite-check-end', title: 'CHECK ANIMATION END', category: 'Sprite object', color: '#8e44ad',
+                inputs: [
+                    { id: 'target', label: 'Sprite', type: 'object', description: 'Checks the currently active animation; uses Self when empty.' }
+                ],
+                outputs: [
+                    { id: 'animation', label: 'Animation', type: 'string' },
+                    { id: 'finished', label: 'Finished', type: 'boolean',
+                        description: 'True after a non-looping animation reaches its playback end. Reverse playback ends at the first frame.' },
+                    { id: 'atLastFrame', label: 'At Last Frame', type: 'boolean',
+                        description: 'True while the highest-numbered frame of the active direction is displayed, including looping playback.' }
                 ]
             },
             'EDGE-set-action-speed': {

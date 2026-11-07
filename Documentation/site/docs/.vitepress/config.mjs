@@ -63,6 +63,7 @@ export default {
           { text: 'Flow and State Nodes', link: '/nodes/flow' },
           { text: 'Transform and Movement Nodes', link: '/nodes/transform' },
           { text: 'Animation Nodes', link: '/nodes/animation' },
+          { text: 'Sprite object Nodes', link: '/nodes/sprite-object' },
           { text: 'Physics and Collision Nodes', link: '/nodes/physics' },
           { text: 'Vehicle Node', link: '/nodes/vehicle' },
           { text: 'Sensing and Conditions Nodes', link: '/nodes/sensing-conditions' },

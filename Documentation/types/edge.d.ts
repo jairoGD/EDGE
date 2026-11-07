@@ -531,6 +531,9 @@ interface LogicAPIInternal {
   /** Camera API. */
   Camera: EdgeCameraAPI;
 
+  /** Sprite object animation and layer controls. */
+  Sprite: EdgeSpriteAPI;
+
   /** Four-wheel vehicle API used by the Car logic node. */
   Car: EdgeCarAPI;
 
@@ -1242,6 +1245,18 @@ interface EdgeAudioAPI {
   stopAll(): any;
 }
 
+interface EdgeSpriteAPI {
+  play(target: EdgeTargetRef, name: string, restart?: boolean): boolean;
+  setDirection(target: EdgeTargetRef, index: number): boolean;
+  setSpeed(target: EdgeTargetRef, name: string, speed: number): boolean;
+  setLoop(target: EdgeTargetRef, name: string, loop: boolean): boolean;
+  setFrame(target: EdgeTargetRef, frame: number): boolean;
+  setLayerVisible(target: EdgeTargetRef, animationName: string, layer: string | number, visible: boolean): boolean;
+  getLayerVisible(target: EdgeTargetRef, animationName: string, layer: string | number): boolean;
+  getState(target: EdgeTargetRef, animationName?: string): { animation: string; visible: boolean; direction: number; frame: number; speed: number; loop: boolean };
+  getCompletion(target: EdgeTargetRef): { animation: string; finished: boolean; atLastFrame: boolean };
+}
+
 interface EdgeCameraAPI {
   /** Sets the active camera. */
   setActive(target: EdgeTargetRef, source?: string, controlId?: string, explicit?: boolean): boolean;
@@ -1446,6 +1461,12 @@ interface EdgeGameObject {
   setDirection?(index: number): boolean;
   /** Set a sprite animation's signed playback multiplier (1 = normal, 0 = paused, negative = reverse). */
   setAnimationSpeed?(name: string, speed: number): boolean;
+  /** Set looping for a sprite animation. */
+  setSpriteLoop?(name: string, loop: boolean): boolean;
+  /** Set the active direction's one-based sprite sheet frame. */
+  setSpriteFrame?(frame: number): boolean;
+  /** Read completion and highest-numbered-frame status for the active sprite animation. */
+  getSpriteCompletion?(): { finished: boolean; atLastFrame: boolean };
   /** Show or hide a sprite layer by name or zero-based index. */
   setLayerVisible?(animationName: string, layer: string | number, visible: boolean): boolean;
   /** Runtime controller for the assigned .anmtr, when available. */
