@@ -1,5 +1,5 @@
 const SPRITE_MUTATIONS = Object.freeze({
-    'EDGE-sprite-set-animation': (api, target, read) => api.play(target, read('animationName'), read('restart')),
+    'EDGE-sprite-set-animation': (api, target, read) => api.play(target, read('animationName')),
     'EDGE-sprite-set-direction': (api, target, read) => api.setDirection(target, read('direction')),
     'EDGE-sprite-set-speed': (api, target, read) => api.setSpeed(target, read('animationName'), read('speed')),
     'EDGE-sprite-set-loop': (api, target, read) => api.setLoop(target, read('animationName'), read('loop')),

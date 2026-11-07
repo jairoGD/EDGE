@@ -22,6 +22,7 @@ test('Sprite object nodes appear in their own category with Self fallback and si
     const setAnimation = registry.getConfig('EDGE-sprite-set-animation');
     assert.equal(setAnimation.title, 'SET ANIMATION');
     assert.equal(setAnimation.inputs.some(port => port.id === 'visible'), false);
+    assert.equal(setAnimation.inputs.some(port => port.id === 'restart'), false);
     assert.equal(registry.getConfig('EDGE-sprite-set-visible'), undefined);
     assert.equal(registry.getConfig('EDGE-sprite-play'), undefined);
     const speed = registry.getConfig('EDGE-sprite-set-speed').inputs.find(port => port.id === 'speed');
@@ -72,7 +73,7 @@ test('Sprite nodes call the Sprite API for playback, reverse speed, layers, and 
     };
     assert.equal(run('EDGE-sprite-set-animation', { animationName: 'walk', restart: true }).success, true);
     assert.equal(sprite.spriteActiveAnimation, 'walk');
-    assert.equal(sprite.restarted, true);
+    assert.equal(sprite.restarted, false);
     assert.equal(run('EDGE-sprite-set-speed', { speed: -1.5 }).success, true);
     assert.equal(sprite.spriteAnimations[1].speed, -1.5);
     assert.equal(run('EDGE-sprite-set-direction', { direction: 1 }).success, true);

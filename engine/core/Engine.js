@@ -8465,9 +8465,11 @@ export class Engine {
     applyMipmapSetting(useMipmaps) {
         this.useMipmaps = useMipmaps;
         const stdProps = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap', 'lightMap', 'bumpMap', 'envMap'];
+        const visitedTextures = new Set();
 
         const updateTex = (tex) => {
-            if (!tex || !tex.isTexture) return;
+            if (!tex || !tex.isTexture || tex.isVideoTexture || tex.userData?.isManagedVideoTexture || visitedTextures.has(tex)) return;
+            visitedTextures.add(tex);
             if (useMipmaps) {
                 tex.generateMipmaps = true;
                 tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -8484,7 +8486,8 @@ export class Engine {
             tex.needsUpdate = true;
         };
 
-        this.managedMaterials.forEach(mat => {
+        const updateMaterial = (mat) => {
+            if (!mat) return;
             // Standard Three.js texture properties
             stdProps.forEach(prop => updateTex(mat[prop]));
 
@@ -8493,6 +8496,14 @@ export class Engine {
             if (layerUniforms && layerUniforms.uLayers && Array.isArray(layerUniforms.uLayers.value)) {
                 layerUniforms.uLayers.value.forEach(updateTex);
             }
+        };
+
+        this.managedMaterials.forEach(updateMaterial);
+        this.managedTextureAssetCache?.forEach(updateTex);
+        this.scene?.traverse(node => {
+            if (!node.material) return;
+            const materials = Array.isArray(node.material) ? node.material : [node.material];
+            materials.forEach(updateMaterial);
         });
 
         if (this._sceneBackgroundTexture && this._sceneBackgroundTexture.isTexture && !this._sceneBackgroundTexture.isVideoTexture) {
@@ -11953,6 +11964,8 @@ export class Engine {
         if (!this._isMeshLoadResultStillValid(gameObject, meshLoadToken)) return false;
         this.discoverMaterialSlots(gameObject, mesh);
         this.replaceGameObjectMesh(gameObject, mesh);
+        // Imported model textures bypass the managed material cache.
+        if (!this.useMipmaps) this.applyMipmapSetting(false);
         gameObject.__edgeMeshReplaced = false;
         if (typeof window !== 'undefined' && typeof window.refreshEditorBoneHelpers === 'function') {
             window.refreshEditorBoneHelpers();

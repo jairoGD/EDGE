@@ -58,6 +58,7 @@ export class SpriteObj extends GameObject {
         this._spriteFinished = false;
         this._spriteMeshes = [];
         this._spriteGeneration = 0;
+        this._spriteRenderedAnimation = null;
         this._spriteTextureLoader = new THREE.TextureLoader();
         this.spriteFacing = 1;
         this._spriteLastWorldX = null;
@@ -122,7 +123,9 @@ export class SpriteObj extends GameObject {
     setDirection(index) {
         const animation = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
         if (!animation) return false;
-        this.spriteDirection = Math.max(0, Math.min(animation.directions - 1, Math.floor(Number(index) || 0)));
+        const nextDirection = Math.max(0, Math.min(animation.directions - 1, Math.floor(Number(index) || 0)));
+        if (this.spriteDirection === nextDirection) return true;
+        this.spriteDirection = nextDirection;
         this._spriteElapsed = 0;
         this._spriteFinished = false;
         const { start, end } = this._spriteRange(animation);
@@ -176,6 +179,7 @@ export class SpriteObj extends GameObject {
             ? animation?.layers[Number(layerReference)]
             : animation?.layers.find(item => item.name === layerReference);
         if (!layer) return false;
+        if (layer.visible === !!visible) return true;
         layer.visible = !!visible;
         if (this.spriteActiveAnimation === animationName) this.refreshSprite();
         return true;
@@ -219,21 +223,11 @@ export class SpriteObj extends GameObject {
     async refreshSprite() {
         const generation = ++this._spriteGeneration;
         const animation = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
-        for (const child of this._spriteMeshes) {
-            this.mesh.remove(child);
-            child.geometry.dispose();
-            child.material.dispose();
-            child.material.map?.dispose();
-        }
-        this._spriteMeshes = [];
-        if (!animation) {
-            this._engine?._syncEditorEmptyGizmo?.(this);
-            return;
-        }
-        const base = this.materialSlots[0] && this._engine?.loadMaterial
+        const base = animation && this.materialSlots[0] && this._engine?.loadMaterial
             ? await this._engine.loadMaterial(this.materialSlots[0]) : null;
         if (generation !== this._spriteGeneration) return;
-        if (!animation.layers.some(layer => layer.path)) {
+        const nextMeshes = [];
+        if (animation && !animation.layers.some(layer => layer.path)) {
             const material = base?.clone() || new THREE.MeshStandardMaterial({
                 name: 'Sprite Default', color: 0xffffff, roughness: 1, metalness: 0
             });
@@ -243,10 +237,9 @@ export class SpriteObj extends GameObject {
             plane.userData.gameObject = this;
             plane.castShadow = true;
             plane.receiveShadow = true;
-            this.mesh.add(plane);
-            this._spriteMeshes.push(plane);
+            nextMeshes.push(plane);
         }
-        for (const [index, layer] of animation.layers.entries()) {
+        for (const [index, layer] of (animation?.layers || []).entries()) {
             if (!layer.path || !layer.visible) continue;
             const material = base?.clone() || new THREE.MeshStandardMaterial({
                 name: 'Sprite Default', color: 0xffffff, roughness: 1, metalness: 0
@@ -263,6 +256,11 @@ export class SpriteObj extends GameObject {
             texture.colorSpace = THREE.SRGBColorSpace;
             texture.wrapS = THREE.ClampToEdgeWrapping;
             texture.wrapT = THREE.ClampToEdgeWrapping;
+            if (this._engine?.useMipmaps === false) {
+                texture.generateMipmaps = false;
+                texture.minFilter = THREE.NearestFilter;
+                texture.magFilter = THREE.NearestFilter;
+            }
             material.map = texture;
             material.needsUpdate = true;
             const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
@@ -271,16 +269,24 @@ export class SpriteObj extends GameObject {
             plane.userData.spriteLayer = layer.name;
             plane.castShadow = true;
             plane.receiveShadow = true;
-            this.mesh.add(plane);
-            this._spriteMeshes.push(plane);
+            nextMeshes.push(plane);
         }
+        for (const child of this._spriteMeshes) {
+            this.mesh.remove(child);
+            child.geometry.dispose();
+            child.material.dispose();
+            child.material.map?.dispose();
+        }
+        this._spriteMeshes = nextMeshes;
+        this._spriteRenderedAnimation = animation?.name || null;
+        for (const plane of nextMeshes) this.mesh.add(plane);
         this._applySpriteFrame();
         this._engine?._syncEditorEmptyGizmo?.(this);
     }
 
     _applySpriteFrame() {
         const animation = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
-        if (!animation) return;
+        if (!animation || this._spriteRenderedAnimation !== animation.name) return;
         const { start, end } = this._spriteRange(animation);
         const frame = Math.max(start, Math.min(end, this.spriteFrame));
         this.spriteFrame = frame;
@@ -291,7 +297,7 @@ export class SpriteObj extends GameObject {
             if (!texture) continue;
             texture.repeat.set(1 / animation.columns, 1 / animation.rows);
             texture.offset.set(column / animation.columns, 1 - (row + 1) / animation.rows);
-            texture.needsUpdate = true;
+            texture.updateMatrix?.();
         }
         this._applySpriteFacing(animation);
     }

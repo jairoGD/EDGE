@@ -4,7 +4,7 @@ The **Sprite object** category in the Logic Editor controls `SpriteObj` animatio
 
 | Node | Inputs | Outputs and behavior |
 | --- | --- | --- |
-| **SET ANIMATION** | Animation, Restart | Makes the named animation the only active animation. Restart begins at its first frame, or its last frame when Speed is negative. |
+| **SET ANIMATION** | Animation | Makes the named animation the only active animation. Repeated calls with the same name keep its current frame. Switching names starts at the first frame, or the last frame when Speed is negative. |
 | **SET SPRITE DIRECTION** | Direction | Selects a zero-based Frame ranges row. The frame resets to that direction's start or end, according to Speed. |
 | **SET SPRITE SPEED** | Animation, Speed | Sets the signed speed multiplier. Negative plays backward, zero pauses. Leave Animation empty for the active animation. |
 | **SET SPRITE LOOP** | Animation, Loop | Enables or disables wrapping at the frame range boundaries. Leave Animation empty for the active animation. |

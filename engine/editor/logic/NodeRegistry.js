@@ -521,9 +521,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Sprite', type: 'object', description: 'Sprite object; uses Self when empty.' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'walk' },
-                    { id: 'restart', label: 'Restart', type: 'toggle', inline: true, defaultValue: false,
-                        description: 'Restart the animation even if it is already active.' }
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'walk' }
                 ],
                 outputs: [{ id: 'execOut', label: '', type: 'exec' }, { id: 'success', label: 'Found', type: 'boolean' }]
             },

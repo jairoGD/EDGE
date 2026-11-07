@@ -47,7 +47,8 @@ function loadSpriteModule() {
         PlaneGeometry: class { dispose() {} },
         Vector3: class { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } },
         Mesh,
-        SRGBColorSpace: 'srgb', ClampToEdgeWrapping: 1, DoubleSide: 2
+        SRGBColorSpace: 'srgb', ClampToEdgeWrapping: 1, DoubleSide: 2,
+        NearestFilter: 3
     };
     const context = { THREE, GameObject };
     vm.runInNewContext(`${source}\nglobalThis.result = { SpriteObj, normalizeSpriteAnimations };`, context);
@@ -104,6 +105,63 @@ test('Every visible sprite layer casts an alpha-cutout shadow from the current f
     assert.equal(sprite.spriteFrame, 2);
     assert.equal(sprite._spriteMeshes[0].material.map.offset.x, 0.5);
     assert.equal(sprite._spriteMeshes[1].material.map.offset.x, 0.5);
+});
+
+test('Sprite sheets use nearest filtering when Game Controller mipmaps are disabled', async () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    sprite.setAnimations([{ name: 'idle', layers: [{ name: 'Body', path: 'textures/body.png' }] }]);
+    sprite.bindEngine({ absolutizePath: value => value, useMipmaps: false });
+    await sprite.refreshSprite();
+    const texture = sprite._spriteMeshes[0].material.map;
+    assert.equal(texture.generateMipmaps, false);
+    assert.equal(texture.minFilter, 3);
+    assert.equal(texture.magFilter, 3);
+});
+
+test('Repeated Set Animation calls keep the current frame and avoid reloading its sheet', async () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    sprite.setAnimations([{ name: 'walk', columns: 2, rows: 1, fps: 2,
+        ranges: [{ start: 1, end: 2 }], layers: [{ name: 'Body', path: 'walk.png' }] }]);
+    sprite.bindEngine({ absolutizePath: value => value });
+    await sprite.refreshSprite();
+    sprite.updateSprite(0.5);
+    const texture = sprite._spriteMeshes[0].material.map;
+    assert.equal(sprite.spriteFrame, 2);
+    for (let index = 0; index < 10; index++) assert.equal(sprite.play('walk'), true);
+    assert.equal(sprite.spriteFrame, 2);
+    assert.equal(sprite._spriteMeshes[0].material.map, texture);
+    assert.notEqual(texture.needsUpdate, true);
+});
+
+test('Rapid animation changes discard stale material loads and display the latest sheet', async () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    sprite.materialSlots = ['materials/character.mat'];
+    sprite.setAnimations([
+        { name: 'idle', layers: [{ name: 'Body', path: 'idle.png' }] },
+        { name: 'walk', layers: [{ name: 'Body', path: 'walk.png' }] },
+        { name: 'jump', layers: [{ name: 'Body', path: 'jump.png' }] }
+    ]);
+    const pending = [];
+    sprite.bindEngine({ absolutizePath: value => value,
+        loadMaterial: () => new Promise(resolve => pending.push(resolve)) });
+    sprite.play('walk');
+    sprite.play('jump');
+    assert.equal(sprite.spriteActiveAnimation, 'jump');
+    pending[1]({ clone: () => ({ dispose() {} }) });
+    await Promise.resolve();
+    assert.equal(sprite._spriteMeshes.length, 1);
+    assert.match(sprite._spriteMeshes[0].material.map.url, /idle\.png/);
+    pending[2]({ clone: () => ({ dispose() {} }) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sprite._spriteMeshes.length, 1);
+    assert.match(sprite._spriteMeshes[0].material.map.url, /jump\.png/);
+    pending[0]({ clone: () => ({ dispose() {} }) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(sprite._spriteMeshes[0].material.map.url, /jump\.png/);
+    assert.equal(sprite._spriteMeshes[0].material.map.needsUpdate, undefined);
 });
 
 test('Changing a sprite frame invalidates the directional shadow caster signature', () => {

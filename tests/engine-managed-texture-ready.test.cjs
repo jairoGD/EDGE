@@ -13,6 +13,8 @@ const stubs = `
 const THREE = {
     RepeatWrapping: 1000,
     NearestFilter: 1001,
+    LinearFilter: 1002,
+    LinearMipmapLinearFilter: 1003,
     SRGBColorSpace: 'srgb',
     NoColorSpace: '',
     LinearEncoding: 'linear-encoding',
@@ -160,6 +162,34 @@ function createFakeImage() {
         }
     };
 }
+
+test('Engine mipmap toggle updates cached, scene, and Sprite object textures', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    const cached = { isTexture: true, image: { complete: true } };
+    const model = { isTexture: true, image: { complete: true } };
+    const sprite = { isTexture: true, image: { complete: true } };
+    engine.managedMaterials = new Set();
+    engine.managedTextureAssetCache = new Map([['cached', cached]]);
+    engine.scene = { traverse(callback) {
+        callback({ material: { map: model } });
+        callback({ material: [{ map: sprite }] });
+    } };
+
+    engine.applyMipmapSetting(false);
+    for (const texture of [cached, model, sprite]) {
+        assert.equal(texture.generateMipmaps, false);
+        assert.equal(texture.minFilter, 1001);
+        assert.equal(texture.magFilter, 1001);
+        assert.equal(texture.needsUpdate, true);
+    }
+    engine.applyMipmapSetting(true);
+    for (const texture of [cached, model, sprite]) {
+        assert.equal(texture.generateMipmaps, true);
+        assert.equal(texture.minFilter, 1003);
+        assert.equal(texture.magFilter, 1002);
+    }
+});
 
 test('Engine notifies cached managed texture callback after delayed load', async () => {
     const { Engine } = await loadEngineForManagedTextureTest();
