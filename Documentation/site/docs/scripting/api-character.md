@@ -151,6 +151,7 @@ Options:
 - `baseDist`: desired camera distance (default `5.0`)
 - `minDist`: minimum distance (default `2.0`)
 - `maxDist`: maximum distance (default `10.0`)
+- `smooth`: player-position follow lag in seconds (default `0`); does not smooth orbit rotation
 - `height`: player-relative follow/focus height in world units (default `1.0`)
 - `yOffset`: alias used by the visual Game Camera node; `height` takes priority when both are provided
 - `camOffset`: look framing offset `{ x, y }`

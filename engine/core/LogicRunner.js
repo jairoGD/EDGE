@@ -4422,6 +4422,7 @@ engine.logic.playerCamera(${target}, ${player}, {
     minDist: ${getVal('minDist')},
     maxDist: ${getVal('maxDist')},
     baseDist: ${getVal('baseDist')},
+    smooth: ${getVal('smooth')},
     sensX: ${getVal('sensX')},
     sensY: ${getVal('sensY')},
     yOffset: ${getVal('yOffset')},

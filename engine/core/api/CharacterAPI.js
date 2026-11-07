@@ -285,6 +285,21 @@ export class CharacterAPI {
 
         const dt = this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0.016 : 0.016;
 
+        const smoothValue = Number(opts.smooth);
+        const smoothSeconds = Number.isFinite(smoothValue) ? Math.max(0, smoothValue) : 0;
+        if (!camGo._camState.followPosition || camGo._camState.followTarget !== playerGo) {
+            camGo._camState.followPosition = pPos.clone();
+        } else if (smoothSeconds > 0) {
+            const blend = 1 - Math.exp(-Math.max(0, dt) / smoothSeconds);
+            camGo._camState.followPosition.addScaledVector(
+                new THREE.Vector3().subVectors(pPos, camGo._camState.followPosition), blend
+            );
+        } else {
+            camGo._camState.followPosition.copy(pPos);
+        }
+        camGo._camState.followTarget = playerGo;
+        const followPos = camGo._camState.followPosition;
+
         camGo._camState.yaw -= ax * (sx * 50.0) * dt;
         camGo._camState.pitch += ay * (sy * 50.0) * dt;
 
@@ -304,11 +319,11 @@ export class CharacterAPI {
             z: d * cp * cy
         };
 
-        const targetPos = new THREE.Vector3(pPos.x + offset.x, pPos.y + offset.y, pPos.z + offset.z);
+        const targetPos = new THREE.Vector3(followPos.x + offset.x, followPos.y + offset.y, followPos.z + offset.z);
 
         if (colTag) {
             getCameraCollisionService(this.engine, THREE).resolve({
-                originPosition: pPos,
+                originPosition: followPos,
                 targetPosition: targetPos,
                 cameraMesh: camGo.mesh,
                 collisionTag: colTag,
@@ -322,9 +337,9 @@ export class CharacterAPI {
             camGo.syncPhysicsToMesh();
         }
 
-        const lookTarget = pPos.clone();
+        const lookTarget = followPos.clone();
         if (camOffsetH !== 0 || camOffsetV !== 0) {
-            const forwardVec = new THREE.Vector3().subVectors(pPos, targetPos).normalize();
+            const forwardVec = new THREE.Vector3().subVectors(followPos, targetPos).normalize();
             const worldUp = new THREE.Vector3(0, 1, 0);
             const rightVec = new THREE.Vector3().crossVectors(forwardVec, worldUp);
             if (rightVec.lengthSq() < 1e-6) rightVec.set(1, 0, 0);

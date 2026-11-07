@@ -25,6 +25,7 @@ class LookAtNodeExecutionService { constructor() {} }
 class RuntimeInteractionNodeExecutionService { constructor() {} }
 class MovementNodeExecutionService { constructor() {} }
 class ActionNodeExecutionService { constructor() {} }
+class SpriteNodeExecutionService { constructor() {} }
 class AudioNodeExecutionService { constructor() {} }
 class SystemControlNodeExecutionService { constructor() {} }
 class ControllerCameraNodeExecutionService { constructor() {} }
@@ -225,6 +226,7 @@ test('LogicRunner JIT delegates Game Camera to the shared Character API path', a
             minDist: 2,
             maxDist: 8,
             baseDist: 5,
+            smooth: 0.4,
             sensX: 1,
             sensY: 1,
             yOffset: 1.5,
@@ -252,6 +254,7 @@ test('LogicRunner JIT delegates Game Camera to the shared Character API path', a
     assert.equal(calls[0].camera, 'Main Camera');
     assert.equal(calls[0].player, 'Player');
     assert.equal(calls[0].options.collisionDistance, 0.18);
+    assert.equal(calls[0].options.smooth, 0.4);
 });
 
 test('LogicRunner JIT passes the character root motion bone to CharacterAPI', async () => {

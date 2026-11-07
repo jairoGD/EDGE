@@ -1,5 +1,3 @@
-import { getCameraCollisionService } from "./CameraCollisionService.js?v=3";
-
 export class ControllerCameraNodeExecutionService {
     constructor(engine) {
         this.engine = engine;
@@ -111,127 +109,32 @@ export class ControllerCameraNodeExecutionService {
     }
 
     _handleThirdPersonCamera(node, runtime) {
-        const THREERef = runtime.three;
-        if (!THREERef) return { handled: true, stop: true };
-
-        const camTargetStr = runtime.resolveData(node, 'target');
-        const playerTargetStr = runtime.resolveData(node, 'player');
-        const rawCamGo = runtime.resolveTargetFromInput(node, 'target', camTargetStr, true);
-        const camGo = this.engine && typeof this.engine.resolveCameraGameObject === 'function'
-            ? (this.engine.resolveCameraGameObject(rawCamGo || camTargetStr) || rawCamGo)
-            : rawCamGo;
-        const playerGo = runtime.resolveTargetFromInput(node, 'player', playerTargetStr, true);
-
-        if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
-            if (this.engine && typeof this.engine.setActiveCamera === 'function') {
-                const cameraObject = camGo.cameraComponent || (camGo.mesh && camGo.mesh.isCamera ? camGo.mesh : null);
-                const controlId = `logic-node:${node && node.id ? node.id : '3rd-person-camera'}`;
-                const canAutoActivate = typeof this.engine.canCameraControllerAutoActivate === 'function'
-                    ? this.engine.canCameraControllerAutoActivate(controlId, camGo)
-                    : true;
-                if (cameraObject && this.engine.camera !== cameraObject && canAutoActivate) {
-                    this.engine.setActiveCamera(camGo, {
-                        source: 'camera-controller',
-                        controlId,
-                        explicit: false
-                    });
-                }
-            }
-
-            const yOffset = parseFloat(runtime.resolveData(node, 'yOffset'));
-            const camOffsetH = parseFloat(runtime.resolveData(node, 'camOffset', 'x')) || 0;
-            const camOffsetV = parseFloat(runtime.resolveData(node, 'camOffset', 'y')) || 0;
-            const rawPos = playerGo.mesh.position;
-            const pPos = new THREERef.Vector3(rawPos.x, rawPos.y + (isNaN(yOffset) ? 1.0 : yOffset), rawPos.z);
-
-            if (!camGo._camState) {
-                const cPos = camGo.mesh.position;
-                const dx = cPos.x - pPos.x;
-                const dy = cPos.y - pPos.y;
-                const dz = cPos.z - pPos.z;
-                const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 5.0;
-                const pitch = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
-                const yaw = Math.atan2(dx, dz);
-                camGo._camState = { yaw, pitch, distance: dist };
-            }
-
-            let axData = runtime.resolveData(node, 'axisX');
-            let ayData = runtime.resolveData(node, 'axisY');
-
-            let ax = typeof axData === 'string' ? (this.engine.input ? this.engine.input.axis(axData) : 0) : axData;
-            let ay = typeof ayData === 'string' ? (this.engine.input ? this.engine.input.axis(ayData) : 0) : ayData;
-            ax = parseFloat(ax) || 0;
-            ay = parseFloat(ay) || 0;
-
-            const minD = parseFloat(runtime.resolveData(node, 'minDist'));
-            const maxD = parseFloat(runtime.resolveData(node, 'maxDist'));
-            const baseD = parseFloat(runtime.resolveData(node, 'baseDist'));
-            const sx = parseFloat(runtime.resolveData(node, 'sensX'));
-            const sy = parseFloat(runtime.resolveData(node, 'sensY'));
-            const invX = runtime.resolveData(node, 'invX');
-            const invY = runtime.resolveData(node, 'invY');
-            const colTag = runtime.resolveData(node, 'colTag');
-            const collisionDistanceRaw = parseFloat(runtime.resolveData(node, 'collisionDistance'));
-            const collisionDistance = Number.isFinite(collisionDistanceRaw) ? Math.max(0, collisionDistanceRaw) : 0.3;
-
-            if (invX) ax = -ax;
-            if (invY) ay = -ay;
-
-            const dt = this.engine.time ? this.engine.time.deltaTime : 0.016;
-
-            camGo._camState.yaw -= ax * (sx * 50.0) * dt;
-            camGo._camState.pitch += ay * (sy * 50.0) * dt;
-
-            const maxPitch = (Math.PI / 2) - 0.02;
-            camGo._camState.pitch = Math.max(-maxPitch, Math.min(maxPitch, camGo._camState.pitch));
-            camGo._camState.distance = Math.max(minD, Math.min(maxD, isNaN(baseD) ? 5.0 : baseD));
-
-            const cy = Math.cos(camGo._camState.yaw);
-            const sy_ = Math.sin(camGo._camState.yaw);
-            const cp = Math.cos(camGo._camState.pitch);
-            const sp = Math.sin(camGo._camState.pitch);
-
-            const d = camGo._camState.distance;
-            const offset = {
-                x: d * cp * sy_,
-                y: d * sp,
-                z: d * cp * cy
-            };
-
-            const targetPos = new THREERef.Vector3(pPos.x + offset.x, pPos.y + offset.y, pPos.z + offset.z);
-
-            const collisionTag = String(colTag || '').trim();
-            if (collisionTag) {
-                getCameraCollisionService(this.engine, THREERef).resolve({
-                    originPosition: pPos,
-                    targetPosition: targetPos,
-                    cameraMesh: camGo.mesh,
-                    collisionTag,
-                    collisionDistance,
-                    excludedObjects: [camGo, playerGo]
-                });
-            }
-
-            camGo.mesh.position.copy(targetPos);
-            if (camGo.body && this.engine.logic) {
-                this.engine.logic._objects.applyMovement(camGo, targetPos.x, targetPos.y, targetPos.z, true);
-            }
-
-            const lookTarget = pPos.clone();
-            if (camOffsetH !== 0 || camOffsetV !== 0) {
-                const forwardVec = new THREERef.Vector3().subVectors(pPos, targetPos).normalize();
-                const worldUp = new THREERef.Vector3(0, 1, 0);
-                const rightVec = new THREERef.Vector3().crossVectors(forwardVec, worldUp);
-                if (rightVec.lengthSq() < 1e-6) rightVec.set(1, 0, 0);
-                rightVec.normalize();
-                const upVec = new THREERef.Vector3().crossVectors(rightVec, forwardVec).normalize();
-                lookTarget.addScaledVector(rightVec, camOffsetH);
-                lookTarget.addScaledVector(upVec, camOffsetV);
-            }
-
-            camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
+        const cameraInput = runtime.resolveData(node, 'target');
+        const playerInput = runtime.resolveData(node, 'player');
+        const camera = runtime.resolveTargetFromInput(node, 'target', cameraInput, true);
+        const player = runtime.resolveTargetFromInput(node, 'player', playerInput, true);
+        if (camera && player && this.engine?.logic?.playerCamera) {
+            this.engine.logic.playerCamera(camera, player, {
+                axisX: runtime.resolveData(node, 'axisX'),
+                axisY: runtime.resolveData(node, 'axisY'),
+                minDist: runtime.resolveData(node, 'minDist'),
+                maxDist: runtime.resolveData(node, 'maxDist'),
+                baseDist: runtime.resolveData(node, 'baseDist'),
+                smooth: runtime.resolveData(node, 'smooth'),
+                sensX: runtime.resolveData(node, 'sensX'),
+                sensY: runtime.resolveData(node, 'sensY'),
+                yOffset: runtime.resolveData(node, 'yOffset'),
+                camOffset: {
+                    x: runtime.resolveData(node, 'camOffset', 'x'),
+                    y: runtime.resolveData(node, 'camOffset', 'y')
+                },
+                invX: runtime.resolveData(node, 'invX'),
+                invY: runtime.resolveData(node, 'invY'),
+                colTag: runtime.resolveData(node, 'colTag'),
+                collisionDistance: runtime.resolveData(node, 'collisionDistance'),
+                controlId: `logic-node:${node?.id || '3rd-person-camera'}`
+            });
         }
-
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }

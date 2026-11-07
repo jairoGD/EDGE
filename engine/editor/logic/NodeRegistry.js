@@ -4920,6 +4920,8 @@ export class NodeRegistry {
                     { id: 'minDist', label: 'Min Dist', type: 'float', inline: true, defaultValue: 2.0, description: 'Absolute Minimum Cam Distance allowed' },
                     { id: 'maxDist', label: 'Max Dist', type: 'float', inline: true, defaultValue: 10.0, description: 'Absolute Maximum Cam Distance allowed' },
                     { id: 'baseDist', label: 'Base Distance', type: 'float', inline: true, defaultValue: 5.0, description: 'Dynamic Zoom Parameter (Can be overwritten by Links)' },
+                    { id: 'smooth', label: 'Smooth', type: 'float', inline: true, defaultValue: 0, min: 0, step: 0.05,
+                        description: 'Player follow lag in seconds. 0 follows immediately; orbit rotation stays responsive.' },
                     { id: 'sensX', label: 'Sens. X', type: 'float', inline: true, defaultValue: 1.0, description: 'Horizontal Mouse Sensitivity' },
                     { id: 'sensY', label: 'Sens. Y', type: 'float', inline: true, defaultValue: 1.0, description: 'Vertical Mouse Sensitivity' },
                     { id: 'yOffset', label: 'Height Adjust', type: 'float', inline: true, defaultValue: 1.0, description: 'Vertical offset applied to player focus point' },

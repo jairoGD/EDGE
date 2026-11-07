@@ -2291,6 +2291,7 @@ interface EdgePlayerCameraOptions {
   /** Player-relative follow/focus height in world units. Default: `1.0`. */
   height?: number;
   sensitivity?: number;
+  /** Player-position follow lag in seconds. 0 follows immediately; orbit rotation is never smoothed. */
   smooth?: number;
   axisX?: string | number;
   axisY?: string | number;

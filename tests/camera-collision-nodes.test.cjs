@@ -351,9 +351,10 @@ test('camera logic nodes expose collision distance and Game Camera title', async
     assert.equal(gameCamera.title, 'GAME CAMERA');
     assert.equal(mouseLook.inputs.find((input) => input.id === 'collisionDistance').defaultValue, 0.3);
     assert.equal(gameCamera.inputs.find((input) => input.id === 'collisionDistance').defaultValue, 0.3);
+    assert.equal(gameCamera.inputs.find((input) => input.id === 'smooth').defaultValue, 0);
 });
 
-test('Game Camera forwards collision distance to the shared collision runtime', async () => {
+test('Game Camera forwards follow smoothing and collision settings to the shared camera API', async () => {
     const { ControllerCameraNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/ControllerCameraNodeExecutionService.js');
     const cameraMesh = {
         position: new FakeVector3(0, 0, -5),
@@ -361,13 +362,9 @@ test('Game Camera forwards collision distance to the shared collision runtime', 
     };
     const cameraObject = { name: 'Camera', mesh: cameraMesh };
     const playerObject = { name: 'Player', mesh: { position: new FakeVector3() } };
-    const wall = { name: 'Wall', tags: ['wall'], mesh: {} };
+    const calls = [];
     const engine = {
-        camera: null,
-        input: { axis() { return 0; } },
-        time: { deltaTime: 1 / 60 },
-        getAllGameObjects() { return [cameraObject, playerObject, wall]; },
-        resolveCameraGameObject() { return cameraObject; }
+        logic: { playerCamera(camera, player, options) { calls.push({ camera, player, options }); } }
     };
     const data = {
         target: 'Camera',
@@ -377,6 +374,7 @@ test('Game Camera forwards collision distance to the shared collision runtime', 
         minDist: 1,
         maxDist: 10,
         baseDist: 5,
+        smooth: 0.25,
         sensX: 1,
         sensY: 1,
         yOffset: 0,
@@ -399,5 +397,9 @@ test('Game Camera forwards collision distance to the shared collision runtime', 
     };
 
     new ControllerCameraNodeExecutionService(engine).handleNode({ type: 'EDGE-3rd-person-camera', data }, runtime);
-    assert.ok(Math.abs(cameraMesh.position.z + 1.8) < 1e-8, `expected 0.2 collision clearance, got z=${cameraMesh.position.z}`);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].camera, cameraObject);
+    assert.equal(calls[0].player, playerObject);
+    assert.equal(calls[0].options.smooth, 0.25);
+    assert.equal(calls[0].options.collisionDistance, 0.2);
 });

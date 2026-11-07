@@ -169,6 +169,7 @@ Parameters:
 - `Min Dist` (id: `minDist`, type: `float`) (default: `2`) - Absolute Minimum Cam Distance allowed
 - `Max Dist` (id: `maxDist`, type: `float`) (default: `10`) - Absolute Maximum Cam Distance allowed
 - `Base Distance` (id: `baseDist`, type: `float`) (default: `5`) - Dynamic Zoom Parameter (Can be overwritten by Links)
+- `Smooth` (id: `smooth`, type: `float`) (default: `0`; min: `0`) - Follow lag in seconds. `0` follows the player immediately; higher values add position lag without smoothing orbit rotation.
 - `Sens. X` (id: `sensX`, type: `float`) (default: `1`) - Horizontal Mouse Sensitivity
 - `Sens. Y` (id: `sensY`, type: `float`) (default: `1`) - Vertical Mouse Sensitivity
 - `Height Adjust` (id: `yOffset`, type: `float`) (default: `1`) - Vertical offset applied to player focus point

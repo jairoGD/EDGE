@@ -114,3 +114,41 @@ test('playerCamera height changes the camera follow pivot height', async () => {
     assert.equal(api.playerCamera(camera, player, options), true);
     assert.ok(Math.abs(camera.mesh.position.y - 3.5) < 1e-8);
 });
+
+test('playerCamera smooth delays only player follow position while orbit turns immediately', async () => {
+    const characterApiSource = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/CharacterAPI.js'), 'utf8');
+    const runtimeUrl = pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href;
+    const sourceWithoutImports = characterApiSource.replace(/^import[\s\S]*?;\s*/gm, '');
+    const moduleSource = `
+        import * as THREE from '${runtimeUrl}';
+        const getCameraCollisionService = () => ({ resolve() {} });
+        ${sourceWithoutImports}
+    `;
+    const { CharacterAPI } = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`);
+    const THREE = await import(runtimeUrl);
+    const player = { mesh: new THREE.Object3D() };
+    const camera = { mesh: new THREE.Object3D() };
+    const engine = {
+        input: { axis: () => 0 },
+        time: { deltaTime: 0.1 },
+        resolveCameraGameObject: reference => reference
+    };
+    const api = new CharacterAPI(engine);
+    const options = { startAngle: [0, 0, 0], baseDist: 5, minDist: 2, maxDist: 10, smooth: 0.5, axisX: 0 };
+
+    assert.equal(api.playerCamera(camera, player, options), true);
+    assert.equal(camera._camState.followPosition.x, 0);
+    player.mesh.position.x = 10;
+    options.axisX = 0.1;
+    assert.equal(api.playerCamera(camera, player, options), true);
+    const followedX = 10 * (1 - Math.exp(-0.1 / 0.5));
+    assert.ok(Math.abs(camera._camState.followPosition.x - followedX) < 1e-8);
+    assert.ok(Math.abs(camera._camState.yaw + 0.5) < 1e-8);
+    assert.ok(Math.abs(camera.mesh.position.x - (followedX + 5 * Math.sin(-0.5))) < 1e-8);
+
+    options.axisX = 0;
+    options.smooth = 0;
+    assert.equal(api.playerCamera(camera, player, options), true);
+    assert.equal(camera._camState.followPosition.x, 10);
+    assert.ok(Math.abs(camera.mesh.position.x - (10 + 5 * Math.sin(-0.5))) < 1e-8);
+});

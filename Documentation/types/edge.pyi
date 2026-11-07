@@ -1171,7 +1171,7 @@ class EdgePlayerCameraOptions(TypedDict, total=False):
     # Player-relative follow/focus height in world units. Default: 1.0.
     height: float
     sensitivity: float
-    smooth: float
+    smooth: float  # Follow lag in seconds; 0 is immediate. Orbit rotation is not smoothed.
     axisX: Union[str, float]
     axisY: Union[str, float]
     minDist: float
