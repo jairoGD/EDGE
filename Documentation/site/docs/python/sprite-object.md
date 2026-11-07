@@ -2,7 +2,9 @@
 
 A **Sprite object** (`SpriteObj`) is a plane that displays one 2D animation at a time. Attach a Python script to it in the **Logic** tab. In that script, `self` refers to the Sprite object directly.
 
-Create the object from the editor's Add menu. In **Render → Sprite animations**, add animations such as `idle` and `walk`. Each animation has its own sprite sheet layers, Rows, Columns, Directions, Frames / sec, Speed, Loop, and frame ranges. Choose sprite sheets from the **Textures** category. All layers in an animation share its grid and frame ranges. Frames are numbered **from 1**, left to right and top to bottom; layers are indexed **from 0**.
+Create the object from the editor's Add menu. In **Render → Sprite animations**, add animations such as `idle` and `walk`. Each animation has its own sprite sheet layers, Rows, Columns, Directions, Frames / sec, Speed, Loop, Flip, and frame ranges. Choose sprite sheets from the **Textures** category. All layers in an animation share its grid and frame ranges. Frames are numbered **from 1**, left to right and top to bottom; layers are indexed **from 0**.
+
+Enable **Flip** on an animation to mirror its visible layers when the object moves left along world X. Moving right restores the original orientation; moving only vertically leaves the last facing unchanged. The original sheet should face right. Flip changes the visual planes only, so physics and object rotation are unaffected.
 
 The object starts with the built-in Standard material. You can assign a `.mat` asset in Render to use its lighting and shader settings. The sprite sheet supplies each layer's color map. Transparent pixels are excluded from the projected shadow.
 

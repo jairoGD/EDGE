@@ -38,6 +38,8 @@ Sprite shadows use the sheet's alpha channel to cut the shadow to the visible si
 
 Sprite sheets are selected from the **Textures** category. In the editor, select an animation to show it in the 3D View, click the direction button beside a **Frame ranges** row, and use **Preview** to play or pause it. This preview does not run gameplay scripts or physics simulation.
 
+Each animation also has a **Flip** checkbox. When enabled, horizontal movement toward negative world X mirrors every visible sprite layer; movement toward positive world X restores its original orientation. Vertical movement leaves the facing unchanged, and stopping keeps the last facing. The object and its collider do not rotate. The sprite sheet should face right in its original orientation. Flip is stored separately for each animation.
+
 JavaScript:
 
 ```js

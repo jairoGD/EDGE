@@ -34,6 +34,7 @@ export function normalizeSpriteAnimations(source) {
             fps: Math.max(0, Number(entry?.fps) || 0),
             speed: Number.isFinite(Number(entry?.speed)) ? Number(entry.speed) : 1,
             loop: entry?.loop !== false,
+            flip: entry?.flip === true,
             ranges: Array.from({ length: count }, (_, direction) => ({
                 start: clampInt(entry?.ranges?.[direction]?.start),
                 end: clampInt(entry?.ranges?.[direction]?.end)
@@ -58,6 +59,9 @@ export class SpriteObj extends GameObject {
         this._spriteMeshes = [];
         this._spriteGeneration = 0;
         this._spriteTextureLoader = new THREE.TextureLoader();
+        this.spriteFacing = 1;
+        this._spriteLastWorldX = null;
+        this._spriteWorldPosition = new THREE.Vector3();
         this.mesh.userData.gameObject = this;
         this.animation = new Proxy({}, {
             get: (_target, name) => typeof name === 'string' ? this._animationHandle(name) : undefined,
@@ -289,9 +293,36 @@ export class SpriteObj extends GameObject {
             texture.offset.set(column / animation.columns, 1 - (row + 1) / animation.rows);
             texture.needsUpdate = true;
         }
+        this._applySpriteFacing(animation);
+    }
+
+    _applySpriteFacing(animation) {
+        const scaleX = animation.flip && this.spriteFacing < 0 ? -1 : 1;
+        for (const plane of this._spriteMeshes) plane.scale.x = scaleX;
+    }
+
+    _updateSpriteFacing() {
+        const position = this.mesh.getWorldPosition
+            ? this.mesh.getWorldPosition(this._spriteWorldPosition)
+            : this.mesh.position;
+        const worldX = Number(position?.x);
+        if (!Number.isFinite(worldX)) return;
+        if (this._spriteLastWorldX === null) {
+            this._spriteLastWorldX = worldX;
+            return;
+        }
+        const movementX = worldX - this._spriteLastWorldX;
+        if (Math.abs(movementX) < 0.0001) return;
+        this._spriteLastWorldX = worldX;
+        const facing = movementX < 0 ? -1 : 1;
+        if (facing === this.spriteFacing) return;
+        this.spriteFacing = facing;
+        const animation = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
+        if (animation) this._applySpriteFacing(animation);
     }
 
     updateSprite(deltaTime) {
+        this._updateSpriteFacing();
         const animation = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
         if (!animation) return;
         const effectiveFps = animation.fps * Math.abs(animation.speed);
@@ -332,6 +363,8 @@ export class SpriteObj extends GameObject {
         }
         this._spriteElapsed = 0;
         this._spriteFinished = false;
+        this.spriteFacing = 1;
+        this._spriteLastWorldX = null;
         if (this._engine) this.refreshSprite();
     }
 }

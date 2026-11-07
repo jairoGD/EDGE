@@ -10,9 +10,10 @@ function loadSpriteModule() {
         .replace('export function normalizeSpriteAnimations', 'function normalizeSpriteAnimations')
         .replace('export class SpriteObj', 'class SpriteObj');
     class Group {
-        constructor() { this.children = []; this.userData = {}; }
+        constructor() { this.children = []; this.userData = {}; this.position = { x: 0, y: 0, z: 0 }; this.rotation = { y: 0 }; }
         add(child) { this.children.push(child); }
         remove(child) { this.children = this.children.filter(item => item !== child); }
+        getWorldPosition(target) { return Object.assign(target, this.position); }
     }
     class GameObject {
         constructor(name, uuid) {
@@ -38,12 +39,13 @@ function loadSpriteModule() {
         dispose() {}
     }
     class Mesh {
-        constructor(geometry, material) { this.geometry = geometry; this.material = material; this.position = {}; this.userData = {}; }
+        constructor(geometry, material) { this.geometry = geometry; this.material = material; this.position = {}; this.scale = { x: 1, y: 1, z: 1 }; this.userData = {}; }
     }
     const THREE = {
         TextureLoader: class { load(url) { const texture = new Texture(); texture.url = url; return texture; } },
         MeshStandardMaterial: Material,
         PlaneGeometry: class { dispose() {} },
+        Vector3: class { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } },
         Mesh,
         SRGBColorSpace: 'srgb', ClampToEdgeWrapping: 1, DoubleSide: 2
     };
@@ -152,6 +154,46 @@ test('Sprite object retains animation grid, ranges, and layers in scene data', a
     assert.equal(restored.spriteDirection, 1);
     assert.equal(restored.spriteAnimations[0].ranges[1].start, 5);
     assert.equal(restored.animation.run.layer.Sword, false);
+});
+
+test('Per-animation Flip mirrors visual layers only for horizontal movement', async () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    sprite.setAnimations([
+        { name: 'idle', columns: 1, rows: 1, directions: 1, fps: 0, flip: true,
+            ranges: [{ start: 1, end: 1 }], layers: [{ name: 'Body', path: 'body.png' }, { name: 'Sword', path: 'sword.png' }] },
+        { name: 'walk', columns: 1, rows: 1, directions: 1, fps: 8, flip: false,
+            ranges: [{ start: 1, end: 1 }], layers: [{ name: 'Body', path: 'body.png' }] }
+    ]);
+    sprite.bindEngine({ absolutizePath: value => value });
+    await sprite.refreshSprite();
+    sprite.updateSprite(0.1);
+    sprite.mesh.position.y = 2;
+    sprite.updateSprite(0.1);
+    assert.equal(sprite.spriteFacing, 1);
+    sprite.mesh.position.x = -2;
+    sprite.updateSprite(0.1);
+    assert.equal(sprite.spriteFacing, -1);
+    assert.equal(sprite.mesh.rotation.y, 0);
+    assert.equal(sprite._spriteMeshes.length, 2);
+    assert.equal(sprite._spriteMeshes.every(plane => plane.scale.x === -1), true);
+    sprite.mesh.position.z = 5;
+    sprite.updateSprite(0.1);
+    assert.equal(sprite.spriteFacing, -1);
+    sprite.play('walk');
+    await sprite.refreshSprite();
+    assert.equal(sprite._spriteMeshes[0].scale.x, 1);
+    sprite.play('idle');
+    await sprite.refreshSprite();
+    assert.equal(sprite._spriteMeshes[0].scale.x, -1);
+    sprite.mesh.position.x = 3;
+    sprite.updateSprite(0.1);
+    assert.equal(sprite.spriteFacing, 1);
+    assert.equal(sprite._spriteMeshes.every(plane => plane.scale.x === 1), true);
+    const restored = new SpriteObj();
+    restored.fromJSON(sprite.toJSON());
+    assert.equal(restored.spriteAnimations[0].flip, true);
+    assert.equal(restored.spriteAnimations[1].flip, false);
 });
 
 test('Sprite animation speed multiplies frame rate and survives scene serialization', () => {
@@ -394,6 +436,30 @@ test('Inspector speed edit changes only the selected sprite animation', () => {
     speedInput.change();
     assert.equal(object.spriteAnimations[0].speed, 1);
     assert.equal(object.spriteAnimations[1].speed, -1.5);
+});
+
+test('Inspector Flip checkbox edits only the selected animation', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../engine/editor/inspector/SpriteInspector.js'), 'utf8')
+        .replace(/export function /g, 'function ');
+    const context = {};
+    vm.runInNewContext(`${source}\nglobalThis.spriteInspector = { buildSpriteInspectorContent, bindSpriteInspectorControls };`, context);
+    const object = {
+        type: 'SpriteObj', _spriteEditorIndex: 1, spriteActiveAnimation: 'idle', spriteDirection: 0,
+        materialSlots: [], spriteAnimations: [
+            { name: 'idle', flip: false, layers: [], ranges: [{ start: 1, end: 1 }], directions: 1 },
+            { name: 'walk', flip: false, layers: [], ranges: [{ start: 1, end: 1 }], directions: 1 }
+        ],
+        setAnimations(value) { this.spriteAnimations = value; }
+    };
+    const html = context.spriteInspector.buildSpriteInspectorContent(object, (_title, content) => content);
+    assert.match(html, /data-sprite-field="flip"[^>]*> Flip/);
+    const flipInput = { dataset: { spriteField: 'flip' }, checked: true,
+        addEventListener(_event, handler) { this.change = handler; } };
+    const root = { querySelectorAll(selector) { return selector === '[data-sprite-field]' ? [flipInput] : []; } };
+    context.spriteInspector.bindSpriteInspectorControls(object, { documentRef: { getElementById: () => root } });
+    flipInput.change();
+    assert.equal(object.spriteAnimations[0].flip, false);
+    assert.equal(object.spriteAnimations[1].flip, true);
 });
 
 test('Sprite objects expose the same physics controls as GameObjects', () => {

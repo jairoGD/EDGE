@@ -65,7 +65,10 @@ export function buildSpriteInspectorContent(object, createInspectorSection) {
                 <div class="sprite-playback-grid"><label class="sprite-field">Directions<select class="sprite-input" data-sprite-field="directions">${[1,2,4,8].map(count => `<option value="${count}" ${selected.directions === count ? 'selected' : ''}>${count}</option>`).join('')}</select></label>
                     <label class="sprite-field">Frames / sec<input class="sprite-input" type="number" min="0" step="0.1" data-sprite-field="fps" value="${selected.fps}"></label>
                     <label class="sprite-field">Speed<input class="sprite-input" type="number" step="any" data-sprite-field="speed" value="${selected.speed}" title="Playback multiplier: 1 = normal, 0 = paused, negative = reverse"></label>
-                    <label class="sprite-loop-toggle"><input type="checkbox" data-sprite-field="loop" ${selected.loop ? 'checked' : ''}> Loop</label></div>
+                    <div class="sprite-playback-toggles">
+                        <label class="sprite-loop-toggle"><input type="checkbox" data-sprite-field="loop" ${selected.loop ? 'checked' : ''}> Loop</label>
+                        <label class="sprite-loop-toggle" title="Mirror the sprite horizontally when the object moves left; vertical movement does not change its facing"><input type="checkbox" data-sprite-field="flip" ${selected.flip ? 'checked' : ''}> Flip</label>
+                    </div></div>
                 <div class="sprite-range-heading"><span class="sprite-group-title">Frame ranges</span><span>Frames start at 1</span></div>
                 <label class="sprite-loop-toggle sprite-range-preview"><input type="checkbox" data-sprite-field="editor-preview" ${object.editorPreviewPlaying !== false ? 'checked' : ''}> Preview</label>
                 <div class="sprite-range-list">${rangeRows}</div>
@@ -131,7 +134,7 @@ export function bindSpriteInspectorControls(object, options = {}) {
                 const names = new Set(animations.map(item => item.name));
                 let name = 'Animation';
                 for (let suffix = 2; names.has(name); suffix++) name = `Animation ${suffix}`;
-                animations.push({ name, columns: 1, rows: 1, directions: 1, fps: 8, speed: 1, loop: true,
+                animations.push({ name, columns: 1, rows: 1, directions: 1, fps: 8, speed: 1, loop: true, flip: false,
                     ranges: [{ start: 1, end: 1 }], layers: [] });
                 object._spriteEditorIndex = animations.length - 1;
             } else if (action === 'remove') {
@@ -179,6 +182,7 @@ export function bindSpriteInspectorControls(object, options = {}) {
             } else if (field === 'rows' || field === 'columns') animation[field] = Math.max(1, Math.floor(Number(input.value) || 1));
             else if (field === 'fps') animation.fps = Math.max(0, Number(input.value) || 0);
             else if (field === 'loop') animation.loop = input.checked;
+            else if (field === 'flip') animation.flip = input.checked;
             else if (field === 'directions') {
                 animation.directions = Number(input.value);
                 while (animation.ranges.length < animation.directions) animation.ranges.push({ start: 1, end: 1 });
