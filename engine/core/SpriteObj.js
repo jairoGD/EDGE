@@ -233,6 +233,7 @@ export class SpriteObj extends GameObject {
             });
             material.map = null;
             material.side = THREE.DoubleSide;
+            this._engine?.ensureMaterialLightingOverride?.(material, { force: true });
             const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
             plane.userData.gameObject = this;
             plane.castShadow = true;
@@ -262,6 +263,7 @@ export class SpriteObj extends GameObject {
                 texture.magFilter = THREE.NearestFilter;
             }
             material.map = texture;
+            this._engine?.ensureMaterialLightingOverride?.(material, { force: true });
             material.needsUpdate = true;
             const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
             plane.position.z = index * 0.001;

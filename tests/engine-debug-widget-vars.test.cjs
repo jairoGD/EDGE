@@ -295,6 +295,29 @@ test('scene unlit override is reapplied after a shader graph replaces the materi
     assert.match(material.customProgramCacheKey(), /graph-v2_lit_patched/);
 });
 
+test('sprite material clones can receive the unlit shader despite copied layer metadata', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.globalUniforms = { uIsLit: { value: false } };
+    const material = { uuid: 'sprite-material', isMeshStandardMaterial: true,
+        userData: { _textureLayerTreeInitialized: true } };
+
+    assert.equal(engine.ensureMaterialLightingOverride(material), false);
+    assert.equal(engine.ensureMaterialLightingOverride(material, { force: true }), true);
+    const shader = { uniforms: {}, fragmentShader:
+        'vec4 diffuseColor = vec4( diffuse, opacity );\n#include <opaque_fragment>' };
+    material.onBeforeCompile(shader, {});
+    assert.equal(shader.uniforms.uIsLit.value, false);
+    assert.match(shader.fragmentShader, /outgoingLight = diffuseColor\.rgb/);
+
+    material.onBeforeCompile = () => {};
+    material._edgeReapplyLightingOverride();
+    const rebuiltShader = { uniforms: {}, fragmentShader:
+        'vec4 diffuseColor = vec4( diffuse, opacity );\n#include <opaque_fragment>' };
+    material.onBeforeCompile(rebuiltShader, {});
+    assert.equal(rebuiltShader.uniforms.uIsLit.value, false);
+});
+
 test('MaterialGraphRuntime reapplies the scene lighting override after graph updates', async () => {
     const source = await fs.readFile(path.join(REPO_ROOT, 'engine/shared/MaterialShaderGraph.js'), 'utf8');
 

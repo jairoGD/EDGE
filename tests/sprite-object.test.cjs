@@ -119,6 +119,30 @@ test('Sprite sheets use nearest filtering when Game Controller mipmaps are disab
     assert.equal(texture.magFilter, 3);
 });
 
+test('Sprite layers receive the scene lighting override when created or switched', async () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    sprite.setAnimations([
+        { name: 'idle', layers: [{ name: 'Body', path: 'body.png' }, { name: 'Sword', path: 'sword.png' }] },
+        { name: 'empty', layers: [] }
+    ]);
+    const patched = [];
+    sprite.bindEngine({ absolutizePath: value => value,
+        ensureMaterialLightingOverride(material, options) {
+            patched.push({ material, options });
+            material.unlitReady = true;
+        } });
+    await sprite.refreshSprite();
+    assert.equal(sprite._spriteMeshes.length, 2);
+    assert.ok(sprite._spriteMeshes.every(plane => plane.material.unlitReady));
+    assert.ok(patched.every(entry => entry.options.force === true));
+
+    sprite.play('empty');
+    await sprite.refreshSprite();
+    assert.equal(sprite._spriteMeshes.length, 1);
+    assert.equal(sprite._spriteMeshes[0].material.unlitReady, true);
+});
+
 test('Repeated Set Animation calls keep the current frame and avoid reloading its sheet', async () => {
     const { SpriteObj } = loadSpriteModule();
     const sprite = new SpriteObj();

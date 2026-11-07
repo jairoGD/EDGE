@@ -5884,7 +5884,7 @@ export class Engine {
         this.updateLighting();
     }
 
-    ensureMaterialLightingOverride(material) {
+    ensureMaterialLightingOverride(material, options = {}) {
         if (!material) return false;
         if (!(material.isMeshStandardMaterial || material.isMeshPhongMaterial || material.isMeshLambertMaterial)) return false;
         material.userData = material.userData || {};
@@ -5893,14 +5893,14 @@ export class Engine {
             || material.userData._textureLayerTreeInitialized === true
             || material.userData._layerVersion !== undefined
         );
-        if (usesLayerPipeline) {
+        if (usesLayerPipeline && options.force !== true) {
             material._isLitPatched = true;
             return false;
         }
 
         const currentOnBeforeCompile = material.onBeforeCompile;
         if (currentOnBeforeCompile && currentOnBeforeCompile._edgeLightingOverrideEngine === this) {
-            material._edgeReapplyLightingOverride = () => this.ensureMaterialLightingOverride(material);
+            material._edgeReapplyLightingOverride = () => this.ensureMaterialLightingOverride(material, options);
             material._isLitPatched = true;
             return false;
         }
@@ -5950,7 +5950,7 @@ export class Engine {
         lightingCacheKey._edgeLightingOverrideBase = baseCacheKey;
         lightingCacheKey._edgeLightingOverrideEngine = this;
         material.customProgramCacheKey = lightingCacheKey;
-        material._edgeReapplyLightingOverride = () => this.ensureMaterialLightingOverride(material);
+        material._edgeReapplyLightingOverride = () => this.ensureMaterialLightingOverride(material, options);
         material._isLitPatched = true;
         material.needsUpdate = true;
         return true;
