@@ -64,6 +64,7 @@ export function createOutlinerController(options = {}) {
 
     const OUTLINER_OBJECT_ICON_FILES = Object.freeze({
         GameObject: 'gameObject.svg',
+        SpriteObj: 'primitive-plane.svg',
         Empty: 'gameObject.svg',
         Camera: 'camera.svg',
         Text3D: 'label.svg',
@@ -82,6 +83,7 @@ export function createOutlinerController(options = {}) {
     const OUTLINER_TYPE_FILTER_OPTIONS = Object.freeze([
         { value: 'All', label: 'All', iconFile: null },
         { value: 'GameObject', label: 'Game Object', iconFile: 'gameObject.svg' },
+        { value: 'SpriteObj', label: 'Sprite object', iconFile: 'primitive-plane.svg' },
         { value: 'Camera', label: 'Camera', iconFile: 'camera.svg' },
         { value: 'Text3D', label: '3D Text', iconFile: 'label.svg' },
         { value: 'Speaker', label: 'Speaker', iconFile: 'speaker.svg' },

@@ -37,6 +37,8 @@ export class CreateObjectCommand {
             obj = this.engine.createSpeaker(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'Text3D') {
             obj = this.engine.createText3D(this.objectName, this.createdObjectUUID, parent);
+        } else if (this.type === 'SpriteObj') {
+            obj = this.engine.createSpriteObj(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'GlobalLight' || this.type === 'DirectionalLight') {
             obj = this.engine.createDirectionalLight(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'PointLight') {
@@ -244,6 +246,8 @@ export class DeleteObjectCommand {
                 obj = this.engine.createSpeaker(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'Text3D') {
                 obj = this.engine.createText3D(this.serializedObject.name, this.serializedObject.uuid);
+            } else if (this.serializedObject.type === 'SpriteObj') {
+                obj = this.engine.createSpriteObj(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'GlobalLight' || this.serializedObject.type === 'DirectionalLight') {
                 obj = this.engine.createDirectionalLight(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'PointLight') {
@@ -266,7 +270,7 @@ export class DeleteObjectCommand {
                 obj = this.engine.createGameObject(this.serializedObject.name, this.serializedObject.uuid);
             }
 
-            if (obj && (this.serializedObject.type === 'Text3D' || this.serializedObject.type === 'Terrain' || this.serializedObject.type === 'LightProbeGrid' || this.serializedObject.type === 'TrailRenderer') && typeof obj.fromJSON === 'function') {
+            if (obj && (this.serializedObject.type === 'Text3D' || this.serializedObject.type === 'SpriteObj' || this.serializedObject.type === 'Terrain' || this.serializedObject.type === 'LightProbeGrid' || this.serializedObject.type === 'TrailRenderer') && typeof obj.fromJSON === 'function') {
                 obj.fromJSON(this.serializedObject);
             }
             if (obj && obj.type === 'Terrain' && this.terrainDensity && typeof obj.restoreDensity === 'function') {

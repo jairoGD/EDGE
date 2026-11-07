@@ -41,7 +41,7 @@ export function createPhysicsInspectorBindingController(options = {}) {
     }
 
     function bindPhysicsInspectorControls(obj) {
-        if (!obj || obj.type !== 'GameObject') return;
+        if (!obj || (obj.type !== 'GameObject' && obj.type !== 'SpriteObj')) return;
 
         const typeSelect = document.getElementById('inspector-physics-type');
         if (typeSelect) {

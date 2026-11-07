@@ -4100,6 +4100,59 @@
             background: color-mix(in srgb, var(--editor-surface-1) 92%, transparent);
         }
 
+        #panel-inspector-container .sprite-inspector { display: grid; gap: 12px; min-width: 0; font-size: 11px; color: var(--editor-text); }
+        #panel-inspector-container .sprite-group-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+        #panel-inspector-container .sprite-group-title { font-size: 11px; font-weight: 700; color: var(--editor-text); }
+        #panel-inspector-container .sprite-count { margin-left: 3px; padding: 1px 5px; border-radius: 9px; background: var(--editor-surface-2); color: var(--editor-text-soft); font-size: 10px; }
+        #panel-inspector-container .sprite-inspector button { cursor: pointer; font: inherit; }
+        #panel-inspector-container .sprite-inspector button:disabled { opacity: .35; cursor: default; }
+        #panel-inspector-container .sprite-add-button, #panel-inspector-container .sprite-pick-button, #panel-inspector-container .sprite-icon-button { border: 1px solid var(--editor-border-strong); border-radius: 4px; background: var(--editor-button-bg); color: var(--editor-button-text); min-height: 26px; }
+        #panel-inspector-container .sprite-add-button { padding: 3px 9px; white-space: nowrap; }
+        #panel-inspector-container .sprite-pick-button { padding: 3px 8px; flex: 0 0 auto; }
+        #panel-inspector-container .sprite-icon-button { width: 25px; padding: 0; flex: 0 0 25px; font-size: 15px; line-height: 1; }
+        #panel-inspector-container .sprite-inspector button:not(:disabled):hover { background: var(--editor-button-hover); }
+        #panel-inspector-container .sprite-inspector button:focus-visible, #panel-inspector-container .sprite-input:focus-visible { outline: 2px solid var(--editor-accent, #65a7ff); outline-offset: 1px; }
+        #panel-inspector-container .sprite-remove-button:hover { color: var(--editor-danger, #e87979); }
+        #panel-inspector-container .sprite-animation-list { border: 1px solid var(--editor-border-strong); border-radius: 5px; overflow: auto; max-height: 178px; min-height: 38px; }
+        #panel-inspector-container .sprite-animation-item { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 4px; border-bottom: 1px solid var(--editor-border); }
+        #panel-inspector-container .sprite-animation-item:last-child { border-bottom: 0; }
+        #panel-inspector-container .sprite-animation-item.is-selected { background: var(--editor-surface-2); }
+        #panel-inspector-container .sprite-animation-select { min-width: 0; flex: 1; text-align: left; border: 0; border-radius: 3px; background: transparent; color: var(--editor-text); padding: 5px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #panel-inspector-container .sprite-animation-item.is-selected .sprite-animation-select { font-weight: 700; }
+        #panel-inspector-container .sprite-animation-actions { display: flex; gap: 3px; flex: 0 0 auto; }
+        #panel-inspector-container .sprite-edit-panel { border: 1px solid var(--editor-border-strong); border-radius: 6px; padding: 10px; display: grid; gap: 10px; min-width: 0; }
+        #panel-inspector-container .sprite-edit-heading { color: var(--editor-text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #panel-inspector-container .sprite-edit-heading strong { color: var(--editor-text); }
+        #panel-inspector-container .sprite-name-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+        #panel-inspector-container .sprite-field { display: grid; gap: 4px; min-width: 0; color: var(--editor-text-soft); }
+        #panel-inspector-container .sprite-input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 26px; border: 1px solid var(--editor-border-strong); border-radius: 3px; padding: 3px 6px; background: var(--editor-surface-1); color: var(--editor-text); font: inherit; }
+        #panel-inspector-container .sprite-active-toggle, #panel-inspector-container .sprite-loop-toggle, #panel-inspector-container .sprite-check { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; min-height: 26px; color: var(--editor-text); }
+        #panel-inspector-container .sprite-active-toggle input, #panel-inspector-container .sprite-loop-toggle input, #panel-inspector-container .sprite-check input { margin: 0; accent-color: var(--editor-accent, #65a7ff); }
+        #panel-inspector-container .sprite-divider { height: 1px; background: var(--editor-border); }
+        #panel-inspector-container .sprite-layer-list { display: grid; gap: 6px; min-width: 0; }
+        #panel-inspector-container .sprite-layer-item { padding: 7px; display: grid; gap: 6px; min-width: 0; border: 1px solid var(--editor-border); border-radius: 4px; background: var(--editor-surface-2); }
+        #panel-inspector-container .sprite-layer-heading, #panel-inspector-container .sprite-path-row, #panel-inspector-container .sprite-material-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+        #panel-inspector-container .sprite-layer-name { flex: 1; }
+        #panel-inspector-container .sprite-path-row .sprite-input, #panel-inspector-container .sprite-material-row .sprite-input { flex: 1; }
+        #panel-inspector-container .sprite-grid-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        #panel-inspector-container .sprite-playback-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
+        #panel-inspector-container .sprite-direction-button { min-width: 32px; height: 27px; padding: 0 6px; border: 1px solid var(--editor-border-strong); border-radius: 4px; background: var(--editor-surface-2); color: var(--editor-text); font-size: 15px; line-height: 1; }
+        #panel-inspector-container .sprite-direction-button.is-active { border-color: var(--editor-accent, #65a7ff); background: var(--editor-toggle-active, #2563eb); color: var(--editor-toggle-active-text, #fff); }
+        #panel-inspector-container .sprite-range-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 7px; color: var(--editor-text-soft); font-size: 10px; }
+        #panel-inspector-container .sprite-range-list { display: grid; gap: 5px; }
+        #panel-inspector-container .sprite-range-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 100px) minmax(0, 100px); gap: 7px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--editor-border); }
+        #panel-inspector-container .sprite-range-row:last-child { border-bottom: 0; }
+        #panel-inspector-container .sprite-range-row .sprite-direction-button { justify-self: start; align-self: end; min-width: 36px; }
+        #panel-inspector-container .sprite-range-row .sprite-field { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px; align-items: center; }
+        #panel-inspector-container .sprite-range-preview { min-height: 18px; }
+        #panel-inspector-container .sprite-help, #panel-inspector-container .sprite-empty-state { color: var(--editor-text-soft); font-size: 10px; line-height: 1.4; }
+        #panel-inspector-container .sprite-empty-state { padding: 10px; border: 1px dashed var(--editor-border-strong); border-radius: 4px; }
+        #panel-inspector-container .sprite-material-panel { display: grid; gap: 7px; min-width: 0; padding-top: 2px; }
+        @media (max-width: 360px) {
+            #panel-inspector-container .sprite-playback-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            #panel-inspector-container .sprite-playback-grid .sprite-loop-toggle { grid-column: 1 / -1; }
+        }
+
         #panel-inspector-container .scene-sky-controls {
             min-width: 0;
             margin: 0;
@@ -5382,6 +5435,7 @@
                 <div class="dropdown-content" id="create-menu">
                     <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/gameObject.svg')" onclick="uiAddGameObject('GameObject')"><span class="create-menu-icon" aria-hidden="true"></span><span>Empty Object</span></a>
                     <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/label.svg')" onclick="uiAddGameObject('Text3D')"><span class="create-menu-icon" aria-hidden="true"></span><span>3D Text</span></a>
+                    <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/primitive-plane.svg')" onclick="uiAddGameObject('SpriteObj')"><span class="create-menu-icon" aria-hidden="true"></span><span>Sprite object</span></a>
                     <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/camera.svg')" onclick="uiAddGameObject('Camera')"><span class="create-menu-icon" aria-hidden="true"></span><span>Camera</span></a>
                     <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/speaker.svg')" onclick="uiAddGameObject('Speaker')"><span class="create-menu-icon" aria-hidden="true"></span><span>Speaker</span></a>
                     <a class="create-menu-item" style="--menu-icon:url('engine/editor/ui/icons/particle.svg')" onclick="uiAddGameObject('ParticleEmitter')"><span class="create-menu-icon" aria-hidden="true"></span><span>Particle Emitter</span></a>

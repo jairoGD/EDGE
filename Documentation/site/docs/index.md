@@ -60,6 +60,7 @@ This site is modular and page-based, so each topic can evolve independently with
 - [Context, Lifecycle and Isolated Functions](/python/context-lifecycle)
 - [Native Script State Machine](/scripting/state-machine)
 - [Gameplay API Examples](/python/gameplay-api)
+- [Sprite object: Python API](/python/sprite-object)
 - [Collision and Trigger API](/scripting/api-collisions)
 - [GUI and Widgets](/python/gui)
 - [Widget Property Reference](/python/widget-properties)

@@ -95,6 +95,7 @@ export default {
           { text: 'Context, Lifecycle and Functions', link: '/python/context-lifecycle' },
           { text: 'Native Script State Machine', link: '/scripting/state-machine' },
           { text: 'Gameplay API Examples', link: '/python/gameplay-api' },
+          { text: 'Sprite object API', link: '/python/sprite-object' },
           { text: 'GUI and Widgets', link: '/python/gui' },
           { text: 'Widget Property Reference', link: '/python/widget-properties' }
         ]

@@ -575,10 +575,24 @@ class EdgeAnimator(Protocol):
     def setSpeed(self, stateOrSpeed: Union[str, float], speed: float = ...) -> bool: ...
 
 
+class EdgeSpriteAnimation(Protocol):
+    visible: bool
+    """Whether this animation is the one currently displayed."""
+    speed: float
+    """Signed playback multiplier: 1 is normal, 0 pauses, and negative plays backward."""
+    layer: Dict[Union[str, int], bool]
+    """Layer visibility by case-sensitive name or zero-based index."""
+
+
 class EdgeGameObject(Protocol):
     uuid: Optional[str]
     name: Optional[str]
     type: Optional[str]
+    animation: Dict[str, EdgeSpriteAnimation]
+    def play(self, name: str, restart: bool = ...) -> bool: ...
+    def setDirection(self, index: int) -> bool: ...
+    def setAnimationSpeed(self, name: str, speed: float) -> bool: ...
+    def setLayerVisible(self, animationName: str, layer: Union[str, int], visible: bool) -> bool: ...
     animator: Optional[EdgeAnimator]
     enabled: Optional[bool]
     invisible: Optional[bool]

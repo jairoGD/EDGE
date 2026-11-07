@@ -16,6 +16,7 @@ import {
 import { syncGPUInstanceViewportEditor } from '../instances/GPUInstanceViewportController.js?v=1';
 import { bindAnimatorInspectorControls, buildAnimatorInspectorContent } from './AnimatorInspectorController.js?v=1';
 import { buildTrailRendererInspectorContent } from './TrailRendererInspector.js?v=1';
+import { buildSpriteInspectorContent, bindSpriteInspectorControls } from './SpriteInspector.js?v=1';
 
 export function resolveInspectorBoneSelection(selectedObjects = [], selectedCount = null) {
     const objects = Array.isArray(selectedObjects) ? selectedObjects : [];
@@ -461,6 +462,10 @@ export function createInspectorRebuildController(options = {}) {
                             }
                         }
 
+                        if (obj.type === 'SpriteObj') {
+                            html += buildSpriteInspectorContent(obj, createInspectorSection);
+                        }
+
                         if (obj.type === 'Text3D') {
                             html += buildText3DRenderInspectorContent(obj);
                         }
@@ -551,6 +556,16 @@ export function createInspectorRebuildController(options = {}) {
                             PropertyChangeCommand: options.PropertyChangeCommand,
                             markSceneDirty: options.markSceneDirty,
                             refreshInspector: rebuildInspector
+                        });
+                    }
+                    if (window.inspectorTab === 'render' && obj.type === 'SpriteObj') {
+                        bindSpriteInspectorControls(obj, {
+                            documentRef: document,
+                            rebuildInspector,
+                            markSceneDirty: window.markSceneDirty,
+                            showPicker: options.showPicker || window.showPicker,
+                            relativizePath: options.relativizePath || window.relativizePath,
+                            projectRoot: options.getProjectRoot?.() || window.projectRoot
                         });
                     }
 

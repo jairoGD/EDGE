@@ -32,6 +32,7 @@ import {
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=188';
+import { SpriteObj } from './SpriteObj.js?v=1';
 import { buildEditableGeometry } from './mesh/EditableMesh.js?v=7';
 import { syncEditableMeshMaterialSlots, restoreEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=2';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
@@ -2745,6 +2746,13 @@ export class Engine {
             : 1;
         this.clearDebugLines();
         this.time.update();
+        if (this.isEditorMode && !this.isPlaying) {
+            for (const object of this.gameObjects) {
+                if (object.type === 'SpriteObj' && object.enabled !== false && object.editorPreviewPlaying !== false) {
+                    object.updateSprite(this.time.deltaTime);
+                }
+            }
+        }
         this._ensureAudioListenerAttachment();
         this._updateSpatialAudioCaps();
         if (this.globalUniforms && this.globalUniforms.uTime) {
@@ -3565,6 +3573,7 @@ export class Engine {
 
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
+                if (go.type === 'SpriteObj') go.updateSprite(deltaTime);
                 const hasAnimator = !!go.animatorPath;
                 this.animatorRuntime.restorePose(go);
                 if (go.mixer) restoreCharacterRootMotionPose(go);
@@ -8751,6 +8760,11 @@ export class Engine {
         return this._initGameObject(go, parent);
     }
 
+    createSpriteObj(name, uuid = null, parent = null) {
+        const obj = new SpriteObj(this.getUniqueName(name, parent), uuid);
+        return this._initGameObject(obj, parent);
+    }
+
     createPrefabActor(name, prefabPath, uuid = null, parent = null) {
         const uniqueName = this.getUniqueName(name, parent);
         const actor = new PrefabActor(uniqueName, uuid);
@@ -9108,6 +9122,8 @@ export class Engine {
             go = new Empty(name);
         } else if (prefabData.type === 'Speaker') {
             go = new Speaker(name);
+        } else if (prefabData.type === 'SpriteObj') {
+            go = new SpriteObj(name);
         } else if (prefabData.type === 'Text3D') {
             go = new Text3D(name);
         } else if (prefabData.type === 'ParticleEmitter') {
@@ -9713,7 +9729,7 @@ export class Engine {
     _supportsEditorEmptyGizmo(go) {
         if (!go || !go.mesh) return false;
         const type = String(go.type || '');
-        return type === 'GameObject' || type === 'Empty' || type === 'PrefabActor'
+        return type === 'GameObject' || type === 'SpriteObj' || type === 'Empty' || type === 'PrefabActor'
             || type === 'TrailRenderer';
     }
 
@@ -11472,6 +11488,10 @@ export class Engine {
      */
     async applyMaterialsToMesh(gameObject) {
         if (!gameObject || !gameObject.mesh) return;
+        if (gameObject.type === 'SpriteObj') {
+            await gameObject.refreshSprite();
+            return;
+        }
         syncEditableMeshMaterialSlots(gameObject);
         const slots = gameObject.materialSlots || [];
         if (gameObject.type === 'Terrain' && typeof gameObject.setTerrainMaterialAsset === 'function') {
@@ -11772,6 +11792,8 @@ export class Engine {
                     go = new PrefabActor(data.name, data.uuid);
                 } else if (data.type === 'Speaker') {
                     go = new Speaker(data.name, data.uuid);
+                } else if (data.type === 'SpriteObj') {
+                    go = new SpriteObj(data.name, data.uuid);
                 } else if (data.type === 'Text3D') {
                     go = new Text3D(data.name, data.uuid);
                 } else if (data.type === 'ParticleEmitter') {

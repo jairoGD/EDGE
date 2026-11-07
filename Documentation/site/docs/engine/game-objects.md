@@ -7,6 +7,7 @@ Each GameObject can contain transform, visuals, scripts, physics, tags, variable
 ## Object Types Available in EDGE
 
 - `GameObject` (generic scene object)
+- `SpriteObj` (layered 2D sprite on a plane)
 - `Empty` (transform/organization helper)
 - `Camera`
 - `DirectionalLight`
@@ -27,6 +28,41 @@ Each GameObject can contain transform, visuals, scripts, physics, tags, variable
 - `meshPath` defines which model is used.
 - `materialSlots[]` defines per-slot materials for the model.
 - You can use multiple material slots on one object.
+
+### Sprite object
+
+Create a **Sprite object** from the Add menu. It starts as a plane with the built-in lit Standard material. Its **Render** tab contains an unlimited animation list. Select an animation to add sprite sheet layers, set the shared row and column count, choose 1, 2, 4, or 8 directions, and enter a start and end frame for each direction. Frames are numbered from 1, left to right and then top to bottom. Every layer in one animation uses the same grid and frame ranges. Use **Frames / sec**, **Speed**, and **Loop** to control playback. Speed multiplies the frame rate: 1 is normal, 2 is twice as fast, 0 pauses, and negative values play backward. The first layer is at the back; later layers appear in front.
+
+The optional **Material** field accepts an existing `.mat` asset. Each visible layer gets a copy of that material with its own sprite sheet as the color map, so standard lit materials can react to scene lighting. Sprite sheets should have transparency where the layer is empty.
+Sprite shadows use the sheet's alpha channel to cut the shadow to the visible silhouette, including the current animation frame.
+
+Sprite sheets are selected from the **Textures** category. In the editor, select an animation to show it in the 3D View, click the direction button beside a **Frame ranges** row, and use **Preview** to play or pause it. This preview does not run gameplay scripts or physics simulation.
+
+JavaScript:
+
+```js
+self.play('walk');
+self.setDirection(1); // zero-based direction index
+self.animation['walk'].speed = 1.5;
+self.animation['walk'].layer['Sword'] = false;
+self.animation['walk'].layer[1] = true;
+self.animation['walk'].visible = false; // hide the current animation
+```
+
+Python:
+
+```python
+self.play('walk')
+self.setDirection(1)
+self.animation['walk'].speed = 1.5
+self.animation['walk'].speed = -1.0  # Reverse playback.
+self.animation['walk'].layer['Sword'] = False
+self.animation['walk'].layer[1] = True
+```
+
+Only one animation is displayed at a time. Setting an animation's `visible` property to `True` selects it; setting the active animation to `False` hides it. `play(name, restart=True)` restarts playback. Layer indexes start at 0.
+
+For the complete Python API and more examples, see [Sprite object: Python API](/python/sprite-object).
 
 ## Scripts, Tags, and Variables
 

@@ -15,7 +15,7 @@ export function createPhysicsInspectorController(options = {}) {
         const createInspectorSection = getCreateInspectorSection();
         const ui = getEditorUI();
 
-        if (obj.type !== 'GameObject') {
+        if (obj.type !== 'GameObject' && obj.type !== 'SpriteObj') {
             return '<div style="padding: 20px; color: #666; font-size: 11px; text-align: center; font-style: italic;">Physics not applicable to this object type</div>';
         }
 

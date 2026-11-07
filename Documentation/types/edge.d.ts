@@ -1438,6 +1438,16 @@ interface EdgeGameObject {
   uuid?: string;
   name?: string;
   type?: string;
+  /** Sprite object animations, accessed by name. Only one animation is shown at a time. */
+  animation?: Record<string, { visible: boolean; speed: number; layer: Record<string | number, boolean> }>;
+  /** Select a sprite animation and optionally restart it. */
+  play?(name: string, restart?: boolean): boolean;
+  /** Select a zero-based direction row (0 to directions - 1). */
+  setDirection?(index: number): boolean;
+  /** Set a sprite animation's signed playback multiplier (1 = normal, 0 = paused, negative = reverse). */
+  setAnimationSpeed?(name: string, speed: number): boolean;
+  /** Show or hide a sprite layer by name or zero-based index. */
+  setLayerVisible?(animationName: string, layer: string | number, visible: boolean): boolean;
   /** Runtime controller for the assigned .anmtr, when available. */
   readonly animator: EdgeAnimator | null;
   /** Enables or disables runtime processing, physics, scripts, and rendering. */
