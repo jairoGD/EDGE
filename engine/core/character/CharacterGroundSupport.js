@@ -1,3 +1,5 @@
+import { rapierCollisionGroups } from '../physics/CollisionGroups.js';
+
 const SUPPORT_SAMPLES = [
     [0, 0],
     [1, 0], [-1, 0], [0, 1], [0, -1],
@@ -36,7 +38,7 @@ export function probeCharacterGroundSupport(engine, character, RAPIER, position 
             y: startY,
             z: pz + sampleZ * sampleRadius
         }, down);
-        const hit = engine.physicsWorld.castRayAndGetNormal(ray, rayDistance, true, null, null, null, character.body);
+        const hit = engine.physicsWorld.castRayAndGetNormal(ray, rayDistance, true, null, rapierCollisionGroups(character), null, character.body);
         const upNormal = Number(hit?.normal?.y);
         if (!hit?.collider || !Number.isFinite(upNormal) || upNormal < minimumUpNormal) continue;
 

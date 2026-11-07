@@ -14,6 +14,7 @@ async function loadPhysicsObject() {
     const prelude = `import * as THREE from '${url('engine/Core.js')}';
         import RAPIER from '${url('engine/libs/rapier.js')}';
         import { simplifyMeshCollider } from '${url('engine/core/physics/MeshColliderSimplifier.js')}';
+        import { CollisionLayers, collisionBits, DEFAULT_COLLISION_GROUP, DEFAULT_COLLISION_MASK, rapierCollisionGroups } from '${url('engine/core/physics/CollisionGroups.js')}';
         class SceneObject {}\nexport { THREE, RAPIER };`;
     const module = await import(`data:text/javascript;base64,${Buffer.from(prelude + source).toString('base64')}`);
     await module.RAPIER.init();
@@ -63,4 +64,38 @@ test('editor helper subtrees never enter mesh, convex or primitive collision sha
             `${type} must hit the cube at z=0.5, never the invisible helper planes`);
     }
     world.free();
+});
+
+test('changing collision layers updates every live collider without rebuilding its body', async () => {
+    const { GameObject } = await loadPhysicsObject();
+    const values = [[], []];
+    const colliders = values.map((record) => ({ setCollisionGroups(value) { record.push(value); } }));
+    const body = { numColliders: () => 2, collider: index => colliders[index] };
+    const object = Object.assign(Object.create(GameObject.prototype), { body, _collisionGroup: 1, _collisionMask: 0xffff });
+    object.collisionGroup = 1 << 15;
+    object.collisionMask = 1 << 2;
+    assert.deepEqual(values, [[0x8000ffff, 0x80000004], [0x8000ffff, 0x80000004]]);
+    assert.equal(object.body, body);
+    const maskView = object.collisionMask;
+    assert.equal(maskView[2], true);
+    assert.equal(maskView[0], false);
+    maskView[0] = true;
+    assert.equal(object.collisionMask, maskView, 'the indexed view remains stable');
+    assert.equal(maskView.bits, 5);
+    maskView[2] = false;
+    assert.equal(maskView.bits, 1);
+    object.collisionGroup[15] = false;
+    assert.equal(object.collisionGroup.bits, 0);
+    assert.equal(JSON.stringify(maskView), '1');
+    assert.deepEqual(values.map((record) => record.slice(-3)), [
+        [0x80000005, 0x80000001, 0x00000001],
+        [0x80000005, 0x80000001, 0x00000001]
+    ]);
+    const instancedGroups = [];
+    const instancedOwner = Object.assign(Object.create(GameObject.prototype), {
+        body: null, _collisionGroup: 1, _collisionMask: 0xffff,
+        gpuInstancer: { updateCollisionGroups(value) { instancedGroups.push(value); } }
+    });
+    instancedOwner.collisionMask = 4;
+    assert.deepEqual(instancedGroups, [0x00010004]);
 });

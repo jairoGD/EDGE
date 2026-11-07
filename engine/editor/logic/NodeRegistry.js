@@ -49,6 +49,8 @@ const SELF_FALLBACK_INPUTS = Object.freeze({
     'EDGE-set-active': ['target'],
     'EDGE-destroy-object': ['target'],
     'EDGE-set-dynamics': ['target'],
+    'EDGE-set-collision-mask': ['target'],
+    'EDGE-set-collision-group': ['target'],
     'EDGE-set-value': ['target'],
     'EDGE-set-parent': ['target'],
     'EDGE-clear-parent': ['target'],
@@ -1017,6 +1019,32 @@ export class NodeRegistry {
                 outputs: [
                     { id: 'execOut', label: 'Out', type: 'exec' }
                 ]
+            },
+            'EDGE-set-collision-mask': {
+                type: 'EDGE-set-collision-mask',
+                title: 'SET COLLISION MASK',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'layer', label: 'Layer', type: 'int', inline: true, defaultValue: 0, min: 0, max: 15, step: 1 },
+                    { id: 'enabled', label: 'Enabled', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [{ id: 'execOut', label: 'Out', type: 'exec' }]
+            },
+            'EDGE-set-collision-group': {
+                type: 'EDGE-set-collision-group',
+                title: 'SET COLLISION GROUP',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'layer', label: 'Layer', type: 'int', inline: true, defaultValue: 0, min: 0, max: 15, step: 1 },
+                    { id: 'enabled', label: 'Enabled', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [{ id: 'execOut', label: 'Out', type: 'exec' }]
             },
             'EDGE-set-value': {
                 type: 'EDGE-set-value',

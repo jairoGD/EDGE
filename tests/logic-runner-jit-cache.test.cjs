@@ -260,6 +260,29 @@ test('LogicRunner JIT delegates Game Camera to the shared Character API path', a
     assert.equal('minDist' in calls[0].options, false);
 });
 
+test('LogicRunner JIT delegates collision layer nodes to Object API', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const calls = [];
+    const engine = { logic: { _objects: {
+        setCollisionMask(...args) { calls.push(['mask', ...args]); },
+        setCollisionGroup(...args) { calls.push(['group', ...args]); }
+    } } };
+    const runner = new LogicRunner(engine);
+    const owner = { name: 'Owner', mesh: {} };
+    const maskNode = { id: 'mask', type: 'EDGE-set-collision-mask', data: { target: '', layer: 0, enabled: false } };
+    const groupNode = { id: 'group', type: 'EDGE-set-collision-group', data: { target: '', layer: 15, enabled: true } };
+    const index = {
+        nodes: new Map([[maskNode.id, maskNode], [groupNode.id, groupNode]]),
+        linksBySource: new Map(), linksByTarget: new Map(),
+        entryNodesByEvent: new Map([['update', [maskNode, groupNode]]])
+    };
+    runner._ensureIndex = () => ({ states: new Map([['main', index]]) });
+    const compiled = runner.compile({}, 'update', 'main');
+    assert.equal(typeof compiled, 'function');
+    compiled(engine, owner, { logicData: {} });
+    assert.deepEqual(calls, [['mask', owner, 0, false], ['group', owner, 15, true]]);
+});
+
 test('LogicRunner JIT passes the character root motion bone to CharacterAPI', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const calls = [];

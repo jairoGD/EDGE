@@ -234,6 +234,20 @@ export class ObjectStateNodeExecutionService {
             return { handled: true, stop: true };
         }
 
+        if (node.type === 'EDGE-set-collision-mask' || node.type === 'EDGE-set-collision-group') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const layer = runtime.resolveData(node, 'layer');
+            const enabled = runtime.resolveData(node, 'enabled');
+            const objectApi = this.engine?.logic?._objects;
+            const method = node.type === 'EDGE-set-collision-mask' ? 'setCollisionMask' : 'setCollisionGroup';
+            if (target && objectApi && typeof objectApi[method] === 'function') {
+                objectApi[method](target, layer, enabled);
+            }
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
         if (node.type === 'EDGE-get-value') {
             const valueType = runtime.resolveData(node, 'valueType') || 'World Position';
             const targetInput = runtime.resolveData(node, 'target');

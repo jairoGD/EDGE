@@ -2,7 +2,7 @@
 
 This page covers object and scene control nodes, including nodes commonly used with physics and collision (Object and Scene).
 
-Total on this page: **42** nodes.
+Total on this page: **44** nodes.
 
 ## Object
 
@@ -278,6 +278,26 @@ Parameters:
 - `Slot` (id: `slotIndex`, type: `int`) (default: `0`; min: `0`; step: `1`)
 - `Color` (id: `color`, type: `vec3`) (default: `{"x":1,"y":1,"z":1}`)
 - `Influence` (id: `influence`, type: `float`) (default: `1`; min: `0`; max: `1`; step: `0.01`)
+
+### `SET COLLISION GROUP` (`EDGE-set-collision-group`)
+
+Enable or disable one of the object's 16 collision group layers while the game runs. An empty Object input uses the logic owner.
+
+Parameters:
+
+- `Object` (id: `target`, type: `object`)
+- `Layer` (id: `layer`, type: `int`) (default: `0`; min: `0`; max: `15`)
+- `Enabled` (id: `enabled`, type: `toggle`) (default: `true`)
+
+### `SET COLLISION MASK` (`EDGE-set-collision-mask`)
+
+Enable or disable one of the object's 16 collision mask layers while the game runs. An empty Object input uses the logic owner.
+
+Parameters:
+
+- `Object` (id: `target`, type: `object`)
+- `Layer` (id: `layer`, type: `int`) (default: `0`; min: `0`; max: `15`)
+- `Enabled` (id: `enabled`, type: `toggle`) (default: `true`)
 
 ### `SET DYNAMICS (PHYSICS)` (`EDGE-set-dynamics`)
 

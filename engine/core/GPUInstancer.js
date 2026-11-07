@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rapierCollisionGroups } from './physics/CollisionGroups.js';
 
 export const GPU_INSTANCE_LAYER_VERSION = 4;
 export const GPU_INSTANCE_MAX_COUNT = 250000;
@@ -539,6 +540,10 @@ function matrixSignature(matrix) {
 }
 
 export class GPUInstancer {
+    updateCollisionGroups(groups = rapierCollisionGroups(this.owner)) {
+        this._runtimeCells.forEach((cell) => cell.collisionCollider?.setCollisionGroups?.(groups));
+    }
+
     constructor(owner, data = {}) {
         this.owner = owner || null;
         this.engine = null;
@@ -857,6 +862,7 @@ export class GPUInstancer {
                 : RAPIERRef.ColliderDesc.trimesh(vertices, indices);
             colliderDesc.setFriction(cell.collisionFriction);
             colliderDesc.setRestitution(cell.collisionRestitution);
+            colliderDesc.setCollisionGroups(rapierCollisionGroups(this.owner));
             if (RAPIERRef.ActiveEvents && typeof colliderDesc.setActiveEvents === 'function') {
                 colliderDesc.setActiveEvents(RAPIERRef.ActiveEvents.COLLISION_EVENTS);
             }

@@ -1169,6 +1169,10 @@ interface EdgeSystemAPI {
 }
 
 interface EdgeObjectAPI {
+  /** Enable or disable one collision mask layer (index 0..15). */
+  setCollisionMask(target: EdgeTargetRef, layer: number, enabled: boolean): boolean;
+  /** Enable or disable one collision group layer (index 0..15). */
+  setCollisionGroup(target: EdgeTargetRef, layer: number, enabled: boolean): boolean;
   spawnPrefab(prefabPath: string, options?: EdgeSpawnPrefabOptions): EdgeGameObject | Promise<EdgeGameObject | null> | null;
   getObject(reference: EdgeTargetRef): EdgeGameObject | null;
   getObjects(): EdgeGameObject[];
@@ -1447,6 +1451,15 @@ interface EdgeAnimator {
   setSpeed(stateName: string, speed: number, layer?: string): boolean;
 }
 
+/** Live 16-layer collision bitset. Index 0 is the first square in the inspector. */
+interface EdgeCollisionLayers {
+  /** Read or toggle one collision layer while the game is running. */
+  [index: number]: boolean;
+  readonly length: 16;
+  /** Current layers packed into a 16-bit integer. */
+  readonly bits: number;
+}
+
 interface EdgeGameObject {
   /** Inspector variables support direct indexed access: `self['Health'] += 1` or `logic.getObject('Player')['Health'] = 100`. */
   [variableName: string]: any;
@@ -1499,6 +1512,10 @@ interface EdgeGameObject {
   rotation?: EdgeVector3;
   scale?: EdgeVector3;
   physicsType?: 'NONE' | 'STATIC' | 'DYNAMIC' | 'KINEMATIC' | 'CHARACTER' | string;
+  /** Layers this object belongs to. Example: `self.collisionGroup[0] = true`. */
+  collisionGroup: EdgeCollisionLayers;
+  /** Layers this object accepts. Example: `self.collisionMask[0] = false`. */
+  collisionMask: EdgeCollisionLayers;
   /** Returns the first matching collision that began during the latest physics step, or null. */
   collisionEnter(target?: EdgeTargetRef | null, tag?: string): EdgePhysicsContact | null;
   /** Returns the first matching collision active during the latest physics step, or null. */

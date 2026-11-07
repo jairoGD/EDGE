@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GameObject } from './GameObject.js?v=188';
+import { rapierCollisionGroups } from './physics/CollisionGroups.js';
 import {
     TERRAIN_LOD_STEPS,
     buildTerrainChunkGeometry,
@@ -1163,6 +1164,7 @@ export class Terrain extends GameObject {
         const descriptor = optimizedFlags
             ? RAPIERRef.ColliderDesc.trimesh(trimesh.vertices, trimesh.indices, optimizedFlags)
             : RAPIERRef.ColliderDesc.trimesh(trimesh.vertices, trimesh.indices);
+        descriptor.setCollisionGroups(rapierCollisionGroups(this));
         descriptor.setFriction(Number.isFinite(Number(this.friction)) ? Number(this.friction) : 1);
         descriptor.setRestitution(Number.isFinite(Number(this.restitution)) ? Number(this.restitution) : 0);
         const collider = engine.physicsWorld.createCollider(descriptor, this.body);

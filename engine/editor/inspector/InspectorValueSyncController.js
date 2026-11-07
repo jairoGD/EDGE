@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { syncCollisionLayersControl } from './CollisionLayersControl.js';
 
 export function createInspectorValueSyncController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -96,7 +97,8 @@ export function createInspectorValueSyncController(options = {}) {
         updateCheckbox('inspector-lock', go.editorUnpickable === true);
         updateInput('inspector-render-mode', go.editorRenderMode || 'Shaded');
 
-        if (go.type === 'GameObject') {
+        if (go.type === 'GameObject' || go.type === 'SpriteObj') {
+            syncCollisionLayersControl('inspector', go);
             updateInput('inspector-physics-type', go.physicsType);
             updateInput('inspector-collider-type', go.colliderType);
             updateInput('inspector-mesh-collider-reduction', go.meshColliderReduction ?? 0);

@@ -45,6 +45,7 @@ import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRen
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=126';
 import { probeCharacterGroundSupport } from './character/CharacterGroundSupport.js';
+import { canCollide, rapierCollisionGroups } from './physics/CollisionGroups.js';
 import { createDefaultSceneAmbientSettings, normalizeSceneAmbientSettings, syncSceneAmbientLights } from './SceneAmbientLighting.js';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=112';
 import { PointLight } from './PointLight.js?v=120';
@@ -3079,13 +3080,12 @@ export class Engine {
             )
                 ? Number(RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)
                 : null;
-            const computeKccMovement = (controller, colliderRef, wantedMove) => {
+            const computeKccMovement = (controller, colliderRef, wantedMove, owner) => {
                 if (!controller || typeof controller.computeColliderMovement !== 'function') return;
-                if (kccExcludeSensorsFlag === null) {
-                    controller.computeColliderMovement(colliderRef, wantedMove);
-                    return;
-                }
-                controller.computeColliderMovement(colliderRef, wantedMove, kccExcludeSensorsFlag);
+                controller.computeColliderMovement(
+                    colliderRef, wantedMove, kccExcludeSensorsFlag ?? undefined,
+                    owner ? rapierCollisionGroups(owner) : undefined
+                );
             };
             const isFullyLockedDynamicForKcc = (obj) => {
                 if (!obj || String(obj.physicsType || '').toUpperCase() !== 'DYNAMIC') return false;
@@ -3332,7 +3332,7 @@ export class Engine {
                     characterController.setCharacterMass(kccMass);
                 }
 
-                computeKccMovement(characterController, collider, desiredMove);
+                computeKccMovement(characterController, collider, desiredMove, go);
                 let corrected = characterController.computedMovement();
 
                 // Immediate compensation for locked rotating/moving platforms based on
@@ -3430,7 +3430,7 @@ export class Engine {
                     const secondDesiredMove = desiredMove.clone();
                     secondDesiredMove.x += compensationX * compScale;
                     secondDesiredMove.z += compensationZ * compScale;
-                    computeKccMovement(characterController, collider, secondDesiredMove);
+                    computeKccMovement(characterController, collider, secondDesiredMove, go);
                     corrected = characterController.computedMovement();
                 }
                 const currentGroundPosition = go.body.translation();
@@ -4309,6 +4309,7 @@ export class Engine {
             this.gameObjects.forEach((other) => {
                 if (!other || other === triggerOwner || other.enabled === false) return;
                 if (!allowsTriggerTarget(other)) return;
+                if (!canCollide(triggerOwner, other)) return;
                 if (!computeBodyBounds(other, triggerBoundsB)) return;
                 if (!triggerBoundsA.intersectsBox(triggerBoundsB)) return;
 

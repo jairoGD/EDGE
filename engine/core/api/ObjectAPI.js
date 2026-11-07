@@ -3,6 +3,7 @@ import { SceneQueryService } from '../services/SceneQueryService.js?v=4';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
 import { BoneObject } from '../BoneObject.js?v=3';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
+import { rapierCollisionGroups } from '../physics/CollisionGroups.js';
 import {
     addMaterialShaderGraphWaterRipple,
     clearMaterialShaderGraphWaterRipples
@@ -2258,10 +2259,28 @@ export class ObjectAPI {
             halfHeight + distance,
             true,
             null,
-            null,
+            rapierCollisionGroups(target),
             null,
             target.body
         ) !== null;
+    }
+
+    _setCollisionLayer(targetReference, property, layer, enabled) {
+        const target = this._resolveGameObject(targetReference);
+        const index = Number(layer);
+        if (!target || !Number.isInteger(index) || index < 0 || index > 15) return false;
+        const layers = target[property];
+        if (!layers || layers.length !== 16) return false;
+        layers[index] = !!enabled;
+        return true;
+    }
+
+    setCollisionMask(targetReference, layer, enabled) {
+        return this._setCollisionLayer(targetReference, 'collisionMask', layer, enabled);
+    }
+
+    setCollisionGroup(targetReference, layer, enabled) {
+        return this._setCollisionLayer(targetReference, 'collisionGroup', layer, enabled);
     }
 
     _syncPhysics(target, options = null) {

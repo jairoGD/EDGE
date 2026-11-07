@@ -552,6 +552,8 @@ test('Sprite objects expose the same physics controls as GameObjects', () => {
     const typeInput = { addEventListener(_event, handler) { this.change = handler; } };
     const context = {
         setEditorContextValue() {},
+        buildCollisionLayersControl: () => '<div id="inspector-collisionGroup"></div><div id="inspector-collisionMask"></div>',
+        bindCollisionLayersControl() {},
         document: { getElementById: id => id === 'inspector-physics-type' ? typeInput : null }
     };
     vm.runInNewContext(`${controllerSource}\n${bindingSource}\nglobalThis.physicsFactories = { createPhysicsInspectorController, createPhysicsInspectorBindingController };`, context);

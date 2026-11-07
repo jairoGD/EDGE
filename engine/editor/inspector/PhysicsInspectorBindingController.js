@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { bindCollisionLayersControl } from './CollisionLayersControl.js';
 
 export function createPhysicsInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -42,6 +43,9 @@ export function createPhysicsInspectorBindingController(options = {}) {
 
     function bindPhysicsInspectorControls(obj) {
         if (!obj || (obj.type !== 'GameObject' && obj.type !== 'SpriteObj')) return;
+        bindCollisionLayersControl('inspector', obj, (property, previousValue, nextValue) => {
+            executeCommand(createPropertyChangeCommand(obj, property, previousValue, nextValue));
+        });
 
         const typeSelect = document.getElementById('inspector-physics-type');
         if (typeSelect) {

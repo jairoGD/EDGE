@@ -25,6 +25,30 @@ Sensor-style interaction volume (detects overlap events without blocking movemen
 - Convex Hull
 - Mesh (Concave)
 
+## Collision Groups and Masks
+
+Physics objects, sprites, and terrain have 16 numbered collision layers. `Collision Group` selects the layers an object belongs to; `Collision Mask` selects the layers it accepts. Both objects must accept each other for a collision or trigger overlap:
+
+`(A.group & B.mask) != 0 && (B.group & A.mask) != 0`
+
+By default, only group 1 is selected and all 16 mask layers are selected. Click a square to toggle its layer. The settings are saved with the object and apply to character movement and ground detection too.
+
+Scripts can read and change individual layers while the game runs. Indices are zero-based (`0` to `15`); writes update the live colliders immediately:
+
+```js
+self.collisionGroup[0] = true;
+self.collisionMask[0] = false;
+const acceptsLayer2 = self.collisionMask[1];
+```
+
+```python
+self.collisionGroup[0] = True
+self.collisionMask[0] = False
+accepts_layer_2 = self.collisionMask[1]
+```
+
+Use `.bits` to read the current 16-bit integer, for example `self.collisionMask.bits`.
+
 Important editor rules:
 
 - `CHARACTER` uses capsule behavior as default.

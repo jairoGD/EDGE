@@ -156,6 +156,8 @@ const TARGET_CONTEXT_NODE_TYPES = new Set([
     'EDGE-apply-movement',
     'EDGE-is-ground',
     'EDGE-set-velocity',
+    'EDGE-set-collision-mask',
+    'EDGE-set-collision-group',
     'EDGE-jump',
     'EDGE-set-angular-velocity',
     'EDGE-apply-impulse',
@@ -2880,6 +2882,20 @@ export class LogicRunner {
 {
     const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) logic._objects.setVelocity(target, ${vx}, ${vy}, ${vz}, !${isLocal});
+}
+`;
+            }
+
+            if (node.type === 'EDGE-set-collision-mask' || node.type === 'EDGE-set-collision-group') {
+                const targetCode = getVal('target');
+                const layerCode = getVal('layer');
+                const enabledCode = getVal('enabled');
+                const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+                const method = node.type === 'EDGE-set-collision-mask' ? 'setCollisionMask' : 'setCollisionGroup';
+                str += `
+{
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "mesh");
+    if (target) logic._objects.${method}(target, ${layerCode}, ${enabledCode});
 }
 `;
             }

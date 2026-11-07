@@ -41,8 +41,35 @@ import { resolveActionPlaybackArguments } from './ActionPlaybackArguments.js?v=1
 import { GPUInstancer } from './GPUInstancer.js?v=8';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
 import { simplifyMeshCollider } from './physics/MeshColliderSimplifier.js?v=1';
+import { CollisionLayers, collisionBits, DEFAULT_COLLISION_GROUP, DEFAULT_COLLISION_MASK, rapierCollisionGroups } from './physics/CollisionGroups.js';
 
 export class GameObject extends SceneObject {
+    get collisionGroup() {
+        return this._collisionGroupView ||= new CollisionLayers(this, 'collisionGroup');
+    }
+    set collisionGroup(value) {
+        this._collisionGroup = collisionBits(value, DEFAULT_COLLISION_GROUP);
+        this._updateCollisionGroups();
+    }
+
+    get collisionMask() {
+        return this._collisionMaskView ||= new CollisionLayers(this, 'collisionMask');
+    }
+    set collisionMask(value) {
+        this._collisionMask = collisionBits(value, DEFAULT_COLLISION_MASK);
+        this._updateCollisionGroups();
+    }
+
+    _updateCollisionGroups() {
+        const groups = rapierCollisionGroups(this);
+        if (this.body) {
+            const count = typeof this.body.numColliders === 'function' ? this.body.numColliders() : 0;
+            for (let i = 0; i < count; i++) this.body.collider(i)?.setCollisionGroups?.(groups);
+            if (count === 0) this.collider?.setCollisionGroups?.(groups);
+        }
+        this.gpuInstancer?.updateCollisionGroups?.(groups);
+    }
+
     get animator() {
         return this.animatorPath ? this._engine?.animatorRuntime?.controller(this) || null : null;
     }
@@ -126,6 +153,8 @@ export class GameObject extends SceneObject {
 
         // Physics Properties
         this.physicsType = 'NONE'; // NONE, STATIC, DYNAMIC, CHARACTER, TRIGGER
+        this.collisionGroup = DEFAULT_COLLISION_GROUP;
+        this.collisionMask = DEFAULT_COLLISION_MASK;
         this.triggerDetectionEnabled = false;
         this.mass = 1;
         this.friction = 1.0;
@@ -1238,6 +1267,7 @@ export class GameObject extends SceneObject {
             clDesc.setFriction(friction);
             clDesc.setRestitution(this.restitution !== undefined ? this.restitution : 0);
             clDesc.setSensor(this.physicsType === 'TRIGGER');
+            clDesc.setCollisionGroups(rapierCollisionGroups(this));
             if (RAPIER && RAPIER.ActiveEvents && typeof clDesc.setActiveEvents === 'function') {
                 clDesc.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
             }
@@ -1572,6 +1602,8 @@ export class GameObject extends SceneObject {
             physics: {
                 type: (this.physicsType === 'RIGIDBODY' || this.physicsType === 'KINEMATIC') ? 'DYNAMIC' : this.physicsType,
                 triggerDetectionEnabled: this.triggerDetectionEnabled,
+                collisionGroup: this._collisionGroup,
+                collisionMask: this._collisionMask,
                 mass: this.mass,
                 friction: this.friction,
                 restitution: this.restitution,
@@ -1727,6 +1759,8 @@ export class GameObject extends SceneObject {
             } else {
                 this.triggerDetectionEnabled = this.physicsType === 'CHARACTER';
             }
+            this.collisionGroup = collisionBits(p.collisionGroup, DEFAULT_COLLISION_GROUP);
+            this.collisionMask = collisionBits(p.collisionMask, DEFAULT_COLLISION_MASK);
             if (p.mass !== undefined) this.mass = p.mass;
             if (p.friction !== undefined) this.friction = p.friction;
             if (p.restitution !== undefined) this.restitution = p.restitution;

@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { buildCollisionLayersControl } from './CollisionLayersControl.js';
 
 export function createPhysicsInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -54,7 +55,6 @@ export function createPhysicsInspectorController(options = {}) {
                     { value: 'CHARACTER', label: 'Character' },
                     { value: 'TRIGGER', label: 'Trigger' }
                 ], obj.physicsType))}
-
                 ${obj.physicsType !== 'CHARACTER' ? ui.row('Bounds', ui.select('inspector-collider-type', [
                     { value: 'BOX', label: 'Box' },
                     { value: 'SPHERE', label: 'Sphere' },
@@ -134,6 +134,7 @@ export function createPhysicsInspectorController(options = {}) {
                         </div>
                     ` : ''}
                 </div>
+                ${buildCollisionLayersControl('inspector', obj)}
             </div>
         `;
 

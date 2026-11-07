@@ -1,5 +1,6 @@
 import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=12';
 import { TerrainDensityCommand } from './TerrainEditingHistory.js?v=4';
+import { buildCollisionLayersControl, bindCollisionLayersControl } from '../inspector/CollisionLayersControl.js';
 
 const TERRAIN_BRUSH_TOOLS = Object.freeze([
     { mode: 'add', label: 'Sculpt', description: 'Build terrain volume', icon: 'sculpt_sphere.svg' },
@@ -258,6 +259,7 @@ export function buildTerrainInspectorContent(terrain, options = {}) {
                 <summary>Terrain Physics</summary>
                 <div class="terrain-category-body">
             <div class="terrain-toggle-row"><label for="terrain-collision-enabled">Static Collision</label><input id="terrain-collision-enabled" type="checkbox" ${terrain.collisionEnabled !== false ? 'checked' : ''}></div>
+            ${buildCollisionLayersControl('terrain', terrain)}
             ${ui.row('Collision Detail', `<select id="terrain-collision-lod" class="ins-input"><option value="0" ${terrain.collisionLod === 0 ? 'selected' : ''}>High</option><option value="1" ${terrain.collisionLod === 1 ? 'selected' : ''}>Balanced</option><option value="2" ${terrain.collisionLod === 2 ? 'selected' : ''}>Low</option></select>`)}
             ${ui.row('Friction', ui.input('terrain-friction', Number(terrain.friction ?? 1).toFixed(2), 'number', 'min="0" max="4" step="0.05"'))}
             ${ui.row('Restitution', ui.input('terrain-restitution', Number(terrain.restitution ?? 0).toFixed(2), 'number', 'min="0" max="1" step="0.05"'))}
@@ -474,6 +476,10 @@ export function bindTerrainInspectorControls(terrain, options = {}) {
     });
 
     const collisionEnabled = byId('terrain-collision-enabled');
+    bindCollisionLayersControl('terrain', terrain, (property, _previousValue, nextValue) => {
+        terrain[property] = nextValue;
+        markDirty();
+    });
     if (collisionEnabled) collisionEnabled.addEventListener('change', () => {
         terrain.setCollisionEnabled(collisionEnabled.checked);
         markDirty();
