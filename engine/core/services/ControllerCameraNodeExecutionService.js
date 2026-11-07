@@ -117,8 +117,8 @@ export class ControllerCameraNodeExecutionService {
             this.engine.logic.playerCamera(camera, player, {
                 axisX: runtime.resolveData(node, 'axisX'),
                 axisY: runtime.resolveData(node, 'axisY'),
-                minDist: runtime.resolveData(node, 'minDist'),
-                maxDist: runtime.resolveData(node, 'maxDist'),
+                mode: runtime.resolveData(node, 'mode'),
+                lookAtPlayer: runtime.resolveData(node, 'lookAtPlayer'),
                 baseDist: runtime.resolveData(node, 'baseDist'),
                 smooth: runtime.resolveData(node, 'smooth'),
                 sensX: runtime.resolveData(node, 'sensX'),

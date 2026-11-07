@@ -244,8 +244,11 @@ export class CharacterAPI {
             ? startAngleValues.map((value) => Number.isFinite(value) ? value : '').join('|')
             : '';
         const startAngleChanged = !!startAngleSignature && camGo._camState?.startAngleSignature !== startAngleSignature;
+        const mode = String(opts.mode || 'Dynamic').trim().toLowerCase() === 'fixed angle' ? 'Fixed Angle' : 'Dynamic';
+        const lookAtPlayer = opts.lookAtPlayer !== false;
 
         if (!camGo._camState || startAngleChanged) {
+            const initialQuaternion = camGo._camState?.initialQuaternion?.clone() || camGo.mesh.quaternion.clone();
             const cPos = camGo.mesh.position;
             const dx = cPos.x - pPos.x;
             const dy = cPos.y - pPos.y;
@@ -262,15 +265,18 @@ export class CharacterAPI {
                 pitch: Number.isFinite(startPitchDegrees) ? startPitchDegrees * degreesToRadians : inferredPitch,
                 roll: Number.isFinite(startRollDegrees) ? startRollDegrees * degreesToRadians : 0,
                 distance: dist,
-                startAngleSignature
+                startAngleSignature,
+                initialQuaternion
             };
         }
 
-        let ax = this._readAxisValue(opts.axisX, 'mouseX');
-        let ay = this._readAxisValue(opts.axisY, 'mouseY');
+        let ax = 0;
+        let ay = 0;
+        if (mode === 'Dynamic') {
+            ax = this._readAxisValue(opts.axisX, 'mouseX');
+            ay = this._readAxisValue(opts.axisY, 'mouseY');
+        }
 
-        const minD = Number.isFinite(Number(opts.minDist)) ? Number(opts.minDist) : 2.0;
-        const maxD = Number.isFinite(Number(opts.maxDist)) ? Number(opts.maxDist) : 10.0;
         const baseD = Number.isFinite(Number(opts.baseDist)) ? Number(opts.baseDist) : 5.0;
         const sx = Number.isFinite(Number(opts.sensX)) ? Number(opts.sensX) : 1.0;
         const sy = Number.isFinite(Number(opts.sensY)) ? Number(opts.sensY) : 1.0;
@@ -305,7 +311,7 @@ export class CharacterAPI {
 
         const maxPitch = (Math.PI / 2) - 0.02;
         camGo._camState.pitch = Math.max(-maxPitch, Math.min(maxPitch, camGo._camState.pitch));
-        camGo._camState.distance = Math.max(minD, Math.min(maxD, baseD));
+        camGo._camState.distance = Math.max(0, baseD);
 
         const cy = Math.cos(camGo._camState.yaw);
         const syYaw = Math.sin(camGo._camState.yaw);
@@ -337,25 +343,29 @@ export class CharacterAPI {
             camGo.syncPhysicsToMesh();
         }
 
-        const lookTarget = followPos.clone();
-        if (camOffsetH !== 0 || camOffsetV !== 0) {
-            const forwardVec = new THREE.Vector3().subVectors(followPos, targetPos).normalize();
-            const worldUp = new THREE.Vector3(0, 1, 0);
-            const rightVec = new THREE.Vector3().crossVectors(forwardVec, worldUp);
-            if (rightVec.lengthSq() < 1e-6) rightVec.set(1, 0, 0);
-            rightVec.normalize();
-            const upVec = new THREE.Vector3().crossVectors(rightVec, forwardVec).normalize();
-            lookTarget.addScaledVector(rightVec, camOffsetH);
-            lookTarget.addScaledVector(upVec, camOffsetV);
-        }
+        if (lookAtPlayer) {
+            const lookTarget = followPos.clone();
+            if (camOffsetH !== 0 || camOffsetV !== 0) {
+                const forwardVec = new THREE.Vector3().subVectors(followPos, targetPos).normalize();
+                const worldUp = new THREE.Vector3(0, 1, 0);
+                const rightVec = new THREE.Vector3().crossVectors(forwardVec, worldUp);
+                if (rightVec.lengthSq() < 1e-6) rightVec.set(1, 0, 0);
+                rightVec.normalize();
+                const upVec = new THREE.Vector3().crossVectors(rightVec, forwardVec).normalize();
+                lookTarget.addScaledVector(rightVec, camOffsetH);
+                lookTarget.addScaledVector(upVec, camOffsetV);
+            }
 
-        camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
-        if (
-            Number.isFinite(camGo._camState.roll)
-            && Math.abs(camGo._camState.roll) > 1e-8
-            && typeof camGo.mesh.rotateZ === 'function'
-        ) {
-            camGo.mesh.rotateZ(camGo._camState.roll);
+            camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
+            if (
+                Number.isFinite(camGo._camState.roll)
+                && Math.abs(camGo._camState.roll) > 1e-8
+                && typeof camGo.mesh.rotateZ === 'function'
+            ) {
+                camGo.mesh.rotateZ(camGo._camState.roll);
+            }
+        } else {
+            camGo.mesh.quaternion.copy(camGo._camState.initialQuaternion);
         }
         return true;
     }

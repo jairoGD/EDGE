@@ -4419,8 +4419,8 @@ export class LogicRunner {
 engine.logic.playerCamera(${target}, ${player}, {
     axisX: ${getVal('axisX')},
     axisY: ${getVal('axisY')},
-    minDist: ${getVal('minDist')},
-    maxDist: ${getVal('maxDist')},
+    mode: ${getVal('mode')},
+    lookAtPlayer: ${getVal('lookAtPlayer')},
     baseDist: ${getVal('baseDist')},
     smooth: ${getVal('smooth')},
     sensX: ${getVal('sensX')},

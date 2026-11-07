@@ -14,8 +14,6 @@ function update() {
 
   logic.playerCamera('Main Camera', 'Player', {
     baseDist: 4.5,
-    minDist: 2.0,
-    maxDist: 7.0,
     height: 1.6
   });
 }
@@ -134,7 +132,7 @@ Use a bone with horizontal translation keys in the playing Action. The controlle
 
 ### `logic.Character.playerCamera(cameraReference, playerReference, options = {})`
 
-Updates the configurable orbit/follow camera around the player or another target object.
+Updates a dynamic orbit camera or a fixed-angle follow camera around the player or another target object.
 
 Shortcut:
 
@@ -142,6 +140,8 @@ Shortcut:
 
 Options:
 
+- `mode`: `Dynamic` (default) accepts orbit input; `Fixed Angle` follows without rotating around the player
+- `lookAtPlayer`: `true` (default) faces the player; `false` keeps the camera's initial direction
 - `axisX`: horizontal look axis (default `mouseX`)
 - `axisY`: vertical look axis (default `mouseY`)
 - `sensX`: horizontal sensitivity (default `1.0`)
@@ -149,8 +149,6 @@ Options:
 - `invX`: invert X axis
 - `invY`: invert Y axis
 - `baseDist`: desired camera distance (default `5.0`)
-- `minDist`: minimum distance (default `2.0`)
-- `maxDist`: maximum distance (default `10.0`)
 - `smooth`: player-position follow lag in seconds (default `0`); does not smooth orbit rotation
 - `height`: player-relative follow/focus height in world units (default `1.0`)
 - `yOffset`: alias used by the visual Game Camera node; `height` takes priority when both are provided
@@ -174,14 +172,14 @@ function update() {
     invY: true,
     height: 1.7,
     baseDist: 4.8,
-    minDist: 2.0,
-    maxDist: 8.0,
     startAngle: [-15, 180, 0],
     colTag: 'WorldCollision',
     collisionDistance: 0.2
   });
 }
 ```
+
+For a camera that follows the player without orbiting or changing its viewing direction, use `{ mode: 'Fixed Angle', lookAtPlayer: false }`.
 
 ## 5. Practical Tips
 

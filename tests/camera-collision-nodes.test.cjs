@@ -352,6 +352,13 @@ test('camera logic nodes expose collision distance and Game Camera title', async
     assert.equal(mouseLook.inputs.find((input) => input.id === 'collisionDistance').defaultValue, 0.3);
     assert.equal(gameCamera.inputs.find((input) => input.id === 'collisionDistance').defaultValue, 0.3);
     assert.equal(gameCamera.inputs.find((input) => input.id === 'smooth').defaultValue, 0);
+    assert.deepEqual(gameCamera.inputs.find((input) => input.id === 'mode').options, ['Dynamic', 'Fixed Angle']);
+    assert.equal(gameCamera.inputs.find((input) => input.id === 'mode').inline, true);
+    assert.equal(gameCamera.inputs.find((input) => input.id === 'lookAtPlayer').defaultValue, true);
+    assert.equal(gameCamera.inputs.some((input) => input.id === 'minDist' || input.id === 'maxDist'), false);
+    for (const id of ['axisX', 'axisY', 'sensX', 'sensY', 'invX', 'invY']) {
+        assert.equal(gameCamera.inputs.find((input) => input.id === id).visibleFor.field, 'mode');
+    }
 });
 
 test('Game Camera forwards follow smoothing and collision settings to the shared camera API', async () => {
@@ -371,8 +378,8 @@ test('Game Camera forwards follow smoothing and collision settings to the shared
         player: 'Player',
         axisX: 0,
         axisY: 0,
-        minDist: 1,
-        maxDist: 10,
+        mode: 'Fixed Angle',
+        lookAtPlayer: false,
         baseDist: 5,
         smooth: 0.25,
         sensX: 1,
@@ -402,4 +409,7 @@ test('Game Camera forwards follow smoothing and collision settings to the shared
     assert.equal(calls[0].player, playerObject);
     assert.equal(calls[0].options.smooth, 0.25);
     assert.equal(calls[0].options.collisionDistance, 0.2);
+    assert.equal(calls[0].options.mode, 'Fixed Angle');
+    assert.equal(calls[0].options.lookAtPlayer, false);
+    assert.equal('minDist' in calls[0].options, false);
 });

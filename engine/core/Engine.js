@@ -33,6 +33,7 @@ import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './Scen
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=188';
 import { SpriteObj } from './SpriteObj.js?v=1';
+import { createPrefabSpritePreview, disposePrefabSpritePreviews, updatePrefabSpritePreviews } from './prefabs/PrefabSpritePreview.js?v=1';
 import { buildEditableGeometry } from './mesh/EditableMesh.js?v=7';
 import { syncEditableMeshMaterialSlots, restoreEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=2';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
@@ -2750,6 +2751,8 @@ export class Engine {
             for (const object of this.gameObjects) {
                 if (object.type === 'SpriteObj' && object.enabled !== false && object.editorPreviewPlaying !== false) {
                     object.updateSprite(this.time.deltaTime);
+                } else if (object.type === 'PrefabActor' && object.enabled !== false) {
+                    updatePrefabSpritePreviews(object, this.time.deltaTime);
                 }
             }
         }
@@ -11023,6 +11026,7 @@ export class Engine {
                 const normalizedPrefab = this.normalizePrefabData(prefabData);
 
                 // Clear existing visuals
+                disposePrefabSpritePreviews(actor);
                 while (actor.visuals.children.length > 0) {
                     actor.visuals.remove(actor.visuals.children[0]);
                 }
@@ -11123,6 +11127,15 @@ export class Engine {
                                 }
                             }
                         }
+                    } else if (data.type === 'SpriteObj') {
+                        const sprite = await createPrefabSpritePreview(data, this, actor);
+                        if (actor.visualVersion !== currentVersion || !this.gameObjects.includes(actor)) {
+                            disposePrefabSpritePreviews({ _prefabSpritePreviews: [sprite] });
+                            return;
+                        }
+                        actor._prefabSpritePreviews = actor._prefabSpritePreviews || [];
+                        actor._prefabSpritePreviews.push(sprite);
+                        group.add(sprite.mesh);
                     } else if (data.meshPath) {
                         const meshPath = data.meshPath;
                         const ext = meshPath.split('.').pop().toLowerCase();

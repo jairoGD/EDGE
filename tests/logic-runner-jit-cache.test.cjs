@@ -223,8 +223,8 @@ test('LogicRunner JIT delegates Game Camera to the shared Character API path', a
             player: 'Player',
             axisX: 0,
             axisY: 0,
-            minDist: 2,
-            maxDist: 8,
+            mode: 'Fixed Angle',
+            lookAtPlayer: false,
             baseDist: 5,
             smooth: 0.4,
             sensX: 1,
@@ -255,6 +255,9 @@ test('LogicRunner JIT delegates Game Camera to the shared Character API path', a
     assert.equal(calls[0].player, 'Player');
     assert.equal(calls[0].options.collisionDistance, 0.18);
     assert.equal(calls[0].options.smooth, 0.4);
+    assert.equal(calls[0].options.mode, 'Fixed Angle');
+    assert.equal(calls[0].options.lookAtPlayer, false);
+    assert.equal('minDist' in calls[0].options, false);
 });
 
 test('LogicRunner JIT passes the character root motion bone to CharacterAPI', async () => {

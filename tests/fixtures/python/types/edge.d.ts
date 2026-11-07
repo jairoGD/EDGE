@@ -2193,8 +2193,10 @@ interface EdgePlayerCameraOptions {
   smooth?: number;
   axisX?: string | number;
   axisY?: string | number;
-  minDist?: number;
-  maxDist?: number;
+  /** Dynamic reads look axes; Fixed Angle follows without orbit input. Default: Dynamic. */
+  mode?: 'Dynamic' | 'Fixed Angle';
+  /** Keep facing the player while following. False preserves the camera's initial direction. Default: true. */
+  lookAtPlayer?: boolean;
   baseDist?: number;
   sensX?: number;
   sensY?: number;

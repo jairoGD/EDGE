@@ -163,19 +163,19 @@ Executes the `GAME CAMERA` action according to connected parameters. The node ca
 Parameters:
 
 - `Camera` (id: `target`, type: `object`) - The Scene Camera Object to control
-- `Player` (id: `player`, type: `object`) - The Player Character/Target to orbit around
-- `Axis X` (id: `axisX`, type: `object`) - Raw String Input Name (e.g Mouse X) or Float Logic Link
-- `Axis Y` (id: `axisY`, type: `object`) - Raw String Input Name (e.g Mouse Y) or Float Logic Link
-- `Min Dist` (id: `minDist`, type: `float`) (default: `2`) - Absolute Minimum Cam Distance allowed
-- `Max Dist` (id: `maxDist`, type: `float`) (default: `10`) - Absolute Maximum Cam Distance allowed
+- `Player` (id: `player`, type: `object`) - The Player Character/Target to follow
+- `Mode` (id: `mode`, type: `select`) (default: `Dynamic`; options: `Dynamic`, `Fixed Angle`) - Dynamic accepts orbit input; Fixed Angle keeps the starting orbit angle while following the player.
+- `Axis X` (id: `axisX`, type: `object`; Dynamic only) - Raw String Input Name (e.g Mouse X) or Float Logic Link
+- `Axis Y` (id: `axisY`, type: `object`; Dynamic only) - Raw String Input Name (e.g Mouse Y) or Float Logic Link
 - `Base Distance` (id: `baseDist`, type: `float`) (default: `5`) - Dynamic Zoom Parameter (Can be overwritten by Links)
 - `Smooth` (id: `smooth`, type: `float`) (default: `0`; min: `0`) - Follow lag in seconds. `0` follows the player immediately; higher values add position lag without smoothing orbit rotation.
-- `Sens. X` (id: `sensX`, type: `float`) (default: `1`) - Horizontal Mouse Sensitivity
-- `Sens. Y` (id: `sensY`, type: `float`) (default: `1`) - Vertical Mouse Sensitivity
+- `Sens. X` (id: `sensX`, type: `float`; Dynamic only) (default: `1`) - Horizontal Mouse Sensitivity
+- `Sens. Y` (id: `sensY`, type: `float`; Dynamic only) (default: `1`) - Vertical Mouse Sensitivity
 - `Height Adjust` (id: `yOffset`, type: `float`) (default: `1`) - Vertical offset applied to player focus point
 - `Cam offset adjust` (id: `camOffset`, type: `vec2`) (default: `{"x":0,"y":0}`) - Framing offset relative to camera axes (H = horizontal, V = vertical)
-- `Invert X` (id: `invX`, type: `toggle`) (default: `false`) - Invert Horizontal Look Direction
-- `Invert Y` (id: `invY`, type: `toggle`) (default: `false`) - Invert Vertical Look Direction
+- `Invert X` (id: `invX`, type: `toggle`; Dynamic only) (default: `false`) - Invert Horizontal Look Direction
+- `Invert Y` (id: `invY`, type: `toggle`; Dynamic only) (default: `false`) - Invert Vertical Look Direction
+- `Look at Player` (id: `lookAtPlayer`, type: `toggle`) (default: `true`) - Face the player while following. When off, the camera keeps its direction from the start of play.
 - `Col. Tag` (id: `colTag`, type: `string`) (default: ``) - Collision Tag for raycast Anti-Clipping (e.g Use "static" to collide against all map terrain)
 - `Col. Distance` (id: `collisionDistance`, type: `float`) (default: `0.3`) - Clearance/radius kept between the camera and collision surfaces.
 

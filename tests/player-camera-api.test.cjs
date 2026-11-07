@@ -152,3 +152,60 @@ test('playerCamera smooth delays only player follow position while orbit turns i
     assert.equal(camera._camState.followPosition.x, 10);
     assert.ok(Math.abs(camera.mesh.position.x - (10 + 5 * Math.sin(-0.5))) < 1e-8);
 });
+
+test('Fixed Angle follows movement without orbit input and can preserve the initial viewing direction', async () => {
+    const characterApiSource = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/CharacterAPI.js'), 'utf8');
+    const runtimeUrl = pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href;
+    const sourceWithoutImports = characterApiSource.replace(/^import[\s\S]*?;\s*/gm, '');
+    const { CharacterAPI } = await import(`data:text/javascript;base64,${Buffer.from(`
+        import * as THREE from '${runtimeUrl}';
+        const getCameraCollisionService = () => ({ resolve() {} });
+        ${sourceWithoutImports}
+    `).toString('base64')}`);
+    const THREE = await import(runtimeUrl);
+    const player = { mesh: new THREE.Object3D() };
+    const camera = { mesh: new THREE.Object3D() };
+    camera.mesh.rotation.set(0.2, 0.7, 0);
+    const initialQuaternion = camera.mesh.quaternion.clone();
+    let axisReads = 0;
+    const engine = {
+        input: { axis: () => { axisReads++; return 1; } },
+        time: { deltaTime: 1 / 60 },
+        resolveCameraGameObject: reference => reference
+    };
+    const api = new CharacterAPI(engine);
+    const options = { mode: 'Fixed Angle', lookAtPlayer: false, baseDist: 25, axisX: 'mouseX', axisY: 'mouseY' };
+
+    assert.equal(api.playerCamera(camera, player, options), true);
+    const firstPosition = camera.mesh.position.clone();
+    assert.ok(camera.mesh.quaternion.angleTo(initialQuaternion) < 1e-6);
+    assert.equal(axisReads, 0);
+    assert.ok(Math.abs(firstPosition.distanceTo(new THREE.Vector3(0, 1, 0)) - 25) < 1e-8);
+
+    player.mesh.position.x = 4;
+    assert.equal(api.playerCamera(camera, player, options), true);
+    assert.ok(Math.abs(camera.mesh.position.x - firstPosition.x - 4) < 1e-8);
+    assert.ok(camera.mesh.quaternion.angleTo(initialQuaternion) < 1e-6);
+    assert.equal(camera._camState.yaw, 0);
+    assert.equal(axisReads, 0);
+});
+
+test('Look at Player remains enabled by default and Base Distance has no hidden distance clamp', async () => {
+    const characterApiSource = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/CharacterAPI.js'), 'utf8');
+    const runtimeUrl = pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href;
+    const sourceWithoutImports = characterApiSource.replace(/^import[\s\S]*?;\s*/gm, '');
+    const { CharacterAPI } = await import(`data:text/javascript;base64,${Buffer.from(`
+        import * as THREE from '${runtimeUrl}';
+        const getCameraCollisionService = () => ({ resolve() {} });
+        ${sourceWithoutImports}
+    `).toString('base64')}`);
+    const THREE = await import(runtimeUrl);
+    const player = { mesh: new THREE.Object3D() };
+    const camera = { mesh: new THREE.Object3D() };
+    const initialQuaternion = camera.mesh.quaternion.clone();
+    const api = new CharacterAPI({ time: { deltaTime: 1 / 60 }, resolveCameraGameObject: reference => reference });
+
+    assert.equal(api.playerCamera(camera, player, { mode: 'Fixed Angle', baseDist: 25, startAngle: [0, 0, 0] }), true);
+    assert.equal(camera._camState.distance, 25);
+    assert.ok(camera.mesh.quaternion.angleTo(initialQuaternion) > 0.1);
+});

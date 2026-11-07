@@ -1,5 +1,6 @@
 import { Empty } from './Empty.js?v=118';
 import * as THREE from 'three';
+import { disposePrefabSpritePreviews } from './prefabs/PrefabSpritePreview.js?v=1';
 
 /**
  * PrefabActor ("Statue" Model)
@@ -26,6 +27,7 @@ export class PrefabActor extends Empty {
     onRemove() {
         // Increment version to cancel any pending async visual builds
         this.visualVersion++;
+        disposePrefabSpritePreviews(this);
 
         // Clean up visual helpers from scene
         if (this.visualHelpers && this.visualHelpers.length > 0) {

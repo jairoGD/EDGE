@@ -1112,8 +1112,8 @@ class EdgePlayerCameraOptions(TypedDict, total=False):
     smooth: float
     axisX: Union[str, float]
     axisY: Union[str, float]
-    minDist: float
-    maxDist: float
+    mode: Literal["Dynamic", "Fixed Angle"]
+    lookAtPlayer: bool
     baseDist: float
     sensX: float
     sensY: float
