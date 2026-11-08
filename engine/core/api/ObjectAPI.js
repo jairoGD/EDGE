@@ -3,7 +3,7 @@ import { SceneQueryService } from '../services/SceneQueryService.js?v=4';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
 import { BoneObject } from '../BoneObject.js?v=3';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
-import { rapierCollisionGroups } from '../physics/CollisionGroups.js';
+import { hasGroundUnderCollider } from '../physics/GroundRayProbe.js';
 import {
     addMaterialShaderGraphWaterRipple,
     clearMaterialShaderGraphWaterRipples
@@ -2244,25 +2244,11 @@ export class ObjectAPI {
     isGrounded(targetReference, distance = 0.1) {
         const target = this._resolveGameObject(targetReference);
         if (!target || !target.body || !this.engine.physicsWorld) return false;
-        if (target.physicsType === 'CHARACTER' && target._kccGrounded !== undefined) {
-            return !!target._kccGrounded;
+        if (target.physicsType === 'CHARACTER') {
+            if (target._kccGrounded) return true;
+            if ((Number(target._kccVerticalVelocity) || 0) > 0.05 || target._kccJumpQueued) return false;
         }
-
-        const position = target.body.translation();
-        const halfHeight = target.physicsSize ? target.physicsSize.y * 0.5 : 0;
-        const ray = new RAPIER.Ray(
-            new THREE.Vector3(position.x, position.y, position.z),
-            new THREE.Vector3(0, -1, 0)
-        );
-        return this.engine.physicsWorld.castRay(
-            ray,
-            halfHeight + distance,
-            true,
-            null,
-            rapierCollisionGroups(target),
-            null,
-            target.body
-        ) !== null;
+        return hasGroundUnderCollider(this.engine, target, RAPIER, distance);
     }
 
     _setCollisionLayer(targetReference, property, layer, enabled) {

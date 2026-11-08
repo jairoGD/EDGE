@@ -92,3 +92,35 @@ test('terrain-like triangle slopes support walking only below Max Slope', async 
         world.free();
     }
 });
+
+test('Is Ground checks the capsule center and six points on its radius', async () => {
+    const root = path.resolve(__dirname, '..');
+    const RAPIER = (await import(pathToFileURL(path.join(root, 'engine/libs/rapier.js')).href)).default;
+    const { hasGroundUnderCollider } = await import(pathToFileURL(path.join(root, 'engine/core/physics/GroundRayProbe.js')).href);
+    await RAPIER.init();
+
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    const floorBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    world.createCollider(RAPIER.ColliderDesc.cuboid(1, 0.1, 1).setTranslation(0, -0.1, 0), floorBody);
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(1.05, 0.9, 0));
+    const collider = world.createCollider(RAPIER.ColliderDesc.capsule(0.6, 0.3), body);
+    const character = { body, collider, physicsType: 'CHARACTER', physicsSize: { x: 0.6, y: 1.8, z: 0.6 } };
+    const engine = { physicsWorld: world };
+    world.step();
+
+    const center = new RAPIER.Ray({ x: 1.05, y: 0.9, z: 0 }, { x: 0, y: -1, z: 0 });
+    assert.equal(world.castRay(center, 1, true, null, null, null, body), null);
+    assert.equal(hasGroundUnderCollider(engine, character, RAPIER, 0.1), true);
+
+    const origins = [];
+    const noHitWorld = { castRayAndGetNormal(ray) { origins.push(ray.origin); return null; } };
+    assert.equal(hasGroundUnderCollider({ physicsWorld: noHitWorld }, character, RAPIER, 0.1), false);
+    assert.equal(origins.length, 7);
+    assert.ok(origins.some((point) => Math.abs(point.x - 0.75) < 1e-6));
+    assert.ok(origins.some((point) => Math.abs(point.x - 1.35) < 1e-6));
+
+    body.setTranslation({ x: 1.5, y: 0.9, z: 0 }, true);
+    world.step();
+    assert.equal(hasGroundUnderCollider(engine, character, RAPIER, 0.1), false);
+    world.free();
+});

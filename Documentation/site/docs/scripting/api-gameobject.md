@@ -804,7 +804,7 @@ Queues/applies jump for character or dynamic object behavior.
 
 ### `logic.isGrounded(obj, distance = 0.1)`
 
-Ground check via downward ray from physics body.
+Ground check using a downward ray at the collider center and six rays around its base. The first valid ground hit returns `true`.
 
 ## 7. Spawn and Removal Workflow (Common Pattern)
 
