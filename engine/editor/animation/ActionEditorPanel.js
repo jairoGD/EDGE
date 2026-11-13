@@ -700,7 +700,7 @@ export function createActionEditorPanelContent(panel) {
     const redoButton = createMenuItem('Redo', 'Redo (Ctrl+Y)');
     const copyButton = createMenuItem('Copy', 'Copy selected keyframes (Ctrl+C)');
     const pasteButton = createMenuItem('Paste', 'Paste keyframes at the playhead (Ctrl+V)');
-    const pasteFlippedButton = createMenuItem('Paste Flipped', 'Paste keyframes mirrored to opposite bones (Ctrl+Shift+V)');
+    const pasteFlippedButton = createMenuItem('Paste Flipped', 'Paste keyframes mirrored to opposite bones');
     const deleteButton = createMenuItem('Delete', 'Delete selected keyframes (Delete)');
     const frameButton = createMenuItem('Frame', 'Center selected keyframes (F)');
     const convertToSourceButton = createMenuItem('Convert to Action Source', 'Create an editable .actionsrc from the open .action');

@@ -2079,6 +2079,35 @@ export function createAssetDirectoryController(options = {}) {
         };
     }
 
+    let clipboardTexturePasteInFlight = null;
+    function pasteClipboardTexture(path = '') {
+        if (clipboardTexturePasteInFlight) return clipboardTexturePasteInFlight;
+        const projectRoot = getProjectRoot();
+        const textureRoot = getProjectAssetCategoryPath(projectRoot, 'textures');
+        const targetDirectory = getContainingProjectAssetCategory(path, projectRoot) === 'textures'
+            ? normalizePath(path)
+            : normalizePath(textureRoot);
+
+        clipboardTexturePasteInFlight = (async () => {
+            try {
+                const result = await saveClipboardImageToTextures(targetDirectory);
+                if (!result?.saved) return result;
+                await loadDirectory(targetDirectory);
+                refreshAssetSidebar();
+                selectFile(result.destinationPath);
+                showToast(`Texture pasted: ${result.fileName}`, 'success');
+                return result;
+            } catch (error) {
+                console.error('Failed to paste texture from clipboard:', error);
+                showToast(`Failed to paste texture from clipboard: ${error}`, 'error');
+                return { saved: false };
+            } finally {
+                clipboardTexturePasteInFlight = null;
+            }
+        })();
+        return clipboardTexturePasteInFlight;
+    }
+
     async function copyExternalFileEntry(entry, destinationPath) {
         const normalizedDestination = normalizePath(destinationPath || '');
         if (!normalizedDestination || !entry) return false;
@@ -2702,31 +2731,17 @@ export function createAssetDirectoryController(options = {}) {
                     menuItems.push({ separator: true });
                 }
 
-                const resolvedCategory = resolveAssetCategoryForPath(normalizedResponsePath, categoryName);
-                if (resolvedCategory === 'textures') {
-                    const clipboardProbe = await readClipboardImage({ probeOnly: true });
-                    if (clipboardProbe.available) {
-                        menuItems.push({
-                            label: 'Paste From Clipboard',
-                            action: async () => {
-                                try {
-                                    const result = await saveClipboardImageToTextures(normalizedResponsePath);
-                                    if (!result || !result.saved) return;
-                                    await loadDirectory(normalizedResponsePath);
-                                    refreshAssetSidebar();
-                                    selectFile(result.destinationPath);
-                                    showToast(`Texture pasted: ${result.fileName}`, 'success');
-                                } catch (error) {
-                                    console.error('Failed to paste texture from clipboard:', error);
-                                    showToast(`Failed to paste texture from clipboard: ${error}`, 'error');
-                                }
-                            }
-                        });
-                        menuItems.push({ separator: true });
-                    }
+                menuItems.push(...getCategoryCreateMenuItems(categoryName, normalizedResponsePath));
+
+                const clipboardProbe = await readClipboardImage({ probeOnly: true });
+                if (clipboardProbe.available) {
+                    menuItems.push({ separator: true });
+                    menuItems.push({
+                        label: 'Paste From Clipboard (Ctrl+Shift+V)',
+                        action: () => pasteClipboardTexture(normalizedResponsePath)
+                    });
                 }
 
-                menuItems.push(...getCategoryCreateMenuItems(categoryName, normalizedResponsePath));
                 openContextMenu(event, menuItems);
             };
 
@@ -2739,6 +2754,7 @@ export function createAssetDirectoryController(options = {}) {
 
     const controller = {
         loadDirectory,
+        pasteClipboardTexture,
         invalidateMaterialPreview,
         refreshVisibleMaterialPreviews,
         refreshVisibleModelPreviews,

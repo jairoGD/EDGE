@@ -793,6 +793,7 @@ Applies force to dynamic body.
 ### `self.setVelocity(x, y, z, isGlobal = true)`
 
 Sets linear velocity (supports character and rigid body cases).
+For a kinematic character, call it each frame while movement is wanted. Vertical velocity set by this call stops when the call stops; horizontal movement still follows surface friction. Gravity and jumps continue to affect vertical motion.
 
 ### `self.setAngularVelocity(x, y, z, isGlobal = true)`
 

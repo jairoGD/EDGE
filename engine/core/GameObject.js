@@ -126,6 +126,7 @@ export class GameObject extends SceneObject {
         this._kccDesiredVelocity = new THREE.Vector3();
         this._kccPlanarVelocity = new THREE.Vector3();
         this._kccVerticalVelocity = 0;
+        this._kccVerticalVelocityDriven = false;
         this._kccGrounded = false;
         this._kccJumpQueued = false;
         this._kccJumpSpeed = 0;

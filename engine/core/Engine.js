@@ -45,6 +45,7 @@ import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRen
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=126';
 import { probeCharacterGroundSupport } from './character/CharacterGroundSupport.js';
+import { applyCharacterVerticalVelocityInput } from './character/CharacterVerticalVelocity.js';
 import { canCollide, rapierCollisionGroups } from './physics/CollisionGroups.js';
 import { createDefaultSceneAmbientSettings, normalizeSceneAmbientSettings, syncSceneAmbientLights } from './SceneAmbientLighting.js';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=112';
@@ -1393,6 +1394,7 @@ export class Engine {
                 go._kineticActive = false;
                 go._jumpCount = 0;
                 go._kccVerticalVelocity = 0;
+                go._kccVerticalVelocityDriven = false;
                 go._kccGrounded = false;
                 go._kccJumpQueued = false;
                 go._kccJumpCount = 0;
@@ -3277,17 +3279,19 @@ export class Engine {
                 }
 
                 const maxJumps = Math.max(1, Number(go._kccMaxJumps) || 1);
+                applyCharacterVerticalVelocityInput(go, desiredVelocity.y);
                 if (go._kccJumpQueued) {
                     if (go._kccGrounded) go._kccJumpCount = 0;
                     if (go._kccGrounded || go._kccJumpCount < maxJumps) {
                         go._kccVerticalVelocity = Number(go._kccJumpSpeed) || 5;
+                        go._kccVerticalVelocityDriven = false;
                         go._kccJumpCount += 1;
                         go._kccGrounded = false;
                     }
                     go._kccJumpQueued = false;
                 }
 
-                const gravity = Math.max(0.001, go.fallSpeed !== undefined ? go.fallSpeed : 15.0);
+                const gravity = Math.max(0, go.fallSpeed ?? 15.0);
                 if (go._kccGrounded && go._kccVerticalVelocity <= 0) {
                     // Grounded idle: keep contact without accumulating downward speed.
                     go._kccVerticalVelocity = 0;

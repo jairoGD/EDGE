@@ -29,10 +29,14 @@ export class TargetResolverService {
             if (field === 'target') return 'transform';
             if (field === 'camera') return 'camera';
         }
+        if ((type === 'EDGE-set-value' || type === 'EDGE-get-value') && field === 'target') {
+            const valueType = String(node?.data?.valueType || 'World Position');
+            if (valueType.includes('Velocity') || valueType.includes('Torque')) return 'body';
+            return valueType === 'Color' ? 'mesh' : 'transform';
+        }
 
         const physicsTargetTypes = new Set([
             'EDGE-is-ground',
-            'EDGE-set-velocity',
             'EDGE-jump',
             'EDGE-set-angular-velocity',
             'EDGE-apply-impulse',
@@ -48,9 +52,6 @@ export class TargetResolverService {
             'EDGE-rotate',
             'EDGE-look-at',
             'EDGE-face-target',
-            'EDGE-set-position',
-            'EDGE-set-rotation',
-            'EDGE-set-scale',
             'EDGE-is-moving',
             'EDGE-motion-sensor'
         ]);

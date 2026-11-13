@@ -4,7 +4,7 @@ import { LogicSystem } from '../logic/LogicSystem.js?v=174';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=187';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=10';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=2';
-import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=149';
+import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=150';
 import { createAnimatorEditorPanelContent } from '../animation/AnimatorEditorPanel.js?v=3';
 import { createProfilerPanel } from '../profiling/ProfilerPanel.js?v=3';
 import {

@@ -194,15 +194,18 @@ Data outputs:
 ### `GET VECTOR 3 VALUE` (`EDGE-get-value`)
 
 Reads `GET VECTOR 3 VALUE` data/state and returns values through data outputs.
+The Axis menu returns the full vector (`XYZ`) or one component as a float (`X`, `Y`, `Z`).
 
 Parameters:
 
 - `Value Type` (id: `valueType`, type: `select`) (default: `World Position`; options: `Color`, `World Torque`, `World Velocity`, `Local Torque`, `Local Velocity`, `Scale`, `Local Transform`, `Local Orientation`, `Local Angle`, `Local Position`, `World Transform`, `World Orientation`, `Global Angle`, `World Position`, `Get Dimensions`)
 - `Object` (id: `target`, type: `object`)
+- `Axis` (id: `axisMode`, type: `select`) (default: `XYZ`; options: `XYZ`, `X`, `Y`, `Z`)
 
 Data outputs:
 
-- `Value` (id: `value`, type: `vec3`)
+- `Value` (id: `value`, type: `vec3`) when Axis is `XYZ`
+- `Value` (id: `singleValue`, type: `float`) when Axis is `X`, `Y`, or `Z`
 
 ### `GET VISIBILITY` (`EDGE-get-visibility`)
 
@@ -332,12 +335,15 @@ Parameters:
 ### `SET VECTOR 3 VALUE` (`EDGE-set-value`)
 
 Sets or adjusts `SET VECTOR 3 VALUE` state/configuration on the target.
+The Axis menu accepts a full vector (`XYZ`) or a float for one component (`X`, `Y`, `Z`), preserving the other two. Use `Local Position`, `Local Angle` (degrees), or `Scale` for transforms, and `World Velocity` or `Local Velocity` for movement. For kinematic characters, execute velocity changes each frame while movement is wanted.
 
 Parameters:
 
 - `Value Type` (id: `valueType`, type: `select`) (default: `World Position`; options: `Color`, `World Torque`, `World Velocity`, `Local Torque`, `Local Velocity`, `Scale`, `Local Transform`, `Local Orientation`, `Local Angle`, `Local Position`, `World Transform`, `World Orientation`, `Global Angle`, `World Position`)
 - `Object` (id: `target`, type: `object`)
-- `Value` (id: `value`, type: `vec3`) (default: `{"x":0,"y":0,"z":0}`)
+- `Axis` (id: `axisMode`, type: `select`) (default: `XYZ`; options: `XYZ`, `X`, `Y`, `Z`)
+- `Value` (id: `value`, type: `vec3`) when Axis is `XYZ` (default: `{"x":0,"y":0,"z":0}`)
+- `Value` (id: `singleValue`, type: `float`) when Axis is `X`, `Y`, or `Z` (default: `0`)
 - `Influence` (id: `influence`, type: `float`) (default: `1`; min: `0`; max: `1`; step: `0.01`) - Blend between current value (0) and target value (1).
 
 ### `SET VISIBILITY` (`EDGE-set-visibility`)

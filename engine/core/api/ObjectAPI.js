@@ -1520,6 +1520,44 @@ export class ObjectAPI {
         return false;
     }
 
+    setValueAxis(targetReference, valueType, axis, value, influence = 1) {
+        const target = this._resolveGameObject(targetReference);
+        const component = String(axis || '').trim().toLowerCase();
+        if (!target || !['x', 'y', 'z'].includes(component)) return false;
+
+        const type = String(valueType || 'World Position');
+        const numeric = Number(value);
+        const nextValue = Number.isFinite(numeric) ? numeric : 0;
+        const influenceValue = Number(influence);
+        const alpha = Number.isFinite(influenceValue) ? Math.max(0, Math.min(1, influenceValue)) : 1;
+
+        if ((type === 'World Velocity' || type === 'Local Velocity') && target.physicsType === 'CHARACTER') {
+            const velocity = target._kccDesiredVelocity?.clone() || new THREE.Vector3();
+            const isGlobal = type === 'World Velocity';
+            if (!isGlobal) {
+                const quaternion = target.mesh ? target.mesh.quaternion : target.quaternion;
+                if (quaternion) velocity.applyQuaternion(quaternion.clone().invert());
+            }
+            velocity[component] += (nextValue - velocity[component]) * alpha;
+            return this.setVelocity(target, velocity.x, velocity.y, velocity.z, isGlobal);
+        }
+
+        if (type === 'World Torque' || type === 'Local Torque') {
+            const torque = { x: 0, y: 0, z: 0 };
+            torque[component] = nextValue;
+            return this.setValue(target, type, torque, alpha);
+        }
+
+        const current = this.getValue(target, type);
+        const vector = {
+            x: Number(current?.x) || 0,
+            y: Number(current?.y) || 0,
+            z: Number(current?.z) || 0
+        };
+        vector[component] = nextValue;
+        return this.setValue(target, type, vector, alpha);
+    }
+
     getValue(targetReference, valueType = 'World Position') {
         const target = this._resolveGameObject(targetReference);
         if (!target) return { x: 0, y: 0, z: 0 };
@@ -2215,7 +2253,7 @@ export class ObjectAPI {
 
         if (target.physicsType === 'CHARACTER') {
             if (!target._kccDesiredVelocity) target._kccDesiredVelocity = new THREE.Vector3();
-            target._kccDesiredVelocity.set(velocity.x, 0, velocity.z);
+            target._kccDesiredVelocity.set(velocity.x, velocity.y, velocity.z);
             if (Math.abs(velocity.y) > 0.0001) {
                 target._kccVerticalVelocity = velocity.y;
                 target._kccGrounded = false;

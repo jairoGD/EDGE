@@ -1533,6 +1533,17 @@ export function createEditorHotkeysController(options = {}) {
 
     function handleKeyDownCapture(event) {
         if (!event) return;
+        if (event.code === 'KeyV' && event.ctrlKey && event.shiftKey
+            && !event.altKey && !event.metaKey && !event.repeat) {
+            const pasteClipboardTexture = windowRef.__assetDirectoryController?.pasteClipboardTexture;
+            if (typeof pasteClipboardTexture === 'function') {
+                event.preventDefault();
+                event.stopImmediatePropagation?.();
+                event.stopPropagation();
+                pasteClipboardTexture();
+                return;
+            }
+        }
         const meshEdit = windowRef.__meshEditController;
         if (meshEdit?.handleSubdivideKey?.(event)) return;
         if (meshEdit?.handleCornerAngleKey?.(event)) return;

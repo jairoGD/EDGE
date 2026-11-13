@@ -250,10 +250,15 @@ export class ObjectStateNodeExecutionService {
 
         if (node.type === 'EDGE-get-value') {
             const valueType = runtime.resolveData(node, 'valueType') || 'World Position';
+            const axisMode = String(runtime.resolveData(node, 'axisMode') || 'XYZ').toUpperCase();
             const targetInput = runtime.resolveData(node, 'target');
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const objectApi = this.engine?.logic?._objects;
             const data = this._ensureNodeData(node);
-            data.value = runtime.readValueFromTarget(target, valueType);
+            data.value = objectApi?.getValue(target, valueType) || { x: 0, y: 0, z: 0 };
+            if (axisMode === 'X' || axisMode === 'Y' || axisMode === 'Z') {
+                data.singleValue = Number(data.value[axisMode.toLowerCase()]) || 0;
+            }
             return { handled: true, stop: true };
         }
 
@@ -292,16 +297,25 @@ export class ObjectStateNodeExecutionService {
 
         if (node.type === 'EDGE-set-value') {
             const valueType = runtime.resolveData(node, 'valueType') || 'World Position';
+            const axisMode = runtime.resolveData(node, 'axisMode') || 'XYZ';
             const targetInput = runtime.resolveData(node, 'target');
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const objectApi = this.engine?.logic?._objects;
             const influenceRaw = Number(runtime.resolveData(node, 'influence'));
             const influence = Number.isFinite(influenceRaw) ? influenceRaw : 1;
-            const value = {
+            const allValue = {
                 x: Number(runtime.resolveData(node, 'value', 'x')) || 0,
                 y: Number(runtime.resolveData(node, 'value', 'y')) || 0,
                 z: Number(runtime.resolveData(node, 'value', 'z')) || 0
             };
-            if (target) runtime.applySetValue(target, valueType, value, influence);
+            if (target && objectApi) {
+                const axis = String(axisMode).trim().toUpperCase();
+                if (axis === 'X' || axis === 'Y' || axis === 'Z') {
+                    objectApi.setValueAxis(target, valueType, axis, runtime.resolveData(node, 'singleValue'), influence);
+                } else {
+                    objectApi.setValue(target, valueType, allValue, influence);
+                }
+            }
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }

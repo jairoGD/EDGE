@@ -93,18 +93,6 @@ export class MovementNodeExecutionService {
         return { handled: true, stop: true };
     }
 
-    _handleSetVelocity(node, runtime) {
-        const vx = runtime.resolveData(node, 'velocity', 'x');
-        const vy = runtime.resolveData(node, 'velocity', 'y');
-        const vz = runtime.resolveData(node, 'velocity', 'z');
-        const targetName = runtime.resolveData(node, 'targetName');
-        const isLocal = runtime.resolveData(node, 'isLocal');
-        const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
-        if (target && this.engine && this.engine.logic) this.engine.logic._objects.setVelocity(target, vx, vy, vz, !isLocal);
-        runtime.followExec('execOut');
-        return { handled: true, stop: true };
-    }
-
     _handleJump(node, runtime) {
         const targetName = runtime.resolveData(node, 'target');
         const force = runtime.resolveData(node, 'jumpForce');
@@ -202,7 +190,6 @@ export class MovementNodeExecutionService {
         if (node.type === 'EDGE-apply-movement') return this._handleApplyMovement(node, runtime);
         if (node.type === 'EDGE-move-to') return this._handleMoveTo(node, runtime);
         if (node.type === 'EDGE-is-ground') return this._handleIsGround(node, runtime);
-        if (node.type === 'EDGE-set-velocity') return this._handleSetVelocity(node, runtime);
         if (node.type === 'EDGE-jump') return this._handleJump(node, runtime);
         if (node.type === 'EDGE-set-angular-velocity') return this._handleSetAngularVelocity(node, runtime);
         if (node.type === 'EDGE-apply-impulse') return this._handleApplyImpulse(node, runtime);

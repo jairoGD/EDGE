@@ -188,7 +188,7 @@ test('transform-capable node targets preserve explicit bones instead of owner ob
 
     const resolver = new TargetResolverService(engine);
     const result = resolver.resolveTargetFromInput(
-        { type: 'EDGE-set-rotation', id: 'set-rotation' },
+        { type: 'EDGE-set-value', id: 'set-rotation', data: { valueType: 'Local Angle' } },
         'target',
         bone,
         null,

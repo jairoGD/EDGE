@@ -44,7 +44,6 @@ class ActionNodeExecutionService { constructor() {} }
 class AudioNodeExecutionService { constructor() {} }
 class SystemControlNodeExecutionService { constructor() {} }
 class ControllerCameraNodeExecutionService { constructor() {} }
-class Transform2DNodeExecutionService { constructor() {} }
 class SpawnStateNodeExecutionService { constructor() {} }
 class RaycastNodeExecutionService { constructor() {} }
 `;

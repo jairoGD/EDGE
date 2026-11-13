@@ -19,7 +19,6 @@ import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=12';
 import { CarNodeExecutionService } from './services/CarNodeExecutionService.js?v=1';
-import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
 import {
@@ -138,9 +137,6 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-set-color',
     'EDGE-3d-text',
     'EDGE-get-color',
-    'EDGE-set-position',
-    'EDGE-set-rotation',
-    'EDGE-set-scale',
     'EDGE-set-parent',
     'EDGE-clear-parent',
     'EDGE-look-at',
@@ -155,7 +151,6 @@ const GUI_NODE_TYPES = new Set([
 const TARGET_CONTEXT_NODE_TYPES = new Set([
     'EDGE-apply-movement',
     'EDGE-is-ground',
-    'EDGE-set-velocity',
     'EDGE-set-collision-mask',
     'EDGE-set-collision-group',
     'EDGE-jump',
@@ -235,7 +230,6 @@ export class LogicRunner {
         this.systemControlNodeExecution = new SystemControlNodeExecutionService(engine);
         this.controllerCameraNodeExecution = new ControllerCameraNodeExecutionService(engine);
         this.carNodeExecution = null;
-        this.transform2DNodeExecution = new Transform2DNodeExecutionService(engine);
         this.spawnStateNodeExecution = new SpawnStateNodeExecutionService(engine);
         this.raycastNodeExecution = new RaycastNodeExecutionService(engine);
         this._logicVariableValueOwners = new WeakMap();
@@ -2012,12 +2006,6 @@ export class LogicRunner {
                 vec3: ['velocity', 'vector', 'value', 'movement']
             };
         }
-        if (type === 'EDGE-set-velocity') {
-            return {
-                targetName: ['target', 'object', 'objName'],
-                velocity: ['vec3', 'vector', 'value', 'movement']
-            };
-        }
         if (type === 'EDGE-set-angular-velocity') {
             return {
                 targetName: ['target', 'object', 'objName'],
@@ -2506,7 +2494,6 @@ export class LogicRunner {
             // runtime-only divergence when editor wire-trace is inactive.
             'EDGE-apply-movement',
             'EDGE-car',
-            'EDGE-set-velocity',
             'EDGE-set-angular-velocity',
             'EDGE-apply-impulse',
             'EDGE-add-force',
@@ -2867,21 +2854,6 @@ export class LogicRunner {
         if (Math.abs((${vx})) > 0.001 || Math.abs((${vz})) > 0.001) target._rotationLockYRequested = true;
         logic._objects.applyMovement(target, ${vx}, ${vy}, ${vz}, !${isLocal});
     }
-}
-`;
-            }
-
-            if (node.type === 'EDGE-set-velocity') {
-                const vx = getVal('velocity', 'x');
-                const vy = getVal('velocity', 'y');
-                const vz = getVal('velocity', 'z');
-                const isLocal = getVal('isLocal');
-                const targetCode = getVal('targetName');
-                const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
-                str += `
-{
-    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
-    if (target) logic._objects.setVelocity(target, ${vx}, ${vy}, ${vz}, !${isLocal});
 }
 `;
             }
@@ -5053,9 +5025,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             ),
             setSuspendState: (target, suspend) => this._setSuspendState(target, suspend),
             setGhostState: (target, ghost) => this._setGhostState(target, ghost),
-            readValueFromTarget: (target, valueType) => this._readValueFromTarget(target, valueType),
-            readAngleByTarget: (reference, target, frontAxis, upAxis) => this._readAngleByTarget(reference, target, frontAxis, upAxis),
-            applySetValue: (target, valueType, value, influence) => this._applySetValue(target, valueType, value, influence)
+            readAngleByTarget: (reference, target, frontAxis, upAxis) => this._readAngleByTarget(reference, target, frontAxis, upAxis)
         });
     }
 
@@ -5204,22 +5174,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = false) => (
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
             ),
-            followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
-        });
-    }
-
-    _executeTransform2DNode(node, logicData, index) {
-        return this.transform2DNodeExecution.handleNode(node, {
-            resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
-            resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
-                this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
-            ),
-            hasInputLink: (sourceNode, fieldId) => this._hasInputLink(sourceNode, fieldId, index),
-            hasExplicitTargetValue: (value) => this._hasExplicitTargetValue(value),
-            composeAxisMaskedVector: (target, axisMode, vectorValue, singleValue, valueType) => (
-                this._composeAxisMaskedVector(target, axisMode, vectorValue, singleValue, valueType)
-            ),
-            applySetValue: (target, valueType, value, influence) => this._applySetValue(target, valueType, value, influence),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
@@ -7133,7 +7087,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
 
         if (type === 'World Velocity') {
-            if (EDGE) {
+            if (logic?._objects) {
                 const current = this._readValueFromTarget(target, 'World Velocity');
                 const blended = blendVector(
                     new THREE.Vector3(Number(current.x) || 0, Number(current.y) || 0, Number(current.z) || 0),
@@ -7144,7 +7098,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             return;
         }
         if (type === 'Local Velocity') {
-            if (EDGE) {
+            if (logic?._objects) {
                 const current = this._readValueFromTarget(target, 'Local Velocity');
                 const blended = blendVector(
                     new THREE.Vector3(Number(current.x) || 0, Number(current.y) || 0, Number(current.z) || 0),
@@ -7392,37 +7346,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
 
         return fallback;
-    }
-
-    _composeAxisMaskedVector(target, axisMode, allValue, singleValue, valueType) {
-        const current = this._readValueFromTarget(target, valueType);
-        const mode = String(axisMode || 'XYZ').trim().toUpperCase();
-        if (mode === 'X') {
-            return {
-                x: Number(singleValue) || 0,
-                y: Number(current.y) || 0,
-                z: Number(current.z) || 0
-            };
-        }
-        if (mode === 'Y') {
-            return {
-                x: Number(current.x) || 0,
-                y: Number(singleValue) || 0,
-                z: Number(current.z) || 0
-            };
-        }
-        if (mode === 'Z') {
-            return {
-                x: Number(current.x) || 0,
-                y: Number(current.y) || 0,
-                z: Number(singleValue) || 0
-            };
-        }
-        return {
-            x: Number(allValue && allValue.x) || 0,
-            y: Number(allValue && allValue.y) || 0,
-            z: Number(allValue && allValue.z) || 0
-        };
     }
 
     _getRuntimeFlowState(node, logicData) {
@@ -8398,8 +8321,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (audioExecutionResult && audioExecutionResult.stop) return;
         const systemControlExecutionResult = this._executeSystemControlNode(node, logicData, index);
         if (systemControlExecutionResult && systemControlExecutionResult.stop) return;
-        const transform2DExecutionResult = this._executeTransform2DNode(node, logicData, index);
-        if (transform2DExecutionResult && transform2DExecutionResult.stop) return;
         const spawnStateExecutionResult = this._executeSpawnStateNode(node, logicData, index);
         if (spawnStateExecutionResult && spawnStateExecutionResult.stop) return;
         const raycastExecutionResult = this._executeRaycastNode(node, logicData, index);

@@ -13,11 +13,7 @@ const SELF_FALLBACK_INPUTS = Object.freeze({
     'EDGE-apply-movement': ['targetName'],
     'EDGE-move-to': ['target'],
     'EDGE-rotate': ['targetName'],
-    'EDGE-set-position': ['target'],
-    'EDGE-set-rotation': ['target'],
-    'EDGE-set-scale': ['target'],
     'EDGE-is-ground': ['target'],
-    'EDGE-set-velocity': ['targetName'],
     'EDGE-jump': ['target'],
     'EDGE-set-angular-velocity': ['targetName'],
     'EDGE-apply-impulse': ['targetName'],
@@ -254,123 +250,6 @@ export class NodeRegistry {
                     { id: 'targetName', label: 'Object', type: 'object', description: 'The object to rotate' },
                     { id: 'vec3', label: 'Rotation', type: 'vec3', inline: true, description: 'Rotation vector to apply' },
                     { id: 'isGlobal', label: 'Local', type: 'toggle', inline: true, defaultValue: true, description: 'If true, rotation is relative to the object rotation' }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
-                ]
-            },
-            'EDGE-set-position': {
-                type: 'EDGE-set-position',
-                title: 'SET POSITION',
-                category: 'Transform',
-                color: DEFAULT_LOGIC_NODE_BLUE,
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose local position will be updated.' },
-                    {
-                        id: 'axisMode',
-                        label: 'Axis',
-                        type: 'select',
-                        inline: true,
-                        rerenderOnChange: true,
-                        options: ['XYZ', 'X', 'Y', 'Z'],
-                        defaultValue: 'XYZ'
-                    },
-                    {
-                        id: 'value',
-                        label: 'Position',
-                        type: 'vec3',
-                        inline: true,
-                        defaultValue: { x: 0, y: 0, z: 0 },
-                        visibleFor: { field: 'axisMode', values: ['XYZ'] }
-                    },
-                    {
-                        id: 'singleValue',
-                        label: 'Value',
-                        type: 'float',
-                        inline: true,
-                        defaultValue: 0,
-                        visibleFor: { field: 'axisMode', values: ['X', 'Y', 'Z'] }
-                    },
-                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01 }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
-                ]
-            },
-            'EDGE-set-rotation': {
-                type: 'EDGE-set-rotation',
-                title: 'SET ROTATION',
-                category: 'Transform',
-                color: '#9b59b6',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose local rotation will be updated.' },
-                    {
-                        id: 'axisMode',
-                        label: 'Axis',
-                        type: 'select',
-                        inline: true,
-                        rerenderOnChange: true,
-                        options: ['XYZ', 'X', 'Y', 'Z'],
-                        defaultValue: 'XYZ'
-                    },
-                    {
-                        id: 'value',
-                        label: 'Rotation',
-                        type: 'vec3',
-                        inline: true,
-                        defaultValue: { x: 0, y: 0, z: 0 },
-                        visibleFor: { field: 'axisMode', values: ['XYZ'] }
-                    },
-                    {
-                        id: 'singleValue',
-                        label: 'Value',
-                        type: 'float',
-                        inline: true,
-                        defaultValue: 0,
-                        visibleFor: { field: 'axisMode', values: ['X', 'Y', 'Z'] }
-                    },
-                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01, description: 'Uses local angle in degrees.' }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
-                ]
-            },
-            'EDGE-set-scale': {
-                type: 'EDGE-set-scale',
-                title: 'SET SCALE',
-                category: 'Transform',
-                color: DEFAULT_LOGIC_NODE_BLUE,
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose local scale will be updated.' },
-                    {
-                        id: 'axisMode',
-                        label: 'Axis',
-                        type: 'select',
-                        inline: true,
-                        rerenderOnChange: true,
-                        options: ['XYZ', 'X', 'Y', 'Z'],
-                        defaultValue: 'XYZ'
-                    },
-                    {
-                        id: 'value',
-                        label: 'Scale',
-                        type: 'vec3',
-                        inline: true,
-                        defaultValue: { x: 1, y: 1, z: 1 },
-                        visibleFor: { field: 'axisMode', values: ['XYZ'] }
-                    },
-                    {
-                        id: 'singleValue',
-                        label: 'Value',
-                        type: 'float',
-                        inline: true,
-                        defaultValue: 1,
-                        visibleFor: { field: 'axisMode', values: ['X', 'Y', 'Z'] }
-                    },
-                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01, description: 'Blend between current scale (0) and target scale (1).' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
@@ -1062,7 +941,9 @@ export class NodeRegistry {
                         defaultValue: 'World Position'
                     },
                     { id: 'target', label: 'Object', type: 'object' },
-                    { id: 'value', label: 'Value', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } },
+                    { id: 'axisMode', label: 'Axis', type: 'select', inline: true, rerenderOnChange: true, options: ['XYZ', 'X', 'Y', 'Z'], defaultValue: 'XYZ' },
+                    { id: 'value', label: 'Value', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 }, visibleFor: { field: 'axisMode', values: ['XYZ'] } },
+                    { id: 'singleValue', label: 'Value', type: 'float', inline: true, defaultValue: 0, visibleFor: { field: 'axisMode', values: ['X', 'Y', 'Z'] } },
                     { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01, description: 'Blend between current value (0) and target value (1).' }
                 ],
                 outputs: [
@@ -1149,10 +1030,12 @@ export class NodeRegistry {
                         options: ['Color', 'World Torque', 'World Velocity', 'Local Torque', 'Local Velocity', 'Scale', 'Local Transform', 'Local Orientation', 'Local Angle', 'Local Position', 'World Transform', 'World Orientation', 'Global Angle', 'World Position', 'Get Dimensions'],
                         defaultValue: 'World Position'
                     },
-                    { id: 'target', label: 'Object', type: 'object' }
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'axisMode', label: 'Axis', type: 'select', inline: true, rerenderOnChange: true, options: ['XYZ', 'X', 'Y', 'Z'], defaultValue: 'XYZ' }
                 ],
                 outputs: [
-                    { id: 'value', label: 'Value', type: 'vec3' }
+                    { id: 'value', label: 'Value', type: 'vec3', visibleFor: { field: 'axisMode', values: ['XYZ'] } },
+                    { id: 'singleValue', label: 'Value', type: 'float', visibleFor: { field: 'axisMode', values: ['X', 'Y', 'Z'] } }
                 ]
             },
             'EDGE-set-material': {
@@ -4885,21 +4768,6 @@ export class NodeRegistry {
                     { id: 'slipAngle', label: 'Slip Angle', type: 'float', description: 'Signed sideways motion angle in degrees, from -90 to 90. Near zero for straight forward or reverse movement.' },
                     { id: 'grounded', label: 'Grounded', type: 'boolean', description: 'True when at least one wheel touches the ground.' },
                     { id: 'wheelContacts', label: 'Wheel Contacts', type: 'int', description: 'Number of wheels touching the ground, from 0 to 4.' }
-                ]
-            },
-            'EDGE-set-velocity': {
-                type: 'EDGE-set-velocity',
-                title: 'SET VELOCITY',
-                category: 'Transform',
-                color: DEFAULT_LOGIC_NODE_BLUE,
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'The physics object to move' },
-                    { id: 'velocity', label: 'Velocity', type: 'vec3', inline: true, description: 'Target linear velocity' },
-                    { id: 'isLocal', label: 'Local', type: 'toggle', inline: true, description: 'If true, velocity is relative to object rotation' }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
             'EDGE-set-angular-velocity': {
