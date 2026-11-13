@@ -362,9 +362,11 @@ Executes the `WAIT` action according to connected parameters.
 Parameters:
 
 - `Time (ms)` (id: `time`, type: `float`) (default: `1000`) - Duration to wait in milliseconds
-- `Interval` (id: `repeat`, type: `toggle`) (default: `false`) - If true, fires every interval. If false, stays True after delay
-- `Hold Trigger` (id: `holdTrigger`, type: `toggle`) (default: `false`) - Starts the timer from a single pulse and keeps it running until finished.
+- `Interval` (id: `repeat`, type: `toggle`) (default: `false`) - Fires immediately on the first trigger, then once per interval. When false, waits first and then stays true.
+- `Hold Trigger` (id: `holdTrigger`, type: `toggle`) (default: `false`) - Starts from one input pulse; with Interval enabled, keeps pulsing automatically.
 - `Once` (id: `once`, type: `toggle`) (default: `false`) - If true, only fires once until the state is reset
+
+With both `Interval` and `Hold Trigger` enabled, one incoming pulse starts an immediate pulse followed by timed pulses. `Once` limits the node to the first pulse. `Time (ms) = 0` pulses on each call or update.
 
 Data outputs:
 

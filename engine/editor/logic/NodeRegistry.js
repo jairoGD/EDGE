@@ -73,6 +73,8 @@ const SELF_FALLBACK_INPUTS = Object.freeze({
     'EDGE-motion-sensor': ['target'],
     'EDGE-mouse-look': ['target'],
     'EDGE-get-screen-position': ['target'],
+    'EDGE-get-normalized-screen-position': ['target'],
+    'EDGE-set-normalized-screen-position': ['target'],
     'EDGE-on-screen': ['target'],
     'EDGE-new-var': ['target'],
     'EDGE-get-var': ['target'],
@@ -630,8 +632,8 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'time', label: 'Time (ms)', type: 'float', inline: true, defaultValue: 1000.0, description: 'Duration to wait in milliseconds' },
-                    { id: 'repeat', label: 'Interval', type: 'toggle', inline: true, defaultValue: false, description: 'If true, fires every interval. If false, stays True after delay' },
-                    { id: 'holdTrigger', label: 'Hold Trigger', type: 'toggle', inline: true, defaultValue: false, description: 'Starts the timer from a single pulse and keeps it running until finished.' },
+                    { id: 'repeat', label: 'Interval', type: 'toggle', inline: true, defaultValue: false, description: 'If true, fires immediately, then once per interval. If false, waits first and then stays True.' },
+                    { id: 'holdTrigger', label: 'Hold Trigger', type: 'toggle', inline: true, defaultValue: false, description: 'Starts from one input pulse; with Interval enabled, keeps pulsing automatically.' },
                     { id: 'once', label: 'Once', type: 'toggle', inline: true, defaultValue: false, description: 'If true, only fires once until the state is reset' }
                 ],
                 outputs: [
@@ -1757,6 +1759,36 @@ export class NodeRegistry {
                 outputs: [
                     { id: 'x', label: 'X', type: 'float' },
                     { id: 'y', label: 'Y', type: 'float' }
+                ]
+            },
+            'EDGE-get-normalized-screen-position': {
+                type: 'EDGE-get-normalized-screen-position',
+                title: 'GET NORMALIZED SCREEN POSITION',
+                category: 'Scene',
+                color: '#16a085',
+                width: 260,
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' }
+                ]
+            },
+            'EDGE-set-normalized-screen-position': {
+                type: 'EDGE-set-normalized-screen-position',
+                title: 'SET NORMALIZED SCREEN POSITION',
+                category: 'Scene',
+                color: '#16a085',
+                width: 260,
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'x', label: 'X', type: 'float', inline: true, defaultValue: 0.5 },
+                    { id: 'y', label: 'Y', type: 'float', inline: true, defaultValue: 0.5 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
             'EDGE-send-message': {

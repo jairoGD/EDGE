@@ -639,6 +639,46 @@ export class SceneQueryService {
         };
     }
 
+    getNormalizedScreenPosition(targetReference) {
+        const target = this._resolveGameObject(targetReference);
+        const camera = this.engine && this.engine.camera ? this.engine.camera : null;
+        const object3d = this._getObject3D(target);
+        if (!target || !camera || !object3d || typeof object3d.getWorldPosition !== 'function') return null;
+
+        camera.updateMatrixWorld(true);
+        object3d.updateMatrixWorld(true);
+        const projected = object3d.getWorldPosition(new THREE.Vector3()).project(camera);
+        if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) return null;
+        return { x: projected.x * 0.5 + 0.5, y: 0.5 - projected.y * 0.5 };
+    }
+
+    setNormalizedScreenPosition(targetReference, x, y) {
+        const target = this._resolveGameObject(targetReference);
+        const camera = this.engine && this.engine.camera ? this.engine.camera : null;
+        const object3d = this._getObject3D(target);
+        const setWorldPositionVector = this.adapters.setWorldPositionVector;
+        const normalizedX = Number(x);
+        const normalizedY = Number(y);
+        if (!target || !camera || !object3d || typeof object3d.getWorldPosition !== 'function'
+            || typeof setWorldPositionVector !== 'function'
+            || x === null || x === undefined || y === null || y === undefined
+            || !Number.isFinite(normalizedX) || !Number.isFinite(normalizedY)) return false;
+
+        camera.updateMatrixWorld(true);
+        object3d.updateMatrixWorld(true);
+        const projected = object3d.getWorldPosition(new THREE.Vector3()).project(camera);
+        if (!Number.isFinite(projected.z) || projected.z < -1 || projected.z > 1) return false;
+
+        // Keep the object's current camera depth while replacing its screen coordinates.
+        const worldPosition = new THREE.Vector3(
+            normalizedX * 2 - 1,
+            1 - normalizedY * 2,
+            projected.z
+        ).unproject(camera);
+        if (![worldPosition.x, worldPosition.y, worldPosition.z].every(Number.isFinite)) return false;
+        return !!setWorldPositionVector(target, worldPosition);
+    }
+
     isOnScreen(targetOrOptions, maybeOptions = {}) {
         const args = this._resolveOnScreenArguments(targetOrOptions, maybeOptions);
         const options = args.options || {};

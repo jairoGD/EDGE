@@ -13,7 +13,7 @@ def lerp(start: _EdgeLerpT, end: _EdgeLerpT, amount: float) -> _EdgeLerpT:
 def doOnce(key: str | float | None = ..., options: object = ...) -> bool: ...
 def resetDoOnce(key: str | float | None = ...) -> bool: ...
 def wait(timeMs: float = ..., key: object = ..., options: object = ...) -> bool:
-    """Non-blocking millisecond delay. In update/fixedUpdate, False until ready, then True until resetWait(key).
+    """Non-blocking millisecond delay. In update/fixedUpdate, False until ready, then True until resetWait(key). With repeat=True, True immediately, then once per interval.
 
     Example in update():
         if wait(500, "spawn"):

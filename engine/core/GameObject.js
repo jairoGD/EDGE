@@ -1826,7 +1826,7 @@ if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeyw
         'collisionEnter', 'collisionStay', 'checkCollision', 'collisionExit',
         'triggerEnter', 'triggerStay', 'triggerExit',
         'applyMovement', 'rotate', 'setPosition', 'setRotation', 'setScale', 'moveTo',
-        'getAxisVector', 'isMoving', 'raycast', 'isOnScreen', 'getDistance', 'getAngleBy',
+        'getAxisVector', 'isMoving', 'raycast', 'isOnScreen', 'getNormalizedScreenPosition', 'setNormalizedScreenPosition', 'getDistance', 'getAngleBy',
         'setVisibility', 'setActive', 'destroy', 'setDynamics', 'setValue',
         'getVariable', 'setVariable', 'hasVariable', 'setParent', 'clearParent',
         'lookAt', 'lookAt2D', 'setColor', 'setMaterialColor', 'addWaterRipple', 'clearWaterRipples',

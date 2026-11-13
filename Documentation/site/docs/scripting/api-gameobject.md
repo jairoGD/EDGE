@@ -666,6 +666,20 @@ Returns:
 
 Useful for UI indicators and visibility checks.
 
+### `logic.getNormalizedScreenPosition(target)` / `logic.setNormalizedScreenPosition(target, x, y)`
+
+`getNormalizedScreenPosition()` returns `{ x, y }` in canvas coordinates. `(0, 0)` is the top-left corner, `(0.5, 0.5)` is the center, and `(1, 1)` is the bottom-right corner. An off-screen object can return values outside `0..1`.
+
+`setNormalizedScreenPosition()` moves an object to the given screen coordinates while preserving its current depth relative to the active camera. It returns `false` when the object or camera is unavailable or the object is outside the camera depth range. The coordinates are evaluated using the camera's current projection, so calls made after a viewport resize use the new size. Like other position setters, it changes the position when called; call it again on resize or each frame if the object must stay pinned to the same screen location.
+
+```js
+const player = logic.getObject('Player');
+const position = logic.getNormalizedScreenPosition(player);
+logic.setNormalizedScreenPosition(player, 0.5, position.y);
+```
+
+These methods are also available as `self.getNormalizedScreenPosition()` and `self.setNormalizedScreenPosition(x, y)` in object scripts, and through the Python API with the same names.
+
 ### `logic.isOnScreen(targetOrOptions, options = {})`
 
 Checks if object is on camera screen.

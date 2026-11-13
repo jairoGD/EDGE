@@ -232,6 +232,20 @@ Global time scale multiplier.
 
 Resets internal timer reference.
 
+### `wait(timeMs, key?, options?)`
+
+In `update()` and `fixedUpdate()`, `wait(500, 'spawn')` becomes true after 500 ms and stays true until `resetWait('spawn')`. With `{ repeat: true }`, the first call is true immediately, then only once per 500 ms. `resetWait()` rearms the keyed timer, including its immediate first pulse in repeat mode.
+
+```js
+function update() {
+  if (wait(500, 'spawn', { repeat: true })) {
+    spawnEnemy(); // Immediately, then about every 500 ms.
+  }
+}
+```
+
+In one-shot events such as `start()`, `wait()` continues to schedule one delayed restart of the function.
+
 ## `deltaTime` vs `Time.deltaTime`
 
 Both are valid shortcuts to frame delta in script context.  

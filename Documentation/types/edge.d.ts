@@ -439,6 +439,7 @@ declare global {
    * In start(), On Click, and other one-shot events, the function containing wait() receives one delayed pulse.
    * That function resumes from the beginning, so place its side effects after the wait() condition.
    * In update() or fixedUpdate(), it returns false during the delay and true on every later call.
+   * With { repeat: true } in those events, the first call returns true immediately, then once per interval.
    * Use a unique key when the same script contains multiple waits.
    *
    * @example
@@ -447,7 +448,7 @@ declare global {
    */
   function wait(timeMs?: number, key?: string, options?: EdgeWaitOptions): boolean;
 
-  /** Options overload. repeat produces interval pulses in continuous events. */
+  /** Options overload. In update/fixedUpdate, repeat pulses immediately, then once per interval. */
   function wait(timeMs?: number, options?: EdgeWaitOptions): boolean;
 
   /** Clears a wait key; the next wait() call with that key starts a fresh countdown. */
@@ -568,6 +569,11 @@ interface LogicAPIInternal {
 
   /** Returns the screen position of an object. */
   getScreenPosition(target: EdgeTargetRef): EdgeVector2 | null;
+
+  /** Returns normalized canvas coordinates; (0, 0) is top-left and (1, 1) is bottom-right. Values may exceed 0..1 off-screen. */
+  getNormalizedScreenPosition(target: EdgeTargetRef): EdgeVector2 | null;
+  /** Moves an object to normalized canvas coordinates at its current camera depth. Recalculate after a resize to keep its screen position fixed. */
+  setNormalizedScreenPosition(target: EdgeTargetRef, x: number, y: number): boolean;
 
   /** Returns true when a target is visible on screen. */
   isOnScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
@@ -1199,6 +1205,8 @@ interface EdgeObjectAPI {
   isMoving(target: EdgeTargetRef, threshold?: number, axis?: EdgeMovementAxis): boolean;
   raycast(targetOrOptions: EdgeTargetRef | EdgeRaycastOptions, options?: EdgeRaycastOptions): EdgeRaycastResult | null;
   getScreenPosition(target: EdgeTargetRef): EdgeVector2 | null;
+  getNormalizedScreenPosition(target: EdgeTargetRef): EdgeVector2 | null;
+  setNormalizedScreenPosition(target: EdgeTargetRef, x: number, y: number): boolean;
   isOnScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
   setVisibility(target: EdgeTargetRef, invisible?: boolean, includeChildren?: boolean): any;
   setActive(target: EdgeTargetRef, active?: boolean, options?: Record<string, any>): any;
@@ -1558,6 +1566,8 @@ interface EdgeGameObject {
   isMoving(threshold?: number, axis?: EdgeMovementAxis): boolean;
   raycast(options?: EdgeRaycastOptions): EdgeRaycastResult | null;
   getScreenPosition(): EdgeVector2 | null;
+  getNormalizedScreenPosition(): EdgeVector2 | null;
+  setNormalizedScreenPosition(x: number, y: number): boolean;
   isOnScreen(options?: EdgeOnScreenOptions): boolean;
   /**
    * Distance from this object to another object or world position. In 2D mode Y is ignored.
@@ -2218,7 +2228,7 @@ interface EdgeDoOnceOptions {
 }
 
 interface EdgeWaitOptions {
-  /** In update/fixedUpdate, returns one pulse per interval instead of remaining true after the initial delay. */
+  /** In update/fixedUpdate, returns true immediately on the first call, then once per interval. */
   repeat?: boolean;
 
   /** If true, resets the timer and returns false. */

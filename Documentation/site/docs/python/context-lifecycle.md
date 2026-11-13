@@ -194,7 +194,15 @@ def start():
     print("Intro ready")
 ```
 
-For a continuous timer that should pulse at each interval without an explicit reset, use `wait(500, "enemy_spawn", {"repeat": True})`.
+For a continuous timer that pulses **immediately**, then once per interval without an explicit reset, use `wait(500, "enemy_spawn", {"repeat": True})`:
+
+```python
+def update():
+    if wait(500, "enemy_spawn", {"repeat": True}):
+        print("Spawn enemy")  # Runs now, then about every 500 ms.
+```
+
+`resetWait("enemy_spawn")` rearms this timer, so its next call pulses immediately again. The `repeat` option applies to continuous events (`update()` and `fixedUpdate()`); one-shot events retain their delayed restart behavior.
 
 ## See Also
 

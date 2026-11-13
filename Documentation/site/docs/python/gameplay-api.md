@@ -22,6 +22,26 @@ def start():
 
 Use `logic.getActiveCamera()` to read the active camera and `logic.Camera.setActive(...)` to change it.
 
+## Normalized Screen Position
+
+`logic.getNormalizedScreenPosition(target)` returns an object's position relative to the active camera as `x` and `y` floats. `(0, 0)` is the top-left corner and `(1, 1)` is the bottom-right. Off-screen values can be outside that range.
+
+`logic.setNormalizedScreenPosition(target, x, y)` moves the object to that screen location at its current camera depth. Both methods use the current camera projection, so call the setter again after a resize or in `update()` when the object must remain anchored to the same screen location.
+
+```python
+from edge import logic, self
+
+
+def update():
+    current = self.getNormalizedScreenPosition()
+    if current is not None:
+        self.setNormalizedScreenPosition(0.5, current.y)
+
+    player = logic.getObject("Player")
+    if player:
+        logic.setNormalizedScreenPosition(player, 0.25, 0.75)
+```
+
 ## Look At in 3D
 
 ```python

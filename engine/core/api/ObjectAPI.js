@@ -225,7 +225,8 @@ export class ObjectAPI {
             getWorldPositionVector: (target) => this._getWorldPositionVector(target),
             isRuntimeVisibleGameObject: (target) => this._isRuntimeVisibleGameObject(target),
             resolveHitGameObjectFromObject3D: (object3d) => this._resolveHitGameObjectFromObject3D(object3d),
-            getCanvasViewportSize: () => this._getCanvasViewportSize()
+            getCanvasViewportSize: () => this._getCanvasViewportSize(),
+            setWorldPositionVector: (target, worldPosition) => this._setWorldPositionVector(target, worldPosition)
         });
         this.transformOps = new TransformOpsService(engine, {
             resolveGameObject: (reference) => this._resolveGameObject(reference),
@@ -1379,6 +1380,14 @@ export class ObjectAPI {
 
     getScreenPosition(targetReference) {
         return this.sceneQuery.getScreenPosition(targetReference);
+    }
+
+    getNormalizedScreenPosition(targetReference) {
+        return this.sceneQuery.getNormalizedScreenPosition(targetReference);
+    }
+
+    setNormalizedScreenPosition(targetReference, x, y) {
+        return this.sceneQuery.setNormalizedScreenPosition(targetReference, x, y);
     }
 
     isOnScreen(targetOrOptions, maybeOptions = {}) {

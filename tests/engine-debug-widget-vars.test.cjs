@@ -959,6 +959,27 @@ test('wait stays true after its delay in continuous script events', async () => 
     assert.equal(engine._scriptWait(script, 200, 'gate'), true);
 });
 
+test('wait repeat pulses immediately, then at intervals, and reset rearms it', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    let now = 1000;
+    engine._getScriptWaitTimeMs = () => now;
+    const script = { state: {}, _activeExecutionContext: { continuous: true } };
+    const options = { repeat: true };
+
+    assert.equal(engine._scriptWait(script, 200, 'spawn', options), true);
+    now = 1199;
+    assert.equal(engine._scriptWait(script, 200, 'spawn', options), false);
+    now = 1200;
+    assert.equal(engine._scriptWait(script, 200, 'spawn', options), true);
+    now = 1201;
+    assert.equal(engine._scriptWait(script, 200, 'spawn', options), false);
+    engine._scriptResetWait(script, 'spawn');
+    assert.equal(engine._scriptWait(script, 200, 'spawn', options), true);
+    now = 1401;
+    assert.equal(engine._scriptWait(script, 200, 'spawn', options), true);
+});
+
 test('wait resumes a one-shot script event exactly once after its delay', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);

@@ -143,6 +143,14 @@ export class SceneObject {
         return this._getObjectAPI()?.getScreenPosition(this) ?? null;
     }
 
+    getNormalizedScreenPosition() {
+        return this._getObjectAPI()?.getNormalizedScreenPosition(this) ?? null;
+    }
+
+    setNormalizedScreenPosition(x, y) {
+        return this._getObjectAPI()?.setNormalizedScreenPosition(this, x, y) ?? false;
+    }
+
     isOnScreen(options = {}) {
         return this._getObjectAPI()?.isOnScreen(this, options) ?? false;
     }

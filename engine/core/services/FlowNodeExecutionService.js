@@ -33,7 +33,7 @@ export class FlowNodeExecutionService {
         const activeState = this._getActiveStateId(runtime);
 
         if (!timerData || timerData.stateId !== activeState) {
-            timerData = { acc: 0, hasTriggered: false, holdRunning: false, holdTrigger: false, holdOutputPendingClear: false, stateId: activeState };
+            timerData = { acc: 0, hasTriggered: false, intervalStarted: false, holdRunning: false, holdTrigger: false, holdOutputPendingClear: false, stateId: activeState };
             gameObject._EDGE_timers.set(node.id, timerData);
         }
 
@@ -42,10 +42,23 @@ export class FlowNodeExecutionService {
             data.output = false;
             timerData.holdOutputPendingClear = false;
         }
+        if (!interval) timerData.intervalStarted = false;
 
         if (holdTrigger) {
             timerData.holdTrigger = true;
             const onceLocked = !!once && !!timerData.hasTriggered;
+            if (interval && !timerData.intervalStarted) {
+                timerData.intervalStarted = true;
+                timerData.acc = 0;
+                timerData.holdRunning = !onceLocked && !once;
+                if (!onceLocked) {
+                    if (once) timerData.hasTriggered = true;
+                    data.output = true;
+                    timerData.holdOutputPendingClear = true;
+                    if (!runtime.skipFollow) runtime.followExec('execOut');
+                    return { handled: true, stop: true };
+                }
+            }
             if (!onceLocked && !timerData.holdRunning) {
                 timerData.acc = 0;
                 timerData.holdRunning = true;
@@ -59,15 +72,29 @@ export class FlowNodeExecutionService {
         timerData.holdRunning = false;
 
         const dt = (this.engine && this.engine.time) ? ((Number(this.engine.time.deltaTime) || 0) * 1000) : 0;
-        timerData.acc += dt;
 
         let shouldTrigger = false;
         let outputVal = false;
 
-        if (timerData.acc >= timeMs) {
-            if (interval) {
+        if (interval && !timerData.intervalStarted) {
+            timerData.intervalStarted = true;
+            timerData.acc = 0;
+            if (!once || !timerData.hasTriggered) {
                 shouldTrigger = true;
                 outputVal = true;
+                if (once) timerData.hasTriggered = true;
+            }
+        } else {
+            timerData.acc += dt;
+        }
+
+        if (!shouldTrigger && timerData.acc >= timeMs) {
+            if (interval) {
+                if (!once || !timerData.hasTriggered) {
+                    shouldTrigger = true;
+                    outputVal = true;
+                    if (once) timerData.hasTriggered = true;
+                }
                 timerData.acc = timeMs > 0 ? (timerData.acc % timeMs) : 0;
             } else if (once) {
                 if (!timerData.hasTriggered) {

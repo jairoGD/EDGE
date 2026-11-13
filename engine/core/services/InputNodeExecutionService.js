@@ -382,6 +382,26 @@ export class InputNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _handleGetNormalizedScreenPosition(node, runtime) {
+        const targetInput = runtime.resolveData(node, 'target');
+        const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+        const position = this._getEdgeApi()?.getNormalizedScreenPosition(target);
+        const data = this._ensureNodeData(node);
+        data.x = position ? position.x : 0;
+        data.y = position ? position.y : 0;
+        return { handled: true, stop: true };
+    }
+
+    _handleSetNormalizedScreenPosition(node, runtime) {
+        const targetInput = runtime.resolveData(node, 'target');
+        const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+        const x = runtime.resolveData(node, 'x');
+        const y = runtime.resolveData(node, 'y');
+        this._getEdgeApi()?.setNormalizedScreenPosition(target, x, y);
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _handleOnScreen(node, runtime) {
         const targetInput = runtime.resolveData(node, 'target');
         const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
@@ -435,6 +455,8 @@ export class InputNodeExecutionService {
         if (node.type === 'EDGE-mouse-look') return this._handleMouseLook(node, runtime);
         if (node.type === 'EDGE-mouse-over') return this._handleMouseOver(node, runtime);
         if (node.type === 'EDGE-get-screen-position') return this._handleGetScreenPosition(node, runtime);
+        if (node.type === 'EDGE-get-normalized-screen-position') return this._handleGetNormalizedScreenPosition(node, runtime);
+        if (node.type === 'EDGE-set-normalized-screen-position') return this._handleSetNormalizedScreenPosition(node, runtime);
         if (node.type === 'EDGE-on-screen') return this._handleOnScreen(node, runtime);
         if (node.type === 'EDGE-get-mouse-position') return this._handleGetMousePosition(node);
         if (node.type === 'EDGE-set-cursor-visible') return this._handleSetCursorVisible(node, runtime);

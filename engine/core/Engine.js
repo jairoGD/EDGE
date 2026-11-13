@@ -369,6 +369,7 @@ export class Engine {
         this._editorPointerWasLocked = false;
         this._editorGamePointerCaptureActive = false;
         this._editorOutlinerRefreshPending = false;
+        this._editorOutlinerRefreshTimer = null;
         this._boundEditorPointerDown = this._handleEditorPointerDown.bind(this);
         this._boundEditorPointerFocus = this._handleEditorPointerFocus.bind(this);
         this._boundEditorPointerBlur = this._handleEditorPointerBlur.bind(this);
@@ -1602,6 +1603,7 @@ export class Engine {
     }
 
     startEditor() {
+        this._cancelEditorOutlinerRefreshTimer();
         this.runtimeLoadingScreen?.hide();
         this._editorGamePointerCaptureActive = false;
         this.isPlaying = false;
@@ -1717,6 +1719,13 @@ export class Engine {
         }
     }
 
+    _cancelEditorOutlinerRefreshTimer() {
+        if (this._editorOutlinerRefreshTimer === null) return;
+        clearTimeout(this._editorOutlinerRefreshTimer);
+        this._editorOutlinerRefreshTimer = null;
+        this._editorOutlinerRefreshPending = false;
+    }
+
     _requestEditorOutlinerRefresh() {
         if (!this.isEditorMode || typeof window === 'undefined') return;
         if (this._editorOutlinerRefreshPending) return;
@@ -1724,6 +1733,7 @@ export class Engine {
 
         const flush = () => {
             this._editorOutlinerRefreshPending = false;
+            this._editorOutlinerRefreshTimer = null;
             if (typeof window.refreshOutliner === 'function') {
                 window.refreshOutliner();
                 return;
@@ -1733,7 +1743,10 @@ export class Engine {
             }
         };
 
-        if (typeof window.requestAnimationFrame === 'function') {
+        if (this.isPlaying) {
+            // Coalesce runtime spawns and removals into at most one redraw per second.
+            this._editorOutlinerRefreshTimer = setTimeout(flush, 1000);
+        } else if (typeof window.requestAnimationFrame === 'function') {
             window.requestAnimationFrame(flush);
         } else {
             setTimeout(flush, 0);
@@ -1838,6 +1851,7 @@ export class Engine {
     }
 
     stop() {
+        this._cancelEditorOutlinerRefreshTimer();
         this._cancelSpawnPrefabWarmupTask();
         this.animatorRuntime.reset();
         this.logic?._car?.clear();
@@ -19957,6 +19971,7 @@ export class Engine {
         let timer = flow.waits[normalizedKey];
         if (timer?.resumeActive === true) return true;
 
+        let started = false;
         if (!timer || typeof timer !== 'object' || timer.mode !== timerMode || timer.durationMs !== durationMs) {
             this._clearScriptWaitTimer(timer);
             timer = {
@@ -19970,11 +19985,13 @@ export class Engine {
                 resumeFunctionName: isContinuousEvent ? '' : this._getScriptWaitCallerName(script, callsiteStack)
             };
             flow.waits[normalizedKey] = timer;
+            started = true;
             if (!isContinuousEvent && executionContext) {
                 this._scheduleSingleEventWaitResume(script, normalizedKey, timer, durationMs);
             }
         }
 
+        if (started && isContinuousEvent && safeOptions.repeat === true) return true;
         if (timer.mode === 'single' && timer.executionContext) return false;
         if (now < timer.readyAt) return false;
 

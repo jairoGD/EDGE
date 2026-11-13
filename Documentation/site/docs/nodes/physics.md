@@ -473,6 +473,31 @@ Data outputs:
 - `X` (id: `x`, type: `float`)
 - `Y` (id: `y`, type: `float`)
 
+### `GET NORMALIZED SCREEN POSITION` (`EDGE-get-normalized-screen-position`)
+
+Returns the object's current canvas position as normalized floats. `(0, 0)` is the top-left corner and `(1, 1)` is the bottom-right. Values outside `0..1` are possible off-screen. The projection is read from the active camera each time the node is evaluated.
+
+Parameters:
+
+- `Object` (id: `target`, type: `object`)
+
+Data outputs:
+
+- `X` (id: `x`, type: `float`)
+- `Y` (id: `y`, type: `float`)
+
+### `SET NORMALIZED SCREEN POSITION` (`EDGE-set-normalized-screen-position`)
+
+Moves an object to normalized canvas coordinates while keeping its current camera depth. `(0.5, 0.5)` is the center. The active camera projection is used on each execution, including after a viewport resize. Execute the node again on resize or each frame to keep an object pinned to a screen location.
+
+Parameters:
+
+- `Object` (id: `target`, type: `object`)
+- `X` (id: `x`, type: `float`, default: `0.5`)
+- `Y` (id: `y`, type: `float`, default: `0.5`)
+
+Execution input and output: `execIn` → `execOut`.
+
 ### `MOTION SENSOR` (`EDGE-motion-sensor`)
 
 Executes the `MOTION SENSOR` action according to connected parameters.

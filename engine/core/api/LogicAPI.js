@@ -679,6 +679,19 @@ export class LogicAPI {
         return this._objects.getScreenPosition(targetReference);
     }
 
+    getNormalizedScreenPosition(targetReference) {
+        return this._objects.getNormalizedScreenPosition(targetReference);
+    }
+
+    setNormalizedScreenPosition(target, x, y) {
+        [target, x, y] = resolveOrderedCallArguments(
+            arguments,
+            ['target', 'x', 'y'],
+            [null, null, null]
+        );
+        return this._objects.setNormalizedScreenPosition(target, x, y);
+    }
+
     isOnScreen(targetOrOptions, options = {}) {
         return this._objects.isOnScreen(targetOrOptions, options);
     }
@@ -1914,7 +1927,8 @@ if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeyw
         setMouseLookAngle: [['root', 'pivot'], 'angle', 'controlId'],
         setLogicState: [['target', 'targetReference'], 'stateName', 'logicPath'],
         getLogicState: [['target', 'targetReference'], 'logicPath'],
-        isMoving: ['target', 'threshold', 'axis']
+        isMoving: ['target', 'threshold', 'axis'],
+        setNormalizedScreenPosition: ['target', 'x', 'y']
     }
 });
 

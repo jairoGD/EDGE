@@ -3435,19 +3435,23 @@ export class LogicRunner {
                 const onceStr = getVal('once');
 
                 str += `
+                    {
                     if (!self._EDGE_timers) self._EDGE_timers = new Map();
                     let timerData = self._EDGE_timers.get("${node.id}");
                     const activeState = (context && context.script && context.script.state) ? context.script.state.activeStateId : (self._logicStates ? self._logicStates.get(context.logicData) : null);
                     
                     if (!timerData || timerData.stateId !== activeState) {
-                        timerData = { acc: 0, hasTriggered: false, holdRunning: false, holdTrigger: false, holdOutputPendingClear: false, stateId: activeState };
+                        timerData = { acc: 0, hasTriggered: false, intervalStarted: false, holdRunning: false, holdTrigger: false, holdOutputPendingClear: false, stateId: activeState };
                         self._EDGE_timers.set("${node.id}", timerData);
                     }
 
                     let shouldTrigger = false;
                     let outputVal = false;
                     const timeMs = parseFloat(${timeStr}) || 0;
+                    const intervalEnabled = !!(${repeatStr});
+                    const onceEnabled = !!(${onceStr});
                     const holdTriggerEnabled = !!(${holdTriggerStr});
+                    if (!intervalEnabled) timerData.intervalStarted = false;
 
                     if (timerData.holdOutputPendingClear) {
                         outputVal = false;
@@ -3456,24 +3460,49 @@ export class LogicRunner {
 
                     if (holdTriggerEnabled) {
                         timerData.holdTrigger = true;
-                        const onceLocked = (!!(${onceStr})) && !!timerData.hasTriggered;
-                        if (!onceLocked && !timerData.holdRunning) {
+                        const onceLocked = onceEnabled && !!timerData.hasTriggered;
+                        if (intervalEnabled && !timerData.intervalStarted) {
+                            timerData.intervalStarted = true;
+                            timerData.acc = 0;
+                            timerData.holdRunning = !onceLocked && !onceEnabled;
+                            if (!onceLocked) {
+                                shouldTrigger = true;
+                                outputVal = true;
+                                timerData.holdOutputPendingClear = true;
+                                if (onceEnabled) timerData.hasTriggered = true;
+                            }
+                        }
+                        if (!shouldTrigger && !onceLocked && !timerData.holdRunning) {
                             timerData.acc = 0;
                             timerData.holdRunning = true;
-                            if (!(${onceStr})) timerData.hasTriggered = false;
+                            if (!onceEnabled) timerData.hasTriggered = false;
                         }
                     } else {
                         timerData.holdTrigger = false;
                         timerData.holdRunning = false;
                         const dt = (engine.time.deltaTime || 0) * 1000;
-                        timerData.acc += dt;
 
-                        if (timerData.acc >= timeMs) {
-                            if (${repeatStr}) {
+                        if (intervalEnabled && !timerData.intervalStarted) {
+                            timerData.intervalStarted = true;
+                            timerData.acc = 0;
+                            if (!onceEnabled || !timerData.hasTriggered) {
                                 shouldTrigger = true;
                                 outputVal = true;
-                                timerData.acc -= timeMs;
-                            } else if (${onceStr}) {
+                                if (onceEnabled) timerData.hasTriggered = true;
+                            }
+                        } else {
+                            timerData.acc += dt;
+                        }
+
+                        if (!shouldTrigger && timerData.acc >= timeMs) {
+                            if (intervalEnabled) {
+                                if (!onceEnabled || !timerData.hasTriggered) {
+                                    shouldTrigger = true;
+                                    outputVal = true;
+                                    if (onceEnabled) timerData.hasTriggered = true;
+                                }
+                                timerData.acc = timeMs > 0 ? (timerData.acc % timeMs) : 0;
+                            } else if (onceEnabled) {
                                 if (!timerData.hasTriggered) {
                                     shouldTrigger = true;
                                     outputVal = true;
@@ -3494,7 +3523,7 @@ export class LogicRunner {
                     const links = sourcePortMap.get('execOut') || [];
                     links.forEach(l => str += nodeCode(index.nodes.get(l.tNode)));
                 }
-                str += `}\n`;
+                str += `}\n}\n`;
             }
 
             if (node.type === 'EDGE-get-var' || node.type === 'EDGE-get-object-var') {
@@ -5367,7 +5396,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',
                         'EDGE-separate-xyz', 'EDGE-combine-xyz',
                         'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-concat-text', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
-                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-is-moving', 'EDGE-get-gui-widget', 'EDGE-get-current-widget', 'EDGE-get-widget-var', 'EDGE-get-widget-parent', 'EDGE-get-widget-children', 'EDGE-get-widget-child-list', 'EDGE-get-widget-sibling-index', 'EDGE-get-widget-data', 'EDGE-get-widget-rect', 'EDGE-get-widget-screen-rect', 'EDGE-get-widget-scroll', 'EDGE-get-visible-child-range', 'EDGE-get-focused-widget', 'EDGE-get-focus-scope', 'EDGE-is-widget-focused', 'EDGE-get-focus-neighbor', 'EDGE-input-axis-2d', 'EDGE-get-input-context', 'EDGE-get-active-ui-context', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
+                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-is-moving', 'EDGE-get-gui-widget', 'EDGE-get-current-widget', 'EDGE-get-widget-var', 'EDGE-get-widget-parent', 'EDGE-get-widget-children', 'EDGE-get-widget-child-list', 'EDGE-get-widget-sibling-index', 'EDGE-get-widget-data', 'EDGE-get-widget-rect', 'EDGE-get-widget-screen-rect', 'EDGE-get-widget-scroll', 'EDGE-get-visible-child-range', 'EDGE-get-focused-widget', 'EDGE-get-focus-scope', 'EDGE-is-widget-focused', 'EDGE-get-focus-neighbor', 'EDGE-input-axis-2d', 'EDGE-get-input-context', 'EDGE-get-active-ui-context', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-get-normalized-screen-position', 'EDGE-on-screen',
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',
@@ -8484,9 +8513,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             timerData.acc = (Number(timerData.acc) || 0) + Math.max(0, dtMs);
 
             if (timerData.acc >= timeMs) {
-                timerData.acc = timeMs;
-                timerData.holdRunning = false;
-                timerData.hasTriggered = true;
+                const interval = !!this.resolveData(waitNode, 'repeat', logicData, null, index);
+                const once = !!this.resolveData(waitNode, 'once', logicData, null, index);
+                timerData.acc = interval && timeMs > 0 ? timerData.acc % timeMs : timeMs;
+                timerData.holdRunning = interval && !once;
+                timerData.hasTriggered = once || !interval;
                 waitNode.data.output = true;
                 timerData.holdOutputPendingClear = true;
                 waitsToFire.push(waitNode);
