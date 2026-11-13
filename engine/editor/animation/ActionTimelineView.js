@@ -791,7 +791,7 @@ export class ActionTimelineView {
             return changed;
         }
         const changed = this.model.deleteKeys(this.model.selection, {
-            independentComponents: this.mode === 'graph'
+            independentComponents: true
         }) === true;
         if (changed) {
             this.onChange({ kind: 'key-delete' });
@@ -2688,9 +2688,11 @@ export class ActionTimelineView {
             if (row.kind !== 'track' && row.kind !== 'component') return;
             const track = this.model.document?.tracks?.[row.trackIndex];
             (track?.times || []).forEach((time, keyIndex) => {
+                if (row.kind === 'component' && !isActionComponentKey(track, keyIndex, row.componentIndex)) return;
                 const x = this._timeToX(time);
                 if (x < left || x > right) return;
-                addRef({ trackIndex: row.trackIndex, keyIndex, componentIndex: null });
+                addRef({ trackIndex: row.trackIndex, keyIndex,
+                    componentIndex: row.kind === 'component' ? row.componentIndex : null });
             });
         });
         return refs;

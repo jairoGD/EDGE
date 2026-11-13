@@ -784,9 +784,52 @@ test('Action Dope Sheet box selection collects every key center inside the recta
 
     assert.deepEqual(refs, [
         { trackIndex: 0, keyIndex: 1, componentIndex: null },
+        { trackIndex: 0, keyIndex: 1, componentIndex: 0 },
         { trackIndex: 1, keyIndex: 0, componentIndex: null },
         { trackIndex: 1, keyIndex: 1, componentIndex: null }
     ]);
+});
+
+test('Action Dope Sheet deletes selected position components without removing other axes', async () => {
+    const { ActionTimelineView } = await loadActionTimelineModule();
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Position', duration: 1,
+        tracks: [{
+            name: 'Player.position', type: 'vector',
+            times: [0, 0.5, 1],
+            values: [0, 0, 0, 1, 2, 3, 4, 5, 6]
+        }]
+    });
+    const view = Object.create(ActionTimelineView.prototype);
+    view.mode = 'dope';
+    view.model = model;
+    view.rows = [
+        { kind: 'track', trackIndex: 0 },
+        { kind: 'component', trackIndex: 0, componentIndex: 1 }
+    ];
+    view.rowHeight = 24;
+    view.pixelsPerSecond = 100;
+    view.onChange = () => {};
+    view.render = () => {};
+
+    const yKey = { trackIndex: 0, keyIndex: 1, componentIndex: 1 };
+    assert.deepEqual(view._findDopeHit({ x: 50, y: 36 }), yKey);
+    model.setSelection([yKey]);
+    assert.equal(view.deleteSelection(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+    assert.deepEqual(model.document.tracks[0].edgeComponentKeyMask[1], [true, false, true]);
+    assert.equal(model.undo(), true);
+    assert.equal(model.document.tracks[0].edgeComponentKeyMask, undefined);
+
+    assert.deepEqual(view._collectBoxSelectionRefs({ x: 49, y: 25 }, { x: 51, y: 47 }), [yKey]);
+    model.setSelection([yKey]);
+    assert.equal(view.deleteSelection(), true);
+    assert.deepEqual(view._collectBoxSelectionRefs({ x: 49, y: 25 }, { x: 51, y: 47 }), []);
+
+    model.setSelection([{ trackIndex: 0, keyIndex: 1, componentIndex: null }]);
+    assert.equal(view.deleteSelection(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 1]);
 });
 
 test('Action box selection arms on B with dotted cursor guides before dragging', async () => {
