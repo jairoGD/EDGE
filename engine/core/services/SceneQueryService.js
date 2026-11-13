@@ -685,9 +685,5 @@ export class SceneQueryService {
 
         return false;
     }
-
-    onScreen(targetOrOptions, maybeOptions = {}) {
-        return this.isOnScreen(targetOrOptions, maybeOptions);
-    }
 }
 

@@ -1010,7 +1010,7 @@ class EdgeDoOnceOptions(TypedDict, total=False):
 
 
 class EdgeWaitOptions(TypedDict, total=False):
-    """Options for wait(). repeat creates interval pulses in continuous events."""
+    """repeat gives interval pulses in update/fixedUpdate; reset clears the keyed timer and returns False."""
     repeat: bool
     reset: bool
 
@@ -1414,7 +1414,6 @@ class EdgeObjectAPI(Protocol):
     def raycast(self, targetOrOptions: Union[EdgeTargetRef, EdgeRaycastOptions], options: Optional[EdgeRaycastOptions] = ...) -> Optional[EdgeRaycastResult]: ...
     def getScreenPosition(self, target: EdgeTargetRef) -> Optional[EdgeVector2]: ...
     def isOnScreen(self, targetOrOptions: Union[EdgeTargetRef, EdgeOnScreenOptions], options: Optional[EdgeOnScreenOptions] = ...) -> bool: ...
-    def onScreen(self, targetOrOptions: Union[EdgeTargetRef, EdgeOnScreenOptions], options: Optional[EdgeOnScreenOptions] = ...) -> bool: ...
     def setVisibility(self, target: EdgeTargetRef, invisible: bool = ..., includeChildren: bool = ...) -> Any: ...
     def setActive(self, target: EdgeTargetRef, active: bool = ..., options: Optional[EdgeOptions] = ...) -> Any: ...
     def setEnabled(self, target: EdgeTargetRef, enabled: bool, options: Optional[EdgeOptions] = ...) -> Any: ...
@@ -2181,17 +2180,29 @@ def resetDoOnce(key: Optional[Union[str, float]] = ...) -> bool:
 
 @overload
 def wait(timeMs: float = ..., key: str = ..., options: Optional[EdgeWaitOptions] = ...) -> bool:
-    """Delay an event. The one-shot function containing wait restarts once; update/fixedUpdate stay true after the delay."""
+    """Non-blocking delay in milliseconds. In update/fixedUpdate, return False until ready, then True on every call until resetWait(key).
+
+    Use the same key for wait and resetWait; different timers need different keys.
+    Example in update():
+        if wait(500, "spawn"):
+            print("Spawn")
+            resetWait("spawn")
+    In start/On Click, the function runs once more from its beginning after the delay; put side effects after the wait condition.
+    """
     ...
 
 
 @overload
 def wait(timeMs: float = ..., options: Optional[EdgeWaitOptions] = ...) -> bool:
-    """Delay an event using options; repeat creates interval pulses in continuous events."""
+    """Use the default timer key with options; repeat=True gives interval pulses in update/fixedUpdate."""
     ...
 
 
-def resetWait(key: str = ...) -> bool: ...
+def resetWait(key: str = ...) -> bool:
+    """Clear a wait timer (default key when omitted). The next wait with that key starts a fresh countdown. Returns True."""
+    ...
+
+
 def setLogicState(stateName: str, target: EdgeTargetRef = ..., logicPath: str = ...) -> bool: ...
 def getLogicState(target: EdgeTargetRef = ..., logicPath: str = ...) -> str: ...
 def setGlobalLogicState(stateName: str) -> bool: ...

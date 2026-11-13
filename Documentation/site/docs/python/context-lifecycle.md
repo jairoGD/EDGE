@@ -166,6 +166,36 @@ If the condition becomes false for at least one engine frame, the next pulse ret
 again. It uses logical frames rather than elapsed milliseconds, so changes in FPS do not
 make the pulse unstable. Use `resetDoOnce("interact")` only when you need to rearm it manually.
 
+### Delays with `wait()` and `resetWait()`
+
+`wait(milliseconds, key)` is a non-blocking condition. In `update()` and `fixedUpdate()`, it returns `False` until the time has elapsed, then returns `True` on every later call. `resetWait(key)` clears that countdown; the next call to `wait()` with the same key starts it again.
+
+```python
+from edge import wait, resetWait
+
+
+def update():
+    if wait(500, "enemy_spawn"):
+        print("Spawn enemy")
+        resetWait("enemy_spawn")  # The next update starts another 500 ms countdown.
+```
+
+Use the same key in both calls. Give separate timers distinct keys; omitting the key uses `"default"`. Call `resetWait()` after the timed action, since resetting it before every `wait()` call prevents the countdown from finishing. `wait()` is a condition, so it does not need `await`.
+
+In a one-shot event such as `start()` or On Click, `wait()` schedules one delayed restart of that function. The function runs again from its first line; put side effects after the condition:
+
+```python
+from edge import wait
+
+
+def start():
+    if not wait(300, "intro"):
+        return
+    print("Intro ready")
+```
+
+For a continuous timer that should pulse at each interval without an explicit reset, use `wait(500, "enemy_spawn", {"repeat": True})`.
+
 ## See Also
 
 - [Python Overview and Setup](/python/index)

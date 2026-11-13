@@ -1385,10 +1385,6 @@ export class ObjectAPI {
         return this.sceneQuery.isOnScreen(targetOrOptions, maybeOptions);
     }
 
-    onScreen(targetOrOptions, maybeOptions = {}) {
-        return this.sceneQuery.onScreen(targetOrOptions, maybeOptions);
-    }
-
     setVisibility(targetReference, invisible = false, includeChildren = false) {
         const target = this._resolveGameObject(targetReference);
         if (!target) return false;

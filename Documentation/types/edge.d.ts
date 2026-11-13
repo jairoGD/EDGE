@@ -450,7 +450,7 @@ declare global {
   /** Options overload. repeat produces interval pulses in continuous events. */
   function wait(timeMs?: number, options?: EdgeWaitOptions): boolean;
 
-  /** Resets a wait key. */
+  /** Clears a wait key; the next wait() call with that key starts a fresh countdown. */
   function resetWait(key?: string): boolean;
 
   /** Changes the active state of a .logic attached to a target object. */
@@ -1200,7 +1200,6 @@ interface EdgeObjectAPI {
   raycast(targetOrOptions: EdgeTargetRef | EdgeRaycastOptions, options?: EdgeRaycastOptions): EdgeRaycastResult | null;
   getScreenPosition(target: EdgeTargetRef): EdgeVector2 | null;
   isOnScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
-  onScreen(targetOrOptions: EdgeTargetRef | EdgeOnScreenOptions, options?: EdgeOnScreenOptions): boolean;
   setVisibility(target: EdgeTargetRef, invisible?: boolean, includeChildren?: boolean): any;
   setActive(target: EdgeTargetRef, active?: boolean, options?: Record<string, any>): any;
   setEnabled(target: EdgeTargetRef, enabled: boolean, options?: Record<string, any>): any;
