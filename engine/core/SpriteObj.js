@@ -60,6 +60,7 @@ export class SpriteObj extends GameObject {
         this._spriteGeneration = 0;
         this._spriteRenderedAnimation = null;
         this._spriteTextureLoader = new THREE.TextureLoader();
+        this._spriteTextures = new Map();
         this.spriteFacing = 1;
         this._spriteLastWorldX = null;
         this._spriteWorldPosition = new THREE.Vector3();
@@ -73,6 +74,7 @@ export class SpriteObj extends GameObject {
 
     bindEngine(engine) {
         super.bindEngine(engine);
+        this._preloadSpriteTextures();
         this.refreshSprite();
         return this;
     }
@@ -204,6 +206,7 @@ export class SpriteObj extends GameObject {
             else if (animation.speed > 0 && previousSpeed <= 0 && this.spriteFrame === end) this.spriteFrame = start;
         }
         this.refreshSprite();
+        if (this._engine) this._preloadSpriteTextures();
     }
 
     _spriteRange(animation) {
@@ -220,6 +223,58 @@ export class SpriteObj extends GameObject {
         return { finished: this._spriteFinished === true, atLastFrame: this.spriteFrame === end };
     }
 
+    _spriteTextureKey(animation, index, layer) {
+        const path = this._engine?.absolutizePath(layer.path) || layer.path;
+        return `${animation.name}\0${index}\0${path}`;
+    }
+
+    _getSpriteTexture(animation, index, layer) {
+        const key = this._spriteTextureKey(animation, index, layer);
+        let pending = this._spriteTextures.get(key);
+        if (!pending) {
+            const path = this._engine?.absolutizePath(layer.path) || layer.path;
+            pending = this._spriteTextureLoader.loadAsync(`/fs/read?path=${encodeURIComponent(path)}`)
+                .then(texture => {
+                    texture.colorSpace = THREE.SRGBColorSpace;
+                    texture.wrapS = THREE.ClampToEdgeWrapping;
+                    texture.wrapT = THREE.ClampToEdgeWrapping;
+                    if (this._engine?.useMipmaps === false) {
+                        texture.generateMipmaps = false;
+                        texture.minFilter = THREE.NearestFilter;
+                        texture.magFilter = THREE.NearestFilter;
+                    }
+                    return texture;
+                }).catch(error => {
+                    if (this._spriteTextures.get(key) === pending) this._spriteTextures.delete(key);
+                    throw error;
+                });
+            this._spriteTextures.set(key, pending);
+        }
+        return pending;
+    }
+
+    _preloadSpriteTextures() {
+        for (const animation of this.spriteAnimations) {
+            animation.layers.forEach((layer, index) => {
+                if (layer.path) this._getSpriteTexture(animation, index, layer).catch(() => {});
+            });
+        }
+    }
+
+    _pruneSpriteTextures() {
+        const used = new Set();
+        for (const animation of this.spriteAnimations) {
+            animation.layers.forEach((layer, index) => {
+                if (layer.path) used.add(this._spriteTextureKey(animation, index, layer));
+            });
+        }
+        for (const [key, pending] of this._spriteTextures) {
+            if (used.has(key)) continue;
+            this._spriteTextures.delete(key);
+            pending.then(texture => texture.dispose()).catch(() => {});
+        }
+    }
+
     async refreshSprite() {
         const generation = ++this._spriteGeneration;
         const animation = this.spriteAnimations.find(item => item.name === this.spriteActiveAnimation);
@@ -227,6 +282,16 @@ export class SpriteObj extends GameObject {
             ? await this._engine.loadMaterial(this.materialSlots[0]) : null;
         if (generation !== this._spriteGeneration) return;
         const nextMeshes = [];
+        const layers = (animation?.layers || []).map((layer, index) => ({ layer, index }))
+            .filter(({ layer }) => layer.path && layer.visible);
+        let textures;
+        try {
+            textures = await Promise.all(layers.map(({ layer, index }) => this._getSpriteTexture(animation, index, layer)));
+        } catch (error) {
+            console.warn('Sprite texture could not be loaded:', error);
+            return;
+        }
+        if (generation !== this._spriteGeneration) return;
         if (animation && !animation.layers.some(layer => layer.path)) {
             const material = base?.clone() || new THREE.MeshStandardMaterial({
                 name: 'Sprite Default', color: 0xffffff, roughness: 1, metalness: 0
@@ -240,8 +305,7 @@ export class SpriteObj extends GameObject {
             plane.receiveShadow = true;
             nextMeshes.push(plane);
         }
-        for (const [index, layer] of (animation?.layers || []).entries()) {
-            if (!layer.path || !layer.visible) continue;
+        for (const [layerIndex, { layer, index }] of layers.entries()) {
             const material = base?.clone() || new THREE.MeshStandardMaterial({
                 name: 'Sprite Default', color: 0xffffff, roughness: 1, metalness: 0
             });
@@ -251,18 +315,7 @@ export class SpriteObj extends GameObject {
             // Three.js shadow passes discard transparent texels only when alphaTest is enabled.
             // The shadow pass then reuses this material's animated map, including its UV offset.
             material.alphaTest = Math.max(0.5, Number(material.alphaTest) || 0);
-            const texture = this._spriteTextureLoader.load(
-                `/fs/read?path=${encodeURIComponent(this._engine?.absolutizePath(layer.path) || layer.path)}`
-            );
-            texture.colorSpace = THREE.SRGBColorSpace;
-            texture.wrapS = THREE.ClampToEdgeWrapping;
-            texture.wrapT = THREE.ClampToEdgeWrapping;
-            if (this._engine?.useMipmaps === false) {
-                texture.generateMipmaps = false;
-                texture.minFilter = THREE.NearestFilter;
-                texture.magFilter = THREE.NearestFilter;
-            }
-            material.map = texture;
+            material.map = textures[layerIndex];
             this._engine?.ensureMaterialLightingOverride?.(material, { force: true });
             material.needsUpdate = true;
             const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
@@ -277,12 +330,12 @@ export class SpriteObj extends GameObject {
             this.mesh.remove(child);
             child.geometry.dispose();
             child.material.dispose();
-            child.material.map?.dispose();
         }
         this._spriteMeshes = nextMeshes;
         this._spriteRenderedAnimation = animation?.name || null;
         for (const plane of nextMeshes) this.mesh.add(plane);
         this._applySpriteFrame();
+        this._pruneSpriteTextures();
         this._engine?._syncEditorEmptyGizmo?.(this);
     }
 
@@ -373,6 +426,9 @@ export class SpriteObj extends GameObject {
         this._spriteFinished = false;
         this.spriteFacing = 1;
         this._spriteLastWorldX = null;
-        if (this._engine) this.refreshSprite();
+        if (this._engine) {
+            this._preloadSpriteTextures();
+            this.refreshSprite();
+        }
     }
 }

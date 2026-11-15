@@ -42,7 +42,7 @@ function loadSpriteModule() {
         constructor(geometry, material) { this.geometry = geometry; this.material = material; this.position = {}; this.scale = { x: 1, y: 1, z: 1 }; this.userData = {}; }
     }
     const THREE = {
-        TextureLoader: class { load(url) { const texture = new Texture(); texture.url = url; return texture; } },
+        TextureLoader: class { loadAsync(url) { const texture = new Texture(); texture.url = url; return Promise.resolve(texture); } },
         MeshStandardMaterial: Material,
         PlaneGeometry: class { dispose() {} },
         Vector3: class { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } },
@@ -84,6 +84,43 @@ test('Sprite object switches one animation and addresses layers by name or index
     sprite.updateSprite(0.5);
     assert.equal(sprite.spriteFrame, 2);
     assert.equal(sprite._spriteMeshes[0].material.map.offset.x, 0.5);
+});
+
+test('Sprite keeps the previous frame visible until the next sheet loads and reuses loaded sheets', async () => {
+    const { SpriteObj } = loadSpriteModule();
+    const sprite = new SpriteObj();
+    const pending = new Map();
+    let loads = 0;
+    sprite._spriteTextureLoader = {
+        loadAsync(url) {
+            loads++;
+            return new Promise(resolve => pending.set(url, resolve));
+        }
+    };
+    sprite.bindEngine({ absolutizePath: value => value });
+    sprite.setAnimations([
+        { name: 'idle', layers: [{ name: 'Body', path: 'idle.png' }] },
+        { name: 'run', layers: [{ name: 'Body', path: 'run.png' }] }
+    ]);
+    const idleUrl = '/fs/read?path=idle.png';
+    const runUrl = '/fs/read?path=run.png';
+    const makeTexture = url => ({ url, repeat: { set() {} }, offset: { set() {} }, dispose() {} });
+    pending.get(idleUrl)(makeTexture(idleUrl));
+    await sprite.refreshSprite();
+    const idleMesh = sprite._spriteMeshes[0];
+    assert.equal(idleMesh.material.map.url, idleUrl);
+
+    sprite.play('run');
+    await Promise.resolve();
+    assert.equal(sprite._spriteMeshes[0], idleMesh);
+    assert.equal(sprite.mesh.children.includes(idleMesh), true);
+    pending.get(runUrl)(makeTexture(runUrl));
+    await sprite.refreshSprite();
+    assert.equal(sprite._spriteMeshes[0].material.map.url, runUrl);
+    sprite.play('idle');
+    await sprite.refreshSprite();
+    assert.equal(sprite._spriteMeshes[0].material.map.url, idleUrl);
+    assert.equal(loads, 2);
 });
 
 test('Every visible sprite layer casts an alpha-cutout shadow from the current frame', async () => {
@@ -168,6 +205,7 @@ test('Rapid animation changes discard stale material loads and display the lates
         { name: 'walk', layers: [{ name: 'Body', path: 'walk.png' }] },
         { name: 'jump', layers: [{ name: 'Body', path: 'jump.png' }] }
     ]);
+    await sprite.refreshSprite();
     const pending = [];
     sprite.bindEngine({ absolutizePath: value => value,
         loadMaterial: () => new Promise(resolve => pending.push(resolve)) });
@@ -451,8 +489,7 @@ test('Changing sprite sheet through the picker replaces the rendered plane textu
     });
     button.click();
     picker[2]('C:/project/textures/second.png');
-    await Promise.resolve();
-    await Promise.resolve();
+    await sprite.refreshSprite();
     assert.match(sprite._spriteMeshes[0].material.map.url, /second\.png/);
 });
 
