@@ -37,6 +37,7 @@ import { createPrefabSpritePreview, disposePrefabSpritePreviews, updatePrefabSpr
 import { buildEditableGeometry } from './mesh/EditableMesh.js?v=7';
 import { syncEditableMeshMaterialSlots, restoreEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=2';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
+import { updateActionMixerWithAdditiveMotion } from './animation/AdditiveObjectMotion.js?v=1';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=125';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=2';
@@ -3604,7 +3605,7 @@ export class Engine {
                 // Update Animation Mixer
                 if (go.mixer && !hasAnimator) {
                     const aStart = performance.now();
-                    go.mixer.update(deltaTime);
+                    updateActionMixerWithAdditiveMotion(go, deltaTime);
                     aTime += (performance.now() - aStart);
                 }
 
@@ -3632,7 +3633,7 @@ export class Engine {
                 }
                 if (go.mixer && hasAnimator) {
                     const aStart = performance.now();
-                    go.mixer.update(deltaTime);
+                    updateActionMixerWithAdditiveMotion(go, deltaTime);
                     aTime += (performance.now() - aStart);
                 }
                 sampleCharacterRootMotion(go);
@@ -3641,6 +3642,16 @@ export class Engine {
                     go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true);
                 }
             });
+
+            let additiveColliderMoved = false;
+            this.gameObjects.forEach((go) => {
+                if (!go?._additiveColliderPoseDirty) return;
+                go._additiveColliderPoseDirty = false;
+                additiveColliderMoved = true;
+            });
+            if (additiveColliderMoved) {
+                this.physicsWorld?.propagateModifiedBodyPositionsToColliders?.();
+            }
 
             const widgetRuntimeEntries = this._getWidgetUpdateLogicRuntimeEntries();
             if (Array.isArray(widgetRuntimeEntries) && widgetRuntimeEntries.length > 0) {

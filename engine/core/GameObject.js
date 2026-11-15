@@ -31,6 +31,12 @@ import {
 } from '../shared/EditorBoneDampedTrack.js?v=1';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
 import {
+    getAdditiveObjectMotionOffset,
+    saveAdditiveObjectMotionBase,
+    syncAdditiveObjectMotionCollider,
+    updateActionMixerWithAdditiveMotion
+} from './animation/AdditiveObjectMotion.js?v=1';
+import {
     addVirtualBoneConstraint,
     captureVirtualBoneConstraints,
     normalizeVirtualBoneConstraints,
@@ -889,7 +895,7 @@ export class GameObject extends SceneObject {
             && this.mixer
             && typeof this.mixer.update === 'function'
         ) {
-            this.mixer.update(0);
+            updateActionMixerWithAdditiveMotion(this, 0);
         }
 
         this._refreshActiveAction();
@@ -1004,6 +1010,7 @@ export class GameObject extends SceneObject {
 
         if (targets.length === 0) return false;
 
+        saveAdditiveObjectMotionBase(this);
         const safeFade = Math.max(0, Number(fadeTime) || 0);
         targets.forEach(([actionName, action]) => {
             const runtime = this._getOrCreateActionRuntime(actionName);
@@ -1022,6 +1029,11 @@ export class GameObject extends SceneObject {
                 if (runtime) runtime.exiting = false;
             }
         });
+
+        if (this._additiveObjectMotion && !getAdditiveObjectMotionOffset(this)) {
+            syncAdditiveObjectMotionCollider(this);
+            this._additiveObjectMotion = null;
+        }
 
         this._refreshActiveAction();
         return true;

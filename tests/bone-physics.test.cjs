@@ -243,8 +243,8 @@ test('bone physics is serialized and evaluated after animation', async () => {
 
     assert.match(gameObjectSource, /bonePhysics:\s*normalizeBonePhysicsSettingsList\(this\.bonePhysics\)/);
     assert.match(gameObjectSource, /this\.bonePhysics\s*=\s*normalizeBonePhysicsSettingsList\(data\.bonePhysics\)/);
-    assert.ok(engineSource.indexOf('gameObject.prepareBonePhysicsFrame(false, gameObject.isAnimationRunning?.() === true)') < engineSource.indexOf('go.mixer.update(deltaTime)'));
-    assert.ok(engineSource.indexOf('go.mixer.update(deltaTime)') < engineSource.indexOf('go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true)'));
+    assert.ok(engineSource.indexOf('gameObject.prepareBonePhysicsFrame(false, gameObject.isAnimationRunning?.() === true)') < engineSource.indexOf('updateActionMixerWithAdditiveMotion(go, deltaTime)'));
+    assert.ok(engineSource.indexOf('updateActionMixerWithAdditiveMotion(go, deltaTime)') < engineSource.indexOf('go.updateBonePhysics(deltaTime, go.isAnimationRunning?.() === true)'));
     assert.match(inspectorSource, />Hair</);
     assert.match(inspectorSource, />Cloth</);
     assert.match(inspectorSource, />Spring</);

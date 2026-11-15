@@ -41,6 +41,10 @@ const normalizeBonePhysicsSettingsList = () => [];
 const removeBonePhysicsSettings = () => false;
 const upsertBonePhysicsSettings = () => null;
 const applyActionCurveHandlesToClip = (_three, clip) => clip;
+const updateActionMixerWithAdditiveMotion = (object, deltaTime) => object.mixer.update(deltaTime);
+const saveAdditiveObjectMotionBase = () => {};
+const getAdditiveObjectMotionOffset = () => null;
+const syncAdditiveObjectMotionCollider = () => false;
 `;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${argumentHelpers}\n${withoutImports}`)}`);
 }

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { SceneQueryService } from '../services/SceneQueryService.js?v=4';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
+import {
+    getAdditiveObjectMotionOffset,
+    saveAdditiveObjectMotionBase,
+    syncAdditiveObjectMotionCollider
+} from '../animation/AdditiveObjectMotion.js?v=1';
 import { BoneObject } from '../BoneObject.js?v=3';
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
 import { hasGroundUnderCollider } from '../physics/GroundRayProbe.js';
@@ -1316,7 +1321,9 @@ export class ObjectAPI {
             object3d.translateZ(movement.z);
         }
 
+        saveAdditiveObjectMotionBase(target);
         this._syncPhysics(target);
+        if (getAdditiveObjectMotionOffset(target)) syncAdditiveObjectMotionCollider(target);
         return true;
     }
 
