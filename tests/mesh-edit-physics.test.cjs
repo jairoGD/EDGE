@@ -66,6 +66,40 @@ test('editor helper subtrees never enter mesh, convex or primitive collision sha
     world.free();
 });
 
+test('Sprite Character collider keeps its size across delayed sheet loading and scene restore', async () => {
+    const { THREE, RAPIER, GameObject } = await loadPhysicsObject();
+    const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    const engine = { physicsWorld: world };
+    const makeSprite = () => {
+        const sprite = Object.assign(Object.create(GameObject.prototype), {
+            type: 'SpriteObj', uuid: 'hero', mesh: new THREE.Group(),
+            physicsType: 'CHARACTER', colliderType: 'BOX',
+            colliderScale: new THREE.Vector3(1, 1, 1),
+            colliderOffset: new THREE.Vector3(0, 0, 0),
+            linearFactor: new THREE.Vector3(1, 1, 1)
+        });
+        sprite.mesh.scale.set(0.8, 1.8, 1);
+        return sprite;
+    };
+    const sprite = makeSprite();
+    sprite.initPhysicsBody(engine); // The texture is still loading; no visual plane exists.
+    const initialSize = sprite.physicsSize.clone();
+    assert.ok(initialSize.x > 0.5 && initialSize.y > 1.5);
+    assert.equal(sprite.colliderType, 'CAPSULE');
+
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1));
+    plane.userData.gameObject = sprite;
+    sprite.mesh.add(plane);
+    sprite.initPhysicsBody(engine);
+    assert.ok(sprite.physicsSize.equals(initialSize));
+
+    const restored = makeSprite(); // Stop restores the saved scene before the sheet loads.
+    restored.initPhysicsBody(engine);
+    assert.ok(restored.physicsSize.equals(initialSize));
+    assert.equal(restored.colliderType, 'CAPSULE');
+    world.free();
+});
+
 test('changing collision layers updates every live collider without rebuilding its body', async () => {
     const { GameObject } = await loadPhysicsObject();
     const values = [[], []];

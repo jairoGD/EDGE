@@ -1158,7 +1158,16 @@ export class GameObject extends SceneObject {
                 }
             }
         };
-        calculateLocalBox(this.mesh, box);
+        if (this.type === 'SpriteObj') {
+            // Sprite sheets are visual children loaded asynchronously. The physical
+            // unit plane must have the same bounds before and after they arrive.
+            const center = this.mesh.getWorldPosition(new THREE.Vector3());
+            box.setFromCenterAndSize(center, new THREE.Vector3(
+                Math.abs(worldScale.x), Math.abs(worldScale.y), 0
+            ));
+        } else {
+            calculateLocalBox(this.mesh, box);
+        }
 
         this.mesh.quaternion.copy(originalQuat);
         this.mesh.updateMatrixWorld(true);
