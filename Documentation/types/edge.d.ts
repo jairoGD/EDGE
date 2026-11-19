@@ -436,10 +436,11 @@ declare global {
   /**
    * Delays the current script event without requiring manual timer updates.
    *
-   * In start(), On Click, and other one-shot events, the function containing wait() receives one delayed pulse.
+   * In start(), On Click, and other one-shot events without repeat, the function containing wait() receives one delayed pulse.
    * That function resumes from the beginning, so place its side effects after the wait() condition.
    * In update() or fixedUpdate(), it returns false during the delay and true on every later call.
-   * With { repeat: true } in those events, the first call returns true immediately, then once per interval.
+   * With { repeat: true } in any event, the first call returns true immediately. Each successful call starts
+   * a cooldown that continues even while wait() is not called. Repeat does not restart one-shot events.
    * Use a unique key when the same script contains multiple waits.
    *
    * @example
@@ -448,7 +449,7 @@ declare global {
    */
   function wait(timeMs?: number, key?: string, options?: EdgeWaitOptions): boolean;
 
-  /** Options overload. In update/fixedUpdate, repeat pulses immediately, then once per interval. */
+  /** Options overload. Repeat passes immediately, then enforces a cooldown between successful calls. */
   function wait(timeMs?: number, options?: EdgeWaitOptions): boolean;
 
   /** Clears a wait key; the next wait() call with that key starts a fresh countdown. */
@@ -2228,7 +2229,7 @@ interface EdgeDoOnceOptions {
 }
 
 interface EdgeWaitOptions {
-  /** In update/fixedUpdate, returns true immediately on the first call, then once per interval. */
+  /** Returns true immediately, then enforces a cooldown between successful calls in any event. */
   repeat?: boolean;
 
   /** If true, resets the timer and returns false. */

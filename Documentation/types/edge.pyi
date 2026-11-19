@@ -1087,7 +1087,7 @@ class EdgeDoOnceOptions(TypedDict, total=False):
 
 
 class EdgeWaitOptions(TypedDict, total=False):
-    """repeat pulses immediately, then once per interval in update/fixedUpdate; reset clears the keyed timer."""
+    """repeat passes immediately, then enforces a cooldown between successful calls in any event; reset clears the timer."""
     repeat: bool
     reset: bool
 
@@ -2293,7 +2293,7 @@ def resetDoOnce(key: Optional[Union[str, float]] = ...) -> bool:
 
 @overload
 def wait(timeMs: float = ..., key: str = ..., options: Optional[EdgeWaitOptions] = ...) -> bool:
-    """Non-blocking delay in milliseconds. A one-shot function containing wait restarts once after the delay; update/fixedUpdate stay True until resetWait(key). With repeat=True in continuous events, return True immediately, then once per interval.
+    """Non-blocking delay in milliseconds. Without repeat, a one-shot function restarts once after the delay; update/fixedUpdate stay True until resetWait(key). With repeat=True in any event, return True immediately, then enforce a cooldown between successful calls without restarting the event.
 
     Use the same key for wait and resetWait; different timers need different keys.
     Example in update():
@@ -2307,7 +2307,7 @@ def wait(timeMs: float = ..., key: str = ..., options: Optional[EdgeWaitOptions]
 
 @overload
 def wait(timeMs: float = ..., options: Optional[EdgeWaitOptions] = ...) -> bool:
-    """Use the default timer key with options; repeat=True pulses now, then once per interval in update/fixedUpdate."""
+    """Use the default timer key with options; repeat=True passes now, then enforces a cooldown in any event."""
     ...
 
 

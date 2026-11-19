@@ -362,7 +362,7 @@ Executes the `WAIT` action according to connected parameters.
 Parameters:
 
 - `Time (ms)` (id: `time`, type: `float`) (default: `1000`) - Duration to wait in milliseconds
-- `Interval` (id: `repeat`, type: `toggle`) (default: `false`) - Fires immediately on the first trigger, then once per interval. When false, waits first and then stays true.
+- `Interval` (id: `repeat`, type: `toggle`) (default: `false`) - Fires immediately on the first trigger. The cooldown continues without input; the next trigger after the interval fires immediately. When false, waits first and then stays true.
 - `Hold Trigger` (id: `holdTrigger`, type: `toggle`) (default: `false`) - Starts from one input pulse; with Interval enabled, keeps pulsing automatically.
 - `Once` (id: `once`, type: `toggle`) (default: `false`) - If true, only fires once until the state is reset
 

@@ -234,17 +234,17 @@ Resets internal timer reference.
 
 ### `wait(timeMs, key?, options?)`
 
-In `update()` and `fixedUpdate()`, `wait(500, 'spawn')` becomes true after 500 ms and stays true until `resetWait('spawn')`. With `{ repeat: true }`, the first call is true immediately, then only once per 500 ms. `resetWait()` rearms the keyed timer, including its immediate first pulse in repeat mode.
+In `update()` and `fixedUpdate()`, `wait(500, 'spawn')` becomes true after 500 ms and stays true until `resetWait('spawn')`. With `{ repeat: true }`, the first call is true immediately. Each successful call starts a 500 ms cooldown that continues even when the function is not called. `resetWait()` rearms the keyed timer.
 
 ```js
 function update() {
   if (wait(500, 'spawn', { repeat: true })) {
-    spawnEnemy(); // Immediately, then about every 500 ms.
+    spawnEnemy(); // Immediately, then no sooner than 500 ms after the last spawn.
   }
 }
 ```
 
-In one-shot events such as `start()`, `wait()` continues to schedule one delayed restart of the function.
+In one-shot events such as `start()`, `wait()` without `repeat` schedules one delayed restart of the function. With `{ repeat: true }`, it acts as an immediate gate with a cooldown between calls; it does not restart the event automatically.
 
 ## `deltaTime` vs `Time.deltaTime`
 

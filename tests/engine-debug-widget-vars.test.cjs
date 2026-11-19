@@ -980,6 +980,30 @@ test('wait repeat pulses immediately, then at intervals, and reset rearms it', a
     assert.equal(engine._scriptWait(script, 200, 'spawn', options), true);
 });
 
+test('wait repeat uses a cooldown between separate click events without scheduling a restart', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    let now = 1000;
+    engine._getScriptWaitTimeMs = () => now;
+    const script = { state: {}, _activeExecutionContext: { continuous: false, gameObject: {} } };
+    const options = { repeat: true };
+    const originalSetTimeout = globalThis.setTimeout;
+    let scheduled = 0;
+    globalThis.setTimeout = () => { scheduled++; return 1; };
+    try {
+        assert.equal(engine._scriptWait(script, 200, 'shot', options), true);
+        now = 1300; // The script was not called while the button was released.
+        assert.equal(engine._scriptWait(script, 200, 'shot', options), true);
+        now = 1350;
+        assert.equal(engine._scriptWait(script, 200, 'shot', options), false);
+        now = 1550;
+        assert.equal(engine._scriptWait(script, 200, 'shot', options), true);
+        assert.equal(scheduled, 0);
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+    }
+});
+
 test('wait resumes a one-shot script event exactly once after its delay', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);
@@ -1079,9 +1103,11 @@ test('JavaScript and Python stubs explain lifecycle-aware wait behavior', async 
     const javascriptStub = await fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8');
     const pythonStub = await fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8');
 
-    assert.match(javascriptStub, /one-shot events, the function containing wait\(\) receives one delayed pulse/);
+    assert.match(javascriptStub, /one-shot events without repeat, the function containing wait\(\) receives one delayed pulse/);
     assert.match(javascriptStub, /true on every later call/);
-    assert.match(pythonStub, /one-shot function containing wait restarts once.*update\/fixedUpdate stay true/i);
+    assert.match(javascriptStub, /Repeat does not restart one-shot events/);
+    assert.match(pythonStub, /Without repeat, a one-shot function restarts once.*update\/fixedUpdate stay True/i);
+    assert.match(pythonStub, /cooldown between successful calls without restarting the event/);
 });
 
 test('Engine debug stats keep long collection values and wrap them', async () => {

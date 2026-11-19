@@ -632,7 +632,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'time', label: 'Time (ms)', type: 'float', inline: true, defaultValue: 1000.0, description: 'Duration to wait in milliseconds' },
-                    { id: 'repeat', label: 'Interval', type: 'toggle', inline: true, defaultValue: false, description: 'If true, fires immediately, then once per interval. If false, waits first and then stays True.' },
+                    { id: 'repeat', label: 'Interval', type: 'toggle', inline: true, defaultValue: false, description: 'Fires immediately, then allows another pulse after the interval has passed, even if no input arrives meanwhile.' },
                     { id: 'holdTrigger', label: 'Hold Trigger', type: 'toggle', inline: true, defaultValue: false, description: 'Starts from one input pulse; with Interval enabled, keeps pulsing automatically.' },
                     { id: 'once', label: 'Once', type: 'toggle', inline: true, defaultValue: false, description: 'If true, only fires once until the state is reset' }
                 ],

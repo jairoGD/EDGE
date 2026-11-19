@@ -194,15 +194,15 @@ def start():
     print("Intro ready")
 ```
 
-For a continuous timer that pulses **immediately**, then once per interval without an explicit reset, use `wait(500, "enemy_spawn", {"repeat": True})`:
+For an immediate pulse with a cooldown between pulses, use `wait(500, "enemy_spawn", {"repeat": True})`:
 
 ```python
 def update():
     if wait(500, "enemy_spawn", {"repeat": True}):
-        print("Spawn enemy")  # Runs now, then about every 500 ms.
+        print("Spawn enemy")  # Runs now, then no sooner than 500 ms after the last spawn.
 ```
 
-`resetWait("enemy_spawn")` rearms this timer, so its next call pulses immediately again. The `repeat` option applies to continuous events (`update()` and `fixedUpdate()`); one-shot events retain their delayed restart behavior.
+The cooldown continues while `wait()` is not called. This also works in one-shot events such as On Click: the first click passes immediately, and a later click passes as soon as the cooldown has elapsed. Repeat mode never schedules an automatic event restart. `resetWait("enemy_spawn")` rearms the timer, so its next call passes immediately again.
 
 ## See Also
 

@@ -19977,7 +19977,8 @@ export class Engine {
         const durationMs = Math.max(0, Number(timeMs) || 0);
         const executionContext = script?._activeExecutionContext || null;
         const isContinuousEvent = executionContext?.continuous === true;
-        const timerMode = isContinuousEvent ? 'continuous' : 'single';
+        const repeating = safeOptions.repeat === true;
+        const timerMode = repeating ? 'repeat' : (isContinuousEvent ? 'continuous' : 'single');
         const now = this._getScriptWaitTimeMs();
         let timer = flow.waits[normalizedKey];
         if (timer?.resumeActive === true) return true;
@@ -19992,28 +19993,25 @@ export class Engine {
                 timeoutId: null,
                 resumeActive: false,
                 fallbackPulseConsumed: false,
-                executionContext: isContinuousEvent ? null : executionContext,
-                resumeFunctionName: isContinuousEvent ? '' : this._getScriptWaitCallerName(script, callsiteStack)
+                executionContext: timerMode === 'single' ? executionContext : null,
+                resumeFunctionName: timerMode === 'single' ? this._getScriptWaitCallerName(script, callsiteStack) : ''
             };
             flow.waits[normalizedKey] = timer;
             started = true;
-            if (!isContinuousEvent && executionContext) {
+            if (timerMode === 'single' && executionContext) {
                 this._scheduleSingleEventWaitResume(script, normalizedKey, timer, durationMs);
             }
         }
 
-        if (started && isContinuousEvent && safeOptions.repeat === true) return true;
+        if (timer.mode === 'repeat') {
+            if (!started && now < timer.readyAt) return false;
+            timer.readyAt = now + durationMs;
+            return true;
+        }
         if (timer.mode === 'single' && timer.executionContext) return false;
         if (now < timer.readyAt) return false;
 
-        if (timer.mode === 'continuous') {
-            if (safeOptions.repeat === true && durationMs > 0) {
-                do {
-                    timer.readyAt += durationMs;
-                } while (timer.readyAt <= now);
-            }
-            return true;
-        }
+        if (timer.mode === 'continuous') return true;
 
         if (timer.fallbackPulseConsumed) return false;
         timer.fallbackPulseConsumed = true;

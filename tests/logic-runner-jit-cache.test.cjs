@@ -304,7 +304,7 @@ test('LogicRunner JIT passes the character root motion bone to CharacterAPI', as
 
 test('WAIT Interval pulses immediately and then at the configured interval in interpreted flow', async () => {
     const { FlowNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/FlowNodeExecutionService.js');
-    const engine = { time: { deltaTime: 0.05 } };
+    const engine = { time: { deltaTime: 0.05, elapsedTime: 0 } };
     const service = new FlowNodeExecutionService(engine);
     const owner = {};
     const pulses = [];
@@ -320,9 +320,11 @@ test('WAIT Interval pulses immediately and then at the configured interval in in
     assert.equal(node.data.output, true);
     assert.equal(pulses.length, 1);
     for (let index = 0; index < 3; index++) {
+        engine.time.elapsedTime += 0.05;
         service.handleNode(node, runtime);
         assert.equal(node.data.output, false);
     }
+    engine.time.elapsedTime += 0.05;
     service.handleNode(node, runtime);
     assert.equal(node.data.output, true);
     assert.equal(pulses.length, 2);
@@ -330,6 +332,31 @@ test('WAIT Interval pulses immediately and then at the configured interval in in
     const delayed = { id: 'delayed', type: 'EDGE-wait', data: { time: 200, repeat: false, holdTrigger: false, once: false } };
     service.handleNode(delayed, runtime);
     assert.equal(delayed.data.output, false);
+});
+
+test('WAIT Interval counts idle time between separate interpreted input pulses', async () => {
+    const { FlowNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/FlowNodeExecutionService.js');
+    const engine = { time: { deltaTime: 0.016, elapsedTime: 0 } };
+    const service = new FlowNodeExecutionService(engine);
+    const node = { id: 'shot', type: 'EDGE-wait', data: { time: 200, repeat: true, holdTrigger: false, once: false } };
+    const pulses = [];
+    const runtime = { gameObject: {}, getActiveStateId: () => 'main',
+        resolveData: (source, field) => source.data[field], followExec: port => pulses.push(port) };
+
+    const values = [];
+    service.handleNode(node, runtime);
+    values.push(node.data.output);
+    engine.time.elapsedTime = 0.3; // No calls to the node while the button is released.
+    service.handleNode(node, runtime);
+    values.push(node.data.output);
+    engine.time.elapsedTime = 0.35;
+    service.handleNode(node, runtime);
+    values.push(node.data.output);
+    engine.time.elapsedTime = 0.51;
+    service.handleNode(node, runtime);
+    values.push(node.data.output);
+    assert.deepEqual(values, [true, true, false, true]);
+    assert.equal(pulses.length, 3);
 });
 
 test('WAIT Interval with Hold Trigger pulses now and continues without new input', async () => {
@@ -368,7 +395,7 @@ test('WAIT Interval with Hold Trigger pulses now and continues without new input
 
 test('WAIT Interval pulses immediately and then at the configured interval in JIT flow', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
-    const engine = { time: { deltaTime: 0.05 }, logic: {} };
+    const engine = { time: { deltaTime: 0.05, elapsedTime: 0 }, logic: {} };
     const runner = new LogicRunner(engine);
     const node = { id: 'wait', type: 'EDGE-wait', data: { time: 200, repeat: true, holdTrigger: false, once: false } };
     const index = {
@@ -382,10 +409,30 @@ test('WAIT Interval pulses immediately and then at the configured interval in JI
     const owner = {};
     const values = [];
     for (let tick = 0; tick < 5; tick++) {
+        engine.time.elapsedTime = tick * 0.05;
         compiled(engine, owner, { logicData });
         values.push(owner._EDGE_node_data.get('wait').output);
     }
     assert.deepEqual(values, [true, false, false, false, true]);
+});
+
+test('WAIT Interval counts idle time between separate JIT input pulses', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const engine = { time: { deltaTime: 0.016, elapsedTime: 0 }, logic: {} };
+    const runner = new LogicRunner(engine);
+    const node = { id: 'shot', type: 'EDGE-wait', data: { time: 200, repeat: true, holdTrigger: false, once: false } };
+    const index = { nodes: new Map([[node.id, node]]), linksBySource: new Map(), linksByTarget: new Map(),
+        entryNodesByEvent: new Map([['update', [node]]]) };
+    const logicData = {};
+    runner._ensureIndex = () => ({ states: new Map([['main', index]]) });
+    const compiled = runner.compile(logicData, 'update', 'main');
+    const owner = {};
+    const pulse = at => {
+        engine.time.elapsedTime = at;
+        compiled(engine, owner, { logicData });
+        return owner._EDGE_node_data.get('shot').output;
+    };
+    assert.deepEqual([pulse(0), pulse(0.3), pulse(0.35), pulse(0.51)], [true, true, false, true]);
 });
 
 test('WAIT Interval and Once pulse immediately only once in JIT flow', async () => {

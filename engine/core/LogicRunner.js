@@ -3441,7 +3441,7 @@ export class LogicRunner {
                     const activeState = (context && context.script && context.script.state) ? context.script.state.activeStateId : (self._logicStates ? self._logicStates.get(context.logicData) : null);
                     
                     if (!timerData || timerData.stateId !== activeState) {
-                        timerData = { acc: 0, hasTriggered: false, intervalStarted: false, holdRunning: false, holdTrigger: false, holdOutputPendingClear: false, stateId: activeState };
+                        timerData = { acc: 0, readyAt: 0, hasTriggered: false, intervalStarted: false, holdRunning: false, holdTrigger: false, holdOutputPendingClear: false, stateId: activeState };
                         self._EDGE_timers.set("${node.id}", timerData);
                     }
 
@@ -3480,37 +3480,32 @@ export class LogicRunner {
                     } else {
                         timerData.holdTrigger = false;
                         timerData.holdRunning = false;
-                        const dt = (engine.time.deltaTime || 0) * 1000;
-
-                        if (intervalEnabled && !timerData.intervalStarted) {
+                        if (intervalEnabled) {
+                            const elapsedSeconds = Number(engine?.time?.elapsedTime);
+                            const nowMs = Number.isFinite(elapsedSeconds) ? elapsedSeconds * 1000 : performance.now();
+                            const durationMs = Math.max(0, timeMs);
+                            shouldTrigger = (!timerData.intervalStarted || nowMs >= timerData.readyAt)
+                                && (!onceEnabled || !timerData.hasTriggered);
                             timerData.intervalStarted = true;
-                            timerData.acc = 0;
-                            if (!onceEnabled || !timerData.hasTriggered) {
-                                shouldTrigger = true;
-                                outputVal = true;
+                            outputVal = shouldTrigger;
+                            if (shouldTrigger) {
+                                timerData.readyAt = nowMs + durationMs;
                                 if (onceEnabled) timerData.hasTriggered = true;
                             }
                         } else {
+                            const dt = (engine.time.deltaTime || 0) * 1000;
                             timerData.acc += dt;
-                        }
-
-                        if (!shouldTrigger && timerData.acc >= timeMs) {
-                            if (intervalEnabled) {
-                                if (!onceEnabled || !timerData.hasTriggered) {
+                            if (timerData.acc >= timeMs) {
+                                if (onceEnabled) {
+                                    if (!timerData.hasTriggered) {
+                                        shouldTrigger = true;
+                                        outputVal = true;
+                                        timerData.hasTriggered = true;
+                                    }
+                                } else {
                                     shouldTrigger = true;
                                     outputVal = true;
-                                    if (onceEnabled) timerData.hasTriggered = true;
                                 }
-                                timerData.acc = timeMs > 0 ? (timerData.acc % timeMs) : 0;
-                            } else if (onceEnabled) {
-                                if (!timerData.hasTriggered) {
-                                    shouldTrigger = true;
-                                    outputVal = true;
-                                    timerData.hasTriggered = true;
-                                }
-                            } else {
-                                shouldTrigger = true;
-                                outputVal = true;
                             }
                         }
                     }
