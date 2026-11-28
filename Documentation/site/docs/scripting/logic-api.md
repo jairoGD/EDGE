@@ -33,7 +33,7 @@ An object or widget attachment can run either:
 - one **isolated top-level function**, selected in the Inspector.
 
 Objects support `Start` and `Update`. Widgets support `Start`, `Update`, and `On Click`.
-See [Script Attachments and Isolated Functions](/scripting/script-attachments) for the complete workflow.
+See [Script Attachments and Isolated Functions](script-attachments.md) for the complete workflow.
 
 ## Widget-Attached Script Context
 
@@ -89,18 +89,18 @@ The API reference is split by category so each page stays readable and practical
 
 Current category:
 
-- [GameObject API Reference](/scripting/api-gameobject)
-- [Animation API Reference](/scripting/api-animation)
-- [Audio API Reference](/scripting/api-audio)
-- [Camera API Reference](/scripting/api-camera)
-- [Character API Reference](/scripting/api-character)
-- [System API Reference](/scripting/api-system)
-- [Input, Time and Script Context](/scripting/api-input-time-context)
-- [GUI API Reference](/scripting/api-gui)
+- [GameObject API Reference](api-gameobject.md)
+- [Animation API Reference](api-animation.md)
+- [Audio API Reference](api-audio.md)
+- [Camera API Reference](api-camera.md)
+- [Character API Reference](api-character.md)
+- [System API Reference](api-system.md)
+- [Input, Time and Script Context](api-input-time-context.md)
+- [GUI API Reference](api-gui.md)
 
 Copy-paste script examples:
 
-- [Practical Recipes](/scripting/practical-recipes)
+- [Practical Recipes](practical-recipes.md)
 
 ## Minimal Example
 
@@ -115,7 +115,7 @@ function update() {
 
 ## See Also
 
-- [Lifecycle and Events](/scripting/events-lifecycle)
-- [Script Attachments and Isolated Functions](/scripting/script-attachments)
-- [Python Documentation](/python/index)
-- [Editor: Logic Editor Concepts](/editor/logic-editor)
+- [Lifecycle and Events](events-lifecycle.md)
+- [Script Attachments and Isolated Functions](script-attachments.md)
+- [Python Documentation](../python/index.md)
+- [Editor: Logic Editor Concepts](../editor/logic-editor.md)

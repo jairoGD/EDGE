@@ -386,12 +386,12 @@ of resetting unconditionally to the beginning.
 - Sprite: `gui.setSpriteWidgetSimpleTexture(ref, texturePath)` (or the equivalent `setSpriteWidgetTexture`) overrides the Inspector's Composite layers while the path is non-empty. Pass `""` to show those layers again. Animation, frame/FPS/loop/flip, and playback controls apply to the simple texture.
 - 3D Viewer: switch between a `.model` asset and a live scene object, then use
   the scene animation or a separate `.action`. See
-  [3D Viewer Widget](/editor/3d-viewer).
+  [3D Viewer Widget](../editor/3d-viewer.md).
 - Grid Layout: child helpers and `gui.setGridLayoutSettings(...)`. The Inspector
   **Direction** field keeps the original child order and anchors the resulting
   block either to the top or to the bottom.
-- Directional Pad: read `widget.directionX`, `widget.directionY`, `widget.direction`, or `gui.getDirectionalPadState(widget)`. Values are normalized from `-1` to `1`; upward movement is negative Y. See the [complete Directional Pad guide](/editor/directional-pad) for activation-area setup, events, multitouch, and Android usage.
-- Gesture Pad: one finger drives `widget.dragX`/`dragY`; two or more fingers drive `panX`/`panY`, `zoom`, and `rotation`. Every output is a current-frame `-1..1` input where `0` is neutral. See the [complete Gesture Pad guide](/editor/gesture-pad).
+- Directional Pad: read `widget.directionX`, `widget.directionY`, `widget.direction`, or `gui.getDirectionalPadState(widget)`. Values are normalized from `-1` to `1`; upward movement is negative Y. See the [complete Directional Pad guide](../editor/directional-pad.md) for activation-area setup, events, multitouch, and Android usage.
+- Gesture Pad: one finger drives `widget.dragX`/`dragY`; two or more fingers drive `panX`/`panY`, `zoom`, and `rotation`. Every output is a current-frame `-1..1` input where `0` is neutral. See the [complete Gesture Pad guide](../editor/gesture-pad.md).
 
 ```js
 const slider = gui.getWidget('volume_slider');
@@ -450,7 +450,7 @@ The snapshot returned by `getGesturePadState()` contains:
 
 All gesture values represent only movement received during the current frame
 and automatically return to `0`. See the
-[Gesture Pad guide](/editor/gesture-pad) for the gesture lifecycle, Xray
+[Gesture Pad guide](../editor/gesture-pad.md) for the gesture lifecycle, Xray
 behavior, numeric examples, JavaScript/Python usage, and troubleshooting.
 
 ### 3D Viewer
@@ -490,7 +490,7 @@ visibility, and `replaceMesh()` changes. Camera fields are available through
 the live widget reference; all remaining View and appearance fields can use
 `setWidgetAppearance()`.
 
-See [3D Viewer Widget](/editor/3d-viewer) for Inspector settings, performance
+See [3D Viewer Widget](../editor/3d-viewer.md) for Inspector settings, performance
 behavior, and complete JavaScript/Python examples.
 
 ### Text Input
@@ -534,7 +534,7 @@ The namespace equivalents are `gui.focusTextInput(ref, selectAll)`,
 Escape emits `cancel`.
 
 For Python examples and the complete per-type property table, see
-[Python Widget Property Reference](/python/widget-properties).
+[Python Widget Property Reference](../python/widget-properties.md).
 
 ## Creation, Layout, and Focus
 
@@ -553,7 +553,7 @@ For Python examples and the complete per-type property table, see
 
 `gui.createWidgetFromPrefab(prefabNameOrId, parentRef?, idPrefix?, interfaceRef?)` deep-clones the saved Widget Prefab as an independent runtime hierarchy and returns the created root widget directly. It uses ordinary positional parameters rather than an options object. The returned widget and its Inspector variables can be changed immediately without modifying the prefab or any other clone; descendants are available through the widget hierarchy methods. `gui.cloneWidget(...)` performs the same kind of independent copy from an existing live widget.
 
-See [Simple Inventory from a Widget Prefab](/scripting/api-gui-dynamic-widgets#_6-simple-inventory-from-a-widget-prefab) for complete Python and JavaScript examples that create multiple slots, change variables on each clone, and drive a Texture Layer through a retained property binding.
+See [Simple Inventory from a Widget Prefab](api-gui-dynamic-widgets.md#_6-simple-inventory-from-a-widget-prefab) for complete Python and JavaScript examples that create multiple slots, change variables on each clone, and drive a Texture Layer through a retained property binding.
 
 ## Widget Inspector Variables
 
@@ -579,5 +579,5 @@ leftBar['locked'] = true;
 
 Widget references returned by `gui.getWidget()` and the widget list/hierarchy functions expose configured Inspector variables directly through brackets. Reads and writes use a cached variable-name lookup and preserve the configured type. Setters and indexed access only update variables already defined in the widget Inspector. If a variable name conflicts with a native widget property such as `name`, use `getWidgetVariable()` and `setWidgetVariable()` explicitly.
 
-For Python syntax and widget examples, see [Python: GUI and Widgets](/python/gui)
-and [Python Widget Property Reference](/python/widget-properties).
+For Python syntax and widget examples, see [Python: GUI and Widgets](../python/gui.md)
+and [Python Widget Property Reference](../python/widget-properties.md).

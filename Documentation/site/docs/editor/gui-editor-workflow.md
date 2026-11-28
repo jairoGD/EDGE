@@ -98,8 +98,8 @@ Enable **Keep** in an interface Inspector when that interface must preserve its 
 
 ## See Also
 
-- [GUI Editor Overview](/editor/gui-editor-overview)
-- [Directional Pad](/editor/directional-pad)
-- [Gesture Pad](/editor/gesture-pad)
-- [GUI Components and States](/editor/gui-components-and-states)
-- [GUI Runtime Integration](/editor/gui-runtime-integration)
+- [GUI Editor Overview](gui-editor-overview.md)
+- [Directional Pad](directional-pad.md)
+- [Gesture Pad](gesture-pad.md)
+- [GUI Components and States](gui-components-and-states.md)
+- [GUI Runtime Integration](gui-runtime-integration.md)

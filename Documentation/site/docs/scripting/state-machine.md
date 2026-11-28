@@ -447,8 +447,8 @@ For readable scripts:
 
 ## See Also
 
-- [Lifecycle and Events](/scripting/events-lifecycle)
-- [Script Attachments and Isolated Functions](/scripting/script-attachments)
-- [Python Context, Lifecycle and Functions](/python/context-lifecycle)
-- [Input, Time and Script Context](/scripting/api-input-time-context)
-- [Flow and State Nodes](/nodes/flow)
+- [Lifecycle and Events](events-lifecycle.md)
+- [Script Attachments and Isolated Functions](script-attachments.md)
+- [Python Context, Lifecycle and Functions](../python/context-lifecycle.md)
+- [Input, Time and Script Context](api-input-time-context.md)
+- [Flow and State Nodes](../nodes/flow.md)

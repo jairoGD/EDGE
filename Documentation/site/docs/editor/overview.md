@@ -67,7 +67,7 @@ From **File > Import**, you can import:
 - Images
 
 At import time, EDGE routes/generated files to the correct libraries (for example models to `models`, textures to `textures`, materials to `materials` when generated).
-For a full pipeline explanation, see [Assets: Import Pipeline](/assets/import-pipeline).
+For a full pipeline explanation, see [Assets: Import Pipeline](../assets/import-pipeline.md).
 
 ## Game Controller: Basic Setup Every Project Needs
 
@@ -111,7 +111,7 @@ statistics, and other structured gameplay data. It supports per-field fallbacks,
 project asset references, Python or JavaScript function references, and reusable
 nested structures through the `Format` field type.
 
-See [Database Editor](/editor/database-editor) for the complete creation workflow,
+See [Database Editor](database-editor.md) for the complete creation workflow,
 all supported field types, detailed Format behavior, and Python access examples.
 
 ### Function Fields
@@ -172,8 +172,8 @@ This is why you should always define at least one scene camera and set the scene
 
 ## See Also
 
-- [3D View Navigation and UI](/editor/3d-view-navigation)
-- [Logic Editor Concepts](/editor/logic-editor)
-- [Action Editor](/editor/action-editor)
-- [GUI Editor Overview](/editor/gui-editor-overview)
-- [Assets: Import Pipeline](/assets/import-pipeline)
+- [3D View Navigation and UI](3d-view-navigation.md)
+- [Logic Editor Concepts](logic-editor.md)
+- [Action Editor](action-editor.md)
+- [GUI Editor Overview](gui-editor-overview.md)
+- [Assets: Import Pipeline](../assets/import-pipeline.md)

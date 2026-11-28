@@ -188,6 +188,6 @@ logic.Audio.stopAll();
 
 ## See Also
 
-- [GameObject API Reference](/scripting/api-gameobject)
-- [Animation API Reference](/scripting/api-animation)
-- [Practical Recipes](/scripting/practical-recipes)
+- [GameObject API Reference](api-gameobject.md)
+- [Animation API Reference](api-animation.md)
+- [Practical Recipes](practical-recipes.md)

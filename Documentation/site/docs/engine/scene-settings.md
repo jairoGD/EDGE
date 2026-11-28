@@ -191,6 +191,6 @@ Key notes for users:
 
 ## See Also
 
-- [Engine: Lights](/engine/lights)
-- [Engine: Materials](/engine/materials)
-- [Troubleshooting: Performance Guidelines](/troubleshooting/performance)
+- [Engine: Lights](lights.md)
+- [Engine: Materials](materials.md)
+- [Troubleshooting: Performance Guidelines](../troubleshooting/performance.md)

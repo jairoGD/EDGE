@@ -326,7 +326,7 @@ Common event hooks:
 
 ## See Also
 
-- [System API Reference](/scripting/api-system)
-- [Character API Reference](/scripting/api-character)
-- [JavaScript Scripting Overview](/scripting/logic-api)
-- [Python Context, Lifecycle and Functions](/python/context-lifecycle)
+- [System API Reference](api-system.md)
+- [Character API Reference](api-character.md)
+- [JavaScript Scripting Overview](logic-api.md)
+- [Python Context, Lifecycle and Functions](../python/context-lifecycle.md)

@@ -96,7 +96,7 @@ Because `Clamp` is enabled, speeds above `1` remain at `8` instead of producing 
 
 `Emission Frequency` is a maximum rate, not an unconditional spawn command. A new wake ripple is created only when the object is near the surface, has moved far enough, and the frequency interval is ready. Surface entry and crossing can also create impacts while emission is enabled.
 
-Read [Map Range](/shader-nodes/map-range) for the formula, response modes, reversed ranges, and debugging advice.
+Read [Map Range](map-range.md) for the formula, response modes, reversed ranges, and debugging advice.
 
 ### 3. Configure Water Ripple
 
@@ -365,7 +365,7 @@ If too many ripples appear while nearly stationary:
 
 ## See Also
 
-- [Shader Nodes Overview](/shader-nodes/index)
-- [Map Range](/shader-nodes/map-range)
-- [Materials System](/engine/materials)
-- [Performance Guidelines](/troubleshooting/performance)
+- [Shader Nodes Overview](index.md)
+- [Map Range](map-range.md)
+- [Materials System](../engine/materials.md)
+- [Performance Guidelines](../troubleshooting/performance.md)

@@ -42,8 +42,8 @@ For real runtime behavior. Physics simulation, script callbacks, logic events, G
 
 ## See Also
 
-- [Engine: GameObjects](/engine/game-objects)
-- [Engine: Scene Settings](/engine/scene-settings)
-- [Engine: Lights](/engine/lights)
-- [Engine: Materials](/engine/materials)
-- [Engine: Physics](/engine/physics)
+- [Engine: GameObjects](game-objects.md)
+- [Engine: Scene Settings](scene-settings.md)
+- [Engine: Lights](lights.md)
+- [Engine: Materials](materials.md)
+- [Engine: Physics](physics.md)

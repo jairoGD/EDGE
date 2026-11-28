@@ -64,7 +64,7 @@ self.animation['walk'].layer[1] = True
 
 Only one animation is displayed at a time. Setting an animation's `visible` property to `True` selects it; setting the active animation to `False` hides it. `play(name, restart=True)` restarts playback. Layer indexes start at 0.
 
-For the complete Python API and more examples, see [Sprite object: Python API](/python/sprite-object).
+For the complete Python API and more examples, see [Sprite object: Python API](../python/sprite-object.md).
 
 ## Scripts, Tags, and Variables
 
@@ -206,8 +206,8 @@ Collider types:
 
 ## See Also
 
-- [Engine: Scene Settings](/engine/scene-settings)
-- [Engine: Lights](/engine/lights)
-- [Engine: Prefabs](/engine/prefabs)
-- [Engine: Physics](/engine/physics)
-- [Editor: Overview and Workflow](/editor/overview)
+- [Engine: Scene Settings](scene-settings.md)
+- [Engine: Lights](lights.md)
+- [Engine: Prefabs](prefabs.md)
+- [Engine: Physics](physics.md)
+- [Editor: Overview and Workflow](../editor/overview.md)

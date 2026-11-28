@@ -18,7 +18,7 @@ Use for image-based UI elements and icon animations.
 
 - `3d-viewer`
 Use for `.model` previews, inventory items, equipment, or a live scene object
-such as the player character. See [3D Viewer Widget](/editor/3d-viewer).
+such as the player character. See [3D Viewer Widget](3d-viewer.md).
 
 - `progress-bar`
 Use for health, stamina, loading, cooldown progress.
@@ -46,16 +46,16 @@ Use to auto-place repeated children (inventory slots, item grids).
 
 - `directional-pad`
 Use for floating analog movement or aiming on touch screens. Its resizable
-rectangle is the activation area; see [Directional Pad](/editor/directional-pad).
+rectangle is the activation area; see [Directional Pad](directional-pad.md).
 
 - `gesture-pad`
 Use as an invisible touch area. One finger returns normalized drag; two or more
 return normalized pan, pinch zoom, and rotation; see
-[Gesture Pad](/editor/gesture-pad).
+[Gesture Pad](gesture-pad.md).
 
 - `ui-selector`
 Use as a visual cursor to navigate and activate the direct children of a Panel
-or Grid Layout with Input Mappings; see [UI Selector](/editor/ui-selector).
+or Grid Layout with Input Mappings; see [UI Selector](ui-selector.md).
 
 - `mask`
 Use to clip child visuals to a shape/area.
@@ -158,13 +158,13 @@ For `3d-viewer` widgets, runtime control supports:
 - live scene materials, visibility, and `replaceMesh()` changes
 
 The widgets share one low-cost WebGL renderer. See
-[3D Viewer Widget](/editor/3d-viewer) for Inspector settings and JS/Python
+[3D Viewer Widget](3d-viewer.md) for Inspector settings and JS/Python
 examples.
 
 ## See Also
 
-- [GUI Editor Workflow](/editor/gui-editor-workflow)
-- [3D Viewer Widget](/editor/3d-viewer)
-- [Directional Pad](/editor/directional-pad)
-- [Gesture Pad](/editor/gesture-pad)
-- [GUI Runtime Integration](/editor/gui-runtime-integration)
+- [GUI Editor Workflow](gui-editor-workflow.md)
+- [3D Viewer Widget](3d-viewer.md)
+- [Directional Pad](directional-pad.md)
+- [Gesture Pad](gesture-pad.md)
+- [GUI Runtime Integration](gui-runtime-integration.md)

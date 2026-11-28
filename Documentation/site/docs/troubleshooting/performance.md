@@ -43,7 +43,7 @@ Use these guidelines to keep editor and runtime responsive as project complexity
 
 ## See Also
 
-- [Assets: Prefab Spawn and Pooling](/assets/prefab-spawn-pooling)
-- [Assets: Hot Reload (Editor Only)](/assets/hot-reload)
-- [Engine: Physics](/engine/physics)
+- [Assets: Prefab Spawn and Pooling](../assets/prefab-spawn-pooling.md)
+- [Assets: Hot Reload (Editor Only)](../assets/hot-reload.md)
+- [Engine: Physics](../engine/physics.md)
 

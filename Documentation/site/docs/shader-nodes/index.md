@@ -65,12 +65,12 @@ When **Find By** is **Object**, select an object in **Object**. If it has bones,
 
 ## Guides
 
-- [Flipbook](/shader-nodes/flipbook): animate a spritesheet by time or angle, with an optional Self Angle reference, and blend frames.
-- [Map Range](/shader-nodes/map-range): convert one numeric range into another.
-- [Water Ripple](/shader-nodes/water-ripple): configure automatic shader-only water interaction.
+- [Flipbook](flipbook.md): animate a spritesheet by time or angle, with an optional Self Angle reference, and blend frames.
+- [Map Range](map-range.md): convert one numeric range into another.
+- [Water Ripple](water-ripple.md): configure automatic shader-only water interaction.
 
 ## See Also
 
-- [Materials System](/engine/materials)
-- [Logic Nodes Overview](/nodes/index)
-- [Performance Guidelines](/troubleshooting/performance)
+- [Materials System](../engine/materials.md)
+- [Logic Nodes Overview](../nodes/index.md)
+- [Performance Guidelines](../troubleshooting/performance.md)

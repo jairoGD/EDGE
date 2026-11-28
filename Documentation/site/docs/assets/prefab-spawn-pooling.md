@@ -36,7 +36,7 @@ Spawn performance depends on how prefab assets are warmed, instantiated, reused,
 
 ## See Also
 
-- [Engine: Prefabs](/engine/prefabs)
-- [Assets: Import Pipeline](/assets/import-pipeline)
-- [Troubleshooting: Performance Guidelines](/troubleshooting/performance)
+- [Engine: Prefabs](../engine/prefabs.md)
+- [Assets: Import Pipeline](import-pipeline.md)
+- [Troubleshooting: Performance Guidelines](../troubleshooting/performance.md)
 

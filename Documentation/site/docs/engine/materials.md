@@ -44,7 +44,7 @@ Supported modes:
 
 ## Automatic Water Ripples
 
-For a complete explanation of the graph, including the movement-driven `Map Range` setup, see [Water Ripple Shader Node](/shader-nodes/water-ripple).
+For a complete explanation of the graph, including the movement-driven `Map Range` setup, see [Water Ripple Shader Node](../shader-nodes/water-ripple.md).
 
 Water interaction can be configured entirely in the Shader Graph:
 
@@ -84,10 +84,10 @@ The `Color` output uses the original RGB and alpha from `Ripple Texture` with th
 
 ## See Also
 
-- [Shader Nodes Overview](/shader-nodes/index)
-- [Map Range Shader Node](/shader-nodes/map-range)
-- [Water Ripple Shader Node](/shader-nodes/water-ripple)
-- [Engine: Textures](/engine/textures)
-- [Engine: Animation](/engine/animation)
-- [Engine: Prefabs](/engine/prefabs)
-- [Engine: Architecture](/engine/architecture)
+- [Shader Nodes Overview](../shader-nodes/index.md)
+- [Map Range Shader Node](../shader-nodes/map-range.md)
+- [Water Ripple Shader Node](../shader-nodes/water-ripple.md)
+- [Engine: Textures](textures.md)
+- [Engine: Animation](animation.md)
+- [Engine: Prefabs](prefabs.md)
+- [Engine: Architecture](architecture.md)

@@ -221,7 +221,7 @@ The Directional Pad does not emit `click`; use `pressed`, `hold`, `change`,
 
 ## See Also
 
-- [GUI Editor Overview](/editor/gui-editor-overview)
-- [GUI Runtime Integration](/editor/gui-runtime-integration)
-- [GUI API Reference](/scripting/api-gui)
-- [Python Widget Property Reference](/python/widget-properties)
+- [GUI Editor Overview](gui-editor-overview.md)
+- [GUI Runtime Integration](gui-runtime-integration.md)
+- [GUI API Reference](../scripting/api-gui.md)
+- [Python Widget Property Reference](../python/widget-properties.md)

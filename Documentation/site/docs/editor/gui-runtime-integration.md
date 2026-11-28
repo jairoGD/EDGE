@@ -60,13 +60,13 @@ Use cases:
 
 Directional Pad also emits `change` when its normalized vector changes,
 `hold` while a pointer controls it, and `released`/`cancel` when control ends.
-See [Directional Pad](/editor/directional-pad) for setup, axes, multitouch, and
+See [Directional Pad](directional-pad.md) for setup, axes, multitouch, and
 JavaScript/Python examples.
 
 Gesture Pad emits the same transition/hold events. One touch reports
 `dragX`/`dragY`; two or more report `panX`/`panY`, `zoom`, and `rotation`.
 Every gesture axis is normalized to `-1..1` and returns to `0` without new
-movement. See [Gesture Pad](/editor/gesture-pad).
+movement. See [Gesture Pad](gesture-pad.md).
 
 Important:
 
@@ -99,7 +99,7 @@ Important:
 
 Scene Object previews keep live materials and `replaceMesh()` changes even when
 their animation comes from a separate `.action`. See
-[3D Viewer Widget](/editor/3d-viewer) for the complete behavior and examples.
+[3D Viewer Widget](3d-viewer.md) for the complete behavior and examples.
 
 ## Internal Scroll Preservation
 
@@ -142,11 +142,11 @@ Check duplicate names and verify which widget is linked in node inputs.
 
 ## See Also
 
-- [GUI Editor Overview](/editor/gui-editor-overview)
-- [GUI Editor Workflow](/editor/gui-editor-workflow)
-- [3D Viewer Widget](/editor/3d-viewer)
-- [Directional Pad](/editor/directional-pad)
-- [Gesture Pad](/editor/gesture-pad)
-- [GUI Components and States](/editor/gui-components-and-states)
-- [GUI API Reference](/scripting/api-gui)
-- [GUI Nodes (Audio, VFX, and Spawn)](/nodes/audio-vfx)
+- [GUI Editor Overview](gui-editor-overview.md)
+- [GUI Editor Workflow](gui-editor-workflow.md)
+- [3D Viewer Widget](3d-viewer.md)
+- [Directional Pad](directional-pad.md)
+- [Gesture Pad](gesture-pad.md)
+- [GUI Components and States](gui-components-and-states.md)
+- [GUI API Reference](../scripting/api-gui.md)
+- [GUI Nodes (Audio, VFX, and Spawn)](../nodes/audio-vfx.md)

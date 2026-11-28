@@ -86,7 +86,7 @@ This helps answer practical questions quickly:
 
 ## See Also
 
-- [Nodes Overview](/nodes/index)
-- [Animation Nodes](/nodes/animation)
-- [Sprite object Nodes](/nodes/sprite-object)
-- [Scripting: Lifecycle and Events](/scripting/events-lifecycle)
+- [Nodes Overview](../nodes/index.md)
+- [Animation Nodes](../nodes/animation.md)
+- [Sprite object Nodes](../nodes/sprite-object.md)
+- [Scripting: Lifecycle and Events](../scripting/events-lifecycle.md)

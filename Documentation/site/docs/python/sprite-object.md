@@ -121,4 +121,4 @@ Changing a layer on an inactive animation takes effect when that animation is se
 
 Animation names and layer names are case sensitive. Configure animations, frame ranges, and layer sprite sheets in the Inspector; the script API controls which configured assets play and which layers are shown.
 
-See [Sprite object nodes](/nodes/sprite-object) for visual logic, [Python context and lifecycle](/python/context-lifecycle) for script attachment rules, and [GameObjects and Components](/engine/game-objects) for the editor setup.
+See [Sprite object nodes](../nodes/sprite-object.md) for visual logic, [Python context and lifecycle](context-lifecycle.md) for script attachment rules, and [GameObjects and Components](../engine/game-objects.md) for the editor setup.

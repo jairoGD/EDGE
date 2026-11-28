@@ -69,7 +69,7 @@ Useful payload fields:
 
 `other` is the other runtime object involved in the event.
 
-Scripts can also poll the same indexed physics state through `self.collisionEnter()`, `self.collisionStay()`, `self.checkCollision()`, `self.collisionExit()`, `self.triggerEnter()`, `self.triggerStay()`, and `self.triggerExit()`. See [Collision and Trigger API](/scripting/api-collisions) for parameters, return values, Python examples, and timing details.
+Scripts can also poll the same indexed physics state through `self.collisionEnter()`, `self.collisionStay()`, `self.checkCollision()`, `self.collisionExit()`, `self.triggerEnter()`, `self.triggerStay()`, and `self.triggerExit()`. See [Collision and Trigger API](api-collisions.md) for parameters, return values, Python examples, and timing details.
 
 ## Isolated Function Execution
 
@@ -118,7 +118,7 @@ function update() {
 
 Python uses the same API with `from edge import state`. `change()` applies after the current state function finishes, so the next state begins on the next `run()`. Useful read-only values include `current`, `previous`, `elapsed`, and `frames`; use `available()` to list detected state functions.
 
-See [Native Script State Machine](/scripting/state-machine) for the complete JavaScript and Python guide, API reference, timed states, attachment isolation, and common mistakes.
+See [Native Script State Machine](state-machine.md) for the complete JavaScript and Python guide, API reference, timed states, attachment isolation, and common mistakes.
 
 ## Practical Pattern
 
@@ -148,9 +148,9 @@ function onGUIClick(guiEvent) {
 
 ## See Also
 
-- [JavaScript Scripting Overview](/scripting/logic-api)
-- [Script Attachments and Isolated Functions](/scripting/script-attachments)
-- [Native Script State Machine](/scripting/state-machine)
-- [GUI API Reference](/scripting/api-gui)
-- [Flow and State Nodes](/nodes/flow)
+- [JavaScript Scripting Overview](logic-api.md)
+- [Script Attachments and Isolated Functions](script-attachments.md)
+- [Native Script State Machine](state-machine.md)
+- [GUI API Reference](api-gui.md)
+- [Flow and State Nodes](../nodes/flow.md)
 

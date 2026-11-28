@@ -477,6 +477,6 @@ The Action Editor edits the asset. Runtime playback is handled separately by ani
 
 For a widget Action saved as `actions/notification_in.action`, a script can start it with `gui.getWidget("notification").playAction("notification_in", 1, False)` in Python. The editor association selects the Action for authoring and preview; gameplay starts it explicitly.
 
-- [Animation System](/engine/animation)
-- [Animation Nodes](/nodes/animation)
-- [Animation API Reference](/scripting/api-animation)
+- [Animation System](../engine/animation.md)
+- [Animation Nodes](../nodes/animation.md)
+- [Animation API Reference](../scripting/api-animation.md)

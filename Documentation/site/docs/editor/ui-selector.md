@@ -76,6 +76,6 @@ whether a disabled selector darkens; turn it off to keep the same appearance.
 
 ## See Also
 
-- [GUI Editor Overview](/editor/gui-editor-overview)
-- [GUI Components and States](/editor/gui-components-and-states)
-- [Input Mappings](/editor/overview#input-mappings)
+- [GUI Editor Overview](gui-editor-overview.md)
+- [GUI Components and States](gui-components-and-states.md)
+- [Input Mappings](overview.md#input-mappings)

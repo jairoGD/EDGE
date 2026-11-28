@@ -852,8 +852,8 @@ Notes for `spawnPrefab` options:
 
 ## See Also
 
-- [Practical Recipes](/scripting/practical-recipes)
-- [JavaScript Scripting Overview](/scripting/logic-api)
-- [Lifecycle and Events](/scripting/events-lifecycle)
-- [Collision and Trigger API](/scripting/api-collisions)
-- [Python Gameplay API Examples](/python/gameplay-api)
+- [Practical Recipes](practical-recipes.md)
+- [JavaScript Scripting Overview](logic-api.md)
+- [Lifecycle and Events](events-lifecycle.md)
+- [Collision and Trigger API](api-collisions.md)
+- [Python Gameplay API Examples](../python/gameplay-api.md)

@@ -171,6 +171,6 @@ Best use:
 
 ## See Also
 
-- [Engine: Scene Settings](/engine/scene-settings)
-- [Engine: Materials](/engine/materials)
-- [Troubleshooting: Performance Guidelines](/troubleshooting/performance)
+- [Engine: Scene Settings](scene-settings.md)
+- [Engine: Materials](materials.md)
+- [Troubleshooting: Performance Guidelines](../troubleshooting/performance.md)

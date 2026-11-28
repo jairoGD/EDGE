@@ -126,7 +126,7 @@ The physics step records contacts once into per-object maps. Script queries only
 
 ## See Also
 
-- [Lifecycle and Events](/scripting/events-lifecycle)
-- [GameObject API Reference](/scripting/api-gameobject)
-- [Engine Physics](/engine/physics)
-- [Physics and Collision Nodes](/nodes/physics)
+- [Lifecycle and Events](events-lifecycle.md)
+- [GameObject API Reference](api-gameobject.md)
+- [Engine Physics](../engine/physics.md)
+- [Physics and Collision Nodes](../nodes/physics.md)

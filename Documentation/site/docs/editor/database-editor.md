@@ -379,7 +379,7 @@ If `RuntimeItems` already exists in the Game Controller, enable its save option 
 
 ## See Also
 
-- [Python Overview and Setup](/python/index)
-- [Python Context and Lifecycle](/python/context-lifecycle)
-- [System API: Database, Dialogue and Script Functions](/scripting/api-system#_7-database-dialogue-and-script-functions)
-- [Editor Overview and Workflow](/editor/overview)
+- [Python Overview and Setup](../python/index.md)
+- [Python Context and Lifecycle](../python/context-lifecycle.md)
+- [System API: Database, Dialogue and Script Functions](../scripting/api-system.md#_7-database-dialogue-and-script-functions)
+- [Editor Overview and Workflow](overview.md)

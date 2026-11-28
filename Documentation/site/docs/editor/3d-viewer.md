@@ -151,8 +151,8 @@ do not keep rendering.
 
 ## See Also
 
-- [GUI Editor Overview](/editor/gui-editor-overview)
-- [GUI Runtime Integration](/editor/gui-runtime-integration)
-- [JavaScript GUI API](/scripting/api-gui)
-- [Python GUI API](/python/gui)
-- [Python Widget Property Reference](/python/widget-properties)
+- [GUI Editor Overview](gui-editor-overview.md)
+- [GUI Runtime Integration](gui-runtime-integration.md)
+- [JavaScript GUI API](../scripting/api-gui.md)
+- [Python GUI API](../python/gui.md)
+- [Python Widget Property Reference](../python/widget-properties.md)

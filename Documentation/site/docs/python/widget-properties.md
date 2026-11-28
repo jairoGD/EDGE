@@ -291,7 +291,7 @@ For selection lists, call `gui.scrollWidgetToChild(grid, selected_child)` after
 changing the selected index. It uses `nearest` alignment by default, so a child
 that is already visible does not move. Runtime relayouts preserve the current
 scroll across child creation, destruction, and visibility changes. See
-[Scrolling Panels and Grid Layouts](/python/gui#scrolling-panels-and-grid-layouts)
+[Scrolling Panels and Grid Layouts](gui.md#scrolling-panels-and-grid-layouts)
 for every related method and return field.
 
 ## Directional Pad
@@ -316,7 +316,7 @@ if pad is not None and pad.pressed:
 The snapshot contains `x`, `y`, `magnitude`, and `pressed`. All direction
 values reset to zero when the touch ends. For activation-area setup, dead zone,
 events, multitouch, and Android layout guidance, see the
-[complete Directional Pad guide](/editor/directional-pad).
+[complete Directional Pad guide](../editor/directional-pad.md).
 
 ## Gesture Pad
 
@@ -345,7 +345,7 @@ if pad is not None and pad.active:
 Every gesture value is normalized to `-1..1`, uses `0` as neutral, and contains
 only movement received during the current frame. One finger controls
 `dragX`/`dragY`; two or more control `panX`/`panY`, `zoom`, and `rotation`.
-See the [complete Gesture Pad guide](/editor/gesture-pad) for events, Xray
+See the [complete Gesture Pad guide](../editor/gesture-pad.md) for events, Xray
 behavior, Android guidance, and a complete camera example.
 
 ```python
@@ -406,7 +406,7 @@ object reference or name is already available. Use `getAppearance()` and
 In Scene Object mode, scene animation mirrors the current pose and morphs.
 Specific `.action` mode keeps the source materials, visibility, and
 `replaceMesh()` changes while the viewer clone plays its own animation. See the
-[complete 3D Viewer guide](/editor/3d-viewer).
+[complete 3D Viewer guide](../editor/3d-viewer.md).
 
 ## Sprite and Mask
 

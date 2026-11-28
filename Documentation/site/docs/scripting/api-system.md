@@ -407,7 +407,7 @@ async def load_items():
     fresh_items = await logic.loadDatabase("databases/item_db", True)
 ```
 
-See [Database Editor](/editor/database-editor) for every supported field type,
+See [Database Editor](../editor/database-editor.md) for every supported field type,
 fallback behavior, the complete `Format` workflow, and Python read/write examples.
 
 ### `logic.loadDialogue(dialoguePath)`
@@ -470,6 +470,6 @@ global, it is initialized once and cached for subsequent calls.
 
 ## See Also
 
-- [GameObject API Reference](/scripting/api-gameobject)
-- [Character API Reference](/scripting/api-character)
-- [Practical Recipes](/scripting/practical-recipes)
+- [GameObject API Reference](api-gameobject.md)
+- [Character API Reference](api-character.md)
+- [Practical Recipes](practical-recipes.md)

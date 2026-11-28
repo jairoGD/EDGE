@@ -144,7 +144,7 @@ def update():
 
 `state.entered()` is true only on the first execution after entering a state. A transition requested with `state.change()` starts on the next `state.run()`. Each object, widget, or Global Script attachment keeps an independent machine.
 
-See [Native Script State Machine](/scripting/state-machine) for the complete API reference and equivalent JavaScript/Python examples.
+See [Native Script State Machine](../scripting/state-machine.md) for the complete API reference and equivalent JavaScript/Python examples.
 
 ## Utility Functions
 
@@ -206,9 +206,9 @@ The cooldown continues while `wait()` is not called. This also works in one-shot
 
 ## See Also
 
-- [Python Overview and Setup](/python/index)
-- [Python Gameplay API Examples](/python/gameplay-api)
-- [Script Attachments and Isolated Functions](/scripting/script-attachments)
-- [Native Script State Machine](/scripting/state-machine)
-- [Lifecycle and Events](/scripting/events-lifecycle)
-- [Collision and Trigger API](/scripting/api-collisions)
+- [Python Overview and Setup](index.md)
+- [Python Gameplay API Examples](gameplay-api.md)
+- [Script Attachments and Isolated Functions](../scripting/script-attachments.md)
+- [Native Script State Machine](../scripting/state-machine.md)
+- [Lifecycle and Events](../scripting/events-lifecycle.md)
+- [Collision and Trigger API](../scripting/api-collisions.md)

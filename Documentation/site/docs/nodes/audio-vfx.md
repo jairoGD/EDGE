@@ -1099,5 +1099,5 @@ Data outputs:
 
 ## See Also
 
-- [Engine: Prefabs](/engine/prefabs)
-- [Engine: Materials](/engine/materials)
+- [Engine: Prefabs](../engine/prefabs.md)
+- [Engine: Materials](../engine/materials.md)

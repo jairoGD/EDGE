@@ -162,5 +162,5 @@ If changing `Map Range` seems to do nothing:
 
 ## See Also
 
-- [Shader Nodes Overview](/shader-nodes/index)
-- [Water Ripple](/shader-nodes/water-ripple)
+- [Shader Nodes Overview](index.md)
+- [Water Ripple](water-ripple.md)

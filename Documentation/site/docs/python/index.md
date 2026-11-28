@@ -82,10 +82,10 @@ The imported file must be part of the local `scripts/` tree. Native CPython pack
 
 ## Next Steps
 
-- [Context, Lifecycle and Isolated Functions](/python/context-lifecycle)
-- [Native Script State Machine](/scripting/state-machine)
-- [Gameplay API Examples](/python/gameplay-api)
-- [Sprite object: Python API](/python/sprite-object)
-- [GUI and Widgets](/python/gui)
-- [Widget Property Reference](/python/widget-properties)
-- [JavaScript API Reference](/scripting/logic-api)
+- [Context, Lifecycle and Isolated Functions](context-lifecycle.md)
+- [Native Script State Machine](../scripting/state-machine.md)
+- [Gameplay API Examples](gameplay-api.md)
+- [Sprite object: Python API](sprite-object.md)
+- [GUI and Widgets](gui.md)
+- [Widget Property Reference](widget-properties.md)
+- [JavaScript API Reference](../scripting/logic-api.md)

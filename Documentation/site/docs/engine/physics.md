@@ -68,7 +68,7 @@ Important editor rules:
 
 These can be handled in scripts and in logic flows.
 
-For callbacks, polling methods such as `self.collisionEnter()` and `self.triggerStay()`, parameters, return values, and JavaScript/Python examples, see [Collision and Trigger API](/scripting/api-collisions).
+For callbacks, polling methods such as `self.collisionEnter()` and `self.triggerStay()`, parameters, return values, and JavaScript/Python examples, see [Collision and Trigger API](../scripting/api-collisions.md).
 
 ## Authoring Guidelines
 
@@ -87,5 +87,5 @@ For callbacks, polling methods such as `self.collisionEnter()` and `self.trigger
 
 ## See Also
 
-- [Engine: GameObjects](/engine/game-objects)
-- [Engine: Architecture](/engine/architecture)
+- [Engine: GameObjects](game-objects.md)
+- [Engine: Architecture](architecture.md)

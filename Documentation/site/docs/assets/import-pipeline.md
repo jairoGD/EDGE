@@ -100,7 +100,7 @@ The editor shows warnings and continues with supported files.
 
 ## See Also
 
-- [Engine: Materials](/engine/materials)
-- [Engine: Textures](/engine/textures)
-- [Assets: Hot Reload (Editor Only)](/assets/hot-reload)
-- [Assets: Prefab Spawn and Pooling](/assets/prefab-spawn-pooling)
+- [Engine: Materials](../engine/materials.md)
+- [Engine: Textures](../engine/textures.md)
+- [Assets: Hot Reload (Editor Only)](hot-reload.md)
+- [Assets: Prefab Spawn and Pooling](prefab-spawn-pooling.md)

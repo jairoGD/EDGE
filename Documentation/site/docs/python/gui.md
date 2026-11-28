@@ -293,7 +293,7 @@ def update():
 normalized `0.0..1.0` position. They are different from `.value` when the
 Inspector range is not `0..1`.
 
-See the dedicated [Python Widget Property Reference](/python/widget-properties)
+See the dedicated [Python Widget Property Reference](widget-properties.md)
 for common properties and a per-widget table covering Slider, Progress Bar,
 Switch, Directional Pad, Gesture Pad, Button, Label, Text Input, Tabs, Dropdown,
 layouts, Sprite, 3D Viewer, Mask, and their type-specific appearance fields.
@@ -428,7 +428,7 @@ appearance properties remain available on the live widget reference.
 In Scene Object mode, `{"mode": "scene"}` mirrors the source object's live
 pose. `{"mode": "action"}` keeps its materials, visibility, and
 `replaceMesh()` changes but animates the preview with the selected `.action`.
-See [3D Viewer Widget](/editor/3d-viewer) for every Inspector setting and the
+See [3D Viewer Widget](../editor/3d-viewer.md) for every Inspector setting and the
 performance behavior.
 
 ## Appearance and Texture Layers
@@ -641,9 +641,9 @@ gui.sendWidgetMessage("inventory_slot_1", "refresh", {"itemId": "potion"})
 
 ## See Also
 
-- [GUI API Reference](/scripting/api-gui)
-- [Directional Pad](/editor/directional-pad)
-- [Gesture Pad](/editor/gesture-pad)
-- [Dynamic GUI Widgets](/scripting/api-gui-dynamic-widgets)
-- [Python Context, Lifecycle and Functions](/python/context-lifecycle)
-- [Script Attachments and Isolated Functions](/scripting/script-attachments)
+- [GUI API Reference](../scripting/api-gui.md)
+- [Directional Pad](../editor/directional-pad.md)
+- [Gesture Pad](../editor/gesture-pad.md)
+- [Dynamic GUI Widgets](../scripting/api-gui-dynamic-widgets.md)
+- [Python Context, Lifecycle and Functions](context-lifecycle.md)
+- [Script Attachments and Isolated Functions](../scripting/script-attachments.md)

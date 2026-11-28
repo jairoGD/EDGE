@@ -243,8 +243,8 @@ boss.setActionSpeed('boss_attack', 0.5);
 
 ## See Also
 
-- [Engine: Animation](/engine/animation)
-- [Animation Nodes](/nodes/animation)
-- [GameObject API Reference](/scripting/api-gameobject)
-- [Practical Recipes](/scripting/practical-recipes)
-- [Lifecycle and Events](/scripting/events-lifecycle)
+- [Engine: Animation](../engine/animation.md)
+- [Animation Nodes](../nodes/animation.md)
+- [GameObject API Reference](api-gameobject.md)
+- [Practical Recipes](practical-recipes.md)
+- [Lifecycle and Events](events-lifecycle.md)

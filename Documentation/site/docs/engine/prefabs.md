@@ -45,6 +45,6 @@ A prefab is a reusable saved object hierarchy (`.prefab`) that you can instantia
 
 ## See Also
 
-- [Engine: Materials](/engine/materials)
-- [Engine: Animation](/engine/animation)
-- [Engine: Physics](/engine/physics)
+- [Engine: Materials](materials.md)
+- [Engine: Animation](animation.md)
+- [Engine: Physics](physics.md)

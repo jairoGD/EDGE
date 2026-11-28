@@ -20,4 +20,4 @@ Action nodes have an execution input and output. Their **Found** output is true 
 
 For example, connect **START → SET ANIMATION** with Animation `idle`. Connect an input event to **SET ANIMATION** with Animation `walk`; connect another event to **SHOW / HIDE SPRITE LAYER** with Animation `walk`, Layer `Sword`, and Visible enabled. To reverse walking, set **SET SPRITE SPEED** to `-1`, then set `walk` with Restart enabled.
 
-Configure sprite sheets, directions, frame ranges, and layers in the object's Render tab. See [Sprite object: Python API](/python/sprite-object) for the equivalent script operations.
+Configure sprite sheets, directions, frame ranges, and layers in the object's Render tab. See [Sprite object: Python API](../python/sprite-object.md) for the equivalent script operations.

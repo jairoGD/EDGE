@@ -141,6 +141,6 @@ Recommended workflow:
 
 ## See Also
 
-- [Engine: Materials](/engine/materials)
-- [Engine: Animation](/engine/animation)
-- [Troubleshooting: Performance Guidelines](/troubleshooting/performance)
+- [Engine: Materials](materials.md)
+- [Engine: Animation](animation.md)
+- [Troubleshooting: Performance Guidelines](../troubleshooting/performance.md)

@@ -190,6 +190,6 @@ For a camera that follows the player without orbiting or changing its viewing di
 
 ## See Also
 
-- [Camera API Reference](/scripting/api-camera)
-- [GameObject API Reference](/scripting/api-gameobject)
-- [Practical Recipes](/scripting/practical-recipes)
+- [Camera API Reference](api-camera.md)
+- [GameObject API Reference](api-gameobject.md)
+- [Practical Recipes](practical-recipes.md)

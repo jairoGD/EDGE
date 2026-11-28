@@ -38,6 +38,6 @@ If a change does not appear:
 
 ## See Also
 
-- [Assets: Import Pipeline](/assets/import-pipeline)
-- [Assets: Prefab Spawn and Pooling](/assets/prefab-spawn-pooling)
+- [Assets: Import Pipeline](import-pipeline.md)
+- [Assets: Prefab Spawn and Pooling](prefab-spawn-pooling.md)
 

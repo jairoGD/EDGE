@@ -335,7 +335,7 @@ def jump():
 
 ## See Also
 
-- [Python Context, Lifecycle and Functions](/python/context-lifecycle)
-- [Python GUI and Widgets](/python/gui)
-- [GameObject API Reference](/scripting/api-gameobject)
-- [Animation API Reference](/scripting/api-animation)
+- [Python Context, Lifecycle and Functions](context-lifecycle.md)
+- [Python GUI and Widgets](gui.md)
+- [GameObject API Reference](../scripting/api-gameobject.md)
+- [Animation API Reference](../scripting/api-animation.md)

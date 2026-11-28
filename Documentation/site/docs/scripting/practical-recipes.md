@@ -237,8 +237,8 @@ function onMessage(payload) {
 
 ## See Also
 
-- [Input, Time and Script Context](/scripting/api-input-time-context)
-- [GUI API Reference](/scripting/api-gui)
-- [System API Reference](/scripting/api-system)
-- [Script Attachments and Isolated Functions](/scripting/script-attachments)
-- [Python Examples](/python/gameplay-api)
+- [Input, Time and Script Context](api-input-time-context.md)
+- [GUI API Reference](api-gui.md)
+- [System API Reference](api-system.md)
+- [Script Attachments and Isolated Functions](script-attachments.md)
+- [Python Examples](../python/gameplay-api.md)

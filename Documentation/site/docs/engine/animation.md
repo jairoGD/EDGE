@@ -17,13 +17,13 @@ Without a mask, only properties with animation tracks in the current Action are 
 
 Layers are applied in list order after Base, with independent playback times and transitions. For example, keep Idle/Run/Jump in Base and put Empty/Sheath Sword in an upper-body layer using an arms-and-spine mask. Transition into the action using a condition and return to Empty using Exit Time. Transitions to and from Empty fade the layer's contribution against the previous pose. A layer does not automatically follow Base's active state; shared variables can coordinate their transitions.
 
-See the [Animator layers guide](/editor/action-editor#how-layers-combine) for transition rules and step-by-step sword hold, hit reaction, sheathing, and Additive breathing examples.
+See the [Animator layers guide](../editor/action-editor.md#how-layers-combine) for transition rules and step-by-step sword hold, hit reaction, sheathing, and Additive breathing examples.
 
 Existing single-graph Animator assets open as Base and save in the layered format. Runtime evaluation is entirely local, including exported games.
 
 ## Authoring and Evaluation
 
-The [Action Editor](/editor/action-editor) edits `.action` clips and layered `.actionsrc` documents. An Action Source can combine Override, Combine, and Additive layers; **Save Action** produces a baked `.action` for runtime playback. `.actionsrc` is an editor authoring format, while the runtime loads `.action` assets.
+The [Action Editor](../editor/action-editor.md) edits `.action` clips and layered `.actionsrc` documents. An Action Source can combine Override, Combine, and Additive layers; **Save Action** produces a baked `.action` for runtime playback. `.actionsrc` is an editor authoring format, while the runtime loads `.action` assets.
 
 The editor previews animated transforms together with rig constraints such as IK and Bone Physics. **Action > Bake Action** samples selected objects or bones across a frame range. **Rec** captures their evaluated transforms during actual Action Editor playback, including Bone Physics, and writes the last complete playback pass as keys. Use Rec when the live simulation's phase matters to a loop; an offline bake advances a fresh physics simulation frame by frame and can produce a different result.
 
@@ -107,6 +107,6 @@ Use `Instant` for hard gameplay priority (parry, hit-stop recovery). Use `Smooth
 
 ## See Also
 
-- [Action Editor](/editor/action-editor)
-- [Animation Nodes](/nodes/animation)
-- [Animation API Reference](/scripting/api-animation)
+- [Action Editor](../editor/action-editor.md)
+- [Animation Nodes](../nodes/animation.md)
+- [Animation API Reference](../scripting/api-animation.md)

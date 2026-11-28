@@ -430,4 +430,4 @@ Parameters:
 
 ## See Also
 
-- [Editor: Logic Editor Concepts](/editor/logic-editor)
+- [Editor: Logic Editor Concepts](../editor/logic-editor.md)

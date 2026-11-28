@@ -56,7 +56,7 @@ JavaScript provides one canonical reference:
 self.setVariable('Health', 100);
 ```
 
-Use `self` in both complete scripts and isolated functions. Python follows the same rule; see [Python Context, Lifecycle and Functions](/python/context-lifecycle).
+Use `self` in both complete scripts and isolated functions. Python follows the same rule; see [Python Context, Lifecycle and Functions](../python/context-lifecycle.md).
 
 ## Widget On Click
 
@@ -82,7 +82,7 @@ The function runs only for the widget that owns that attachment. For click/hold/
 
 ## See Also
 
-- [Lifecycle and Events](/scripting/events-lifecycle)
-- [JavaScript Scripting Overview](/scripting/logic-api)
-- [Python Context, Lifecycle and Functions](/python/context-lifecycle)
-- [GUI API Reference](/scripting/api-gui)
+- [Lifecycle and Events](events-lifecycle.md)
+- [JavaScript Scripting Overview](logic-api.md)
+- [Python Context, Lifecycle and Functions](../python/context-lifecycle.md)
+- [GUI API Reference](api-gui.md)

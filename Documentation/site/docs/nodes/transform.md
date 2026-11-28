@@ -184,4 +184,4 @@ Parameters:
 
 ## See Also
 
-- [Nodes: Physics and Collision Nodes](/nodes/physics)
+- [Nodes: Physics and Collision Nodes](physics.md)
