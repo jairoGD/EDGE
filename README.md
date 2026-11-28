@@ -1,25 +1,26 @@
 # EDGE
 
-**EDGE (Easy Design Game Engine)** is a 3D game engine and visual editor in active development. It brings scene building, asset creation, visual logic, scripting, and play testing into one workspace. [Three.js](https://threejs.org/) handles rendering, while [Rapier](https://rapier.rs/) powers physics.
-
-Block out a level, shape a material with nodes, add behavior in code or a logic graph, and press Play to see it work. When the project is ready, export it for Web, Windows, or Android.
+**EDGE (Easy Design Game Engine)** is a 3D game engine and editor in active development. It uses [Three.js](https://threejs.org/) for rendering and [Rapier](https://rapier.rs/) for physics. The editor supports scene creation, asset management, scripting, play testing, and game export.
 
 ## Features
 
-- **Build scenes visually.** Place and organize objects in a 3D viewport with an Outliner, Inspector, Asset Browser, and project-wide game settings. Import GLB/glTF and FBX models to bring existing assets into a project.
-- **Block out levels and make simple assets.** Mesh Edit Mode lets you work with vertices, edges, and faces directly in the editor, including tools such as extrusion and beveling.
-- **Create materials with nodes.** Combine materials and layered textures, then connect values and effects in the Shader Editor. Its graph includes nodes for flipbook animation and water ripples. See the [shader node guide](Documentation/site/docs/shader-nodes/index.md).
-- **Choose how to program.** Build behaviors with visual node and state graphs, or write JavaScript or Python in the Script Editor. API autocomplete and type information help you discover engine functions as you work.
-- **Make interactive worlds.** Rapier provides rigid bodies, colliders, triggers, collision layers, and character movement. Input mappings connect keyboard, mouse, and gamepad controls to gameplay.
-- **Animate objects and interfaces.** The Action Editor creates clips for objects, skeletons, and GUI widgets, with playback and blending at runtime.
-- **Build the full game UI.** Create HUDs, menus, and interactive widgets in the GUI Editor; add audio and reusable prefabs to complete a scene.
-- **Test immediately.** Run a game inside the viewport or in a separate game window, then export it when you are ready.
+- The editor provides a 3D viewport, scene hierarchy, Inspector, Asset Browser, and project-wide game settings.
+- Assets include imported GLB/glTF and FBX models, materials, textures, and other project files.
+- Mesh Edit Mode supports vertex, edge, and face editing for level blockouts and simple assets, with tools including extrusion and beveling.
+- Materials support layered textures, lighting, shadows, and a node-based Shader Editor. The shader graph includes effects such as flipbook animation and water ripples.
+- Gameplay behavior can be defined with visual node and state graphs, input mappings, and global variables.
+- The Script Editor supports JavaScript and Python, with engine API autocomplete and type information.
+- Rapier physics provides rigid bodies, colliders, triggers, collision layers, and character movement.
+- The Action Editor creates animations for objects, skeletons, and GUI widgets, with runtime playback and blending.
+- The GUI Editor creates HUDs, menus, and interactive widgets; the runtime also supports audio.
+- Prefabs provide reusable object hierarchies, runtime instancing, and preloading.
+- Games can be tested inside the editor viewport or in a separate game window.
 
 ## JavaScript and Python scripting
 
-Scripts can be attached to scene objects or interface widgets. Both languages use the same EDGE gameplay API and support lifecycle functions such as `start()` and `update()`. The editor provides API-aware completion; Python also has type stubs and parameter hints.
+Scripts can be attached to scene objects or interface widgets. JavaScript and Python use the same EDGE gameplay API and support lifecycle functions such as `start()` and `update()`. The editor provides API autocomplete for both languages; Python also has parameter hints.
 
-Python gameplay files (`.py`) are compiled to JavaScript with **Transcrypt** when saved and before a build. EDGE runs the generated JavaScript in the game and packages it with exports, so the finished game does not need a Python interpreter. You can import other scripts from the project's `scripts/` folder, but native CPython packages are not available in the game runtime. See the [Python guide](Documentation/site/docs/python/index.md) and [JavaScript guide](Documentation/site/docs/scripting/logic-api.md).
+Python gameplay files (`.py`) are compiled to JavaScript with Transcrypt when saved and before export. Games run the generated JavaScript and do not include a Python interpreter. Python scripts can import other files from the project's `scripts/` folder, but cannot use native CPython packages at runtime. See the [Python guide](Documentation/site/docs/python/index.md) and [JavaScript guide](Documentation/site/docs/scripting/logic-api.md).
 
 ## Build targets
 
@@ -48,6 +49,6 @@ On Windows, install dependencies with `npm install`, then run `npm start`. You c
 
 ## Documentation
 
-Editor and engine documentation is available in [Documentation/site/docs](Documentation/site/docs/index.md), including the [editor workflow](Documentation/site/docs/editor/overview.md) and [Android export guide](Documentation/site/docs/editor/android-build.md).
+Editor and engine documentation is available in [Documentation/site/docs](Documentation/site/docs/index.md), including the [editor workflow](Documentation/site/docs/editor/overview.md), [shader nodes](Documentation/site/docs/shader-nodes/index.md), and [Android export guide](Documentation/site/docs/editor/android-build.md).
 
 > EDGE is under active development. Features and workflows may change.
