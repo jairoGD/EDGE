@@ -1,17 +1,17 @@
 # EDGE
 
-**EDGE (Easy Design Game Engine)** é uma engine 3D em desenvolvimento, criada com [Three.js](https://threejs.org/) para renderização e [Rapier](https://rapier.rs/) para física.
+**EDGE (Easy Design Game Engine)** is a 3D game engine in development, built with [Three.js](https://threejs.org/) for rendering and [Rapier](https://rapier.rs/) for physics.
 
-O projeto reúne um editor visual para montar cenas e organizar assets, materiais, animações e interfaces. Comportamentos podem ser criados por scripts JavaScript ou por grafos de lógica. O editor permite testar o jogo durante a criação e exportá-lo para execução independente.
+Its visual editor lets you build scenes and manage assets, materials, animations, and user interfaces. You can create game behavior with JavaScript scripts or visual logic graphs, test games in the editor, and export standalone builds.
 
-O runtime, o editor e os jogos exportados foram projetados para funcionar sem depender de recursos online.
+The editor, runtime, and exported games are designed to work without online resources.
 
-## Executar o editor
+## Run the editor
 
-No Windows, instale as dependências com `npm install` e execute `npm start`. Também é possível abrir `start_editor.bat` após a instalação.
+On Windows, install dependencies with `npm install`, then run `npm start`. You can also launch `start_editor.bat` after installing the dependencies.
 
-## Documentação
+## Documentation
 
-A documentação do editor e dos sistemas da engine está em [Documentation/site/docs](Documentation/site/docs/index.md).
+Editor and engine documentation is available in [Documentation/site/docs](Documentation/site/docs/index.md).
 
-> Projeto em desenvolvimento; recursos e fluxos de trabalho ainda podem mudar.
+> EDGE is under active development. Features and workflows may change.
