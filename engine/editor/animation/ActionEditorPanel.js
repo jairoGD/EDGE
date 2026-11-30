@@ -3,7 +3,7 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=22';
-import { ActionTimelineView } from './ActionTimelineView.js?v=56';
+import { ActionTimelineView } from './ActionTimelineView.js?v=57';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -3126,7 +3126,8 @@ export function createActionEditorPanelContent(panel) {
         playbackConstraintOptions = { bonePhysicsDeltaTime: delta };
         try {
             timelineView.setCurrentTime(
-                Math.max(start, timelineView.getPlaybackSampleTime(playbackTime, end)), { snap: false }
+                Math.max(start, timelineView.getPlaybackSampleTime(playbackTime, end, playbackReferenceFps)),
+                { snap: false }
             );
         } finally {
             playbackConstraintOptions = null;

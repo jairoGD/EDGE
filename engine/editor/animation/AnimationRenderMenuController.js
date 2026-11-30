@@ -1,12 +1,12 @@
+import { createAnimationVideoOutput } from './AnimationVideoOutput.js?v=1';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
 import { prepareSecondarySceneShadows } from '../camera/SecondarySceneShadows.js?v=1';
 import {
-    getAnimationRecorderMime,
     getAnimationRenderDimensions,
     resolveAnimationImagePath,
     resolveAnimationRenderPath
-} from './AnimationRenderOptions.js?v=4';
+} from './AnimationRenderOptions.js?v=5';
 
 function normalizePath(value) {
     return String(value || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
@@ -126,13 +126,13 @@ export function createAnimationRenderMenuController(options = {}) {
     }
 
     function updateFormats(preferred = formatSelect.value || 'webm') {
-        const Recorder = windowRef.MediaRecorder;
+        const canEncodeVideo = !!windowRef.VideoEncoder && !!windowRef.VideoFrame;
         formatSelect.replaceChildren();
         for (const [value, label] of [['webm', 'WebM'], ['mp4', 'MP4'], ['png-sequence', 'Image Sequence']]) {
             const option = documentRef.createElement('option');
             option.value = value;
             option.textContent = label;
-            option.disabled = value !== 'png-sequence' && !getAnimationRecorderMime(value, Recorder);
+            option.disabled = value !== 'png-sequence' && !canEncodeVideo;
             if (option.disabled) option.textContent += ' (unavailable)';
             formatSelect.appendChild(option);
         }
@@ -274,16 +274,16 @@ export function createAnimationRenderMenuController(options = {}) {
         if (!engine?.scene || !root) throw new Error('Open a project and scene before rendering.');
         if (engine.isPlaying) throw new Error('Stop game playback before rendering an animation.');
         if (!cameras.length) throw new Error('Add a Camera to the scene before rendering.');
-        const imageSequence = formatSelect.value === 'png-sequence';
-        const mimeType = imageSequence ? '' : getAnimationRecorderMime(formatSelect.value, windowRef.MediaRecorder);
-        if (!imageSequence && !mimeType) throw new Error('The selected video format is not supported by this editor.');
+        const format = formatSelect.value;
+        const imageSequence = format === 'png-sequence';
+        if (!imageSequence && (!windowRef.VideoEncoder || !windowRef.VideoFrame)) throw new Error('The selected video format is not supported by this editor.');
         const range = await getRenderRange();
         if (range.endFrame <= range.startFrame) throw new Error('No animation range found. Set a Preview Range in the Action Editor.');
         const baseResolution = getBaseResolution();
         const { width, height } = getAnimationRenderDimensions(baseResolution.width, baseResolution.height, scaleSelect.value);
         const cameraId = cameraSelect.value;
         const cameraMarkers = engine.cameraMarkers || [];
-        const outputPath = resolveAnimationRenderPath(outputInput.value, root, formatSelect.value);
+        const outputPath = resolveAnimationRenderPath(outputInput.value, root, format);
         if (!/^(?:[a-z]:\/|\/)/i.test(outputPath)) throw new Error('Choose an absolute output path.');
         const outputDirectory = outputPath.slice(0, outputPath.lastIndexOf('/'));
         if (imageSequence) {
@@ -326,45 +326,19 @@ export function createAnimationRenderMenuController(options = {}) {
         const previousTime = Number(windowRef.__edgeActionEditorGlobalTimeline?.time) || 0;
         let renderer = null;
         let fisheyeRenderer = null;
-        let stream = null;
-        let recorder = null;
+        let video = null;
         try {
             const canvas = documentRef.createElement('canvas');
             canvas.width = width;
             canvas.height = height;
             const alpha = imageSequence && alphaInput?.checked === true;
             renderer = createRenderRenderer(canvas, width, height, engine, alpha);
-            let track = null;
-            const chunks = [];
-            let finished = null;
             if (!imageSequence) {
-                stream = canvas.captureStream(0);
-                track = stream.getVideoTracks()[0];
-                if (!track) throw new Error('Video capture could not start.');
-                if (typeof track.requestFrame !== 'function') {
-                    stream.getTracks().forEach((entry) => entry.stop());
-                    stream = canvas.captureStream(range.fps);
-                    track = stream.getVideoTracks()[0];
-                    if (!track) throw new Error('Video capture could not start.');
-                }
-                recorder = new windowRef.MediaRecorder(stream, { mimeType, videoBitsPerSecond: 12_000_000 });
-                finished = new Promise((resolve, reject) => {
-                    recorder.ondataavailable = (event) => { if (event.data?.size) chunks.push(event.data); };
-                    recorder.onstop = resolve;
-                    recorder.onerror = (event) => reject(event.error || new Error('Video encoding failed.'));
-                });
-                finished.catch(() => {});
-                recorder.start(1000);
-                await new Promise((resolve) => windowRef.setTimeout(resolve, 50));
+                const createVideo = options.createAnimationVideoOutput || createAnimationVideoOutput;
+                video = await createVideo({ canvas, format, fps: range.fps });
             }
             const frameCount = range.endFrame - range.startFrame + 1;
-            const beganAt = windowRef.performance.now();
             for (let index = 0; index < frameCount; index++) {
-                if (cancelRequested) break;
-                if (!imageSequence) {
-                    const remaining = beganAt + index * 1000 / range.fps - windowRef.performance.now();
-                    if (remaining > 0) await new Promise((resolve) => windowRef.setTimeout(resolve, remaining));
-                }
                 if (cancelRequested) break;
                 const time = (range.startFrame + index) / range.fps;
                 setTimelineTime(time);
@@ -388,15 +362,15 @@ export function createAnimationRenderMenuController(options = {}) {
                     });
                     if (!response.ok) throw new Error(`Could not save frame ${range.startFrame + index} (HTTP ${response.status}).`);
                 } else {
-                    track.requestFrame?.();
+                    await video.addFrame(index / range.fps, 1 / range.fps);
                 }
                 setStatus(`Rendering ${index + 1}/${frameCount} frames · ${Math.round((index + 1) / frameCount * 100)}%`);
             }
+            if (cancelRequested) {
+                setStatus('Render cancelled.');
+                return;
+            }
             if (imageSequence) {
-                if (cancelRequested) {
-                    setStatus('Render cancelled.');
-                    return;
-                }
                 setStatus('');
                 windowRef.showToast?.('Image sequence rendered.', 'success');
                 if (normalizePath(documentRef.getElementById('browser-content')?.dataset?.currentPath) === normalizePath(outputDirectory)) {
@@ -404,19 +378,16 @@ export function createAnimationRenderMenuController(options = {}) {
                 }
                 return;
             }
-            await new Promise((resolve) => windowRef.setTimeout(resolve, 1000 / range.fps));
-            recorder.stop();
-            await finished;
+            const blob = await video.finish();
             if (cancelRequested) {
                 setStatus('Render cancelled.');
                 return;
             }
-            const blob = new Blob(chunks, { type: mimeType });
             if (!blob.size) throw new Error('Video encoder returned an empty file.');
             setStatus('Saving video…');
             const response = await windowRef.fetch(`/api/save_binary?path=${encodeURIComponent(outputPath)}`, {
                 method: 'POST',
-                headers: { 'Content-Type': mimeType },
+                headers: { 'Content-Type': blob.type },
                 body: blob
             });
             if (!response.ok) throw new Error(`Could not save video (HTTP ${response.status}).`);
@@ -427,8 +398,11 @@ export function createAnimationRenderMenuController(options = {}) {
                 windowRef.loadDirectory?.(directory);
             }
         } finally {
-            if (recorder?.state === 'recording') recorder.stop();
-            stream?.getTracks().forEach((track) => track.stop());
+            try {
+                await video?.dispose();
+            } catch (error) {
+                console.warn('[AnimationRender] Could not close video output:', error);
+            }
             fisheyeRenderer?.dispose();
             renderer?.dispose();
             renderer?.forceContextLoss?.();

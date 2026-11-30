@@ -531,16 +531,17 @@ export class ActionTimelineView {
         return true;
     }
 
-    _getSnapInterval() {
-        return Math.max(0.01, Number(this.snapStep) || 1) / Math.max(1, Number(this.fps) || 60);
+    _getSnapInterval(fps = this.fps) {
+        return Math.max(0.01, Number(this.snapStep) || 1) / Math.max(1, Number(fps) || 60);
     }
 
-    getPlaybackSampleTime(time, duration) {
+    getPlaybackSampleTime(time, duration, referenceFps) {
         const end = Math.max(0, Number(duration) || 0);
         const elapsed = Math.max(0, Number(time) || 0);
         if (elapsed >= end) return end;
         if (!this.snap) return elapsed;
-        const interval = this._getSnapInterval();
+        // Playback time is expressed in the animation's reference frame rate.
+        const interval = this._getSnapInterval(referenceFps);
         return Math.min(end, Math.floor(elapsed / interval + 1e-9) * interval);
     }
 

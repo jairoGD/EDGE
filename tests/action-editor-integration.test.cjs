@@ -1688,7 +1688,7 @@ test('Camera marker dragging follows the Action timeline Snap step', async () =>
     assert.match(panel, /setCameraMarkerButton\.addEventListener\('click', setSelectedCameraMarker\)/);
 });
 
-test('Action playback samples on the active Step grid without anticipating future keys', async () => {
+test('Action playback slows down at 24 FPS and samples consecutive reference frames with Snap', async () => {
     const { ActionTimelineView } = await loadActionTimelineModule();
     const view = Object.create(ActionTimelineView.prototype);
     view.fps = 24;
@@ -1706,7 +1706,27 @@ test('Action playback samples on the active Step grid without anticipating futur
     assert.equal(view.getPlaybackSampleTime(0.17, 1), 0.17);
 
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
-    assert.match(panel, /timelineView\.setCurrentTime\(\s*Math\.max\(start, timelineView\.getPlaybackSampleTime\(playbackTime, end\)\), \{ snap: false \}\s*\)/);
+    const rateSource = panel.match(/function getPlaybackRate\(\) \{([\s\S]*?)\n    \}/);
+    assert.ok(rateSource);
+    const getRate = new Function('timelineView', 'fpsInput', 'playbackReferenceFps', rateSource[1]);
+    const fpsInput = { value: '24' };
+    view.snap = true;
+    const rate = getRate(view, fpsInput, 60);
+    assert.equal(rate, 24 / 60);
+    view.snapStep = 1;
+    const samples = new Set();
+    for (let tick = 0; tick <= 60; tick++) {
+        const animationTime = tick / 60 * rate;
+        samples.add(Math.round(view.getPlaybackSampleTime(animationTime, 1, 60) * 60));
+    }
+    assert.deepEqual([...samples], Array.from({ length: 25 }, (_, frame) => frame));
+    assert.equal(view.getPlaybackSampleTime(1 / rate * rate, 1, 60), 1);
+    view.snapStep = 2;
+    assert.equal(view.getPlaybackSampleTime(3 / 60, 1, 60), 2 / 60);
+    view.snap = false;
+    assert.equal(getRate(view, fpsInput, 60), 24 / 60);
+    assert.equal(view.getPlaybackSampleTime(1 / 24, 1, 60), 1 / 24);
+    assert.match(panel, /timelineView\.setCurrentTime\(\s*Math\.max\(start, timelineView\.getPlaybackSampleTime\(playbackTime, end, playbackReferenceFps\)\),\s*\{ snap: false \}\s*\)/);
 });
 
 test('Action Preview Range uses frame limits and P arms a timeline drag', async () => {

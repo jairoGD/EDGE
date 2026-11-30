@@ -141,7 +141,7 @@ While the tool is active, press `G`, `R`, or `S` to limit it to position, rotati
 
 - Click and drag on the ruler or an empty timeline area to scrub.
 - Press `Left Arrow` or `Right Arrow` to move one frame.
-- Enable `Snap` to quantize the playhead and moved keyframes. `Snap Step` controls the interval in frames independently from the playback `FPS`.
+- Enable `Snap` to quantize the playhead and moved keyframes. During playback, `Snap Step` controls how many reference frames the animation advances per sample. Lowering the playback `FPS` slows how quickly it moves through those samples.
 - Enter an exact value in `Frame` to jump directly to it.
 - Press `Up Arrow` or `Down Arrow` to jump to the next or previous keyframe in the channels currently shown by the selected-channel filter.
 - Negative frames are available as editable pre-roll space for organizing keys. Playback still starts at frame `0`.

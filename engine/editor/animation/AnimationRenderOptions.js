@@ -22,12 +22,3 @@ export function resolveAnimationImagePath(value, projectRoot, frame) {
     const frameLabel = String(Math.max(0, Math.round(Number(frame) || 0))).padStart(4, '0');
     return videoPath.replace(/\.webm$/i, `_frame${frameLabel}.png`);
 }
-
-export function getAnimationRecorderMime(format, MediaRecorderRef) {
-    if (format === 'png-sequence') return '';
-    if (!MediaRecorderRef || typeof MediaRecorderRef.isTypeSupported !== 'function') return '';
-    const candidates = format === 'mp4'
-        ? ['video/mp4;codecs=avc1.42E01E', 'video/mp4']
-        : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
-    return candidates.find((mime) => MediaRecorderRef.isTypeSupported(mime)) || '';
-}

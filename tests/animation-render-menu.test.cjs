@@ -6,7 +6,6 @@ const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 test('Animation render settings preserve Game Controller aspect and selected format', async () => {
     const {
-        getAnimationRecorderMime,
         getAnimationRenderDimensions,
         resolveAnimationImagePath,
         resolveAnimationRenderPath
@@ -23,10 +22,6 @@ test('Animation render settings preserve Game Controller aspect and selected for
     assert.equal(resolveAnimationImagePath('renders/Take.mp4', 'C:/Projects/Demo', 7), 'C:/Projects/Demo/renders/Take_frame0007.png');
     assert.equal(resolveAnimationImagePath('renders/Take.png', 'C:/Projects/Demo', 12), 'C:/Projects/Demo/renders/Take_frame0012.png');
 
-    const recorder = { isTypeSupported: (mime) => mime === 'video/webm;codecs=vp8' };
-    assert.equal(getAnimationRecorderMime('webm', recorder), 'video/webm;codecs=vp8');
-    assert.equal(getAnimationRecorderMime('mp4', recorder), '');
-    assert.equal(getAnimationRecorderMime('png-sequence', recorder), '');
 });
 
 test('Animation header wires the render menu and shared Action Editor timeline', () => {
@@ -39,7 +34,6 @@ test('Animation header wires the render menu and shared Action Editor timeline',
     assert.match(html, /id="animation-render-image"[^>]*aria-keyshortcuts="F9"[^>]*>Render Image<\/button>/);
     assert.match(orchestrator, /createAnimationRenderMenuController\(\{ windowRef, documentRef, THREE \}\)/);
     assert.match(controller, /setTimelineTime\(time\)/);
-    assert.match(controller, /canvas\.captureStream\(0\)/);
     assert.match(controller, /\/api\/save_binary\?path=/);
 });
 
@@ -55,7 +49,7 @@ test('Animation render replaces the former default output but preserves a custom
     const stored = { output: 'C:/Demo/renders/Animation.webm', format: 'webm' };
     const windowRef = {
         projectRoot: 'C:/Demo', engineRef: { gameObjects: [] },
-        MediaRecorder: { isTypeSupported: (mime) => mime === 'video/webm' },
+        VideoEncoder: class {}, VideoFrame: class {},
         localStorage: { getItem: () => JSON.stringify(stored) },
         fetch: async () => ({ ok: false, status: 404 })
     };
@@ -90,7 +84,7 @@ test('Animation render reads the mounted Game Controller resolution instead of a
     const windowRef = {
         projectRoot: 'C:/Demo', gcData: { windowWidth: 1280, windowHeight: 720 },
         engineRef: { gameObjects: [] },
-        MediaRecorder: { isTypeSupported: (mime) => mime === 'video/webm' },
+        VideoEncoder: class {}, VideoFrame: class {},
         uiActionEditorGetRenderRange: () => ({ fps: 60, startFrame: 0, endFrame: 2 }),
         fetch: async () => ({ ok: false, status: 404 })
     };
@@ -151,24 +145,14 @@ test('Animation Render captures the requested camera frames and saves the video'
         }
     };
     const cameraObject = { uuid: 'camera-1', name: 'Shot', type: 'Camera', cameraComponent: camera };
-    const videoTrack = { requestFrame() { events.push('frame'); }, stop() {} };
-    const stream = { getVideoTracks: () => [videoTrack], getTracks: () => [videoTrack] };
+    const videoFrames = [];
+    const videoRates = [];
     const documentRef = {
         getElementById: (id) => elements.get(id) || null,
         createElement: (tag) => tag === 'canvas'
-            ? { captureStream: () => stream, toBlob(callback) { callback(new Blob(['png'], { type: 'image/png' })); } }
+            ? { toBlob(callback) { callback(new Blob(['png'], { type: 'image/png' })); } }
             : { value: '', disabled: false, textContent: '' }
     };
-    class Recorder {
-        static isTypeSupported(mime) { return mime === 'video/webm;codecs=vp8'; }
-        constructor() { this.state = 'inactive'; }
-        start() { this.state = 'recording'; }
-        stop() {
-            this.state = 'inactive';
-            this.ondataavailable({ data: new Blob(['encoded']) });
-            this.onstop();
-        }
-    }
     const rendererOptions = [];
     const renderBackgrounds = [];
     const clearAlphas = [];
@@ -211,7 +195,7 @@ test('Animation Render captures the requested camera frames and saves the video'
     const windowRef = {
         projectRoot: 'C:/Demo', engineRef: engine,
         gcData: { windowWidth: 1280, windowHeight: 720 },
-        MediaRecorder: Recorder,
+        VideoEncoder: class {}, VideoFrame: class {},
         EditorModal: { confirm: async (_title, message) => {
             overwritePrompt = message;
             return overwriteDecision;
@@ -226,8 +210,6 @@ test('Animation Render captures the requested camera frames and saves the video'
             savedFiles.push(saved);
             return { ok: true };
         },
-        performance: { now: () => 0 },
-        setTimeout: (callback) => queueMicrotask(callback),
         requestAnimationFrame: (callback) => queueMicrotask(callback),
         showToast() {}
     };
@@ -236,6 +218,18 @@ test('Animation Render captures the requested camera frames and saves the video'
     };
     const controller = createAnimationRenderMenuController({
         windowRef, documentRef,
+        async createAnimationVideoOutput({ fps, format }) {
+            videoRates.push(fps);
+            return {
+                async addFrame(timestamp, duration) {
+                    await new Promise((resolve) => setImmediate(resolve));
+                    videoFrames.push({ timestamp, duration });
+                    events.push('frame');
+                },
+                async finish() { return new Blob(['encoded'], { type: `video/${format}` }); },
+                async dispose() {}
+            };
+        },
         FisheyeCameraRenderer: class {
             renderScene(_renderer, _scene, renderCamera, object, _target, viewport, alpha) {
                 events.push({ fisheye: true, fov: object.fisheyeFov,
@@ -261,6 +255,11 @@ test('Animation Render captures the requested camera frames and saves the video'
     assert.equal(timeline.time, 0);
     assert.match(saved.url, /Take\.webm/);
     assert.ok(saved.body instanceof Blob);
+    assert.equal(videoRates.at(-1), 2);
+    assert.deepEqual(videoFrames.splice(0), [
+        { timestamp: 0, duration: 0.5 },
+        { timestamp: 0.5, duration: 0.5 }
+    ]);
 
     events.length = 0;
     camera.isPerspectiveCamera = false;
@@ -320,6 +319,15 @@ test('Animation Render captures the requested camera frames and saves the video'
     await controller.renderAnimation();
     assert.deepEqual(events.filter((event) => typeof event === 'number' && event !== 0), [2.5, 3, 3.5]);
     assert.equal(events.filter((event) => event === 'frame').length, 3);
+
+    videoFrames.length = 0;
+    windowRef.uiActionEditorGetRenderRange = () => ({ fps: 120, startFrame: 5, endFrame: 7 });
+    await controller.renderAnimation();
+    assert.equal(videoRates.at(-1), 120);
+    assert.deepEqual(videoFrames, [0, 1, 2].map((index) => ({
+        timestamp: index / 120, duration: 1 / 120
+    })));
+    windowRef.uiActionEditorGetRenderRange = () => ({ fps: 2, startFrame: 5, endFrame: 7, previewEnabled: true });
 
     engine.cameraMarkers = [];
     timeline.time = 3.5;
