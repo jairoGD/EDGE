@@ -1,6 +1,7 @@
 # EDGE
 
 **EDGE (Easy Design Game Engine)** is a 3D game engine and editor in active development. It uses [Three.js](https://threejs.org/) for rendering and [Rapier](https://rapier.rs/) for physics. The editor supports scene creation, asset management, scripting, play testing, and game export.
+<img width="1900" height="904" alt="image" src="https://github.com/user-attachments/assets/7882a671-c32a-426d-97d7-9371d739f9c4" />
 
 ## Features
 
