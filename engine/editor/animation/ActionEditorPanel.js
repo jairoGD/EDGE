@@ -4,6 +4,7 @@ import {
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=22';
 import { ActionTimelineView } from './ActionTimelineView.js?v=57';
+import { ACTION_PLAYBACK_REFERENCE_FPS } from './ActionTimelineTiming.js';
 import {
     ActionSourceModel,
     applyActionSourceTargetPreview,
@@ -446,7 +447,8 @@ export function createActionEditorPanelContent(panel) {
     let playbackFrame = null;
     let playbackLastTimestamp = null;
     let playbackTime = 0;
-    let playbackReferenceFps = 60;
+    // The saved timeline FPS controls playback speed and can change between sessions.
+    const playbackReferenceFps = ACTION_PLAYBACK_REFERENCE_FPS;
     let isPlaying = false;
     let poseBreakdownSession = null;
     let playbackConstraintOptions = null;
@@ -3074,7 +3076,7 @@ export function createActionEditorPanelContent(panel) {
 
     function getPlaybackRate() {
         const selectedFps = Math.max(1, Number(fpsInput.value) || playbackReferenceFps);
-        return selectedFps / Math.max(1, playbackReferenceFps);
+        return selectedFps / playbackReferenceFps;
     }
 
     function updatePlaybackControls() {
@@ -4253,14 +4255,16 @@ export function createActionEditorPanelContent(panel) {
     const getAnimationRenderRange = () => {
         const fps = Math.max(1, Number(fpsInput.value) || 60);
         const previewEnabled = previewRangeToggle.classList.contains('is-active');
+        const { end: endTime } = getPlaybackBounds();
         const startFrame = previewEnabled ? Math.max(0, Math.round(Number(previewStartInput.value) || 0)) : 0;
         const endFrame = previewEnabled
             ? Math.max(startFrame + 1, Math.round(Number(previewEndInput.value) || 0))
-            : Math.max(0, Math.ceil(getScenePreviewDuration() * fps));
+            : Math.max(0, Math.ceil(endTime * fps));
         return {
             fps,
             startFrame,
             endFrame,
+            endTime,
             previewEnabled
         };
     };
@@ -4302,10 +4306,8 @@ export function createActionEditorPanelContent(panel) {
         if (globalTimelineState.fps === null || globalTimelineState.projectRoot !== activeProjectRoot) {
             const storedFps = actionAssociations.getTimelineFps();
             globalTimelineState.projectRoot = activeProjectRoot;
-            playbackReferenceFps = storedFps;
             publishGlobalTimelineFps(globalTimelineState, storedFps, null);
         } else {
-            playbackReferenceFps = globalTimelineState.fps;
             applyGlobalTimelineFps(globalTimelineState.fps);
         }
         await refreshScenePreviewBindings();

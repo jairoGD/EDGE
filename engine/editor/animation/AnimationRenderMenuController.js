@@ -1,4 +1,5 @@
 import { createAnimationVideoOutput } from './AnimationVideoOutput.js?v=1';
+import { ACTION_PLAYBACK_REFERENCE_FPS } from './ActionTimelineTiming.js';
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
 import { resolveCameraMarkerObject } from '../../shared/CameraMarkerTrack.js?v=1';
 import { prepareSecondarySceneShadows } from '../camera/SecondarySceneShadows.js?v=1';
@@ -10,6 +11,15 @@ import {
 
 function normalizePath(value) {
     return String(value || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+function getRenderTiming(range, imageSequence) {
+    const startTime = range.startFrame / range.fps;
+    const endTime = range.endTime ?? range.endFrame / range.fps;
+    const sampleFps = imageSequence ? range.fps : ACTION_PLAYBACK_REFERENCE_FPS;
+    const frameCount = imageSequence ? range.endFrame - range.startFrame + 1
+        : Math.ceil((endTime - startTime) * sampleFps - 1e-9) + 1;
+    return { startTime, endTime, sampleFps, frameCount };
 }
 
 function collectCameras(engine) {
@@ -172,7 +182,7 @@ export function createAnimationRenderMenuController(options = {}) {
         const durations = [...(service?.bindings?.values?.() || [])]
             .map((binding) => Number(binding.data?.duration) || 0);
         const duration = Math.max(0, ...durations);
-        return { fps, startFrame: 0, endFrame: Math.ceil(duration * fps), previewEnabled: false };
+        return { fps, startFrame: 0, endFrame: Math.ceil(duration * fps), endTime: duration, previewEnabled: false };
     }
 
     async function refresh() {
@@ -196,7 +206,7 @@ export function createAnimationRenderMenuController(options = {}) {
         try {
             const range = await getRenderRange();
             if (serial !== summarySerial) return;
-            const frameCount = Math.max(0, range.endFrame - range.startFrame + 1);
+            const { frameCount } = getRenderTiming(range, formatSelect.value === 'png-sequence');
             summary.textContent = `${dimensions.width} × ${dimensions.height} · ${range.fps} FPS · ${frameCount} frames (${(frameCount / range.fps).toFixed(2)} s)${range.previewEnabled ? ' · Preview Range' : ''}`;
         } catch (error) {
             if (serial === summarySerial) summary.textContent = `${dimensions.width} × ${dimensions.height} · timeline unavailable`;
@@ -337,14 +347,16 @@ export function createAnimationRenderMenuController(options = {}) {
                 const createVideo = options.createAnimationVideoOutput || createAnimationVideoOutput;
                 video = await createVideo({ canvas, format, fps: range.fps });
             }
-            const frameCount = range.endFrame - range.startFrame + 1;
+            const { startTime, endTime, sampleFps, frameCount } = getRenderTiming(range, imageSequence);
             for (let index = 0; index < frameCount; index++) {
                 if (cancelRequested) break;
-                const time = (range.startFrame + index) / range.fps;
+                const time = imageSequence ? (range.startFrame + index) / range.fps
+                    : Math.min(endTime, startTime + index / sampleFps);
                 setTimelineTime(time);
                 await new Promise((resolve) => windowRef.requestAnimationFrame(resolve));
                 if (cancelRequested) break;
-                const cameraObject = resolveCameraMarkerObject(cameraMarkers, range.startFrame + index, cameras)
+                const markerFrame = imageSequence ? range.startFrame + index : time * range.fps + 1e-9;
+                const cameraObject = resolveCameraMarkerObject(cameraMarkers, markerFrame, cameras)
                     || (cameraId
                         ? cameras.find((camera) => camera.uuid === cameraId)
                         : engine.resolveCameraGameObject?.(engine.camera, { allowTagLookup: false })

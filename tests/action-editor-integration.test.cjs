@@ -1708,10 +1708,11 @@ test('Action playback slows down at 24 FPS and samples consecutive reference fra
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const rateSource = panel.match(/function getPlaybackRate\(\) \{([\s\S]*?)\n    \}/);
     assert.ok(rateSource);
-    const getRate = new Function('timelineView', 'fpsInput', 'playbackReferenceFps', rateSource[1]);
+    const { ACTION_PLAYBACK_REFERENCE_FPS } = await loadEsmModuleFromRepo('engine/editor/animation/ActionTimelineTiming.js');
+    const getRate = new Function('fpsInput', 'playbackReferenceFps', rateSource[1]);
     const fpsInput = { value: '24' };
     view.snap = true;
-    const rate = getRate(view, fpsInput, 60);
+    const rate = getRate(fpsInput, ACTION_PLAYBACK_REFERENCE_FPS);
     assert.equal(rate, 24 / 60);
     view.snapStep = 1;
     const samples = new Set();
@@ -1724,7 +1725,7 @@ test('Action playback slows down at 24 FPS and samples consecutive reference fra
     view.snapStep = 2;
     assert.equal(view.getPlaybackSampleTime(3 / 60, 1, 60), 2 / 60);
     view.snap = false;
-    assert.equal(getRate(view, fpsInput, 60), 24 / 60);
+    assert.equal(getRate(fpsInput, ACTION_PLAYBACK_REFERENCE_FPS), 24 / 60);
     assert.equal(view.getPlaybackSampleTime(1 / 24, 1, 60), 1 / 24);
     assert.match(panel, /timelineView\.setCurrentTime\(\s*Math\.max\(start, timelineView\.getPlaybackSampleTime\(playbackTime, end, playbackReferenceFps\)\),\s*\{ snap: false \}\s*\)/);
 });
@@ -2168,8 +2169,9 @@ test('Action Editor FPS is global and controls preview playback speed', () => {
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const associations = read('engine/editor/animation/ActionEditorAssociationStore.js');
 
-    assert.match(panel, /let playbackReferenceFps = 60;/);
-    assert.match(panel, /return selectedFps \/ Math\.max\(1, playbackReferenceFps\);/);
+    assert.deepEqual(panel.match(/\bplaybackReferenceFps\s*=/g), ['playbackReferenceFps =']);
+    assert.match(panel, /const playbackReferenceFps = ACTION_PLAYBACK_REFERENCE_FPS;/);
+    assert.match(panel, /return selectedFps \/ playbackReferenceFps;/);
     assert.match(panel, /playbackTime \+= delta \* getPlaybackRate\(\);/);
     assert.match(panel, /publishGlobalTimelineFps\(globalTimelineState, fps, globalTimelineSource\)/);
     assert.match(panel, /globalTimelineState\.fpsListeners\.add\(onGlobalTimelineFps\)/);

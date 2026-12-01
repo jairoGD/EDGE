@@ -201,7 +201,7 @@ test('Animation Render captures the requested camera frames and saves the video'
             return overwriteDecision;
         } },
         __edgeActionEditorGlobalTimeline: timeline,
-        uiActionEditorGetRenderRange: () => ({ fps: 2, startFrame: 1, endFrame: 2 }),
+        uiActionEditorGetRenderRange: () => ({ fps: 60, startFrame: 30, endFrame: 31 }),
         fetch: async (url, options = {}) => {
             if (options.method === 'HEAD') return { ok: false, status: 404 };
             if (url.startsWith('/fs/list?')) return { ok: true, json: async () => ({ items: listedItems }) };
@@ -245,7 +245,7 @@ test('Animation Render captures the requested camera frames and saves the video'
     assert.equal(events.filter((event) => event === 'render').length, 2);
     assert.equal(events.filter((event) => event === 'frame').length, 2);
     assert.ok(events.includes(0.5));
-    assert.ok(events.includes(1));
+    assert.ok(events.includes(31 / 60));
     assert.deepEqual(events.filter((event) => event && typeof event === 'object' && !event.viewport), [
         { fov: 40, near: 0.2, far: 300, zoom: 1, aspect: 640 / 360,
             left: undefined, right: undefined },
@@ -255,10 +255,10 @@ test('Animation Render captures the requested camera frames and saves the video'
     assert.equal(timeline.time, 0);
     assert.match(saved.url, /Take\.webm/);
     assert.ok(saved.body instanceof Blob);
-    assert.equal(videoRates.at(-1), 2);
+    assert.equal(videoRates.at(-1), 60);
     assert.deepEqual(videoFrames.splice(0), [
-        { timestamp: 0, duration: 0.5 },
-        { timestamp: 0.5, duration: 0.5 }
+        { timestamp: 0, duration: 1 / 60 },
+        { timestamp: 1 / 60, duration: 1 / 60 }
     ]);
 
     events.length = 0;
@@ -305,27 +305,31 @@ test('Animation Render captures the requested camera frames and saves the video'
         projectionType: 'perspective', cameraComponent: secondCamera };
     engine.currentScenePath = 'C:/Demo/stage2.scene';
     engine.getAllGameObjects = () => [cameraObject, secondObject];
-    engine.cameraMarkers = [{ id: 'cut', frame: 2, cameraId: 'camera-2' }];
+    engine.cameraMarkers = [{ id: 'cut', frame: 31, cameraId: 'camera-2' }];
     await controller.renderAnimation();
     assert.deepEqual(events.filter((event) => typeof event === 'object' && 'fov' in event)
         .map((entry) => entry.fov), [40, 100]);
 
     await controller.refresh();
     assert.equal(elements.get('animation-render-output').value, 'C:/Demo/others/renders/Animation.webm');
-    windowRef.uiActionEditorGetRenderRange = () => ({ fps: 2, startFrame: 5, endFrame: 7, previewEnabled: true });
+    windowRef.uiActionEditorGetRenderRange = () => ({ fps: 60, startFrame: 5, endFrame: 7, previewEnabled: true });
     await controller.refresh();
     assert.match(elements.get('animation-render-summary').textContent, /3 frames .*Preview Range/);
     events.length = 0;
     await controller.renderAnimation();
-    assert.deepEqual(events.filter((event) => typeof event === 'number' && event !== 0), [2.5, 3, 3.5]);
+    assert.deepEqual(events.filter((event) => typeof event === 'number' && event !== 0), [5 / 60, 5 / 60 + 1 / 60, 7 / 60]);
     assert.equal(events.filter((event) => event === 'frame').length, 3);
 
     videoFrames.length = 0;
-    windowRef.uiActionEditorGetRenderRange = () => ({ fps: 120, startFrame: 5, endFrame: 7 });
+    windowRef.uiActionEditorGetRenderRange = () => ({ fps: 24, startFrame: 0, endFrame: 1, endTime: 2 / 60 });
+    events.length = 0;
+    await controller.refresh();
+    assert.match(elements.get('animation-render-summary').textContent, /24 FPS .*3 frames/);
     await controller.renderAnimation();
-    assert.equal(videoRates.at(-1), 120);
+    assert.equal(videoRates.at(-1), 24);
+    assert.deepEqual(events.filter((event) => typeof event === 'number'), [0, 1 / 60, 2 / 60, 0]);
     assert.deepEqual(videoFrames, [0, 1, 2].map((index) => ({
-        timestamp: index / 120, duration: 1 / 120
+        timestamp: index / 24, duration: 1 / 24
     })));
     windowRef.uiActionEditorGetRenderRange = () => ({ fps: 2, startFrame: 5, endFrame: 7, previewEnabled: true });
 
