@@ -46,7 +46,7 @@ Performance still depends on the game you build. Profile representative scenes, 
 
 ## Run the editor
 
-On Windows, install dependencies with `npm install`, then run `npm start`. You can also launch `start_editor.bat` after installing the dependencies.
+On Windows, double-click `start_editor.bat`. If Electron is missing, the launcher downloads it automatically. A fresh copy uses the version in `package-lock.json`. Once Electron is available locally, the editor can start offline. For development with npm, run `npm ci` and then `npm start`.
 
 ## Documentation
 

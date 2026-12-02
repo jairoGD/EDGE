@@ -9,7 +9,6 @@ import subprocess
 import sys
 import ctypes
 import base64
-import hashlib
 import time
 import re
 import tempfile
@@ -17,10 +16,7 @@ import struct
 import uuid
 import importlib
 import threading
-import urllib.error
-import urllib.request
 import zipfile
-import platform
 from xml.sax.saxutils import escape as xml_escape
 from pathlib import Path
 
@@ -34,6 +30,14 @@ if str(ENGINE_ROOT) not in sys.path:
 from engine.editor import python_compiler as _python_compiler_module
 from engine.editor.script.python_language_server import PythonLanguageServer
 from engine.editor.web_build_packager import build_edgepack
+from engine.editor.electron_runtime import (
+    download_electron_windows_runtime,
+    get_locked_electron_version,
+    get_required_electron_architecture,
+    is_windows_electron_runtime_ready,
+    normalize_electron_version,
+    read_json_object,
+)
 from engine.editor.asset_package import (
     collect_asset_dependencies,
     build_prefab_package,
@@ -89,7 +93,6 @@ PORT = 8080
 WINDOWS_BUILD_TEMPLATE_DIR = ENGINE_ROOT / 'engine' / 'windows-build-template'
 WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR = WINDOWS_BUILD_TEMPLATE_DIR / 'win-unpacked'
 WINDOWS_BUILD_TEMPLATE_MANIFEST = WINDOWS_BUILD_TEMPLATE_DIR / 'template-manifest.json'
-ELECTRON_RELEASE_BASE_URL = 'https://github.com/electron/electron/releases/download'
 WINDOWS_BUILD_TEMPLATE_REPAIR_LOCK = threading.Lock()
 ANDROID_BUILD_TEMPLATE_DIR = ENGINE_ROOT / 'engine' / 'android-build-template'
 ANDROID_BUILD_GRADLE_VERSION = '9.5.0'
@@ -202,42 +205,22 @@ def get_electron_dist_dir():
     return ENGINE_ROOT / 'node_modules' / 'electron' / 'dist'
 
 
-def _read_json_object(path):
-    try:
-        value = json.loads(Path(path).read_text(encoding='utf-8'))
-        return value if isinstance(value, dict) else {}
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return {}
-
-
-def _normalize_electron_version(value):
-    version = str(value or '').strip()
-    if version.lower().startswith('v'):
-        version = version[1:]
-    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', version):
-        return ''
-    return version
-
-
 def get_required_electron_version():
     """Resolve the exact Electron version that the editor is currently using."""
-    installed_package = _read_json_object(ENGINE_ROOT / 'node_modules' / 'electron' / 'package.json')
-    template_manifest = _read_json_object(WINDOWS_BUILD_TEMPLATE_MANIFEST)
-    package_lock = _read_json_object(ENGINE_ROOT / 'package-lock.json')
-    lock_packages = package_lock.get('packages') if isinstance(package_lock.get('packages'), dict) else {}
-    locked_package = lock_packages.get('node_modules/electron', {})
-    root_package = _read_json_object(ENGINE_ROOT / 'package.json')
+    installed_package = read_json_object(ENGINE_ROOT / 'node_modules' / 'electron' / 'package.json')
+    template_manifest = read_json_object(WINDOWS_BUILD_TEMPLATE_MANIFEST)
+    root_package = read_json_object(ENGINE_ROOT / 'package.json')
     dev_dependencies = root_package.get('devDependencies') if isinstance(root_package.get('devDependencies'), dict) else {}
 
     candidates = (
         os.environ.get('EDGE_ELECTRON_VERSION'),
         installed_package.get('version'),
-        locked_package.get('version') if isinstance(locked_package, dict) else None,
+        get_locked_electron_version(ENGINE_ROOT),
         template_manifest.get('electronVersion'),
         dev_dependencies.get('electron'),
     )
     for candidate in candidates:
-        version = _normalize_electron_version(candidate)
+        version = normalize_electron_version(candidate)
         if version:
             return version
 
@@ -245,110 +228,6 @@ def get_required_electron_version():
         'Could not determine the Electron version required by this EDGE installation. '
         'Restart the editor so it can provide its runtime version.'
     )
-
-
-def get_required_electron_architecture():
-    architecture = str(os.environ.get('EDGE_ELECTRON_ARCH') or platform.machine() or '').strip().lower()
-    aliases = {
-        'amd64': 'x64',
-        'x86_64': 'x64',
-        'x64': 'x64',
-        'aarch64': 'arm64',
-        'arm64': 'arm64',
-        'x86': 'ia32',
-        'i386': 'ia32',
-        'i686': 'ia32',
-        'ia32': 'ia32',
-    }
-    resolved = aliases.get(architecture)
-    if not resolved:
-        raise RuntimeError(f'Unsupported Windows Electron architecture: {architecture or "unknown"}.')
-    return resolved
-
-
-def _download_file(url, destination):
-    request = urllib.request.Request(url, headers={'User-Agent': 'EDGE-Engine/Electron-template-repair'})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response, Path(destination).open('wb') as output:
-            shutil.copyfileobj(response, output, length=1024 * 1024)
-    except (OSError, urllib.error.URLError) as error:
-        raise RuntimeError(f'Failed to download {url}: {error}') from error
-
-
-def _electron_archive_checksum(checksums_path, archive_name):
-    try:
-        lines = Path(checksums_path).read_text(encoding='utf-8').splitlines()
-    except (OSError, UnicodeDecodeError) as error:
-        raise RuntimeError(f'Could not read Electron checksums: {error}') from error
-
-    for line in lines:
-        parts = line.strip().split()
-        if len(parts) >= 2 and parts[-1].lstrip('*') == archive_name:
-            checksum = parts[0].lower()
-            if re.fullmatch(r'[0-9a-f]{64}', checksum):
-                return checksum
-    raise RuntimeError(f'Electron checksum was not published for {archive_name}.')
-
-
-def _sha256_file(path):
-    digest = hashlib.sha256()
-    with Path(path).open('rb') as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _extract_electron_archive(archive_path, destination):
-    destination = Path(destination).resolve()
-    destination.mkdir(parents=True, exist_ok=True)
-    try:
-        with zipfile.ZipFile(archive_path) as archive:
-            for member in archive.infolist():
-                member_path = (destination / member.filename).resolve()
-                try:
-                    member_path.relative_to(destination)
-                except ValueError as error:
-                    raise RuntimeError(f'Unsafe path in Electron archive: {member.filename}') from error
-            damaged_member = archive.testzip()
-            if damaged_member:
-                raise RuntimeError(f'Electron archive is damaged at {damaged_member}.')
-            archive.extractall(destination)
-    except (OSError, zipfile.BadZipFile) as error:
-        raise RuntimeError(f'Could not extract Electron runtime: {error}') from error
-
-    if not (destination / 'electron.exe').is_file() or not (destination / 'resources').is_dir():
-        raise RuntimeError('Downloaded Electron archive does not contain a complete Windows runtime.')
-
-
-def download_electron_windows_runtime(version, architecture, destination):
-    archive_name = f'electron-v{version}-win32-{architecture}.zip'
-    release_url = f'{ELECTRON_RELEASE_BASE_URL}/v{version}'
-    archive_url = f'{release_url}/{archive_name}'
-    checksums_url = f'{release_url}/SHASUMS256.txt'
-
-    with tempfile.TemporaryDirectory(prefix='edge-electron-download-') as temporary_directory:
-        temporary_root = Path(temporary_directory)
-        archive_path = temporary_root / archive_name
-        checksums_path = temporary_root / 'SHASUMS256.txt'
-        _download_file(checksums_url, checksums_path)
-        _download_file(archive_url, archive_path)
-
-        expected_checksum = _electron_archive_checksum(checksums_path, archive_name)
-        actual_checksum = _sha256_file(archive_path)
-        if actual_checksum != expected_checksum:
-            raise RuntimeError(
-                f'Electron download checksum mismatch for {archive_name}: '
-                f'expected {expected_checksum}, got {actual_checksum}.'
-            )
-
-        _extract_electron_archive(archive_path, destination)
-
-    return {
-        'source': archive_url,
-        'electronVersion': version,
-        'architecture': architecture,
-        'sha256': expected_checksum,
-    }
 
 
 def _replace_windows_build_template(staging_runtime):
@@ -368,11 +247,7 @@ def _replace_windows_build_template(staging_runtime):
 
 
 def windows_build_template_is_ready():
-    return (
-        WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR.is_dir()
-        and (WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR / 'electron.exe').is_file()
-        and (WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR / 'resources').is_dir()
-    )
+    return is_windows_electron_runtime_ready(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR)
 
 
 def ensure_windows_build_template(repair=True):
@@ -388,7 +263,7 @@ def ensure_windows_build_template(repair=True):
         staging_runtime = WINDOWS_BUILD_TEMPLATE_DIR / f'.win-unpacked-staging-{uuid.uuid4().hex}'
         source_info = {}
         try:
-            if (electron_dist_dir / 'electron.exe').is_file() and (electron_dist_dir / 'resources').is_dir():
+            if is_windows_electron_runtime_ready(electron_dist_dir):
                 shutil.copytree(electron_dist_dir, staging_runtime)
                 source_info = {
                     'source': normalize_fs_path(electron_dist_dir),
@@ -400,7 +275,7 @@ def ensure_windows_build_template(repair=True):
                 architecture = get_required_electron_architecture()
                 source_info = download_electron_windows_runtime(version, architecture, staging_runtime)
 
-            if not (staging_runtime / 'electron.exe').is_file() or not (staging_runtime / 'resources').is_dir():
+            if not is_windows_electron_runtime_ready(staging_runtime):
                 raise RuntimeError('Repaired Electron runtime is incomplete.')
             _replace_windows_build_template(staging_runtime)
         finally:

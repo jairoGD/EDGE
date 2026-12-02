@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import server
+from engine.editor import electron_runtime
 
 
 def make_electron_archive():
@@ -21,7 +22,7 @@ def make_electron_archive():
 class WindowsBuildTemplateTest(unittest.TestCase):
     def test_version_comes_from_editor_environment_when_dependencies_are_absent(self):
         with mock.patch.dict(server.os.environ, {'EDGE_ELECTRON_VERSION': 'v41.0.2'}, clear=True), \
-                mock.patch.object(server, '_read_json_object', return_value={}):
+                mock.patch.object(server, 'read_json_object', return_value={}):
             self.assertEqual(server.get_required_electron_version(), '41.0.2')
 
     def test_download_verifies_and_extracts_official_electron_archive(self):
@@ -39,7 +40,7 @@ class WindowsBuildTemplateTest(unittest.TestCase):
                 destination.write_bytes(archive_bytes)
 
         with tempfile.TemporaryDirectory() as temporary_directory, \
-                mock.patch.object(server, '_download_file', side_effect=fake_download):
+                mock.patch.object(electron_runtime, '_download_file', side_effect=fake_download):
             destination = Path(temporary_directory) / 'runtime'
             result = server.download_electron_windows_runtime('41.0.2', 'x64', destination)
 
@@ -63,7 +64,7 @@ class WindowsBuildTemplateTest(unittest.TestCase):
                 destination.write_bytes(archive_bytes)
 
         with tempfile.TemporaryDirectory() as temporary_directory, \
-                mock.patch.object(server, '_download_file', side_effect=fake_download):
+                mock.patch.object(electron_runtime, '_download_file', side_effect=fake_download):
             destination = Path(temporary_directory) / 'runtime'
             with self.assertRaisesRegex(RuntimeError, 'checksum mismatch'):
                 server.download_electron_windows_runtime('41.0.2', 'x64', destination)
@@ -80,7 +81,7 @@ class WindowsBuildTemplateTest(unittest.TestCase):
             local_dist = root / 'missing-electron-dist'
 
             def fake_download(version, architecture, destination):
-                server._extract_electron_archive(io.BytesIO(archive_bytes), destination)
+                electron_runtime._extract_electron_archive(io.BytesIO(archive_bytes), destination)
                 return {
                     'source': 'https://github.com/electron/electron/releases/download/v41.0.2/'
                               'electron-v41.0.2-win32-x64.zip',
@@ -105,6 +106,35 @@ class WindowsBuildTemplateTest(unittest.TestCase):
             manifest_data = json.loads(manifest.read_text(encoding='utf-8'))
             self.assertEqual(manifest_data['electronVersion'], '41.0.2')
             self.assertEqual(manifest_data['architecture'], 'x64')
+
+    def test_source_launcher_installs_locked_electron_and_reuses_it_offline(self):
+        archive_bytes = make_electron_archive()
+        archive_checksum = hashlib.sha256(archive_bytes).hexdigest()
+        archive_name = 'electron-v41.0.2-win32-x64.zip'
+        release_url = 'https://github.com/electron/electron/releases/download/v41.0.2'
+
+        def fake_download(url, destination):
+            if url.endswith('/SHASUMS256.txt'):
+                destination.write_text(f'{archive_checksum}  {archive_name}\n', encoding='utf-8')
+            else:
+                destination.write_bytes(archive_bytes)
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            (root / 'package-lock.json').write_text(json.dumps({
+                'packages': {'node_modules/electron': {'version': '41.0.2'}},
+            }), encoding='utf-8')
+            with mock.patch.object(electron_runtime, 'get_required_electron_architecture', return_value='x64'), \
+                    mock.patch.object(electron_runtime, '_download_file', side_effect=fake_download) as download:
+                electron_runtime.prepare_electron_runtime(root)
+                electron_runtime.prepare_electron_runtime(root)
+
+            self.assertEqual([call.args[0] for call in download.call_args_list], [
+                f'{release_url}/SHASUMS256.txt', f'{release_url}/{archive_name}',
+            ])
+            runtime = root / 'node_modules' / 'electron' / 'dist'
+            self.assertEqual((runtime / 'electron.exe').read_bytes(), b'fake-electron')
+            self.assertTrue((runtime / 'resources' / 'default_app.asar').is_file())
 
 
 if __name__ == '__main__':
