@@ -33,6 +33,7 @@
     "appId": "com.edge.engine",
     "productName": "EDGE",
     "asar": true,
+    "afterPack": "./scripts/apply-editor-resources.cjs",
     "artifactName": "EDGE-${version}-Portable.${ext}",
     "directories": {
       "output": "build"
@@ -47,6 +48,7 @@
       "server.py",
       "requirements-editor.txt",
       "engine/**/*",
+      "!engine/windows-build-template/win-unpacked/**/*",
       "Documentation/types/**/*",
       "Documentation/site/docs/.vitepress/dist/**/*"
     ],
@@ -57,12 +59,20 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "engine/windows-build-template",
+        "to": "windows-build-template",
+        "filter": [
+          "win-unpacked/**/*"
+        ]
       }
     ],
     "win": {
       "target": [
         "dir"
       ],
+      "icon": "engine/editor/ui/icons/edge.ico",
       "signAndEditExecutable": false
     }
   }

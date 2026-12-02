@@ -1,13 +1,15 @@
-const { app, BrowserWindow, dialog, Menu, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, Menu, ipcMain, nativeImage } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
+const originalFs = require('original-fs');
 
 const SERVER_URL = process.env.EDGE_ENGINE_URL || 'http://127.0.0.1:8080';
 const SERVER_HEALTH_PATH = '/api/health';
 const SERVER_START_TIMEOUT_MS = 25000;
 const ICON_RELATIVE_PATH = path.join('engine', 'editor', 'ui', 'icons', 'edge.png');
+const WINDOWS_TEMPLATE_RESOURCE_PATH = path.join('windows-build-template', 'win-unpacked');
 const DEVELOPMENT_PYTHON_RELATIVE_PATH = path.join('vendor', 'python', 'win-x64', 'python.exe');
 const PACKAGED_PYTHON_RELATIVE_PATH = path.join('python-runtime', 'python.exe');
 
@@ -131,7 +133,7 @@ const PACKAGED_RUNTIME_ITEMS = [
     path.join('Documentation', 'types'),
     path.join('Documentation', 'site', 'docs', '.vitepress', 'dist')
 ];
-const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1-embedded-python-v1-windows-electron-repair-v2-scene-profiles-v1-script-monaco-pyright-v1';
+const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1-embedded-python-v1-windows-electron-repair-v2-scene-profiles-v1-script-monaco-pyright-v1-external-windows-template';
 
 function copyDirectoryRecursive(sourceDir, targetDir) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -194,6 +196,13 @@ function ensurePackagedRuntimeReady() {
             copyRuntimeItemIfExists(packagedSourceRootDir, runtimeRootDir, relativePath);
         }
 
+        const windowsTemplate = path.join(process.resourcesPath, WINDOWS_TEMPLATE_RESOURCE_PATH);
+        if (originalFs.existsSync(windowsTemplate)) {
+            // Copy the export template's own ASAR as a regular file.
+            originalFs.cpSync(windowsTemplate, path.join(runtimeRootDir, 'engine', WINDOWS_TEMPLATE_RESOURCE_PATH), {
+                recursive: true
+            });
+        }
         fs.writeFileSync(runtimeVersionMarker, expectedVersion, 'utf8');
     }
 
@@ -204,10 +213,6 @@ function ensurePackagedRuntimeReady() {
 function getRuntimeRootDir() {
     if (app.isPackaged) return ensurePackagedRuntimeReady();
     return path.resolve(__dirname, '..');
-}
-
-function getIconAbsolutePath() {
-    return path.join(getRuntimeRootDir(), ICON_RELATIVE_PATH);
 }
 
 function parseServerUrl(urlString) {
@@ -377,7 +382,11 @@ function stopServer() {
 }
 
 function createMainWindow() {
-    const iconPath = getIconAbsolutePath();
+    const iconPath = path.join(app.getAppPath(), ICON_RELATIVE_PATH);
+    const icon = fs.existsSync(iconPath) ? nativeImage.createFromBuffer(fs.readFileSync(iconPath)) : undefined;
+    if (process.platform === 'darwin' && app.dock && icon) {
+        app.dock.setIcon(icon);
+    }
     mainWindow = new BrowserWindow({
         width: 1600,
         height: 980,
@@ -386,7 +395,7 @@ function createMainWindow() {
         backgroundColor: '#111111',
         show: false,
         autoHideMenuBar: true,
-        icon: fs.existsSync(iconPath) ? iconPath : undefined,
+        icon,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
@@ -401,6 +410,7 @@ function createMainWindow() {
         overrideBrowserWindowOptions: {
             autoHideMenuBar: true,
             backgroundColor: '#000000',
+            icon,
             webPreferences: {
                 preload: path.join(__dirname, 'preload.js'),
                 nodeIntegration: false,
@@ -490,17 +500,12 @@ app.whenReady().then(() => {
         app.setAppUserModelId('com.edge.engine');
     }
 
-    const iconPath = getIconAbsolutePath();
-    if (process.platform === 'darwin' && app.dock && fs.existsSync(iconPath)) {
-        app.dock.setIcon(iconPath);
-    }
-
-    bootstrap().catch((error) => {
-        const message = `Unexpected startup error: ${String(error)}`;
-        console.error(message);
-        dialog.showErrorBox('EDGE (Easy Design Game Engine)', message);
-        loadFailurePage(message);
-    });
+    return bootstrap();
+}).catch((error) => {
+    const message = `Unexpected startup error: ${String(error)}`;
+    console.error(message);
+    dialog.showErrorBox('EDGE (Easy Design Game Engine)', message);
+    loadFailurePage(message);
 });
 
 app.on('window-all-closed', () => {

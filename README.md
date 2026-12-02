@@ -48,6 +48,10 @@ Performance still depends on the game you build. Profile representative scenes, 
 
 On Windows, double-click `start_editor.bat`. If Electron is missing, the launcher downloads it automatically. A fresh copy uses the version in `package-lock.json`. Once Electron is available locally, the editor can start offline. For development with npm, run `npm ci` and then `npm start`.
 
+## Build the Windows editor
+
+Run `build_editor.bat` to produce `build/win-unpacked/EDGE.exe`. Keep the `win-unpacked` folder together when moving the editor. The script uses an available Windows x64 Node.js installation with npm or downloads a portable copy. It prepares the versions from `package-lock.json` in `.edge-build-tools`, so the first build may need internet access. After a successful build, enter `y` to remove those local build tools and caches, or press Enter to keep them for the next build.
+
 ## Documentation
 
 Editor and engine documentation is available in [Documentation/site/docs](Documentation/site/docs/index.md), including the [editor workflow](Documentation/site/docs/editor/overview.md), [shader nodes](Documentation/site/docs/shader-nodes/index.md), and [Android export guide](Documentation/site/docs/editor/android-build.md).

@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 *.log
 .codex-work/
+/.edge-build-tools/
 /Documentation/site/docs/.vitepress/cache/
 .env
 .DS_Store
