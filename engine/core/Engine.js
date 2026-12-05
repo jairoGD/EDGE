@@ -110,6 +110,7 @@ import {
     updateMaterialShaderGraphMeshDepthUniforms,
     updateMaterialShaderGraphObjectDataUniforms,
     updateMaterialShaderGraphObjectInfoUniforms,
+    updateMaterialShaderGraphObjectTransformUniforms,
     updateMaterialShaderGraphOpticsUniforms,
     updateMaterialShaderGraphTimeUniforms,
     updateMaterialShaderGraphWaterRippleUniforms,
@@ -13212,6 +13213,7 @@ export class Engine {
         prepareShaderGraphOutline(node, this);
 
         const updateShaderGraphRuntimeUniforms = (renderer, camera, material, group, program = null) => {
+            updateMaterialShaderGraphObjectTransformUniforms(material, this, renderer, program, THREE);
             updateMaterialShaderGraphTimeUniforms(material, this.time && this.time.elapsedTime, this.time && this.time.deltaTime, renderer, program, { THREE });
             updateMaterialShaderGraphObjectDataUniforms(material, node, camera, renderer, program, {
                 THREE,

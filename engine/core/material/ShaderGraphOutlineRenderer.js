@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyMaterialShaderGraphToMaterial } from '../../shared/MaterialShaderGraph.js?v=78';
+import { applyMaterialShaderGraphToMaterial, updateMaterialShaderGraphObjectTransformUniforms } from '../../shared/MaterialShaderGraph.js?v=78';
 import { createShaderGraphOutlinePassGraph } from '../../shared/MaterialShaderOutlineGraph.js?v=8';
 import { buildSmoothOutlineNormals } from './OutlineSmoothNormals.js?v=1';
 
@@ -122,6 +122,9 @@ export function prepareShaderGraphOutline(mesh, engine = null) {
         shell.frustumCulled = false;
         shell.castShadow = false;
         shell.receiveShadow = false;
+        shell.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
+            updateMaterialShaderGraphObjectTransformUniforms(material, engine, renderer, program, THREE);
+        };
         mesh.add(shell);
         entry = { shell, geometry };
         outlineShells.set(mesh, entry);

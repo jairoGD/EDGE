@@ -32,6 +32,7 @@ import {
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
 } from '../../shared/MaterialShaderNodeRegistry.js?v=34';
+import { getShaderObjectBones } from '../../shared/MaterialShaderObjectTransform.js?v=1';
 import {
     createMaterialShaderColorRampStopId,
     ensureMaterialShaderColorRampStopIds,
@@ -3273,30 +3274,27 @@ function createShaderEditorPanelContent(container, panel) {
         };
     }
 
-    function getShaderObjectDataBoneNames(node) {
-        if (String(node?.source || '').toLowerCase() !== 'object') return [];
+    function getShaderSceneObjects() {
+        const engine = window.engineRef;
+        return engine?.getAllGameObjects?.() || engine?.gameObjects || [];
+    }
+
+    function getShaderObjectBoneNames(node) {
         const reference = String(node?.object || '').trim();
-        const objects = Array.isArray(window.engineRef?.gameObjects) ? window.engineRef.gameObjects : [];
-        const owner = objects.find((entry) => entry && (
-            String(entry.uuid || '') === reference || String(entry.name || '') === reference
-        ));
-        if (!owner?.mesh) return [];
-        const names = new Set();
-        const collect = (entry) => {
-            if (entry?.isBone && entry.name) names.add(String(entry.name));
-            if (entry?.skeleton?.bones) entry.skeleton.bones.forEach((bone) => {
-                if (bone?.name) names.add(String(bone.name));
-            });
-        };
-        if (typeof owner.mesh.traverse === 'function') owner.mesh.traverse(collect);
-        else collect(owner.mesh);
-        return [...names].sort((a, b) => a.localeCompare(b));
+        if (!reference) return [];
+        const engine = window.engineRef;
+        const owner = engine?.getGameObjectByUUID?.(reference, { refreshOnMiss: false })
+            || getShaderSceneObjects().find((entry) => entry?.uuid === reference || entry?.name === reference);
+        return [...getShaderObjectBones(owner).keys()].sort((a, b) => a.localeCompare(b));
     }
 
     function isShaderNodeControlVisible(node, control) {
-        if (control?.uiWidget === 'objectBoneSelect' && getShaderObjectDataBoneNames(node).length === 0) return false;
-        if (!control || !control.visibleWhen) return true;
-        const condition = control.visibleWhen;
+        const condition = control?.visibleWhen;
+        if (condition && !matchesShaderNodeControlCondition(node, condition)) return false;
+        return control?.uiWidget !== 'objectBoneSelect' || getShaderObjectBoneNames(node).length > 0;
+    }
+
+    function matchesShaderNodeControlCondition(node, condition) {
         const key = String(condition.key || '').trim();
         if (!key) return true;
         const currentValue = node ? node[key] : undefined;
@@ -4086,13 +4084,16 @@ function createShaderEditorPanelContent(container, panel) {
 
     function setShaderNodeControlValue(node, control, value, beforeGraph = null, { render = false } = {}) {
         if (!node || !control) return false;
+        const resetField = control.resetOnChange && node[control.key] !== value;
+        if (resetField) node[control.resetOnChange] = '';
         node[control.key] = value;
         graphDirty = true;
         if (beforeGraph) pushHistorySnapshot(`Shader: Edit ${control.label || control.key}`, beforeGraph);
         if (render) renderGraph();
         else renderLinks();
         const normalizedNodeType = normalizeMaterialShaderNodeType(node.type);
-        const requiresFullGraphApply = (normalizedNodeType === 'flipbook' && (control.key === 'angleBased' || control.key === 'angleAxis' || control.key === 'relative' || control.key === 'fade'))
+        const requiresFullGraphApply = resetField
+            || (normalizedNodeType === 'flipbook' && (control.key === 'angleBased' || control.key === 'angleAxis' || control.key === 'relative' || control.key === 'fade'))
             || (normalizedNodeType === 'uvMap' && control.key === 'uvChannel')
             || normalizedNodeType === 'normalMap'
             || normalizedNodeType === 'bump'
@@ -4685,9 +4686,9 @@ function createShaderEditorPanelContent(container, panel) {
             const currentValue = String(node[control.key] ?? control.value ?? '');
             const availableOptions = [];
             if (control.uiWidget === 'objectBoneSelect') {
-                getShaderObjectDataBoneNames(node).forEach((name) => availableOptions.push({ value: name, label: name }));
+                getShaderObjectBoneNames(node).forEach((name) => availableOptions.push({ value: name, label: name }));
             } else if (control.uiWidget === 'gameObjectSelect') {
-                (Array.isArray(window.engineRef && window.engineRef.gameObjects) ? window.engineRef.gameObjects : [])
+                getShaderSceneObjects()
                     .filter((entry) => entry && entry.uuid)
                     .forEach((entry) => availableOptions.push({
                         value: String(entry.uuid),
@@ -4702,7 +4703,7 @@ function createShaderEditorPanelContent(container, panel) {
                 });
             }
             if (control.uiWidget === 'gameObjectSelect' || control.uiWidget === 'objectBoneSelect') {
-                const emptyLabel = control.uiWidget === 'gameObjectSelect' ? 'Select object' : 'Object (no bone)';
+                const emptyLabel = control.emptyLabel || (control.uiWidget === 'gameObjectSelect' ? 'Select object' : 'Object (no bone)');
                 if (currentValue && !availableOptions.some((option) => option.value === currentValue)) {
                     availableOptions.unshift({ value: currentValue, label: currentValue });
                 }
@@ -4723,7 +4724,6 @@ function createShaderEditorPanelContent(container, panel) {
                     },
                     onSelect: (value) => {
                         const previousGraph = beforeEdit || snapshotGraph();
-                        if (control.uiWidget === 'gameObjectSelect' && node.type === 'getObjectData') node.bone = '';
                         commit(value, previousGraph, { render: control.renderOnChange === true });
                         beforeEdit = null;
                     }
@@ -5019,7 +5019,9 @@ function createShaderEditorPanelContent(container, panel) {
             overflow: 'hidden'
         });
         root.appendChild(createShaderLogicLabel(control.label || control.key, control.description || 'Shader node property.'));
-        root.appendChild(createShaderControlEditor(node, control));
+        root.appendChild(createShaderControlEditor(node, control, {
+            disabled: hasShaderNodeInputLink(node, control.disabledWhenLinked)
+        }));
         return root;
     }
 

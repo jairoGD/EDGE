@@ -4,6 +4,7 @@ import {
     isMaterialShaderColorRampStopSocket
 } from "./MaterialShaderColorRamp.js?v=1";
 import { getMeshDepthViewBounds } from './MaterialShaderMeshDepth.js?v=1';
+import { EMPTY_SHADER_OBJECT_TRANSFORM, getShaderObjectTransformMatrix } from './MaterialShaderObjectTransform.js?v=1';
 
 export const MATERIAL_OUTPUT_NODE_ID = 'material-output';
 export const PRINCIPLED_BSDF_NODE_ID = 'principled-bsdf';
@@ -54,6 +55,7 @@ const MATERIAL_SHADER_GRAPH_VEC4_ARRAY8_LENGTH = 8;
 const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 28;
 const MATERIAL_SHADER_GRAPH_OBJECT_DATA_CACHE_BY_ENGINE = new WeakMap();
 const MATERIAL_SHADER_GRAPH_OBJECT_RADIUS_CACHE = new WeakMap();
+const MATERIAL_SHADER_GRAPH_SHADOW_SOURCE_MATERIALS = new WeakMap();
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
@@ -1904,6 +1906,7 @@ function normalizeShaderGraphMappingType(value) {
     if (normalized === 'view projection' || normalized === 'view-projection') return 'View projection';
     if (normalized === 'world-space mapping' || normalized === 'world-space' || normalized === 'world space') return 'World-space';
     if (normalized === 'object-space mapping' || normalized === 'object-space' || normalized === 'object space') return 'Object-space';
+    if (normalized === 'object transform') return 'Object Transform';
     return 'Linear / UV';
 }
 
@@ -3575,7 +3578,12 @@ function normalizeSignatureNode(node) {
             .map((point) => [Number(point.x.toFixed(6)), Number(point.y.toFixed(6))]);
     }
     if (type === 'separateColor' || type === 'combineColor') signature.mode = String(node.mode || 'RGB');
-    if (type === 'mapping') signature.mappingType = normalizeShaderGraphMappingType(node.mappingType);
+    if (type === 'mapping') {
+        signature.mappingType = normalizeShaderGraphMappingType(node.mappingType);
+        if (signature.mappingType === 'Object Transform') {
+            signature.projectionPlane = getShaderGraphObjectTransformPlane(node);
+        }
+    }
     if (isShaderGraphTextureSampleNodeType(type)) {
         signature.triplanarAxis = ['x', 'y', 'z', 'top', 'side', 'bottom'].includes(String(node.triplanarAxis || '').toLowerCase())
             ? String(node.triplanarAxis).toLowerCase()
@@ -5263,6 +5271,32 @@ function getShaderGraphGpuMappingBaseExpression(context, node, mappingType) {
     return createShaderGraphGeometryDataExpression('vec3', 'vShaderGraphLocalPosition');
 }
 
+function getShaderGraphObjectTransformPlane(node) {
+    const plane = String(node.projectionPlane || 'XY').trim().toLowerCase();
+    return plane === 'xz' || plane === 'yz' ? plane : 'xy';
+}
+
+function getShaderGraphGpuObjectTransformBaseExpression(context, node) {
+    const link = getShaderGraphInputLink(context, node, 'Vector');
+    if (link) return createShaderGraphGpuLinkedExpression(context, link, 'vec3');
+    const inverse = createShaderGraphSyntheticUniformExpression(
+        node, 'controllerInverseMatrix', 'mat4', 'mat4', EMPTY_SHADER_OBJECT_TRANSFORM,
+        { shaderGraphSource: 'objectTransformMapping' }
+    );
+    const isVertex = context.stage === 'vertex';
+    const localPosition = isVertex ? 'transformed' : 'vShaderGraphLocalPosition';
+    const worldPosition = isVertex
+        ? 'shaderGraphMappingWorldPosition'
+        : 'vec4( vShaderGraphWorldPosition, 1.0 )';
+    const plane = getShaderGraphObjectTransformPlane(node);
+    return {
+        ...inverse,
+        glslType: 'vec3',
+        code: `vec3( mix( ${localPosition}, ( ${inverse.code} * ${worldPosition} ).xyz, step( 0.5, ${inverse.code}[3][3] ) ).${plane}, 0.0 )`,
+        helpers: [isVertex ? 'objectTransformMappingVertex' : 'geometryData']
+    };
+}
+
 function createShaderGraphImageTextureProjectionSampleCode(mappingType, samplerCode, vectorCode, normalCode, tilingCode, offsetCode, triplanarAxis = '', triplanarBlendCode = '1.0') {
     const uvX = `( shaderGraphBoxUvX( ${vectorCode}, ${normalCode} ) * ${tilingCode} + ${offsetCode} )`;
     const uvY = `( shaderGraphBoxUvY( ${vectorCode}, ${normalCode} ) * ${tilingCode} + ${offsetCode} )`;
@@ -6427,6 +6461,14 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             if (mappingType === 'Linear / UV') {
                 vector = getShaderGraphGpuVector3InputExpression(context, node, 'Vector', createShaderGraphUvExpression());
                 if (vector) code = createShaderGraphMappingExpressionCode(vector, location, rotation, scale);
+            } else if (mappingType === 'Object Transform') {
+                vector = getShaderGraphGpuObjectTransformBaseExpression(context, node);
+                if (vector && location && rotation && scale) {
+                    // Match Toon Render's Euler rotation on all three axes.
+                    const euler = { code: `( ${rotation.code} * vec3( -1.0, -1.0, 1.0 ) )` };
+                    const mapped = createShaderGraphMappingExpressionCode(vector, location, euler, scale);
+                    code = `( ${mapped} + vec3( 0.5, 0.5, 0.0 ) )`;
+                }
             } else if (mappingType === 'Matcap') {
                 code = createShaderGraphMappingExpressionCode(
                     { glslType: 'vec3', code: createShaderGraphMatcapExpressionCode(), uniforms: [], helpers: ['geometryData'] },
@@ -8197,6 +8239,16 @@ function injectMaterialShaderGraphGpuVertexOffsetProgram(shader, program) {
         shader.vertexShader = `#define __MATERIAL_SHADER_GRAPH_GPU_VERTEX__\n${declarations}\n${shader.vertexShader}`;
     }
 
+    const mappingPositionCode = shaderGraphGpuProgramUsesHelper(vertexProgram, 'objectTransformMappingVertex') ? `
+vec4 shaderGraphMappingWorldPosition = vec4( transformed, 1.0 );
+#ifdef USE_BATCHING
+shaderGraphMappingWorldPosition = batchingMatrix * shaderGraphMappingWorldPosition;
+#endif
+#ifdef USE_INSTANCING
+shaderGraphMappingWorldPosition = instanceMatrix * shaderGraphMappingWorldPosition;
+#endif
+shaderGraphMappingWorldPosition = modelMatrix * shaderGraphMappingWorldPosition;
+` : '';
     const displacementCode = `vec4 shaderGraphWindOrigin = vec4( 0.0, 0.0, 0.0, 1.0 );
 #ifdef USE_BATCHING
 shaderGraphWindOrigin = batchingMatrix * shaderGraphWindOrigin;
@@ -8206,7 +8258,7 @@ shaderGraphWindOrigin = instanceMatrix * shaderGraphWindOrigin;
 #endif
 shaderGraphWindOrigin = modelMatrix * shaderGraphWindOrigin;
 float shaderGraphWindObjectPhase = dot( shaderGraphWindOrigin.xyz, vec3( 0.1031, 0.11369, 0.13787 ) ) * 6.28318530718;
-transformed += ${vertexOffset.code};`;
+${mappingPositionCode}transformed += ${vertexOffset.code};`;
     const patched = injectAfterInclude(shader.vertexShader, 'begin_vertex', displacementCode);
     if (patched === shader.vertexShader) return false;
     shader.vertexShader = patched;
@@ -8511,6 +8563,24 @@ function setShaderGraphProgramUniformValue(material, shader, uniformName, nextVa
             if (!materialProperties.uniforms[uniformName]) materialProperties.uniforms[uniformName] = { value: nextValue };
             else materialProperties.uniforms[uniformName].value = nextValue;
         }
+    }
+}
+
+export function updateMaterialShaderGraphObjectTransformUniforms(material, engine, renderer, programHandle, THREERef) {
+    if (!material?.userData) return;
+    const shadowSource = MATERIAL_SHADER_GRAPH_SHADOW_SOURCE_MATERIALS.get(material);
+    const sourceMaterial = shadowSource || material;
+    const program = sourceMaterial.userData._shaderGraphGpuBackend?.program;
+    const uniforms = shadowSource ? program?.vertexProgram?.uniforms : program?.uniforms;
+    const nodes = sourceMaterial.userData.shaderGraph?.nodes;
+    if (!uniforms || !nodes) return;
+    const shader = material.userData._compiledShaderGraphGpuShader;
+    for (const uniform of uniforms) {
+        if (uniform.shaderGraphSource !== 'objectTransformMapping') continue;
+        const node = nodes.find((entry) => entry?.id === uniform.nodeId);
+        const value = getShaderObjectTransformMatrix(engine, node);
+        const matrix = createShaderGraphGpuUniformValue({ ...uniform, value }, THREERef);
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, matrix, renderer, programHandle, uniform.type);
     }
 }
 
@@ -9975,6 +10045,7 @@ function configureMaterialShaderGraphVertexShadowMaterials(material, backend, TH
     const program = backend.program;
     const configure = (shadowMaterial, kind) => {
         if (!shadowMaterial) return null;
+        MATERIAL_SHADER_GRAPH_SHADOW_SOURCE_MATERIALS.set(shadowMaterial, material);
         shadowMaterial.userData = shadowMaterial.userData || {};
         shadowMaterial.defines = { ...(material.defines || {}) };
         shadowMaterial.side = material.side;
@@ -10847,6 +10918,7 @@ function isMaterialShaderGraphStructuralNodeKey(key) {
         'attributeName',
         'uvChannel',
         'mappingType',
+        'projectionPlane',
         'triplanarAxis',
         'dimensions',
         'heightChannel',

@@ -14,6 +14,10 @@ const select = (key, label, value, options, extra = {}) => Object.freeze({ key, 
 const checkbox = (key, label, value = false, options = {}) => Object.freeze({ key, label, kind: 'checkbox', value, ...options });
 const text = (key, label, value = '', options = {}) => Object.freeze({ key, label, kind: 'text', value, ...options });
 const SHADER_BLEND_MODES = Object.freeze(['Mix', 'Add', 'Multiply', 'Screen', 'Overlay', 'Subtract', 'Divide', 'Difference', 'Darken', 'Lighten']);
+const OBJECT_TRANSFORM_MAPPING_CONTROLS = {
+    visibleWhen: { key: 'mappingType', value: 'Object Transform' },
+    disabledWhenLinked: 'Vector'
+};
 const SHADER_TRANSPARENCY_MODES = Object.freeze([
     Object.freeze({ value: 'blended', label: 'Blended', description: 'Soft alpha blending. Best for glass, smoke, and smooth fades.' }),
     Object.freeze({ value: 'dithered', label: 'Dithered', description: 'Alpha hash transparency. Keeps depth writing stable for foliage and layered cards.' }),
@@ -273,7 +277,13 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('separateXYZ', 'Converter', 'Separate XYZ', 'Split a vector into X, Y, and Z components.', ['Vector'], ['X', 'Y', 'Z']),
     node('combineXYZ', 'Converter', 'Combine XYZ', 'Build a vector from separate X, Y, and Z components.', ['X', 'Y', 'Z'], ['Vector']),
     node('mapping', 'Vector', 'Mapping', 'Move, rotate, and scale texture coordinates.', ['Vector', 'Direction', 'Location', 'Rotation', 'Scale'], ['Vector'], [
-        select('mappingType', 'Mapping', 'Linear / UV', ['Linear / UV', 'Matcap', 'Directional Matcap', 'Triplanar', 'Box / Cubic', 'Cylindrical', 'Spherical', 'Screen-space', 'View projection', 'World-space', 'Object-space'], { renderOnChange: true }),
+        select('mappingType', 'Mapping', 'Linear / UV', ['Linear / UV', 'Matcap', 'Directional Matcap', 'Triplanar', 'Box / Cubic', 'Cylindrical', 'Spherical', 'Screen-space', 'View projection', 'World-space', 'Object-space', 'Object Transform'], { renderOnChange: true }),
+        text('object', 'Object', '', {
+            ...OBJECT_TRANSFORM_MAPPING_CONTROLS,
+            uiWidget: 'gameObjectSelect', emptyLabel: 'Shaded object', resetOnChange: 'bone', renderOnChange: true
+        }),
+        text('bone', 'Bone', '', { ...OBJECT_TRANSFORM_MAPPING_CONTROLS, uiWidget: 'objectBoneSelect' }),
+        select('projectionPlane', 'Plane', 'XY', ['XY', 'XZ', 'YZ'], OBJECT_TRANSFORM_MAPPING_CONTROLS),
         vector('direction', 'Direction', [0, 0, 1], { visibleWhen: { key: 'mappingType', value: 'Directional Matcap' } }),
         vector('location', 'Location', [0, 0, 0]),
         vector('rotation', 'Rotation', [0, 0, 0]),
@@ -356,7 +366,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     ], { width: 280 }),
     node('getObjectData', 'Game Nodes', 'Get Object Data', 'Find one object by name/UUID or a small list by tag. Objects can drive Water Ripple automatically; the other outputs expose the first match.', [], ['Objects', 'Position', 'Rotation', 'Velocity', 'Speed', 'Scale', 'Radius', 'Count'], [
         select('source', 'Find By', 'Tag', ['Object', 'Tag'], { renderOnChange: true }),
-        text('object', 'Object', '', { uiWidget: 'gameObjectSelect', renderOnChange: true, visibleWhen: { key: 'source', value: 'Object' } }),
+        text('object', 'Object', '', { uiWidget: 'gameObjectSelect', resetOnChange: 'bone', renderOnChange: true, visibleWhen: { key: 'source', value: 'Object' } }),
         text('bone', 'Bone', '', { uiWidget: 'objectBoneSelect', visibleWhen: { key: 'source', value: 'Object' } }),
         text('tag', 'Tag', '', { uiWidget: 'tagSelect', visibleWhen: { key: 'source', value: 'Tag' } }),
         checkbox('local', 'Local', false, { description: 'Position and Rotation relative to the object or bone parent.' }),
