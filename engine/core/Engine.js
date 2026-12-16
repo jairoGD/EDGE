@@ -10008,13 +10008,17 @@ export class Engine {
     }
 
     applyGameObjectMeshVisibilityOverrides(go) {
-        if (!go) return;
+        if (!go || !go.mesh) return;
+        const editorRootVisible = this.isPlaying || (go.enabled !== false && !this._isGameObjectHiddenForCurrentMode(go));
+        if (!this.isPlaying) go.mesh.visible = editorRootVisible;
+
         this._collectOwnedRenderableNodes(go).forEach((node) => {
             if (!node) return;
             const visible = this._getConfiguredMeshVisibility(go, node);
             node.userData = node.userData || {};
             node.userData.__edgeRuntimeMeshVisible = visible;
-            node.visible = visible;
+            // A renderable root (such as a primitive) also carries the object's editor visibility.
+            node.visible = visible && (node !== go.mesh || editorRootVisible);
         });
     }
 
@@ -10048,22 +10052,14 @@ export class Engine {
     _applyGameObjectVisibilityForCurrentMode(go) {
         if (!go || !go.mesh) return;
 
-        const enabled = go.enabled !== false;
         if (!this.isPlaying) {
             this._restoreRuntimeOwnedRenderableVisibility(go);
-            go.mesh.visible = enabled && !this._isGameObjectHiddenForCurrentMode(go);
-            const ownedNodes = this._collectOwnedRenderableNodes(go);
-            ownedNodes.forEach((node) => {
-                if (!node) return;
-                const visible = this._getConfiguredMeshVisibility(go, node);
-                node.userData = node.userData || {};
-                node.userData.__edgeRuntimeMeshVisible = visible;
-                node.visible = visible;
-            });
+            this.applyGameObjectMeshVisibilityOverrides(go);
             return;
         }
 
         // In play mode, runtimeInvisible hides only this object's own renderables.
+        const enabled = go.enabled !== false;
         go.mesh.visible = enabled;
 
         const ownRenderablesVisible = enabled && !(go.runtimeInvisible === true);
