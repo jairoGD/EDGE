@@ -5,6 +5,7 @@ import {
 } from "./MaterialShaderColorRamp.js?v=1";
 import { getMeshDepthViewBounds } from './MaterialShaderMeshDepth.js?v=1';
 import { EMPTY_SHADER_OBJECT_TRANSFORM, getShaderObjectTransformMatrix } from './MaterialShaderObjectTransform.js?v=1';
+import { isTriplanarMapping, TRIPLANAR_MASK_OUTPUTS, TRIPLANAR_MASK_DECLARATION } from './MaterialShaderTriplanar.js?v=2';
 
 export const MATERIAL_OUTPUT_NODE_ID = 'material-output';
 export const PRINCIPLED_BSDF_NODE_ID = 'principled-bsdf';
@@ -6450,6 +6451,22 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     usesUv: true
                 };
             }
+        } else if (type === 'mapping' && TRIPLANAR_MASK_OUTPUTS.includes(socket)) {
+            if (isTriplanarMapping(node.mappingType)) {
+                const sharpness = createShaderGraphUniformExpression(context, node, 'maskSharpness', 'float');
+                const component = socket === TRIPLANAR_MASK_OUTPUTS[0] ? 'x' : 'y';
+                const vertex = context.stage === 'vertex';
+                const worldNormal = vertex ? 'shaderGraphTriplanarWorldNormal' : 'vShaderGraphWorldNormal';
+                expression = {
+                    glslType: 'vec3',
+                    code: `vec3( shaderGraphTriplanarRegionMasks( ${worldNormal}, ${sharpness.code} ).${component} )`,
+                    uniforms: sharpness.uniforms,
+                    helpers: [vertex ? 'triplanarMaskVertex' : 'geometryData'],
+                    helperDeclarations: [TRIPLANAR_MASK_DECLARATION]
+                };
+            } else {
+                expression = { glslType: 'vec3', code: 'vec3( 0.0 )', uniforms: [] };
+            }
         } else if (type === 'mapping' && socket === 'Vector') {
             const mappingType = normalizeShaderGraphMappingType(node.mappingType);
             const location = getShaderGraphGpuInputExpression(context, node, 'Location', 'location', 'vec3');
@@ -6612,11 +6629,10 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             const vectorLink = getShaderGraphInputLink(context, node, 'Vector');
             const vectorSourceNode = vectorLink ? context.nodesById.get(vectorLink.from) : null;
             const vectorSourceType = normalizeShaderNodeType(vectorSourceNode && vectorSourceNode.type);
-            const vectorSourceMappingType = vectorSourceType === 'mapping'
+            const vectorSourceMappingType = vectorSourceType === 'mapping' && vectorLink.fromSocket === 'Vector'
                 ? normalizeShaderGraphMappingType(vectorSourceNode.mappingType)
                 : 'Linear / UV';
-            const projectionMapping = vectorSourceType === 'mapping'
-                && (vectorSourceMappingType === 'Box / Cubic' || vectorSourceMappingType === 'Triplanar');
+            const projectionMapping = vectorSourceMappingType === 'Box / Cubic' || vectorSourceMappingType === 'Triplanar';
             const vector = projectionMapping
                 ? getShaderGraphGpuVector3InputExpression(context, node, 'Vector')
                 : getShaderGraphGpuVectorInputExpression(context, node, 'Vector');
@@ -8249,6 +8265,20 @@ shaderGraphMappingWorldPosition = instanceMatrix * shaderGraphMappingWorldPositi
 #endif
 shaderGraphMappingWorldPosition = modelMatrix * shaderGraphMappingWorldPosition;
 ` : '';
+    const maskNormalCode = shaderGraphGpuProgramUsesHelper(vertexProgram, 'triplanarMaskVertex')
+        ? shader.vertexShader.includes('#include <normal_vertex>')
+            ? 'vec3 shaderGraphTriplanarWorldNormal = inverseTransformDirection( transformedNormal, viewMatrix );'
+            : `
+mat3 shaderGraphTriplanarModel = mat3( modelMatrix );
+#ifdef USE_BATCHING
+shaderGraphTriplanarModel *= mat3( batchingMatrix );
+#endif
+#ifdef USE_INSTANCING
+shaderGraphTriplanarModel *= mat3( instanceMatrix );
+#endif
+vec3 shaderGraphTriplanarWorldNormal = transpose( inverse( shaderGraphTriplanarModel ) ) * normal;
+`
+        : '';
     const displacementCode = `vec4 shaderGraphWindOrigin = vec4( 0.0, 0.0, 0.0, 1.0 );
 #ifdef USE_BATCHING
 shaderGraphWindOrigin = batchingMatrix * shaderGraphWindOrigin;
@@ -8258,7 +8288,9 @@ shaderGraphWindOrigin = instanceMatrix * shaderGraphWindOrigin;
 #endif
 shaderGraphWindOrigin = modelMatrix * shaderGraphWindOrigin;
 float shaderGraphWindObjectPhase = dot( shaderGraphWindOrigin.xyz, vec3( 0.1031, 0.11369, 0.13787 ) ) * 6.28318530718;
-${mappingPositionCode}transformed += ${vertexOffset.code};`;
+${mappingPositionCode}
+${maskNormalCode}
+transformed += ${vertexOffset.code};`;
     const patched = injectAfterInclude(shader.vertexShader, 'begin_vertex', displacementCode);
     if (patched === shader.vertexShader) return false;
     shader.vertexShader = patched;
@@ -10649,7 +10681,8 @@ function getNodeUniformSpecs(node) {
             { key: 'direction', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.direction, 3, [0, 0, 1]) },
             { key: 'location', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.location, 3, [0, 0, 0]) },
             { key: 'rotation', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.rotation, 3, [0, 0, 0]) },
-            { key: 'scale', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.scale, 3, [1, 1, 1]) }
+            { key: 'scale', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.scale, 3, [1, 1, 1]) },
+            { key: 'maskSharpness', type: 'float', value: Math.min(16, Math.max(0.25, Number(node.maskSharpness) || 1)) }
         ];
     }
     if (type === 'vectorRotate') {

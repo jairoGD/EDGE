@@ -120,7 +120,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=78';
+} from '../shared/MaterialShaderGraph.js?v=80';
 
 const GIZMO_LAYER = 1;
 const EDITOR_GRID_LAYER = 2;

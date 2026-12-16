@@ -24,14 +24,15 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=78';
+} from '../../shared/MaterialShaderGraph.js?v=80';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=34';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=36';
+import { TRIPLANAR_MASK_OUTPUTS } from '../../shared/MaterialShaderTriplanar.js?v=2';
 import { getShaderObjectBones } from '../../shared/MaterialShaderObjectTransform.js?v=1';
 import {
     createMaterialShaderColorRampStopId,
@@ -3217,7 +3218,9 @@ function createShaderEditorPanelContent(container, panel) {
     }
 
     function getShaderNodeSocketLabel(node, socketName) {
-        if (getShaderNodeType(node) !== 'colorRamp' || !isMaterialShaderColorRampStopSocket(socketName)) {
+        const nodeType = getShaderNodeType(node);
+        if (nodeType === 'mapping' && socketName === TRIPLANAR_MASK_OUTPUTS[0]) return 'Top';
+        if (nodeType !== 'colorRamp' || !isMaterialShaderColorRampStopSocket(socketName)) {
             return socketName;
         }
         const stopId = getMaterialShaderColorRampStopIdFromSocket(socketName);
@@ -3806,6 +3809,8 @@ function createShaderEditorPanelContent(container, panel) {
             const fromNode = getNodeById(link.from);
             const toNode = getNodeById(link.to);
             if (!fromNode || !toNode) return;
+            if (getShaderNodeType(fromNode) === 'mapping' && TRIPLANAR_MASK_OUTPUTS.includes(link.fromSocket)
+                && !fromNode.outputs?.includes(link.fromSocket)) return;
             const startX = Number(fromNode.x || 0) + getShaderNodeWidth(fromNode);
             const startY = getNodeSocketY(fromNode, link.fromSocket, 'out');
             const endX = Number(toNode.x || 0);
@@ -5199,7 +5204,7 @@ function createShaderEditorPanelContent(container, panel) {
                     justifyContent: 'flex-end',
                     minWidth: '0'
                 });
-                outputCell.appendChild(createLabel(rowData.output, 'right'));
+                outputCell.appendChild(createLabel(getShaderNodeSocketLabel(node, rowData.output), 'right'));
                 row.appendChild(outputCell);
                 row.appendChild(createSocketDot(rowData.output, 'out'));
             }

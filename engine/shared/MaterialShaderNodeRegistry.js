@@ -2,6 +2,7 @@ import {
     ensureMaterialShaderColorRampStopIds,
     getMaterialShaderColorRampStopSocket
 } from "./MaterialShaderColorRamp.js?v=1";
+import { isTriplanarMapping, TRIPLANAR_MASK_OUTPUTS } from './MaterialShaderTriplanar.js?v=2';
 
 const IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.webp', '.gif', '.svg', '.avif', '.hdr', '.exr']);
 const VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.webm', '.ogv', '.m4v', '.mov']);
@@ -278,6 +279,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('combineXYZ', 'Converter', 'Combine XYZ', 'Build a vector from separate X, Y, and Z components.', ['X', 'Y', 'Z'], ['Vector']),
     node('mapping', 'Vector', 'Mapping', 'Move, rotate, and scale texture coordinates.', ['Vector', 'Direction', 'Location', 'Rotation', 'Scale'], ['Vector'], [
         select('mappingType', 'Mapping', 'Linear / UV', ['Linear / UV', 'Matcap', 'Directional Matcap', 'Triplanar', 'Box / Cubic', 'Cylindrical', 'Spherical', 'Screen-space', 'View projection', 'World-space', 'Object-space', 'Object Transform'], { renderOnChange: true }),
+        number('maskSharpness', 'Transition', 1, { min: 0.25, max: 16, step: 0.05, uiWidget: 'slider', visibleWhen: { key: 'mappingType', value: 'Triplanar' } }),
         text('object', 'Object', '', {
             ...OBJECT_TRANSFORM_MAPPING_CONTROLS,
             uiWidget: 'gameObjectSelect', emptyLabel: 'Shaded object', resetOnChange: 'bone', renderOnChange: true
@@ -494,7 +496,9 @@ export function normalizeMaterialShaderNode(node) {
     } else {
         node.inputs = [...definition.inputs];
     }
-    node.outputs = [...definition.outputs];
+    node.outputs = definition.type === 'mapping' && isTriplanarMapping(node.mappingType)
+        ? [...definition.outputs, ...TRIPLANAR_MASK_OUTPUTS]
+        : [...definition.outputs];
     definition.controls.forEach((control) => {
         if (node[control.key] !== undefined) return;
         node[control.key] = cloneDefaultControlValue(control.value);
