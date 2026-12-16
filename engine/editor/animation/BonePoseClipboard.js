@@ -11,6 +11,15 @@ function cloneComponents(value, includeW = false) {
     return result;
 }
 
+function clonePoseTransform(transform) {
+    return {
+        position: cloneComponents(transform.position),
+        rotation: cloneComponents(transform.rotation),
+        quaternion: cloneComponents(transform.quaternion, true),
+        scale: cloneComponents(transform.scale)
+    };
+}
+
 function isBoneSelection(object) {
     return object?.isVirtual === true && object.type === 'Bone' && object.mesh?.isBone === true;
 }
@@ -36,14 +45,9 @@ export function getMirroredBoneName(name) {
 
 export function mirrorBonePoseTransform(transform) {
     if (!transform) return null;
-    const mirrored = {
-        position: cloneComponents(transform.position),
-        rotation: cloneComponents(transform.rotation),
-        quaternion: cloneComponents(transform.quaternion, true),
-        scale: cloneComponents(transform.scale)
-    };
+    const mirrored = clonePoseTransform(transform);
     if (mirrored.position) mirrored.position.x *= -1;
-    // Reflection across the armature-local X plane: R' = S R S.
+    // Reflection across the local X plane: R' = S R S.
     if (mirrored.quaternion) {
         mirrored.quaternion.y *= -1;
         mirrored.quaternion.z *= -1;
@@ -58,25 +62,24 @@ export function copySelectedBonePoses(selectedObjects) {
     const entries = (Array.isArray(selectedObjects) ? selectedObjects : [])
         .filter(isPoseSelection)
         .map((object) => {
-            const transform = object.captureEditorPoseTransform?.() || {
+            const isHandle = isIKHandleSelection(object);
+            const transform = isHandle ? object.captureEditorPoseTransform?.() : {
                 position: object.mesh.position,
                 rotation: object.mesh.rotation,
                 quaternion: object.mesh.quaternion,
                 scale: object.mesh.scale
             };
+            if (!transform) return null;
             return {
-                kind: isIKHandleSelection(object) ? 'ikHandle' : 'bone',
-                name: String(isIKHandleSelection(object)
+                kind: isHandle ? 'ikHandle' : 'bone',
+                name: String(isHandle
                     ? object.editorIKBoneName
                     : (object.mesh.name || object.name || '')),
-                handleType: isIKHandleSelection(object) ? object.editorIKHandleType : '',
-                position: cloneComponents(transform.position),
-                rotation: cloneComponents(transform.rotation),
-                quaternion: cloneComponents(transform.quaternion, true),
-                scale: cloneComponents(transform.scale)
+                handleType: isHandle ? object.editorIKHandleType : '',
+                ...clonePoseTransform(transform)
             };
         })
-        .filter((entry) => entry.name);
+        .filter((entry) => entry?.name);
     if (entries.length === 0) return 0;
     poseClipboard = { entries };
     return entries.length;
@@ -89,10 +92,7 @@ export function getBonePoseClipboardSnapshot() {
             kind: entry.kind,
             name: entry.name,
             handleType: entry.handleType,
-            position: cloneComponents(entry.position),
-            rotation: cloneComponents(entry.rotation),
-            quaternion: cloneComponents(entry.quaternion, true),
-            scale: cloneComponents(entry.scale)
+            ...clonePoseTransform(entry)
         }))
     };
 }
@@ -171,17 +171,20 @@ export function pasteBonePoses(options = {}) {
                 };
             }
             if (!object?.mesh) return;
-            const before = captureTransform(object);
+            const isHandle = entry.kind === 'ikHandle';
+            const before = isHandle ? object.captureEditorPoseTransform?.() : captureTransform(object);
             if (!before) return;
             const transform = mirrored ? mirrorBonePoseTransform(entry) : entry;
-            if (typeof object.applyEditorPoseTransform === 'function') {
-                object.applyEditorPoseTransform(transform);
+            if (isHandle) {
+                if (!object.applyEditorPoseTransform?.(transform)) return;
             } else {
                 applyPoseTransform(object.mesh, transform);
             }
-            const after = captureTransform(object);
+            const after = isHandle ? object.captureEditorPoseTransform?.() : captureTransform(object);
             if (!after) return;
-            commands.push(new SetTransformCommand(options.engine, object.uuid, before, after));
+            commands.push(isHandle
+                ? new SetTransformCommand(options.engine, object.uuid, clonePoseTransform(before), clonePoseTransform(after), { editorPose: true })
+                : new SetTransformCommand(options.engine, object.uuid, before, after));
             pastedObjects.push(object);
         });
         owner.mesh?.updateMatrixWorld?.(true);

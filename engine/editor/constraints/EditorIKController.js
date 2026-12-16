@@ -1672,19 +1672,13 @@ export function createEditorIKController(options = {}) {
     function captureHelperEntryPoseTransform(entry, handleType) {
         const context = entry?.context;
         const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
-        const ownerRoot = context?.state?.owner?.mesh;
-        if (!handle || !ownerRoot) return null;
-        handle.updateWorldMatrix?.(true, false);
-        ownerRoot.updateWorldMatrix?.(true, false);
-        const position = ownerRoot.worldToLocal(handle.getWorldPosition(new THREE.Vector3()));
-        const quaternion = ownerRoot.getWorldQuaternion(new THREE.Quaternion())
-            .invert()
-            .multiply(handle.getWorldQuaternion(new THREE.Quaternion()))
-            .normalize();
+        if (!context?.state || !handle) return null;
+        const { settings, defaultTargetPosition, defaultTargetRotation, defaultPolePosition } = context.state;
         return {
-            position,
-            rotation: handle.rotation.clone(),
-            quaternion,
+            position: handleType === 'target'
+                ? settings.targetPosition || defaultTargetPosition
+                : settings.polePosition || defaultPolePosition,
+            quaternion: handleType === 'target' ? settings.targetRotation || defaultTargetRotation : null,
             scale: handle.scale.clone()
         };
     }
@@ -1719,29 +1713,21 @@ export function createEditorIKController(options = {}) {
     function applyHelperEntryPoseTransform(entry, handleType, transform) {
         const context = entry?.context;
         const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
-        const ownerRoot = context?.state?.owner?.mesh;
-        if (!handle || !ownerRoot || !transform) return false;
-        ownerRoot.updateWorldMatrix?.(true, false);
-        const localPosition = transform.position
-            ? new THREE.Vector3(transform.position.x, transform.position.y, transform.position.z)
-            : ownerRoot.worldToLocal(handle.getWorldPosition(new THREE.Vector3()));
-        const localQuaternion = transform.quaternion
-            ? new THREE.Quaternion(
-                transform.quaternion.x,
-                transform.quaternion.y,
-                transform.quaternion.z,
-                transform.quaternion.w
-            ).normalize()
-            : handle.quaternion.clone();
-        const worldPosition = ownerRoot.localToWorld(localPosition);
-        const worldQuaternion = ownerRoot.getWorldQuaternion(new THREE.Quaternion())
-            .multiply(localQuaternion)
-            .normalize();
-        const scale = transform.scale
-            ? new THREE.Vector3(transform.scale.x, transform.scale.y, transform.scale.z)
-            : handle.scale.clone();
-        setObjectWorldTransform(handle, worldPosition, worldQuaternion, scale);
-        return syncHelperEntry(entry, handleType);
+        if (!context?.reference || !handle || !transform?.position) return false;
+        const position = new THREE.Vector3().copy(transform.position);
+        let patch;
+        if (handleType === 'target') {
+            if (!transform.quaternion) return false;
+            const { x, y, z, w } = transform.quaternion;
+            const rotation = new THREE.Quaternion(x, y, z, w).normalize();
+            setHelperEntryAuthoredTargetTransform(context, handle, position, rotation, transform.scale);
+            patch = { targetPosition: position, targetRotation: rotation };
+        } else {
+            const referenceWorld = context.referenceWorldMatrix || context.reference.matrixWorld;
+            setObjectWorldTransform(handle, position.clone().applyMatrix4(referenceWorld), null, transform.scale);
+            patch = { polePosition: position };
+        }
+        return storeHelperEntryTransform(context, patch);
     }
 
     function setHelperEntryHidden(entry, handleType, hidden) {
@@ -1813,12 +1799,15 @@ export function createEditorIKController(options = {}) {
                 targetRotation: authored.rotation
             }
             : { polePosition: poleWorld };
-        const next = upsertEditorBoneIKSettings(
+        return storeHelperEntryTransform(context, patch);
+    }
+
+    function storeHelperEntryTransform(context, patch) {
+        context.state.settings = upsertEditorBoneIKSettings(
             context.state.owner,
             context.state.settings.boneName,
             patch
         );
-        context.state.settings = next;
         windowRef.markSceneDirty?.();
         return true;
     }
@@ -1846,6 +1835,20 @@ export function createEditorIKController(options = {}) {
         return null;
     }
 
+    function setHelperEntryAuthoredTargetTransform(context, handle, position, rotation, scale = null) {
+        const authoredLocal = new THREE.Matrix4().compose(position, rotation, new THREE.Vector3(1, 1, 1));
+        const displayedLocal = context.handleCorrectionLocalMatrix
+            ? context.handleCorrectionLocalMatrix.clone().multiply(authoredLocal)
+            : authoredLocal;
+        const referenceWorld = context.referenceWorldMatrix || context.reference.matrixWorld;
+        const displayedWorld = toSpaceWorldMatrix(THREE, displayedLocal, referenceWorld);
+        const displayedPosition = new THREE.Vector3();
+        const displayedRotation = new THREE.Quaternion();
+        displayedWorld.decompose(displayedPosition, displayedRotation, new THREE.Vector3());
+        displayedRotation.multiply(context.state.targetVisualCorrection || new THREE.Quaternion());
+        return setObjectWorldTransform(handle, displayedPosition, displayedRotation.normalize(), scale);
+    }
+
     function writeHelperEntryAnimationProperty(entry, handleType, property, values) {
         const context = entry?.context;
         const handle = handleType === 'target' ? entry?.targetHandle : entry?.poleHandle;
@@ -1864,16 +1867,7 @@ export function createEditorIKController(options = {}) {
                     Number.isFinite(Number(values[3])) ? Number(values[3]) : 1
                 ).normalize()
                 : currentAuthored.rotation;
-            const authoredLocal = new THREE.Matrix4().compose(position, rotation, new THREE.Vector3(1, 1, 1));
-            const displayedLocal = context.handleCorrectionLocalMatrix
-                ? context.handleCorrectionLocalMatrix.clone().multiply(authoredLocal)
-                : authoredLocal;
-            const displayedWorld = toSpaceWorldMatrix(THREE, displayedLocal, referenceWorld);
-            const displayedPosition = new THREE.Vector3();
-            const displayedRotation = new THREE.Quaternion();
-            displayedWorld.decompose(displayedPosition, displayedRotation, new THREE.Vector3());
-            displayedRotation.multiply(context.state.targetVisualCorrection || new THREE.Quaternion());
-            return setObjectWorldTransform(handle, displayedPosition, displayedRotation.normalize());
+            return setHelperEntryAuthoredTargetTransform(context, handle, position, rotation);
         }
         if (property === 'position' && values.length >= 3) {
             const worldPosition = new THREE.Vector3(

@@ -7,6 +7,103 @@ const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+test('IK pose paste restores target and pole relative to the reference bone in the destination frame', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const { createEditorIKController } = await import(pathToFileURL(path.join(REPO_ROOT,
+        'engine/editor/constraints/EditorIKController.js')).href);
+    const { copySelectedBonePoses, pasteBonePoses } = await loadEsmModuleFromRepo('engine/editor/animation/BonePoseClipboard.js');
+    const rig = new THREE.Group();
+    const reference = new THREE.Bone();
+    reference.name = 'Root';
+    const driver = new THREE.Bone();
+    driver.name = 'Driver';
+    const arm = new THREE.Bone();
+    const hand = new THREE.Bone();
+    hand.name = 'Hand';
+    hand.position.y = 1;
+    rig.add(reference);
+    reference.add(arm, driver);
+    arm.add(hand);
+
+    const targetPosition = new THREE.Vector3(0.5, 0.7, 0);
+    const targetRotation = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4);
+    const polePosition = new THREE.Vector3(0.1, 0.4, 1);
+    const owner = {
+        uuid: 'ik-clipboard-rig', mesh: rig, editorShowBones: true,
+        editorBoneIK: [{
+            boneName: 'Hand', enabled: true, parentDepth: 1, referenceBoneName: 'Root',
+            targetPosition, targetRotation, polePosition
+        }],
+        editorBoneChildOf: [{
+            id: 'hand-follows-driver', boneName: 'Hand', enabled: true, affect: 'ikTarget',
+            targetObjectId: 'ik-clipboard-rig', targetBoneName: 'Driver', influence: 1
+        }]
+    };
+    const engine = {
+        gameObjects: [owner], isEditorMode: true, isPlaying: false, gizmoScene: new THREE.Group()
+    };
+    const windowRef = { __edgeActionEditorGlobalTimeline: { activePanels: 1 } };
+    const controller = createEditorIKController({ windowRef, documentRef: {}, THREE, getEngine: () => engine });
+    const historySource = await fs.readFile(path.join(REPO_ROOT, 'engine/editor/history/Commands.js'), 'utf8');
+    const historyModule = historySource.replace(/^import .*;\r?$/gm, '').replace(/^export /gm, '');
+    const { SetTransformCommand, CompositeCommand } = new Function('window',
+        historyModule + '\nreturn { SetTransformCommand, CompositeCommand };'
+    )(windowRef);
+    const { ActionHistory } = await loadEsmModuleFromRepo('engine/editor/history/ActionHistory.js');
+    const history = new ActionHistory();
+    try {
+        controller.update();
+        const handles = windowRef.getEditorIKSelectionObjectsForOwner(owner);
+        assert.equal(copySelectedBonePoses(handles), 2);
+
+        // Simulate scrubbing to a frame with a different reference pose and different IK keys.
+        reference.position.set(4, 2, -1);
+        reference.rotation.z = 0.8;
+        driver.position.x = 0.25;
+        Object.assign(owner.editorBoneIK[0], {
+            targetPosition: { x: 0, y: 1, z: 0 },
+            targetRotation: { x: 0, y: 0, z: 0, w: 1 },
+            polePosition: { x: 0, y: 0, z: -1 }
+        });
+        controller.update();
+
+        assert.equal(pasteBonePoses({
+            engine, history, selectedObjects: handles,
+            getEditorIKSelectionObjectsForOwner: windowRef.getEditorIKSelectionObjectsForOwner,
+            captureTransform: ({ mesh }) => ({ position: mesh.position.clone() }),
+            SetTransformCommand, CompositeCommand
+        }), 2);
+        controller.update();
+
+        const target = handles.find((handle) => handle.editorIKHandleType === 'target');
+        const pole = handles.find((handle) => handle.editorIKHandleType === 'pole');
+        const driverOffset = new THREE.Vector3(0.25, 0, 0);
+        assert.ok(target.mesh.getWorldPosition(new THREE.Vector3())
+            .distanceTo(reference.localToWorld(targetPosition.clone().add(driverOffset))) < 1e-8);
+        assert.ok(pole.mesh.getWorldPosition(new THREE.Vector3())
+            .distanceTo(reference.localToWorld(polePosition.clone())) < 1e-8);
+        const savedRotation = new THREE.Quaternion().copy(owner.editorBoneIK[0].targetRotation);
+        assert.ok(1 - Math.abs(targetRotation.dot(savedRotation)) < 1e-8);
+
+        reference.position.x += 3;
+        reference.rotation.z += 0.3;
+        controller.update();
+        assert.equal(history.undoStack.length, 1);
+        history.undo();
+        assert.ok(target.mesh.getWorldPosition(new THREE.Vector3())
+            .distanceTo(reference.localToWorld(new THREE.Vector3(0, 1, 0).add(driverOffset))) < 1e-8);
+        assert.ok(pole.mesh.getWorldPosition(new THREE.Vector3())
+            .distanceTo(reference.localToWorld(new THREE.Vector3(0, 0, -1))) < 1e-8);
+        history.redo();
+        assert.ok(target.mesh.getWorldPosition(new THREE.Vector3())
+            .distanceTo(reference.localToWorld(targetPosition.clone().add(driverOffset))) < 1e-8);
+        assert.ok(pole.mesh.getWorldPosition(new THREE.Vector3())
+            .distanceTo(reference.localToWorld(polePosition.clone())) < 1e-8);
+    } finally {
+        controller.dispose();
+    }
+});
+
 test('multiple selected IK handles all use the selected highlight', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const { createEditorIKController } = await import(`${pathToFileURL(path.join(REPO_ROOT,

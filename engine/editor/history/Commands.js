@@ -139,9 +139,15 @@ function findObject(engine, uuid) {
 }
 
 export class TransformCommand {
-    constructor(engine, objectUUID, oldTransform, newTransform) {
+    constructor(engine, objectUUID, oldTransform, newTransform, options = {}) {
         this.engine = engine;
         this.objectUUID = objectUUID;
+        this.editorPose = options.editorPose === true;
+        if (this.editorPose) {
+            this.oldTransform = cloneHistorySnapshotValue(oldTransform);
+            this.newTransform = cloneHistorySnapshotValue(newTransform);
+            return;
+        }
 
         // Clone the data by extracting simple values
         // We do this to avoid THREE.Euler serialization issues (which use _x, _y, _z)
@@ -169,6 +175,10 @@ export class TransformCommand {
     _applyTransform(t) {
         const obj = findObject(this.engine, this.objectUUID);
         if (obj && obj.type !== 'Terrain' && obj.editorTransformLocked !== true) {
+            if (this.editorPose) {
+                if (obj.applyEditorPoseTransform?.(t)) this._refreshAfterTransform();
+                return;
+            }
             const target = obj.mesh || obj;
 
             // Check if scale actually changed to trigger physics rebuild
@@ -195,15 +205,16 @@ export class TransformCommand {
                 obj.syncPhysicsToMesh();
             }
 
-            // IK helpers store their authored transform in constraint settings.
-            // Persist it before the IK update repositions the visual handle.
-            window.editorIKController?.update?.();
-
-            // Refresh every transform consumer after Undo/Redo, not only the mesh.
-            if (window.updateGizmoVisibility) window.updateGizmoVisibility();
-            if (window.updateInspectorValues) window.updateInspectorValues();
-            if (window.updateCameraPreview) window.updateCameraPreview();
+            this._refreshAfterTransform();
         }
+    }
+
+    _refreshAfterTransform() {
+        // IK helpers must persist their authored transform before updating the visual handle.
+        window.editorIKController?.update?.();
+        if (window.updateGizmoVisibility) window.updateGizmoVisibility();
+        if (window.updateInspectorValues) window.updateInspectorValues();
+        if (window.updateCameraPreview) window.updateCameraPreview();
     }
 }
 
