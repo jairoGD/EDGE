@@ -48,6 +48,7 @@ import { WebGLPrograms } from './webgl/WebGLPrograms.js';
 import { WebGLProperties } from './webgl/WebGLProperties.js';
 import { WebGLRenderLists } from './webgl/WebGLRenderLists.js';
 import { WebGLRenderStates } from './webgl/WebGLRenderStates.js';
+import { createWebGLSelectionTint, addSelectionTintToShader } from './webgl/WebGLSelectionTint.js?v=4';
 import { WebGLRenderTarget } from './WebGLRenderTarget.js';
 import { Data3DTexture } from '../textures/Data3DTexture.js';
 import { WebGLShadowMap } from './webgl/WebGLShadowMap.js';
@@ -89,7 +90,17 @@ class WebGLRenderer {
 			failIfMajorPerformanceCaveat = false,
 			reversedDepthBuffer = false,
 			outputBufferType = UnsignedByteType,
+			editorSelectionTint = false,
 		} = parameters;
+
+		const selectionTint = editorSelectionTint ? createWebGLSelectionTint() : null;
+		let selectionMask = null;
+		if ( selectionTint ) {
+
+			this.setEditorSelectionTint = selectionTint.setSelection;
+			this.setEditorSelectionMask = ( mask ) => { selectionMask = mask; };
+
+		}
 
 		/**
 		 * This flag can be used for type testing.
@@ -1177,6 +1188,7 @@ class WebGLRenderer {
 			const program = setProgram( camera, scene, geometry, material, object );
 
 			state.setMaterial( material, frontFaceCW );
+			selectionTint?.upload( _gl, program.getUniforms(), scene, object );
 
 			if ( object && typeof object.onBeforeMaterialDraw === 'function' ) {
 
@@ -1769,6 +1781,28 @@ class WebGLRenderer {
 
 			}
 
+			if ( selectionMask?.scene === scene && selectionMask.camera === camera
+				&& _currentRenderTarget?.depthTexture && ! scene.overrideMaterial ) {
+
+				const mask = selectionMask;
+				mask.capture( _currentRenderTarget, ( getMaterial ) => {
+
+					for ( const list of [ currentRenderList.opaque, currentRenderList.transmissive, currentRenderList.transparent ] ) {
+
+						for ( const { object, geometry, material, group } of list ) {
+
+							if ( ( ! object.isMesh && ! object.isSprite ) || ! selectionTint.contains( scene, object ) ) continue;
+							const maskMaterial = getMaterial( material );
+							if ( maskMaterial ) renderObject( object, scene, camera, geometry, maskMaterial, group );
+
+						}
+
+					}
+
+				} );
+
+			}
+
 			// copy from internal render target to canvas using fullscreen quad
 
 			if ( useOutput ) {
@@ -2284,6 +2318,7 @@ class WebGLRenderer {
 				parameters.uniforms = programCache.getUniforms( material );
 
 				material.onBeforeCompile( parameters, _this );
+				if ( selectionTint ) addSelectionTintToShader( parameters );
 
 				program = programCache.acquireProgram( parameters, programCacheKey );
 				programs.set( programCacheKey, program );

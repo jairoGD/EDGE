@@ -397,7 +397,7 @@
                 ? snapshot.presetId
                 : DEFAULT_PRESET;
             const base = PRESET_COLORS[snapshotPreset] || PRESET_COLORS[DEFAULT_PRESET];
-            const colors = { ...base };
+            const colors = { ...base, 'editor-selection-tint': base['editor-toggle-active'] };
             Object.entries(snapshot.colors).forEach(function ([key, value]) {
                 const normalized = normalizeHexColor(value);
                 if (normalized) colors[key] = normalized;
@@ -411,7 +411,8 @@
         const presetId = Object.prototype.hasOwnProperty.call(PRESET_COLORS, configuredPreset)
             ? configuredPreset
             : DEFAULT_PRESET;
-        const colors = { ...(PRESET_COLORS[presetId] || PRESET_COLORS[DEFAULT_PRESET]) };
+        const base = PRESET_COLORS[presetId];
+        const colors = { ...base, 'editor-selection-tint': base['editor-toggle-active'] };
 
         if (preferences.themeOverrides && typeof preferences.themeOverrides === 'object' && !Array.isArray(preferences.themeOverrides)) {
             Object.entries(preferences.themeOverrides).forEach(function ([key, value]) {

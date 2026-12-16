@@ -19,6 +19,7 @@ void main() {
     vec4 color = vColor * (useTrailMap ? texture2D(trailMap, vUv) : vec4(1.0));
     if (color.a <= 0.001) discard;
     gl_FragColor = color;
+    // EDGE_SELECTION_TINT
 }`;
 
 const clamp = (value, fallback, min, max) => {

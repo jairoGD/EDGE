@@ -1,4 +1,4 @@
-import { EDITOR_THEME_FIELDS, EDITOR_THEME_PRESETS } from '../ui/EditorThemes.js?v=3';
+import { EDITOR_THEME_FIELDS, EDITOR_THEME_PRESETS } from '../ui/EditorThemes.js?v=4';
 
 const EDITOR_THEME_FIELD_KEYS = new Set(EDITOR_THEME_FIELDS.map((field) => field.key));
 const THEME_SNAPSHOT_STORAGE_KEY = 'EDGE_editor_theme_snapshot';
@@ -76,7 +76,7 @@ export function resolveEditorThemeState(preferences = {}) {
     }
     const presetId = normalizeEditorTheme(preferences.themePreset);
     const preset = EDITOR_THEME_PRESETS[presetId];
-    const presetColors = { ...preset.colors };
+    const presetColors = { ...preset.colors, 'editor-selection-tint': preset.colors['editor-toggle-active'] };
     const overrides = {};
 
     Object.entries(preferences.themeOverrides || {}).forEach(([key, value]) => {
@@ -133,13 +133,12 @@ function persistThemeSnapshot(state) {
     }
 }
 
-function applyEngineSelectionOutlineThemeColor(state) {
+function applyEngineSelectionTintThemeColor(state) {
     if (!state || !state.colors) return;
-    const outlineColor = state.colors['editor-selection-outline'];
-    if (!outlineColor) return;
+    const tintColor = state.colors['editor-selection-tint'];
+    if (!tintColor) return;
     const engine = globalThis.window && globalThis.window.engineRef ? globalThis.window.engineRef : null;
-    if (!engine || typeof engine.setEditorSelectionOutlineColor !== 'function') return;
-    engine.setEditorSelectionOutlineColor(outlineColor);
+    engine?.setEditorSelectionTintColor?.(tintColor);
 }
 
 function notifyEditorThemeChanged(state) {
@@ -171,7 +170,7 @@ export function applyEditorTheme(preferences = {}, options = {}) {
     const derived = buildDerivedThemeVariables(state.presetId, state.colors);
     applyThemeVariableMap(root, derived);
     applyThemeVariableMap(body, derived);
-    applyEngineSelectionOutlineThemeColor(state);
+    applyEngineSelectionTintThemeColor(state);
     persistThemeSnapshot(state);
     notifyEditorThemeChanged(state);
 

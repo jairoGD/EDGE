@@ -706,57 +706,14 @@ export function createSelectionController(options = {}) {
         syncEditorBoneHelpers(selectedObjects);
     }
 
-    function disposeSelectionOutlineHelpers() {
-        const engine = getEngine();
-        if (engine && typeof engine.setEditorSelectionOutlineTargets === 'function') {
-            engine.setEditorSelectionOutlineTargets([]);
-        }
-
-        const entries = Array.isArray(windowRef.selectionOutlineHelpers) ? windowRef.selectionOutlineHelpers : [];
-
-        entries.forEach((entry) => {
-            const helper = entry && entry.helper;
-            if (!helper) return;
-            if (helper.parent) helper.parent.remove(helper);
-            const material = helper.material;
-            if (Array.isArray(material)) {
-                material.forEach((mat) => {
-                    if (mat && typeof mat.dispose === 'function') mat.dispose();
-                });
-            } else if (material && typeof material.dispose === 'function') {
-                material.dispose();
-            }
-        });
-
-        windowRef.selectionOutlineHelperGroup = null;
-        windowRef.selectionOutlineHelpers = [];
-    }
-
-    function rebuildSelectionOutlineHelpers(selectedObjects) {
-        disposeSelectionOutlineHelpers();
-
-        const engine = getEngine();
-        if (!engine || typeof engine.setEditorSelectionOutlineTargets !== 'function') return;
-
+    function updateSelectionTint(selectedObjects) {
         const targets = [];
-        const seen = new Set();
-        (Array.isArray(selectedObjects) ? selectedObjects : []).forEach((selectedObject) => {
-            if (!selectedObject) return;
-            if (selectedObject.isVirtual
-                && (selectedObject.type === 'Bone' || selectedObject.isEditorIKHandle === true)) return;
-            const target = selectedObject.mesh || selectedObject;
-            if (!target || !target.isObject3D) return;
-            if (seen.has(target)) return;
-            seen.add(target);
-            targets.push(target);
-        });
-        engine.setEditorSelectionOutlineTargets(targets);
-    }
-
-    function updateSelectionOutlineHelper() {
-        const engine = getEngine();
-        if (!engine || typeof engine.refreshEditorSelectionOutline !== 'function') return;
-        engine.refreshEditorSelectionOutline();
+        for (const object of selectedObjects) {
+            if (object.isVirtual && (object.type === 'Bone' || object.isEditorIKHandle === true)) continue;
+            const target = object.isVirtual ? object.mesh : object;
+            if (target) targets.push(target);
+        }
+        getEngine()?.setEditorSelectionTintTargets?.(targets);
     }
 
     function refreshInspectorForSelection() {
@@ -807,8 +764,7 @@ export function createSelectionController(options = {}) {
         refreshOutliner();
         refreshInspectorForSelection();
         updateSelectionSkeletonHelper(selectedObjects);
-        rebuildSelectionOutlineHelpers(selectedObjects);
-        updateSelectionOutlineHelper();
+        updateSelectionTint(selectedObjects);
         if (typeof windowRef.dispatchEvent === 'function' && typeof windowRef.CustomEvent === 'function') {
             windowRef.dispatchEvent(new windowRef.CustomEvent('edge-object-selection-changed', {
                 detail: { uuids: [...getSelectedUUIDs()] }
@@ -897,9 +853,6 @@ export function createSelectionController(options = {}) {
         syncEditorBoneHelpers,
         getEditorBoneHelpers: () => syncEditorBoneHelpers(),
         resolveSkeletonHelperBoneIntersection,
-        disposeSelectionOutlineHelpers,
-        rebuildSelectionOutlineHelpers,
-        updateSelectionOutlineHelper,
         installGlobals() {
             windowRef.applySelectionState = applySelectionState;
             windowRef.selectGameObject = selectGameObject;
@@ -911,9 +864,6 @@ export function createSelectionController(options = {}) {
             windowRef.refreshEditorBoneHelpers = syncEditorBoneHelpers;
             windowRef.getEditorBoneHelpers = () => syncEditorBoneHelpers();
             windowRef.resolveEditorBoneHelperIntersection = resolveSkeletonHelperBoneIntersection;
-            windowRef.selectionOutlineHelperGroup = windowRef.selectionOutlineHelperGroup || null;
-            windowRef.selectionOutlineHelpers = Array.isArray(windowRef.selectionOutlineHelpers) ? windowRef.selectionOutlineHelpers : [];
-            windowRef.updateSelectionOutlineHelper = updateSelectionOutlineHelper;
             return controller;
         }
     };

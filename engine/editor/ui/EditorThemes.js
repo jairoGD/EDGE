@@ -18,6 +18,7 @@ export const EDITOR_THEME_FIELDS = Object.freeze([
             { key: 'editor-play', label: 'Play Button' },
             { key: 'editor-keyframe', label: 'Keyframe' },
             { key: 'editor-keyframe-selected', label: 'Selected Keyframe' },
+            { key: 'editor-selection-tint', label: 'Selection Tint' },
             { key: 'editor-selection-outline', label: 'Selection Outline' },
             { key: 'editor-success', label: 'Success' },
             { key: 'editor-danger', label: 'Danger' },

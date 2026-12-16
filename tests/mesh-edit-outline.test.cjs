@@ -10,9 +10,12 @@ async function loadModule(relative) {
     async function load(file) {
         if (cache.has(file)) return cache.get(file);
         let source = (await fs.readFile(file, 'utf8')).replaceAll("from 'three'", `from '${coreUrl}'`);
-        for (const match of [...source.matchAll(/from '(\.[^']+)'/g)]) {
-            const dependency = path.resolve(path.dirname(file), match[1].split('?')[0]);
-            source = source.replace(match[0], `from '${await load(dependency)}'`);
+        for (const match of [...source.matchAll(/^import\s+(?:\{[^}]*\}|[^;\r\n]+)\s+from '(\.[^']+|three\/addons\/[^']+)';/gm)]) {
+            const specifier = match[1].split('?')[0];
+            const dependency = specifier.startsWith('three/addons/')
+                ? path.join(root, 'engine', specifier.slice('three/'.length))
+                : path.resolve(path.dirname(file), specifier);
+            source = source.replace(match[0], match[0].replace(`'${match[1]}'`, `'${await load(dependency)}'`));
         }
         const url = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
         cache.set(file, url); return url;
@@ -55,4 +58,56 @@ test('selection outline masks exclude mesh-edit screen quads and depth helpers',
         assert.ok(overlay.children.every(child => child.visible));
     }
     pass.dispose();
+});
+
+test('editor selection outline uses one half-size mask and samples existing scene depth', async () => {
+    const { THREE, EditorSelectionPixelOutline } = await loadModule(
+        'engine/editor/selection/EditorSelectionPixelOutline.js'
+    );
+    const outline = new EditorSelectionPixelOutline();
+    const beauty = new THREE.WebGLRenderTarget(97, 65);
+    beauty.depthTexture = new THREE.DepthTexture(97, 65, THREE.UnsignedIntType);
+    const source = new THREE.MeshStandardMaterial({ alphaTest: 0.5 });
+    const targets = [];
+    const clears = [];
+    const renderer = {
+        setRenderTarget: (target) => targets.push(target),
+        setClearColor() {}, getClearColor: (color) => color.set(0),
+        getClearAlpha: () => 1, clear: (...buffers) => clears.push(buffers),
+        setEditorSelectionMask(mask) { this.selectionMask = mask; }
+    };
+    const color = [1, 0.2, 0.4, 0.3];
+    outline.begin(renderer, {}, {}, color);
+    let draws = 0;
+    const draw = (materialFor) => {
+        draws++;
+        const maskMaterial = materialFor(source);
+        assert.equal(maskMaterial.alphaTest, 0.5);
+        const shader = { uniforms: {}, fragmentShader: '#include <logdepthbuf_fragment>' };
+        maskMaterial.onBeforeCompile(shader);
+        assert.equal(shader.uniforms.edgeSceneDepth.value, beauty.depthTexture);
+        assert.match(shader.fragmentShader, /depthAtPixel = selectionDepth \+ dot\( depthSlope, offset \)/);
+        assert.match(shader.fragmentShader, /coverage\[ i \] = step\( depthAtPixel, sceneDepth \+ tolerance \)/);
+        assert.equal(maskMaterial.blendEquation, THREE.MaxEquation);
+    };
+    renderer.selectionMask.capture(beauty, draw);
+    renderer.selectionMask.capture(beauty, draw);
+    assert.equal(draws, 1);
+    assert.equal(outline.mask.width, 49);
+    assert.equal(outline.mask.height, 33);
+    assert.equal(outline.mask.depthBuffer, false);
+    assert.equal(outline.mask.texture.minFilter, THREE.NearestFilter);
+    assert.equal(outline.mask.texture.format, THREE.RGBAFormat);
+    assert.deepEqual(outline.outputPass.uniforms.edgeSceneSize.value.toArray(), [97, 65]);
+    assert.deepEqual(targets, [outline.mask, beauty]);
+    assert.deepEqual(clears, [[true, false, false]]);
+    assert.deepEqual(outline.outputPass.uniforms.edgeOutlineColor.value.toArray(), color.slice(0, 3));
+    assert.match(outline.outputPass.material.fragmentShader, /gl_FragColor = vec4\( edgeOutlineColor, 1\.0 \)/);
+    outline.end(renderer);
+    assert.equal(renderer.selectionMask, null);
+    assert.equal(outline.outputPass.uniforms.edgeMaskEnabled.value, false);
+    source.dispose();
+    beauty.dispose();
+    outline.mask.dispose();
+    outline.outputPass.dispose();
 });

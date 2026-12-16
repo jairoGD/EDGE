@@ -56,11 +56,13 @@ test('Show gizmos toggles both editor render passes while Play hides the viewpor
     // Scene cameras in the editor may already have the gizmo layer enabled.
     gameCamera.layers.enable(1);
     const frames = [];
+    const tintScopes = [];
     const engine = Object.assign(Object.create(Engine.prototype), {
         isEditorMode: true, isPlaying: false, camera, gameObjects: [],
         stats: {}, scene: {}, gizmoScene: {}, debugLineCount: 0, debugLineMesh: {},
         renderer: {
             info: { reset() {} }, clearDepth() {},
+            setEditorSelectionTint(scene) { tintScopes.push(scene); },
             render(scene, renderCamera) {
                 const layers = renderCamera.layers;
                 frames.push(scene === engine.scene
@@ -73,6 +75,8 @@ test('Show gizmos toggles both editor render passes while Play hides the viewpor
         _updateLayerSceneColorUniformsForFrame() {}, _updateLayerOpticsSceneCaptureUniformsForFrame() {},
         _clearMainRenderTarget() {}
     });
+    engine._ensurePostProcessComposer = () => assert.fail('Selection must not enable the compositor');
+    engine.setEditorSelectionTintTargets([{ mesh: {} }]);
     windowRef.engineRef = engine;
     createDebugDisplayController({ windowRef, documentRef });
     const previousWindow = global.window;
@@ -80,6 +84,7 @@ test('Show gizmos toggles both editor render passes while Play hides the viewpor
     try {
         engine.render();
         assert.deepEqual(frames.splice(0), [['scene', true, true, true], ['gizmos', true]]);
+        assert.deepEqual(tintScopes.splice(0), [engine.scene, null]);
         assert.equal(camera.layers.mask, 1);
         windowRef.setViewportGizmosVisible(false);
         engine.render();
@@ -96,8 +101,10 @@ test('Show gizmos toggles both editor render passes while Play hides the viewpor
         windowRef.setViewportGizmosVisible(true);
         engine.isPlaying = true;
         engine.camera = gameCamera;
+        tintScopes.length = 0;
         engine.render();
         assert.deepEqual(frames.splice(0), [['scene', true, false, false]]);
+        assert.deepEqual(tintScopes, []);
         assert.equal(gameCamera.layers.mask, 3);
 
         engine.isPlaying = false;
