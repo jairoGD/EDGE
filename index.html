@@ -5485,6 +5485,12 @@
                             onclick="event.stopPropagation()" class="menu-check-input">
                         Show Debug Info
                     </a>
+                    <a class="menu-check-row" onclick="document.getElementById('chk-show-gizmos').click()">
+                        <input type="checkbox" id="chk-show-gizmos" aria-label="Show gizmos" checked
+                            onchange="window.setViewportGizmosVisible(this.checked)"
+                            onclick="event.stopPropagation()" class="menu-check-input">
+                        Show gizmos
+                    </a>
                     <div class="menu-divider"></div>
                     <a class="menu-input-row" onclick="event.stopPropagation()">
                         <span class="menu-input-label">Mode</span>

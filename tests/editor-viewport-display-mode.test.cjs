@@ -14,13 +14,16 @@ test('Display menu exposes its checkboxes and the three viewport display modes',
     const editorFovIndex = html.indexOf('id="inp-editor-fov"');
     const fisheyeZoomIndex = html.indexOf('id="inp-viewport-fisheye-zoom"');
     const debugInfoIndex = html.indexOf('id="chk-show-engine-stats"');
+    const gizmosIndex = html.indexOf('id="chk-show-gizmos"');
 
     assert.ok(collidersIndex >= 0);
-    assert.ok(displayModeIndex > collidersIndex);
+    assert.ok(debugInfoIndex > collidersIndex);
+    assert.ok(gizmosIndex > debugInfoIndex);
+    assert.ok(displayModeIndex > gizmosIndex);
     assert.ok(projectionModeIndex > displayModeIndex);
-    assert.ok(debugInfoIndex > projectionModeIndex);
-    assert.ok(editorFovIndex > debugInfoIndex);
+    assert.ok(editorFovIndex > projectionModeIndex);
     assert.ok(fisheyeZoomIndex > editorFovIndex);
+    assert.match(html, /id="chk-show-gizmos"[^>]*\bchecked\b[^>]*onchange="window\.setViewportGizmosVisible\(this\.checked\)"/);
     assert.match(html, /<option value="shaded" selected>Shaded<\/option>/);
     assert.match(html, /<option value="solid">Solid<\/option>/);
     assert.match(html, /<option value="wireframe">Wireframe<\/option>/);
@@ -29,8 +32,81 @@ test('Display menu exposes its checkboxes and the three viewport display modes',
     assert.match(html, /<option value="fisheye">Fish Eye<\/option>/);
     assert.match(html, /id="row-viewport-fisheye-zoom" class="menu-input-row" hidden/);
     assert.match(html, /\.menu-input-row\[hidden\]\s*\{\s*display: none !important;/);
-    assert.equal((html.match(/class="menu-check-input"/g) || []).length, 3);
+    assert.equal((html.match(/class="menu-check-input"/g) || []).length, 4);
     assert.doesNotMatch(html, /class="menu-toggle-input"/);
+});
+
+test('Show gizmos toggles both editor render passes while Play hides the viewport grid', async () => {
+    const { pathToFileURL } = require('node:url');
+    const { Layers } = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const { createDebugDisplayController } = await loadEsmModuleFromRepo('engine/editor/ui/DebugDisplayController.js');
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+    const moduleSource = `
+        const getRuntimeConsoleBridge = () => null;
+        const createDefaultPostProcessConfig = () => ({});
+        ${sourceWithoutImports}
+        //# sourceURL=engine/core/Engine.js
+    `;
+    const { Engine } = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`);
+    const windowRef = {};
+    const documentRef = { getElementById: () => null, querySelector: () => null };
+    const camera = { layers: new Layers() };
+    const gameCamera = { layers: new Layers() };
+    // Scene cameras in the editor may already have the gizmo layer enabled.
+    gameCamera.layers.enable(1);
+    const frames = [];
+    const engine = Object.assign(Object.create(Engine.prototype), {
+        isEditorMode: true, isPlaying: false, camera, gameObjects: [],
+        stats: {}, scene: {}, gizmoScene: {}, debugLineCount: 0, debugLineMesh: {},
+        renderer: {
+            info: { reset() {} }, clearDepth() {},
+            render(scene, renderCamera) {
+                const layers = renderCamera.layers;
+                frames.push(scene === engine.scene
+                    ? ['scene', layers.isEnabled(0), layers.isEnabled(1), layers.isEnabled(2)]
+                    : ['gizmos', layers.isEnabled(1)]);
+            }
+        },
+        onResize() {}, _ensureRendererViewportSizeCurrent() {},
+        _refreshManagedAnimatedGifTexturesForFrame() {}, _updateLayerDepthFactorUniformsForFrame() {},
+        _updateLayerSceneColorUniformsForFrame() {}, _updateLayerOpticsSceneCaptureUniformsForFrame() {},
+        _clearMainRenderTarget() {}
+    });
+    windowRef.engineRef = engine;
+    createDebugDisplayController({ windowRef, documentRef });
+    const previousWindow = global.window;
+    global.window = windowRef;
+    try {
+        engine.render();
+        assert.deepEqual(frames.splice(0), [['scene', true, true, true], ['gizmos', true]]);
+        assert.equal(camera.layers.mask, 1);
+        windowRef.setViewportGizmosVisible(false);
+        engine.render();
+        assert.deepEqual(frames.splice(0), [['scene', true, false, true]]);
+
+        windowRef.isPilotingCamera = true;
+        windowRef.pilotCameraTarget = { cameraComponent: gameCamera };
+        engine.render();
+        assert.deepEqual(frames.splice(0), [['scene', true, false, true]]);
+        assert.equal(gameCamera.layers.mask, 3);
+        assert.equal(engine.camera, camera);
+        windowRef.isPilotingCamera = false;
+
+        windowRef.setViewportGizmosVisible(true);
+        engine.isPlaying = true;
+        engine.camera = gameCamera;
+        engine.render();
+        assert.deepEqual(frames.splice(0), [['scene', true, false, false]]);
+        assert.equal(gameCamera.layers.mask, 3);
+
+        engine.isPlaying = false;
+        engine.camera = camera;
+        engine.render();
+        assert.deepEqual(frames.splice(0), [['scene', true, true, true], ['gizmos', true]]);
+    } finally {
+        global.window = previousWindow;
+    }
 });
 
 test('Display controller normalizes the selected viewport mode through the engine', async () => {

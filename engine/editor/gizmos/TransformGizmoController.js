@@ -413,7 +413,7 @@ export function createTransformGizmoController(options = {}) {
                 return adapter._visible;
             },
             set(value) {
-                adapter._visible = !!value && !!adapter.target;
+                adapter._visible = !!value && !!adapter.target && getEngine()?.editorViewportGizmosVisible !== false;
                 helper.visible = adapter._visible;
                 controls.enabled = adapter._visible;
                 if (!adapter._visible) controls.axis = null;

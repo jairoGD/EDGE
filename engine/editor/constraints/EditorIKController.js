@@ -2157,7 +2157,7 @@ export function createEditorIKController(options = {}) {
     }
 
     function raycastHandle(raycasterRef) {
-        if (!raycasterRef || !helpersRoot?.visible) return null;
+        if (!raycasterRef || !helpersRoot?.visible || getEngine()?.editorViewportGizmosVisible === false) return null;
         const handles = [];
         helperEntries.forEach((entry) => {
             if (!entry.group.visible || !entry.context) return;

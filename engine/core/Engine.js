@@ -122,6 +122,7 @@ import {
 } from '../shared/MaterialShaderGraph.js?v=78';
 
 const GIZMO_LAYER = 1;
+const EDITOR_GRID_LAYER = 2;
 // Rapier's tiny contact-normal nudge prevents rounding-error stalls. Keeping it
 // near Rapier's default is critical: a large per-contact nudge becomes an
 // artificial upward displacement when a character pushes into a steep slope.
@@ -329,6 +330,7 @@ export class Engine {
         this.useInterfaceMipmaps = options.useInterfaceMipmaps !== undefined ? options.useInterfaceMipmaps : true;
         this.isPlaying = false;
         this.editorViewportDisplayMode = 'shaded';
+        this.editorViewportGizmosVisible = true;
         this._editorViewportDisplayMaterials = null;
         this.gravity = -9.8; // User can change this in Scene settings
         this.projectRoot = window.projectRoot || null;
@@ -732,7 +734,7 @@ export class Engine {
         // Only add grid and axes in editor mode
         if (this.isEditorMode) {
             const grid = new THREE.GridHelper(16, 16, 0x444444, 0x222222);
-            grid.layers.set(GIZMO_LAYER);
+            grid.layers.set(EDITOR_GRID_LAYER);
             this.scene.add(grid);
             // this.scene.add(new THREE.AxesHelper(1));
         }
@@ -8412,7 +8414,17 @@ export class Engine {
         const viewedCamera = this.isEditorMode && !this.isPlaying && window.isPilotingCamera
             ? (window.cameraMarkerPreviewTarget || window.pilotCameraTarget)?.cameraComponent : null;
         if (viewedCamera) this.camera = viewedCamera;
+        const cameraLayers = this.camera?.layers;
+        const originalLayerMask = cameraLayers?.mask;
+        const editing = this.isEditorMode && !this.isPlaying;
+        const showEditorGizmos = editing && this.editorViewportGizmosVisible !== false;
         try {
+        if (this.isEditorMode && cameraLayers) {
+            if (editing) cameraLayers.enable(EDITOR_GRID_LAYER);
+            else cameraLayers.disable(EDITOR_GRID_LAYER);
+            if (showEditorGizmos) cameraLayers.enable(GIZMO_LAYER);
+            else cameraLayers.disable(GIZMO_LAYER);
+        }
         if (this._lastEditorViewedCamera !== viewedCamera) {
             this._lastEditorViewedCamera = viewedCamera;
             this.onResize();
@@ -8433,14 +8445,10 @@ export class Engine {
             this._restoreEditorViewportDisplayOverrides(editorViewportDisplayOverrides);
         }
 
-        // Render gizmos only when not playing inside editor.
-        // Runtime in-editor play should hide gizmos/helpers.
-        const shouldRenderGizmoScene = this.isEditorMode ? !this.isPlaying : (this.debugLineCount > 0);
+        const shouldRenderGizmoScene = this.isEditorMode ? showEditorGizmos : this.debugLineCount > 0;
         if (shouldRenderGizmoScene) {
             this.renderer.clearDepth();
-            // Ensure the camera can see the gizmo layer
-            const wasEnabled = this.camera.layers.isEnabled(GIZMO_LAYER);
-            this.camera.layers.enable(GIZMO_LAYER);
+            cameraLayers?.enable(GIZMO_LAYER);
 
             // Sync debug line buffer
             if (this.debugLineCount > 0) {
@@ -8453,10 +8461,10 @@ export class Engine {
             }
 
             this.renderer.render(this.gizmoScene, this.camera);
-            if (!wasEnabled && (!this.isEditorMode || viewedCamera)) this.camera.layers.disable(GIZMO_LAYER);
         }
         this.stats.render = performance.now() - rStart;
         } finally {
+            if (cameraLayers) cameraLayers.mask = originalLayerMask;
             this.camera = previousRenderCamera;
         }
 

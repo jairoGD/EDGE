@@ -2128,7 +2128,7 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function raycastViewportBone(event, options = {}) {
-            if (!window.engineRef?.gizmoScene) return null;
+            if (!window.engineRef?.gizmoScene || window.engineRef.editorViewportGizmosVisible === false) return null;
             const rayReady = getMouseRay(event);
             if (rayReady === false) return null;
             const exactShapeOnly = options.exactShapeOnly === true;
@@ -2194,9 +2194,8 @@ export function createViewportInteractionController(options = {}) {
             const rayReady = getMouseRay(event);
             if (rayReady === false) return null;
 
-            // Enable both layer 0 (GameObjects) and layer 1 (Gizmos/Helpers) for selection
-            raycaster.layers.enable(0);
-            raycaster.layers.enable(1);
+            raycaster.layers.set(0);
+            if (window.engineRef.editorViewportGizmosVisible !== false) raycaster.layers.enable(1);
             const sceneIntersects = raycaster.intersectObject(window.engineRef.scene, true);
             for (let i = 0; i < sceneIntersects.length; i++) {
                 const foundGO = findGameObjectFromHit(sceneIntersects[i].object);

@@ -684,6 +684,9 @@ const refreshDebugPanel = () => {
 
     const statsToggle = document.getElementById('chk-show-engine-stats');
     if (statsToggle) statsToggle.checked = !!(window.engineRef && window.engineRef.showFPS);
+
+    const gizmosToggle = document.getElementById('chk-show-gizmos');
+    if (gizmosToggle) gizmosToggle.checked = window.engineRef?.editorViewportGizmosVisible !== false;
 };
 
 if (typeof window !== 'undefined') {

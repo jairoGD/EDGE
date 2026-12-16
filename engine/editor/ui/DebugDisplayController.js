@@ -549,6 +549,14 @@ export function createDebugDisplayController(options = {}) {
         refreshDebugPanel();
     }
 
+    function setViewportGizmosVisible(visible) {
+        const engine = getEngine();
+        if (!engine) return;
+        engine.editorViewportGizmosVisible = visible === true;
+        windowRef.updateGizmoVisibility?.();
+        refreshDebugPanel();
+    }
+
     function setViewportDisplayMode(mode) {
         const engine = getEngine();
         const normalizedMode = engine && typeof engine.setEditorViewportDisplayMode === 'function'
@@ -622,6 +630,7 @@ export function createDebugDisplayController(options = {}) {
         windowRef.startEditorSimulation = startEditorSimulation;
         windowRef.stopEditorSimulation = stopEditorSimulation;
         windowRef.togglePhysicsDebug = togglePhysicsDebug;
+        windowRef.setViewportGizmosVisible = setViewportGizmosVisible;
         windowRef.setViewportDisplayMode = setViewportDisplayMode;
         windowRef.setViewportProjectionMode = setViewportProjectionMode;
         windowRef.setViewportFisheyeZoom = setViewportFisheyeZoom;
@@ -635,6 +644,7 @@ export function createDebugDisplayController(options = {}) {
         stopEditorSimulation,
         toggleSimulation,
         togglePhysicsDebug,
+        setViewportGizmosVisible,
         setViewportDisplayMode,
         setViewportProjectionMode,
         setViewportFisheyeZoom,
