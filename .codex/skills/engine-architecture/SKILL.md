@@ -37,3 +37,7 @@ description: Develop EDGE engine and editor features with the project's architec
 - When adding or changing a runtime dependency, check editor and game import maps plus generated export templates, then verify that the required files ship with the app and exports.
 - Normal project assets chosen by users can have their own paths; do not add implicit network fallbacks for missing built-in resources.
 
+8. Reuse the viewport tool settings panel.
+- Show interactive viewport tool settings in the lower-left panel managed by `engine/editor/ui/ContextActionPanelController.js`, the same panel used by transform Snap. Register an action renderer for each tool and reuse the panel controls and styles.
+- Recompute editable previews from the original state as settings change. Commit the result as one undoable action when the user finishes the tool.
+

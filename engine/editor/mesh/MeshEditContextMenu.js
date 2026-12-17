@@ -27,6 +27,7 @@ export function buildMeshEditMenu({ mode, count, showOccluded, canDuplicate, act
             { label: 'Connect Vertices (J)', disabled: mode !== 'vertex' || count !== 2, action: a.connect },
             { label: 'Extrude (E)', disabled: mode === 'vertex' || !selected, action: a.extrude },
             { label: 'Duplicate (Shift+D)', disabled: !canDuplicate, action: a.duplicate },
+            { label: 'Remove Doubles', disabled: !selected, action: a.removeDoubles },
             { separator: true },
             ...(faces ? [
                 { label: 'Delete Faces (Delete)', disabled: !selected, action: a.delete },

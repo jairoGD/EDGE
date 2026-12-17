@@ -113,6 +113,25 @@ function ensurePanelStyles(documentRef) {
             font-size: 11px;
         }
 
+        .editor-context-action-body input.editor-context-action-range {
+            display: block;
+            width: 100%;
+            height: 16px;
+            margin: 4px 0 10px;
+            background: transparent;
+            accent-color: var(--editor-toggle-active, #2563eb);
+        }
+
+        .editor-context-action-button {
+            border: 1px solid var(--editor-border, #3a3f47);
+            border-radius: 4px;
+            background: var(--editor-input-bg, #16181d);
+            color: inherit;
+            cursor: pointer;
+            font-size: 11px;
+            padding: 3px 8px;
+        }
+
     `;
     documentRef.head.appendChild(style);
 }
@@ -314,19 +333,27 @@ export function createContextActionPanelController(options = {}) {
     }
 
     function showAction(action, payload = {}) {
-        if (!ensureMounted()) return;
+        if (!ensureMounted()) return false;
         const key = String(action || '').trim().toLowerCase();
-        if (!key || !renderers.has(key)) return;
+        if (!key || !renderers.has(key)) return false;
+        hide();
         state.action = key;
         state.payload = payload || {};
         state.visible = true;
-        state.expanded = false;
+        state.expanded = state.payload.expanded === true;
         renderCurrentAction();
+        return true;
     }
 
-    function hide() {
+    function hide(action = null) {
+        if (!state.visible || (action && state.action !== action)) return;
+        const onDismiss = state.payload?.onDismiss;
         state.visible = false;
+        state.action = null;
+        state.payload = null;
+        bodyElement.replaceChildren();
         refreshPanelVisibility();
+        onDismiss?.();
     }
 
     function toggleExpanded() {
@@ -386,6 +413,7 @@ export function createContextActionPanelController(options = {}) {
     const controller = {
         showAction,
         hide,
+        containsTarget: target => target != null && panel.contains(target),
         toggleExpanded,
         registerActionRenderer,
         installGlobals() {

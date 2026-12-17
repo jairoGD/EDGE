@@ -1545,6 +1545,7 @@ export function createEditorHotkeysController(options = {}) {
             }
         }
         const meshEdit = windowRef.__meshEditController;
+        if (meshEdit?.handleRemoveDoublesKey?.(event)) return;
         if (meshEdit?.handleSubdivideKey?.(event)) return;
         if (meshEdit?.handleCornerAngleKey?.(event)) return;
         if (meshEdit?.isKnifeActive?.() && !isTypingInInput()) {

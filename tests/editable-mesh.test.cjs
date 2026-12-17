@@ -56,6 +56,7 @@ async function loadMeshEditController() {
     const subdivideUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshSubdivide.js'));
     const cornerAngleToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditCornerAngleTool.js'));
     const duplicateUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshDuplicate.js'));
+    const removeDoublesToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditRemoveDoublesTool.js'));
     const contextMenuUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditContextMenu.js'));
     const surfaceQueryUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/MeshSurfaceQuery.js'));
     const selectionSource = await fs.readFile(path.join(root, 'engine/editor/mesh/MeshEditSelection.js'), 'utf8');
@@ -73,9 +74,10 @@ async function loadMeshEditController() {
         .replace("'./MeshEditVisibility.js?v=1'", `'${visibilityUrl}'`)
         .replace("'../../core/mesh/EditableMeshSeams.js?v=1'", `'${seamsUrl}'`)
         .replace("'../../core/mesh/EditableMeshDuplicate.js?v=2'", `'${duplicateUrl}'`)
+        .replace("'./MeshEditRemoveDoublesTool.js?v=1'", `'${removeDoublesToolUrl}'`)
         .replace("'./MeshEditSubdivideTool.js?v=2'", `'${subdivideToolUrl}'`)
         .replace("'./MeshEditCornerAngleTool.js?v=2'", `'${cornerAngleToolUrl}'`)
-        .replace("'./MeshEditContextMenu.js?v=4'", `'${contextMenuUrl}'`)
+        .replace("'./MeshEditContextMenu.js?v=5'", `'${contextMenuUrl}'`)
         .replace("'../../core/mesh/MeshSurfaceQuery.js?v=2'", `'${surfaceQueryUrl}'`)
         .replace("'./MeshEditResultSelection.js?v=1'", `'${resultSelectionUrl}'`)
         .replace("'./MeshEditKnifeTool.js?v=6'", `'${knifeToolUrl}'`)
@@ -362,6 +364,99 @@ test('whole-mesh duplication works in face, edge and vertex modes and selects on
         commands[0].execute();assert.equal(object.editableMesh.faces.length,12);
         controller.exit();
     }
+});
+
+test('Remove Doubles runs from the mesh context menu in each selection mode and supports undo and redo', async () => {
+    const { THREE, createMeshEditController } = await loadMeshEditController();
+    for (const mode of ['vertex', 'edge', 'face']) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+        mesh.userData.isPrimitive = true;
+        const object = { uuid: 'weld-cube', mesh, meshPath: 'cube', physicsType: 'NONE' };
+        const listeners = new Map(), commands = [], canvas = {};
+        let menu = [], settings;
+        const windowRef = {
+            document: { getElementById: id => id === 'gl-canvas' ? canvas : null, addEventListener() {} },
+            engineRef: { scene: new THREE.Scene(), gameObjects: [object] },
+            addEventListener: (name, callback) => listeners.set(name, callback),
+            historyRef: { execute(command) { commands.push(command); command.execute(); } },
+            __contextActionPanelController: {
+                registerActionRenderer() {},
+                showAction(action, payload) {
+                    assert.equal(action, 'remove-doubles');
+                    settings = payload;
+                    return true;
+                },
+                hide() { settings = null; },
+                containsTarget() { return false; }
+            },
+            showContextMenu: (_event, items) => { menu = items; }
+        };
+        const controller = createMeshEditController({ windowRef });
+        controller.enter(object.uuid);
+        controller.setMode(mode);
+        controller.selectAll();
+        const original = structuredClone(object.editableMesh);
+        controller.duplicateSelection();
+        const openMenu = () => {
+            listeners.get('contextmenu')({ target: canvas, preventDefault() {}, stopImmediatePropagation() {} });
+            return menu.find(item => item.label === 'Mesh').submenu.find(item => item.label === 'Remove Doubles');
+        };
+        assert.equal(openMenu().action(), true);
+        assert.equal(settings.onApply(), false, 'The unselected original is outside the weld selection');
+        assert.equal(commands.length, 1);
+        object.editableMesh.vertices.slice(8).forEach(point => { point[0] += 0.001; });
+        const offsetCopy = structuredClone(object.editableMesh);
+        controller.selectAll();
+        assert.equal(openMenu().action(), true);
+        assert.deepEqual(object.editableMesh, offsetCopy);
+        settings.onInput(0.002);
+        assert.deepEqual(object.editableMesh, original);
+        settings.onInput(0);
+        assert.deepEqual(object.editableMesh, offsetCopy, 'Lowering the tolerance restores the preview baseline');
+        settings.onInput(0.002);
+        assert.equal(controller.handleRemoveDoublesKey({ key: 'Escape' }), true);
+        assert.deepEqual(object.editableMesh, offsetCopy);
+        assert.equal(commands.length, 1);
+        assert.equal(openMenu().action(), true);
+        settings.onInput(0.002);
+        assert.equal(controller.handleRemoveDoublesKey({ key: 'Enter' }), true);
+        assert.equal(commands.length, 2);
+        assert.deepEqual(object.editableMesh, original);
+        commands.at(-1).undo();
+        assert.deepEqual(object.editableMesh, offsetCopy);
+        commands.at(-1).execute();
+        assert.deepEqual(object.editableMesh, original);
+        controller.exit();
+    }
+});
+
+test('Remove Doubles keeps face-corner UVs and remaps seams when a face splits at a coincident point', async () => {
+    const url = pathToFileURL(path.resolve(__dirname, '../engine/core/mesh/EditableMeshRemoveDoubles.js'));
+    const { removeEditableDoubles } = await import(url.href);
+    const uvs = [[0, 0], [1, 0], [1, 1], [0.5, 0.5], [0, 1], [1, 0.5]];
+    const mesh = {
+        vertices: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 0, 0], [-1, 1, 0], [-1, 0, 0], [0.000001, 0, 0]],
+        faces: [{ vertices: [0, 1, 2, 3, 4, 5], uvs, materialIndex: 2 }, { vertices: [0, 3, 5] }],
+        seams: ['0:3', '3:4']
+    };
+    const result = removeEditableDoubles(mesh, [0, 3, 6]);
+    assert.equal(result.count, 1);
+    assert.deepEqual(result.faceMap, [[0, 1], []]);
+    assert.deepEqual(mesh.faces.map(face => face.vertices), [[0, 1, 2], [0, 3, 4]]);
+    assert.deepEqual(mesh.faces.map(face => face.uvs), [uvs.slice(0, 3), uvs.slice(3)]);
+    assert.ok(mesh.faces.every(face => face.materialIndex === 2));
+    assert.deepEqual(mesh.seams, ['0:3']);
+    assert.deepEqual(mesh.vertices.at(-1), [0.000001, 0, 0]);
+});
+
+test('Remove Doubles uses Euclidean distance across spatial cells and only welds selected vertices', async () => {
+    const url = pathToFileURL(path.resolve(__dirname, '../engine/core/mesh/EditableMeshRemoveDoubles.js'));
+    const { removeEditableDoubles } = await import(url.href);
+    const mesh = { vertices: [[-0.0001, 0, 0], [0.0001, 0, 0], [0.0008, 0.0009, 0], [0.0001, 0, 0]], faces: [] };
+    const result = removeEditableDoubles(mesh, [0, 1, 2], 0.001);
+    assert.equal(result.count, 1);
+    assert.deepEqual([...result.vertexMap], [[0, 0], [1, 0], [2, 1], [3, 2]]);
+    assert.deepEqual(mesh.vertices, [[-0.0001, 0, 0], [0.0008, 0.0009, 0], [0.0001, 0, 0]]);
 });
 
 test('duplicating a connected vertex selection preserves UVs, materials and shared topology', async () => {

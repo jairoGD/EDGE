@@ -3,8 +3,9 @@ import { createMeshEditVisibility } from './MeshEditVisibility.js?v=1';
 import { getEditableSeamKeys, setEditableSeams, pruneEditableSeams, editableSeamKey } from '../../core/mesh/EditableMeshSeams.js?v=1';
 import { createMeshEditSubdivideTool } from './MeshEditSubdivideTool.js?v=2';
 import { createMeshEditCornerAngleTool } from './MeshEditCornerAngleTool.js?v=2';
-import { buildMeshEditMenu } from './MeshEditContextMenu.js?v=4';
+import { buildMeshEditMenu } from './MeshEditContextMenu.js?v=5';
 import { selectedFacesForDuplication, duplicateEditableSelection } from '../../core/mesh/EditableMeshDuplicate.js?v=2';
+import { createMeshEditRemoveDoublesTool } from './MeshEditRemoveDoublesTool.js?v=1';
 import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=2';
 import { selectionForMeshResult } from './MeshEditResultSelection.js?v=1';
 import { createMeshEditKnifeTool } from './MeshEditKnifeTool.js?v=6';
@@ -42,6 +43,9 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     const getCanvas = () => documentRef?.getElementById('gl-canvas');
     const cornerAngleTool = createMeshEditCornerAngleTool({ windowRef, getState: () => state, getCanvas, applyData });
     const subdivideTool = createMeshEditSubdivideTool({ windowRef, getState: () => state, getCanvas, applyData, refreshTransformGizmo });
+    const removeDoublesTool = createMeshEditRemoveDoublesTool({
+        windowRef, getState: () => state, selectedVertexIds, applyData, refreshTransformGizmo
+    });
     const setSelectionMaterial = createMeshEditMaterialTool({ windowRef, getState: () => state, applyData });
     const bevelTool = createMeshEditBevelTool({ windowRef, documentRef, getState: () => state,
         getCanvas, applyData, refreshTransformGizmo, syncToolbar });
@@ -698,6 +702,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     }
 
     function exit() {
+        removeDoublesTool.finish();
         subdivideTool.finish();
         cornerAngleTool.finish();
         if (knifeTool.isActive()) knifeTool.cancel();
@@ -747,6 +752,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
 
     function setMode(mode) {
         if (!state.object || !['vertex', 'edge', 'face'].includes(mode)) return false;
+        removeDoublesTool.finish();
         if (knifeTool.isActive()) knifeTool.cancel();
         state.mode = mode;
         state.selection = new Set();
@@ -857,6 +863,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     });
     windowRef.addEventListener('pointerdown', (event) => {
         if (!state.object || event.target !== getCanvas()) return;
+        removeDoublesTool.finish();
         if (knifeTool.isActive()) {
             if (event.button === 0) {
                 knifeTool.click({ x: event.clientX, y: event.clientY });
@@ -981,6 +988,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     }, { capture: true, passive: false });
     windowRef.addEventListener('contextmenu', (event) => {
         if (!state.object || event.target !== getCanvas()) return;
+        removeDoublesTool.finish();
         event.preventDefault?.();
         event.stopImmediatePropagation?.();
         if (state.suppressContextMenu) { state.suppressContextMenu = false; return; }
@@ -996,6 +1004,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             actions: {
                 subdivide: () => editFace('subdivide'), loopCut, knife, fill: fillSelection,
                 connect: connectSelection, extrude: () => extrudeSelection(event), duplicate: duplicateSelection,
+                removeDoubles: removeDoublesTool.begin,
                 slide: slideTool.begin, inflate: inflateSelection, bevel: bevelTool.begin,
                 flipNormals: flipNormalsSelection, cornerAngle: cornerAngleTool.begin,
                 material: () => setSelectionMaterial(event), selectAll: toggleSelectAll, selectLinked,
@@ -1043,6 +1052,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         adjustCornerAngle: cornerAngleTool.begin,
         handleCornerAngleKey: cornerAngleTool.handleKey,
         handleSubdivideKey: subdivideTool.handleKey,
+        handleRemoveDoublesKey: removeDoublesTool.handleKey,
         connectSelection,
         fillOrFocus: () => state.mode === 'edge' ? fillSelection() : focusSelection(),
         selectAll,
