@@ -48,7 +48,7 @@ import { WebGLPrograms } from './webgl/WebGLPrograms.js';
 import { WebGLProperties } from './webgl/WebGLProperties.js';
 import { WebGLRenderLists } from './webgl/WebGLRenderLists.js';
 import { WebGLRenderStates } from './webgl/WebGLRenderStates.js';
-import { createWebGLSelectionTint, addSelectionTintToShader } from './webgl/WebGLSelectionTint.js?v=4';
+import { createWebGLSelectionTint } from './webgl/WebGLSelectionTint.js?v=5';
 import { WebGLRenderTarget } from './WebGLRenderTarget.js';
 import { Data3DTexture } from '../textures/Data3DTexture.js';
 import { WebGLShadowMap } from './webgl/WebGLShadowMap.js';
@@ -1188,7 +1188,6 @@ class WebGLRenderer {
 			const program = setProgram( camera, scene, geometry, material, object );
 
 			state.setMaterial( material, frontFaceCW );
-			selectionTint?.upload( _gl, program.getUniforms(), scene, object );
 
 			if ( object && typeof object.onBeforeMaterialDraw === 'function' ) {
 
@@ -2318,7 +2317,6 @@ class WebGLRenderer {
 				parameters.uniforms = programCache.getUniforms( material );
 
 				material.onBeforeCompile( parameters, _this );
-				if ( selectionTint ) addSelectionTintToShader( parameters );
 
 				program = programCache.acquireProgram( parameters, programCacheKey );
 				programs.set( programCacheKey, program );

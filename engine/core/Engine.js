@@ -559,7 +559,7 @@ export class Engine {
         this.postProcessPassByEffect = new Map();
         this.scenePostProcessStack = [];
         this.editorSelectionTintTargets = new Set();
-        this.editorSelectionTint = [0, 0, 0, 0.30];
+        this.editorSelectionTint = [0, 0, 0];
         if (this.isEditorMode) {
             const themeColor = globalThis.getComputedStyle?.(document.documentElement).getPropertyValue('--editor-selection-tint').trim();
             this.setEditorSelectionTintColor(themeColor || 0x2563eb);
@@ -8331,14 +8331,14 @@ export class Engine {
         this._updateLayerOpticsSceneCaptureUniformsForFrame();
         this._clearMainRenderTarget();
         const editorViewportDisplayOverrides = this._prepareEditorViewportDisplayOverrides();
-        const tintSelection = editing && this.editorSelectionTintTargets?.size > 0;
+        const hasSelection = editing && this.editorSelectionTintTargets?.size > 0;
         try {
-            if (tintSelection) {
-                this.renderer.setEditorSelectionTint?.(this.scene, this.editorSelectionTintTargets, this.editorSelectionTint);
+            if (hasSelection) {
+                this.renderer.setEditorSelectionTint?.(this.scene, this.editorSelectionTintTargets);
             }
             this._renderMainScene();
         } finally {
-            if (tintSelection) this.renderer.setEditorSelectionTint?.(null);
+            if (hasSelection) this.renderer.setEditorSelectionTint?.(null);
             this._restoreEditorViewportDisplayOverrides(editorViewportDisplayOverrides);
         }
 
@@ -11464,7 +11464,6 @@ export class Engine {
                 if (!uIsLit) {
                     gl_FragColor = diffuseColor;
                 }
-                // EDGE_SELECTION_TINT_OUTPUT
                 `
             );
         };

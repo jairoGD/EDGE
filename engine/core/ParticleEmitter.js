@@ -63,7 +63,6 @@ void main() {
     vec4 outColor = vec4(vParticleColor.rgb * texColor.rgb, vParticleColor.a * texColor.a);
     if (outColor.a <= 0.001) discard;
     gl_FragColor = outColor;
-    // EDGE_SELECTION_TINT
 }
 `;
 
