@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyMaterialShaderGraphToMaterial, updateMaterialShaderGraphObjectTransformUniforms } from '../../shared/MaterialShaderGraph.js?v=80';
+import { applyMaterialShaderGraphToMaterial, updateMaterialShaderGraphObjectTransformUniforms } from '../../shared/MaterialShaderGraph.js?v=82';
 import { createShaderGraphOutlinePassGraph } from '../../shared/MaterialShaderOutlineGraph.js?v=8';
 import { buildSmoothOutlineNormals } from './OutlineSmoothNormals.js?v=1';
 
@@ -65,7 +65,7 @@ function getMissingVertexMaskNodeId(sourceGraph, geometry) {
 function getOutlineMaterial(sourceMaterial, engine, geometry) {
     const userData = sourceMaterial?.userData;
     const sourceGraph = userData?.shaderGraph;
-    if (!sourceGraph) return null;
+    if (!sourceGraph || userData.shaderGraphHoldout) return null;
     const missingMaskNodeId = getMissingVertexMaskNodeId(sourceGraph, geometry);
     const cache = missingMaskNodeId ? outlineMaterialsWithoutVertexMask : outlineMaterials;
     const revision = userData._shaderGraphApplyRevision;

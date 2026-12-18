@@ -139,7 +139,7 @@ export function createSceneInspectorController(options = {}) {
             gradientSharpness: 0.35,
             panoramicTexturePath: ''
         };
-        const backgroundMode = ['solid', 'gradient', 'panorama'].includes(String(background.mode || '').toLowerCase())
+        const backgroundMode = ['solid', 'gradient', 'panorama', 'texture'].includes(String(background.mode || '').toLowerCase())
             ? String(background.mode || '').toLowerCase()
             : 'solid';
         const sky = engine?.sceneSky || { enabled: false, overrideBackground: false };
@@ -520,6 +520,14 @@ export function createSceneInspectorController(options = {}) {
                 </div>
             </div>
         `;
+        const renderBackgroundPath = (mode, label, value, placeholder) => `
+            <label for="scene-bg-${mode}-path" style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">${label}:</label>
+            <div style="display: flex; gap: 6px;">
+                <input type="text" id="scene-bg-${mode}-path" value="${String(value || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" placeholder="${placeholder}"
+                       style="flex: 1; min-width: 0; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                <button type="button" id="scene-bg-${mode}-browse" class="gc-btn-small" style="padding: 2px 8px; font-size: 10px; white-space: nowrap;">Browse...</button>
+                <button type="button" id="scene-bg-${mode}-clear" class="gc-btn-small" style="padding: 2px 8px; font-size: 10px; white-space: nowrap;">Clear</button>
+            </div>`;
         const backgroundContent = `
             <div style="padding: 0;">
                 <div style="margin-bottom: 8px;">
@@ -528,6 +536,7 @@ export function createSceneInspectorController(options = {}) {
                         <option value="solid" ${backgroundMode === 'solid' ? 'selected' : ''}>Solid Color</option>
                         <option value="gradient" ${backgroundMode === 'gradient' ? 'selected' : ''}>Gradient</option>
                         <option value="panorama" ${backgroundMode === 'panorama' ? 'selected' : ''}>Panoramic Texture</option>
+                        <option value="texture" ${backgroundMode === 'texture' ? 'selected' : ''}>Texture</option>
                     </select>
                 </div>
                 <div id="scene-bg-solid-options" style="display: ${backgroundMode === 'solid' ? 'block' : 'none'}; margin-bottom: 8px;">
@@ -563,14 +572,18 @@ export function createSceneInspectorController(options = {}) {
                     </div>
                 </div>
                 <div id="scene-bg-panorama-options" style="display: ${backgroundMode === 'panorama' ? 'block' : 'none'};">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Panoramic Texture / Video:</label>
-                    <div style="display: flex; gap: 6px;">
-                        <input type="text" id="scene-bg-panorama-path" value="${background.panoramicTexturePath ? String(background.panoramicTexturePath).replace(/"/g, '&quot;') : ''}" placeholder="textures/sky/panorama.jpg"
-                               style="flex: 1; min-width: 0; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                        <button type="button" id="scene-bg-panorama-browse" class="gc-btn-small" style="padding: 2px 8px; font-size: 10px; white-space: nowrap;">Browse...</button>
-                        <button type="button" id="scene-bg-panorama-clear" class="gc-btn-small" style="padding: 2px 8px; font-size: 10px; white-space: nowrap;">Clear</button>
-                    </div>
+                    ${renderBackgroundPath('panorama', 'Panoramic Texture / Video', background.panoramicTexturePath, 'textures/sky/panorama.jpg')}
                     <div style="font-size: 10px; color: #666; margin-top: 5px;">Only project textures are allowed. Use equirectangular PNG/JPG/WebP/HDR images or MP4/WebM/OGV videos.</div>
+                </div>
+                <div id="scene-bg-texture-options" style="display: ${backgroundMode === 'texture' ? 'block' : 'none'};">
+                    ${renderBackgroundPath('texture', 'Texture / Video', background.texturePath, 'textures/background.png')}
+                    <div style="margin-top: 8px;">
+                        <label for="scene-bg-texture-layout" style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Layout:</label>
+                        <select id="scene-bg-texture-layout" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
+                            <option value="expand" ${background.textureLayout !== 'repeat' ? 'selected' : ''}>Expand</option>
+                            <option value="repeat" ${background.textureLayout === 'repeat' ? 'selected' : ''}>Repeat</option>
+                        </select>
+                    </div>
                 </div>
                 <div id="scene-bg-sky-override-note" style="display:${sky.enabled && sky.overrideBackground ? 'block' : 'none'};font-size:10px;color:var(--editor-text-muted);line-height:1.4;margin-top:8px;">Sky is overriding this background. Your selected mode is retained.</div>
             </div>
@@ -967,15 +980,14 @@ export function createSceneInspectorController(options = {}) {
         const sceneBgSolidOptions = document.getElementById('scene-bg-solid-options');
         const sceneBgGradientOptions = document.getElementById('scene-bg-gradient-options');
         const sceneBgPanoramaOptions = document.getElementById('scene-bg-panorama-options');
+        const sceneBgTextureOptions = document.getElementById('scene-bg-texture-options');
         const sceneBgSolidColorInput = document.getElementById('scene-bg-solid-color');
         const sceneBgGradientTopInput = document.getElementById('scene-bg-gradient-top');
         const sceneBgGradientBottomInput = document.getElementById('scene-bg-gradient-bottom');
         const sceneBgGradientFixedInput = document.getElementById('scene-bg-gradient-fixed');
         const sceneBgGradientSharpnessInput = document.getElementById('scene-bg-gradient-sharpness');
         const sceneBgGradientSharpnessValue = document.getElementById('scene-bg-gradient-sharpness-value');
-        const sceneBgPanoramaPathInput = document.getElementById('scene-bg-panorama-path');
-        const sceneBgPanoramaBrowseBtn = document.getElementById('scene-bg-panorama-browse');
-        const sceneBgPanoramaClearBtn = document.getElementById('scene-bg-panorama-clear');
+        const sceneBgTextureLayout = document.getElementById('scene-bg-texture-layout');
         const getTexturesRoot = () => {
             const projectRoot = normalizePath(getProjectRoot()).trim().replace(/\/+$/, '');
             return projectRoot ? `${projectRoot}/textures` : '';
@@ -995,30 +1007,54 @@ export function createSceneInspectorController(options = {}) {
             if (sceneBgSolidOptions) sceneBgSolidOptions.style.display = normalizedMode === 'solid' ? 'block' : 'none';
             if (sceneBgGradientOptions) sceneBgGradientOptions.style.display = normalizedMode === 'gradient' ? 'block' : 'none';
             if (sceneBgPanoramaOptions) sceneBgPanoramaOptions.style.display = normalizedMode === 'panorama' ? 'block' : 'none';
+            if (sceneBgTextureOptions) sceneBgTextureOptions.style.display = normalizedMode === 'texture' ? 'block' : 'none';
         };
 
-        const getSceneBackgroundMode = () => (sceneBgModeInput ? sceneBgModeInput.value : 'solid');
-
-        const applyPanoramaPath = (rawPath, forcePanoramaMode = false) => {
-            const normalized = normalizePath(rawPath).trim();
-            const texturesRoot = getTexturesRoot();
-            if (normalized && (!texturesRoot || !isPathInsideRoot(toAbsolutePath(normalized), texturesRoot))) {
-                if (typeof windowRef.showToast === 'function') {
-                    windowRef.showToast('Select a panorama inside the project textures folder.', 'warning');
+        const bindBackgroundPath = (mode, pathKey, mediaLabel, allowedExtensions) => {
+            const pathInput = document.getElementById(`scene-bg-${mode}-path`);
+            const browse = document.getElementById(`scene-bg-${mode}-browse`);
+            const clear = document.getElementById(`scene-bg-${mode}-clear`);
+            const applyPath = (rawPath) => {
+                const normalized = normalizePath(rawPath).trim();
+                const texturesRoot = getTexturesRoot();
+                if (normalized && (!texturesRoot || !isPathInsideRoot(toAbsolutePath(normalized), texturesRoot))) {
+                    windowRef.showToast?.('Select a file inside the project textures folder.', 'warning');
+                    if (pathInput) pathInput.value = engine?.sceneBackground?.[pathKey] || '';
+                    return;
                 }
+                const finalPath = normalized ? normalizePath(relativizePath(normalized) || normalized) : '';
+                if (pathInput) pathInput.value = finalPath;
+                const patch = { [pathKey]: finalPath };
+                if (normalized || sceneBgModeInput?.value === mode) {
+                    patch.mode = mode;
+                    if (sceneBgModeInput) sceneBgModeInput.value = mode;
+                    updateSceneBackgroundOptionsVisibility(mode);
+                }
+                applySceneBackgroundSettings(patch);
+            };
+
+            if (pathInput) pathInput.onchange = () => applyPath(pathInput.value);
+            if (clear) clear.onclick = () => applyPath('');
+            if (!browse) return;
+            if (typeof options.showPicker !== 'function' && typeof windowRef.showPicker !== 'function') {
+                browse.disabled = true;
+                browse.title = 'Picker unavailable';
                 return;
             }
-            const relativized = normalized ? relativizePath(normalized) : '';
-            const finalPath = normalized ? normalizePath(relativized || normalized) : '';
-            if (sceneBgPanoramaPathInput) sceneBgPanoramaPathInput.value = finalPath;
-
-            const patch = { panoramicTexturePath: finalPath };
-            if (forcePanoramaMode || getSceneBackgroundMode() === 'panorama') {
-                patch.mode = 'panorama';
-                if (sceneBgModeInput) sceneBgModeInput.value = 'panorama';
-                updateSceneBackgroundOptionsVisibility('panorama');
-            }
-            applySceneBackgroundSettings(patch);
+            browse.onclick = () => {
+                const texturesRoot = getTexturesRoot();
+                if (!texturesRoot) {
+                    browse.disabled = true;
+                    browse.title = 'Open a project before selecting a background texture';
+                    return;
+                }
+                const currentPath = normalizePath(pathInput?.value).trim();
+                const candidate = currentPath ? toAbsolutePath(currentPath) : texturesRoot;
+                const startPath = isPathInsideRoot(candidate, texturesRoot) ? candidate : texturesRoot;
+                showPicker(`Select ${mediaLabel}`, startPath, (pickedPath) => {
+                    if (pickedPath) applyPath(pickedPath);
+                }, allowedExtensions, { rootPath: texturesRoot, rootLabel: 'Textures' });
+            };
         };
 
         if (sceneBgModeInput) {
@@ -1069,56 +1105,15 @@ export function createSceneInspectorController(options = {}) {
             };
         }
 
-        if (sceneBgPanoramaPathInput) {
-            sceneBgPanoramaPathInput.onchange = () => {
-                const typedPath = sceneBgPanoramaPathInput.value || '';
-                const shouldForceMode = String(typedPath).trim().length > 0;
-                applyPanoramaPath(typedPath, shouldForceMode);
-            };
-        }
-
-        if (sceneBgPanoramaBrowseBtn) {
-            const canUsePicker = typeof options.showPicker === 'function' || typeof windowRef.showPicker === 'function';
-            if (!canUsePicker) {
-                sceneBgPanoramaBrowseBtn.disabled = true;
-                sceneBgPanoramaBrowseBtn.title = 'Picker unavailable';
-            } else {
-                sceneBgPanoramaBrowseBtn.onclick = () => {
-                    const texturesRoot = getTexturesRoot();
-                    if (!texturesRoot) {
-                        sceneBgPanoramaBrowseBtn.disabled = true;
-                        sceneBgPanoramaBrowseBtn.title = 'Open a project before selecting a panorama';
-                        return;
-                    }
-
-                    let startPath = texturesRoot;
-                    if (sceneBgPanoramaPathInput && sceneBgPanoramaPathInput.value) {
-                        const currentPath = normalizePath(sceneBgPanoramaPathInput.value).trim();
-                        if (currentPath) {
-                            const candidatePath = toAbsolutePath(currentPath);
-                            if (isPathInsideRoot(candidatePath, texturesRoot)) startPath = candidatePath;
-                        }
-                    }
-
-                    const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tga', '.hdr', '.mp4', '.webm', '.ogv', '.m4v', '.mov'];
-                    showPicker('Select Panoramic Texture or Video', startPath, (pickedPath) => {
-                        if (!pickedPath) return;
-                        if (!isPathInsideRoot(pickedPath, texturesRoot)) {
-                            if (typeof windowRef.showToast === 'function') {
-                                windowRef.showToast('Select a panorama inside the project textures folder.', 'warning');
-                            }
-                            return;
-                        }
-                        applyPanoramaPath(pickedPath, true);
-                    }, allowedExtensions, { rootPath: texturesRoot, rootLabel: 'Textures' });
-                };
-            }
-        }
-
-        if (sceneBgPanoramaClearBtn) {
-            sceneBgPanoramaClearBtn.onclick = () => {
-                applyPanoramaPath('', false);
-            };
+        const backgroundVideoExtensions = ['.mp4', '.webm', '.ogv', '.m4v', '.mov'];
+        bindBackgroundPath('panorama', 'panoramicTexturePath', 'Panoramic Texture or Video', [
+            '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tga', '.hdr', ...backgroundVideoExtensions
+        ]);
+        bindBackgroundPath('texture', 'texturePath', 'Background Texture or Video', [
+            '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.avif', '.hdr', ...backgroundVideoExtensions
+        ]);
+        if (sceneBgTextureLayout) {
+            sceneBgTextureLayout.onchange = (event) => applySceneBackgroundSettings({ textureLayout: event.target.value });
         }
 
         const applySceneCloudSettings = (patch) => {

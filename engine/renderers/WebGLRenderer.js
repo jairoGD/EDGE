@@ -29,7 +29,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { Vector4 } from '../math/Vector4.js';
 import { WebGLAnimation } from './webgl/WebGLAnimation.js';
 import { WebGLAttributes } from './webgl/WebGLAttributes.js';
-import { WebGLBackground } from './webgl/WebGLBackground.js';
+import { WebGLBackground } from './webgl/WebGLBackground.js?v=2';
 import { WebGLBindingStates } from './webgl/WebGLBindingStates.js';
 import { WebGLBufferRenderer } from './webgl/WebGLBufferRenderer.js';
 import { WebGLCapabilities } from './webgl/WebGLCapabilities.js';
@@ -49,6 +49,7 @@ import { WebGLProperties } from './webgl/WebGLProperties.js';
 import { WebGLRenderLists } from './webgl/WebGLRenderLists.js';
 import { WebGLRenderStates } from './webgl/WebGLRenderStates.js';
 import { createWebGLSelectionTint } from './webgl/WebGLSelectionTint.js?v=5';
+import { HOLDOUT_DEPTH_UNIFORM } from '../shared/MaterialShaderHoldout.js?v=1';
 import { WebGLRenderTarget } from './WebGLRenderTarget.js';
 import { Data3DTexture } from '../textures/Data3DTexture.js';
 import { WebGLShadowMap } from './webgl/WebGLShadowMap.js';
@@ -1179,7 +1180,7 @@ class WebGLRenderer {
 
 		// Buffer rendering
 
-		this.renderBufferDirect = function ( camera, scene, geometry, material, object, group ) {
+		this.renderBufferDirect = function ( camera, scene, geometry, material, object, group, depthOnly = false ) {
 
 			if ( scene === null ) scene = _emptyScene; // renderBufferDirect second parameter used to be fog (could be null)
 
@@ -1187,7 +1188,12 @@ class WebGLRenderer {
 
 			const program = setProgram( camera, scene, geometry, material, object );
 
-			state.setMaterial( material, frontFaceCW );
+			state.setMaterial( material, frontFaceCW, depthOnly );
+			if ( material.userData?._shaderGraphGpuProgram?.holdoutCoverage ) {
+
+				program.getUniforms().setValue( _gl, HOLDOUT_DEPTH_UNIFORM, depthOnly );
+
+			}
 
 			if ( object && typeof object.onBeforeMaterialDraw === 'function' ) {
 
@@ -1725,6 +1731,7 @@ class WebGLRenderer {
 
 				const opaqueObjects = currentRenderList.opaque;
 				const transmissiveObjects = currentRenderList.transmissive;
+				const holdouts = currentRenderList.holdouts;
 
 				currentRenderState.setupLights();
 
@@ -1738,7 +1745,7 @@ class WebGLRenderer {
 
 							const camera2 = cameras[ i ];
 
-							renderTransmissionPass( opaqueObjects, transmissiveObjects, scene, camera2 );
+							renderTransmissionPass( opaqueObjects, transmissiveObjects, scene, camera2, holdouts );
 
 						}
 
@@ -1756,7 +1763,7 @@ class WebGLRenderer {
 
 				} else {
 
-					if ( transmissiveObjects.length > 0 ) renderTransmissionPass( opaqueObjects, transmissiveObjects, scene, camera );
+					if ( transmissiveObjects.length > 0 ) renderTransmissionPass( opaqueObjects, transmissiveObjects, scene, camera, holdouts );
 
 					if ( _renderBackground ) background.render( scene );
 
@@ -1786,10 +1793,11 @@ class WebGLRenderer {
 				const mask = selectionMask;
 				mask.capture( _currentRenderTarget, ( getMaterial ) => {
 
-					for ( const list of [ currentRenderList.opaque, currentRenderList.transmissive, currentRenderList.transparent ] ) {
+					for ( const list of [ currentRenderList.opaque, currentRenderList.transmissive, currentRenderList.transparent, currentRenderList.holdouts ] ) {
 
 						for ( const { object, geometry, material, group } of list ) {
 
+							if ( list === currentRenderList.holdouts && ! material.userData?.shaderGraphHoldout ) continue;
 							if ( ( ! object.isMesh && ! object.isSprite ) || ! selectionTint.contains( scene, object ) ) continue;
 							const maskMaterial = getMaterial( material );
 							if ( maskMaterial ) renderObject( object, scene, camera, geometry, maskMaterial, group );
@@ -1972,6 +1980,7 @@ class WebGLRenderer {
 
 			if ( viewport ) state.viewport( _currentViewport.copy( viewport ) );
 
+			renderHoldouts( currentRenderList.holdouts, scene, camera );
 			if ( opaqueObjects.length > 0 ) renderObjects( opaqueObjects, scene, camera );
 			if ( transmissiveObjects.length > 0 ) renderObjects( transmissiveObjects, scene, camera );
 			if ( transparentObjects.length > 0 ) renderObjects( transparentObjects, scene, camera );
@@ -1986,7 +1995,20 @@ class WebGLRenderer {
 
 		}
 
-		function renderTransmissionPass( opaqueObjects, transmissiveObjects, scene, camera ) {
+		function renderHoldouts( holdouts, scene, camera ) {
+
+			if ( scene.overrideMaterial ) return;
+
+			// Populate depth before drawing scene colors, leaving the clear or sky color visible.
+			for ( const { object, geometry, material, group } of holdouts ) {
+
+				if ( object.layers.test( camera.layers ) ) renderObject( object, scene, camera, geometry, material, group, true );
+
+			}
+
+		}
+
+		function renderTransmissionPass( opaqueObjects, transmissiveObjects, scene, camera, holdouts ) {
 
 			const overrideMaterial = scene.isScene === true ? scene.overrideMaterial : null;
 
@@ -2058,6 +2080,7 @@ class WebGLRenderer {
 
 			if ( _clippingEnabled === true ) clipping.setGlobalState( _this.clippingPlanes, camera );
 
+			renderHoldouts( holdouts, scene, camera );
 			renderObjects( opaqueObjects, scene, camera );
 
 			textures.updateMultisampleRenderTarget( transmissionRenderTarget );
@@ -2198,7 +2221,7 @@ class WebGLRenderer {
 
 		}
 
-		function renderObject( object, scene, camera, geometry, material, group ) {
+		function renderObject( object, scene, camera, geometry, material, group, depthOnly = false ) {
 
 			object.onBeforeRender( _this, scene, camera, geometry, material, group );
 
@@ -2207,7 +2230,7 @@ class WebGLRenderer {
 
 			material.onBeforeRender( _this, scene, camera, geometry, object, group );
 
-			const renderFrontmostTransparency = shouldRenderTransparencyFrontmostPrepass( material );
+			const renderFrontmostTransparency = ! depthOnly && shouldRenderTransparencyFrontmostPrepass( material );
 			const previousDepthWrite = material.depthWrite;
 			const previousDepthFunc = material.depthFunc;
 			const previousForceSinglePass = material.forceSinglePass;
@@ -2223,7 +2246,7 @@ class WebGLRenderer {
 
 			try {
 
-				if ( material.transparent === true && material.side === DoubleSide && material.forceSinglePass === false ) {
+				if ( ! depthOnly && material.transparent === true && material.side === DoubleSide && material.forceSinglePass === false ) {
 
 					material.side = BackSide;
 					material.needsUpdate = true;
@@ -2237,7 +2260,7 @@ class WebGLRenderer {
 
 				} else {
 
-					_this.renderBufferDirect( camera, scene, geometry, material, object, group );
+					_this.renderBufferDirect( camera, scene, geometry, material, object, group, depthOnly );
 
 				}
 

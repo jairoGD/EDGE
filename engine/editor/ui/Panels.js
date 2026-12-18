@@ -16,6 +16,7 @@ import {
 } from './EditorConsolePreferences.js?v=2';
 import { conciseEditorConsoleText } from './EditorConsoleFormatting.js?v=1';
 import {
+    MATERIAL_OUTPUT_NODE_ID,
     cloneMaterialShaderGraph,
     compileMaterialShaderGraph,
     createDefaultMaterialShaderGraph,
@@ -24,14 +25,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=80';
+} from '../../shared/MaterialShaderGraph.js?v=82';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=36';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=38';
 import { TRIPLANAR_MASK_OUTPUTS } from '../../shared/MaterialShaderTriplanar.js?v=2';
 import { getShaderObjectBones } from '../../shared/MaterialShaderObjectTransform.js?v=1';
 import {
@@ -3980,6 +3981,16 @@ function createShaderEditorPanelContent(container, panel) {
     function createShaderGraphLink(fromNodeId, fromSocket, toNodeId, toSocket, beforeGraph = snapshotGraph()) {
         if (!graph || !fromNodeId || !fromSocket || !toNodeId || !toSocket) return false;
         if (fromNodeId === toNodeId) return false;
+        const fromNode = graph.nodes.find(node => node.id === fromNodeId);
+        if (getShaderNodeType(fromNode) === 'holdout') {
+            const toNode = graph.nodes.find(node => node.id === toNodeId);
+            const isSurface = toNodeId === MATERIAL_OUTPUT_NODE_ID && toSocket === 'Surface';
+            const isMixInput = getShaderNodeType(toNode) === 'mixShader' && ['Shader A', 'Shader B'].includes(toSocket);
+            if (!isSurface && !isMixInput) {
+                window.showToast?.('Connect Holdout to Material Output → Surface or a Mix Shader input.');
+                return false;
+            }
+        }
         graph.links = Array.isArray(graph.links) ? graph.links : [];
         graph.links = graph.links.filter((link) => !(link.to === toNodeId && link.toSocket === toSocket));
         graph.links.push({ from: fromNodeId, fromSocket, to: toNodeId, toSocket });

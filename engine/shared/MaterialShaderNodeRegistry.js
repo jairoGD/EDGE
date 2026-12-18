@@ -152,6 +152,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('additive', 'Shader', 'Additive', 'Unlit additive surface for glows, fire, impacts, and light FX.', ['Color'], ['Shader'], [
         color('color', 'Color', '#ffffff')
     ], { width: 250, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    node('holdout', 'Shader', 'Holdout', 'Reveal the scene background through this geometry. Use Mix Shader to mask the cutout with a factor.', [], ['Shader']),
     node('mixShader', 'Shader', 'Mix Shader', 'Blend two shader branches with blend modes and a factor control.', ['Factor', 'Shader A', 'Shader B'], ['Shader'], [
         select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
         number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 })

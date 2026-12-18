@@ -30,6 +30,7 @@ export class FisheyeCameraRenderer {
         this._cubeCamera = null;
         this._worldPosition = new THREE.Vector3();
         this._worldQuaternion = new THREE.Quaternion();
+        this._previousClearColor = new THREE.Color();
 
         this._projectionScene = new THREE.Scene();
         this._projectionCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -46,6 +47,7 @@ export class FisheyeCameraRenderer {
                 uEdgeFeather: { value: 0.015 },
                 uApplyOutputColorSpace: { value: 1 },
                 uTransparentBackground: { value: 0 },
+                uFlatBackground: { value: false },
                 uBackground: { value: new THREE.Color(0x000000) }
             },
             vertexShader: `
@@ -63,6 +65,7 @@ export class FisheyeCameraRenderer {
                 uniform float uEdgeFeather;
                 uniform float uApplyOutputColorSpace;
                 uniform float uTransparentBackground;
+                uniform bool uFlatBackground;
                 uniform vec3 uBackground;
                 varying vec2 vUv;
 
@@ -73,7 +76,7 @@ export class FisheyeCameraRenderer {
                     float radius = length(lens);
 
                     if (radius >= 1.0) {
-                        gl_FragColor = vec4(uBackground, uTransparentBackground > 0.5 ? 0.0 : 1.0);
+                        gl_FragColor = vec4(uBackground, uFlatBackground || uTransparentBackground > 0.5 ? 0.0 : 1.0);
                         return;
                     }
 
@@ -88,8 +91,12 @@ export class FisheyeCameraRenderer {
                     vec4 sampleColor = textureCube(tCube, direction);
                     float feather = max(uEdgeFeather, 0.00001);
                     float lensWeight = 1.0 - smoothstep(1.0 - feather, 1.0, radius);
-                    gl_FragColor = vec4(mix(uBackground, sampleColor.rgb, lensWeight),
-                        uTransparentBackground > 0.5 ? sampleColor.a * lensWeight : 1.0);
+                    if (uFlatBackground) {
+                        gl_FragColor = vec4(sampleColor.rgb / max(sampleColor.a, 0.00001), sampleColor.a * lensWeight);
+                    } else {
+                        gl_FragColor = vec4(mix(uBackground, sampleColor.rgb, lensWeight),
+                            uTransparentBackground > 0.5 ? sampleColor.a * lensWeight : 1.0);
+                    }
                     if (uApplyOutputColorSpace > 0.5) {
                         gl_FragColor = linearToOutputTexel(gl_FragColor);
                     }
@@ -176,6 +183,18 @@ export class FisheyeCameraRenderer {
         const previousTarget = renderer.getRenderTarget();
         const previousAutoClear = renderer.autoClear;
         const previousScissorTest = renderer.getScissorTest();
+        const background = scene.background;
+        const useFlatBackground = !!background?.userData?.sceneBackgroundTextureLayout;
+        const clearAlpha = useFlatBackground ? renderer.getClearAlpha() : null;
+        this._projectionMaterial.uniforms.uFlatBackground.value = useFlatBackground;
+        this._projectionMaterial.transparent = useFlatBackground && !transparentBackground;
+        if (useFlatBackground) {
+            // Draw screen-space imagery after projection rather than baking it onto six cube faces.
+            renderer.getClearColor(this._previousClearColor);
+            renderer.setClearColor(0x000000, 0);
+            scene.background = null;
+            this._projectionScene.background = transparentBackground ? null : background;
+        }
         try {
             renderer.autoClear = true;
             renderer.setScissorTest(false);
@@ -192,6 +211,11 @@ export class FisheyeCameraRenderer {
             renderer.clear(true, true, true);
             renderer.render(this._projectionScene, this._projectionCamera);
         } finally {
+            if (useFlatBackground) {
+                scene.background = background;
+                this._projectionScene.background = null;
+                renderer.setClearColor(this._previousClearColor, clearAlpha);
+            }
             renderer.setRenderTarget(previousTarget || null);
             renderer.autoClear = previousAutoClear;
             renderer.setScissorTest(previousScissorTest);

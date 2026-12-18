@@ -31,6 +31,11 @@ import {
     SceneCelestialLayer
 } from './SceneAtmosphericLighting.js?v=9';
 import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from './SceneSkySettings.js?v=1';
+import {
+    configureSceneBackgroundTextureProjection,
+    createDefaultSceneBackgroundSettings,
+    normalizeSceneBackgroundTextureLayout
+} from './scene/SceneBackgroundSettings.js?v=2';
 import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=188';
 import { SpriteObj } from './SpriteObj.js?v=1';
@@ -41,7 +46,7 @@ import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { updateActionMixerWithAdditiveMotion } from './animation/AdditiveObjectMotion.js?v=1';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=125';
-import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=2';
+import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=3';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
@@ -120,7 +125,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=80';
+} from '../shared/MaterialShaderGraph.js?v=82';
 
 const GIZMO_LAYER = 1;
 const EDITOR_GRID_LAYER = 2;
@@ -567,15 +572,7 @@ export class Engine {
 
         this.scene = new THREE.Scene();
         this.sceneSky = createDefaultSceneSkySettings();
-        this.sceneBackground = {
-            mode: 'solid',
-            solidColor: 0x363645,
-            gradientTopColor: 0x7d8bb0,
-            gradientBottomColor: 0x2b2b40,
-            gradientMode: 'dynamic',
-            gradientSharpness: 0.35,
-            panoramicTexturePath: ''
-        };
+        this.sceneBackground = createDefaultSceneBackgroundSettings();
         this._sceneBackgroundTexture = null;
         this._sceneBackgroundTexturePath = '';
         this._sceneBackgroundVideo = null;
@@ -4630,6 +4627,7 @@ export class Engine {
     _normalizeSceneBackgroundMode(mode) {
         const normalized = String(mode || '').trim().toLowerCase();
         if (normalized === 'gradient') return 'gradient';
+        if (normalized === 'texture') return 'texture';
         if (normalized === 'panorama' || normalized === 'panoramic') return 'panorama';
         return 'solid';
     }
@@ -4700,6 +4698,8 @@ export class Engine {
         }
         video.onloadeddata = null;
         video.onerror = null;
+        video.__sceneBackgroundRequest?.finish(false);
+        delete video.__sceneBackgroundRequest;
         if (video.__sceneBackgroundVisibilityHandler && typeof document !== 'undefined') {
             document.removeEventListener('visibilitychange', video.__sceneBackgroundVisibilityHandler);
             video.__sceneBackgroundVisibilityHandler = null;
@@ -5306,15 +5306,7 @@ export class Engine {
         this._sceneBackgroundReadyPromise = Promise.resolve(true);
 
         if (!this.sceneBackground) {
-            this.sceneBackground = {
-                mode: 'solid',
-                solidColor: 0x363645,
-                gradientTopColor: 0x7d8bb0,
-                gradientBottomColor: 0x2b2b40,
-                gradientMode: 'dynamic',
-                gradientSharpness: 0.35,
-                panoramicTexturePath: ''
-            };
+            this.sceneBackground = createDefaultSceneBackgroundSettings();
         }
 
         const sceneBackground = this.sceneBackground;
@@ -5325,6 +5317,8 @@ export class Engine {
         sceneBackground.gradientMode = this._normalizeSceneBackgroundGradientMode(sceneBackground.gradientMode, 'dynamic');
         sceneBackground.gradientSharpness = this._normalizeSceneBackgroundSharpness(sceneBackground.gradientSharpness, 0.35);
         sceneBackground.panoramicTexturePath = String(sceneBackground.panoramicTexturePath || '').trim().replace(/\\/g, '/');
+        sceneBackground.texturePath = String(sceneBackground.texturePath || '').trim().replace(/\\/g, '/');
+        sceneBackground.textureLayout = normalizeSceneBackgroundTextureLayout(sceneBackground.textureLayout);
         const skyOverridesBackground = this.sceneSky?.enabled === true && this.sceneSky.overrideBackground === true;
         if (!skyOverridesBackground && this._sceneAtmosphericSkyLayer) {
             this._sceneAtmosphericSkyLayer.dispose();
@@ -5386,8 +5380,10 @@ export class Engine {
             return;
         }
 
-        const panoramaPath = sceneBackground.panoramicTexturePath;
-        if (!panoramaPath) {
+        const backgroundMode = sceneBackground.mode;
+        const isFlatTexture = backgroundMode === 'texture';
+        const backgroundPath = isFlatTexture ? sceneBackground.texturePath : sceneBackground.panoramicTexturePath;
+        if (!backgroundPath) {
             this._sceneBackgroundLoadToken += 1;
             this._disposeSceneBackgroundTexture();
             this.scene.background = new THREE.Color(sceneBackground.solidColor);
@@ -5395,24 +5391,38 @@ export class Engine {
             return;
         }
 
-        if (this._sceneBackgroundTexture && this._sceneBackgroundTexturePath === panoramaPath) {
-            this.scene.background = this._sceneBackgroundTexture;
+        const cachedTexture = this._sceneBackgroundTexture;
+        if (cachedTexture && this._sceneBackgroundTexturePath === backgroundPath
+            && (!cachedTexture.isVideoTexture || cachedTexture.image === this._sceneBackgroundVideo)) {
+            this._sceneBackgroundLoadToken += 1;
+            if (!cachedTexture.isVideoTexture) {
+                this._disposeSceneBackgroundVideo();
+            }
+            configureSceneBackgroundTextureProjection(THREE, cachedTexture, backgroundMode, sceneBackground.textureLayout);
+            this.scene.background = cachedTexture;
             this._syncLayerEnvironmentUniforms();
             return;
         }
 
+        const pendingVideo = this._sceneBackgroundVideo?.__sceneBackgroundRequest;
+        if (pendingVideo?.path === backgroundPath) {
+            this._sceneBackgroundLoadToken += 1;
+            this._sceneBackgroundReadyPromise = pendingVideo.ready;
+            return;
+        }
+
         const loadToken = ++this._sceneBackgroundLoadToken;
-        let absolutePath = panoramaPath;
+        let absolutePath = backgroundPath;
         try {
-            absolutePath = this.absolutizePath(panoramaPath) || panoramaPath;
+            absolutePath = this.absolutizePath(backgroundPath) || backgroundPath;
         } catch (_error) {
-            absolutePath = panoramaPath;
+            absolutePath = backgroundPath;
         }
 
         const requestUrl = `/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`;
-        if (this._isSceneBackgroundVideoPath(panoramaPath)) {
+        if (this._isSceneBackgroundVideoPath(backgroundPath)) {
             if (typeof document === 'undefined' || typeof THREE.VideoTexture !== 'function') {
-                console.warn('[Scene Background] Video panoramas are unavailable in this environment:', absolutePath);
+                console.warn('[Scene Background] Video backgrounds are unavailable in this environment:', absolutePath);
                 this._disposeSceneBackgroundTexture();
                 this.scene.background = new THREE.Color(sceneBackground.solidColor);
                 this._syncLayerEnvironmentUniforms();
@@ -5427,7 +5437,7 @@ export class Engine {
             video.src = requestUrl;
             this._sceneBackgroundVideo = video;
             const syncVideoPlaybackWithVisibility = () => {
-                if (loadToken !== this._sceneBackgroundLoadToken || this._sceneBackgroundVideo !== video) return;
+                if (this._sceneBackgroundVideo !== video) return;
                 if (document.hidden) {
                     try {
                         video.pause();
@@ -5438,31 +5448,29 @@ export class Engine {
             };
             video.__sceneBackgroundVisibilityHandler = syncVideoPlaybackWithVisibility;
             document.addEventListener('visibilitychange', syncVideoPlaybackWithVisibility);
-            let backgroundReadyResolved = false;
-            let resolveBackgroundReady = null;
-            this._sceneBackgroundReadyPromise = new Promise((resolve) => {
-                resolveBackgroundReady = resolve;
-            });
-            const finishBackgroundReady = (ready) => {
-                if (backgroundReadyResolved) return;
-                backgroundReadyResolved = true;
-                resolveBackgroundReady?.(ready);
-            };
+            let finishBackgroundReady;
+            const ready = new Promise((resolve) => { finishBackgroundReady = resolve; });
+            video.__sceneBackgroundRequest = { path: backgroundPath, ready, finish: finishBackgroundReady };
+            this._sceneBackgroundReadyPromise = ready;
 
+            const isCurrentVideo = () => {
+                if (this._sceneBackgroundVideo !== video) return false;
+                const settings = this.sceneBackground;
+                if (settings?.mode === 'texture') return settings.texturePath === backgroundPath;
+                return settings?.mode === 'panorama' && settings.panoramicTexturePath === backgroundPath;
+            };
             video.onloadeddata = () => {
-                if (loadToken !== this._sceneBackgroundLoadToken || !this.sceneBackground || this.sceneBackground.mode !== 'panorama') {
+                if (!isCurrentVideo()) {
                     this._disposeSceneBackgroundVideo(video);
-                    finishBackgroundReady(false);
                     return;
                 }
+                video.onloadeddata = null;
 
                 const videoTexture = new THREE.VideoTexture(video);
-                videoTexture.name = panoramaPath.split('/').pop() || 'ScenePanoramaVideo';
+                videoTexture.name = backgroundPath.split('/').pop() || 'SceneBackgroundVideo';
                 if ('colorSpace' in videoTexture) videoTexture.colorSpace = THREE.SRGBColorSpace;
                 if ('encoding' in videoTexture) videoTexture.encoding = THREE.sRGBEncoding;
-                videoTexture.mapping = THREE.EquirectangularReflectionMapping;
-                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
-                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+                configureSceneBackgroundTextureProjection(THREE, videoTexture, this.sceneBackground.mode, this.sceneBackground.textureLayout);
                 videoTexture.generateMipmaps = false;
                 videoTexture.minFilter = THREE.LinearFilter;
                 videoTexture.magFilter = THREE.LinearFilter;
@@ -5470,7 +5478,7 @@ export class Engine {
 
                 const previousTexture = this._sceneBackgroundTexture;
                 this._sceneBackgroundTexture = videoTexture;
-                this._sceneBackgroundTexturePath = panoramaPath;
+                this._sceneBackgroundTexturePath = backgroundPath;
                 this.scene.background = videoTexture;
                 this._syncLayerEnvironmentUniforms();
 
@@ -5484,8 +5492,11 @@ export class Engine {
             };
 
             video.onerror = (error) => {
-                if (loadToken !== this._sceneBackgroundLoadToken) return;
-                console.warn('[Scene Background] Failed to load panoramic video:', absolutePath, error);
+                if (!isCurrentVideo()) {
+                    this._disposeSceneBackgroundVideo(video);
+                    return;
+                }
+                console.warn('[Scene Background] Failed to load background video:', absolutePath, error);
                 this._disposeSceneBackgroundTexture();
                 this.scene.background = new THREE.Color(sceneBackground.solidColor);
                 this._syncLayerEnvironmentUniforms();
@@ -5496,7 +5507,7 @@ export class Engine {
             return;
         }
 
-        const isHdrPanorama = this._isSceneBackgroundHdrPath(panoramaPath);
+        const isHdrPanorama = this._isSceneBackgroundHdrPath(backgroundPath);
         const textureLoader = isHdrPanorama ? new RGBELoader() : new THREE.TextureLoader();
         let backgroundReadyResolved = false;
         let resolveBackgroundReady = null;
@@ -5516,7 +5527,7 @@ export class Engine {
                     finishBackgroundReady(false);
                     return;
                 }
-                if (!this.sceneBackground || this.sceneBackground.mode !== 'panorama') {
+                if (this.sceneBackground?.mode !== backgroundMode) {
                     if (loadedTexture && typeof loadedTexture.dispose === 'function') loadedTexture.dispose();
                     finishBackgroundReady(false);
                     return;
@@ -5526,9 +5537,7 @@ export class Engine {
                     if ('colorSpace' in loadedTexture) loadedTexture.colorSpace = THREE.SRGBColorSpace;
                     if ('encoding' in loadedTexture) loadedTexture.encoding = THREE.sRGBEncoding;
                 }
-                loadedTexture.mapping = THREE.EquirectangularReflectionMapping;
-                loadedTexture.wrapS = THREE.ClampToEdgeWrapping;
-                loadedTexture.wrapT = THREE.ClampToEdgeWrapping;
+                configureSceneBackgroundTextureProjection(THREE, loadedTexture, backgroundMode, this.sceneBackground.textureLayout);
                 if (!this.useMipmaps) {
                     loadedTexture.generateMipmaps = false;
                     loadedTexture.minFilter = THREE.LinearFilter;
@@ -5543,7 +5552,7 @@ export class Engine {
                 const previousTexture = this._sceneBackgroundTexture;
                 const previousVideo = this._sceneBackgroundVideo;
                 this._sceneBackgroundTexture = loadedTexture;
-                this._sceneBackgroundTexturePath = panoramaPath;
+                this._sceneBackgroundTexturePath = backgroundPath;
                 this._sceneBackgroundVideo = null;
                 this.scene.background = loadedTexture;
                 this._syncLayerEnvironmentUniforms();
@@ -5557,7 +5566,7 @@ export class Engine {
             undefined,
             (error) => {
                 if (loadToken !== this._sceneBackgroundLoadToken) return;
-                console.warn('[Scene Background] Failed to load panoramic texture:', absolutePath, error);
+                console.warn('[Scene Background] Failed to load background image:', absolutePath, error);
                 this._disposeSceneBackgroundTexture();
                 this.scene.background = new THREE.Color(sceneBackground.solidColor);
                 this._syncLayerEnvironmentUniforms();
@@ -5568,15 +5577,7 @@ export class Engine {
 
     setSceneBackgroundSettings(settings = {}) {
         if (!this.sceneBackground) {
-            this.sceneBackground = {
-                mode: 'solid',
-                solidColor: 0x363645,
-                gradientTopColor: 0x7d8bb0,
-                gradientBottomColor: 0x2b2b40,
-                gradientMode: 'dynamic',
-                gradientSharpness: 0.35,
-                panoramicTexturePath: ''
-            };
+            this.sceneBackground = createDefaultSceneBackgroundSettings();
         }
 
         const sceneBackground = this.sceneBackground;
@@ -5603,6 +5604,12 @@ export class Engine {
         }
         if (settings.panoramicTexturePath !== undefined) {
             sceneBackground.panoramicTexturePath = String(settings.panoramicTexturePath || '').trim().replace(/\\/g, '/');
+        }
+        if (settings.texturePath !== undefined) {
+            sceneBackground.texturePath = String(settings.texturePath || '').trim().replace(/\\/g, '/');
+        }
+        if (settings.textureLayout !== undefined) {
+            sceneBackground.textureLayout = normalizeSceneBackgroundTextureLayout(settings.textureLayout);
         }
 
         this.applySceneBackgroundSettings();
@@ -11634,7 +11641,9 @@ export class Engine {
                 gradientBottomColor: this.sceneBackground.gradientBottomColor,
                 gradientMode: this.sceneBackground.gradientMode,
                 gradientSharpness: this.sceneBackground.gradientSharpness,
-                panoramicTexturePath: this.sceneBackground.panoramicTexturePath || ''
+                panoramicTexturePath: this.sceneBackground.panoramicTexturePath || '',
+                texturePath: this.sceneBackground.texturePath || '',
+                textureLayout: this.sceneBackground.textureLayout || 'expand'
             } : null,
             sceneClouds: this.sceneClouds ? { ...this.sceneClouds } : createDefaultSceneCloudSettings(),
             sceneMist: this.sceneMist ? {
@@ -11688,15 +11697,7 @@ export class Engine {
             minimumIntensity: 0
         });
         this.setSceneSkySettings(createDefaultSceneSkySettings());
-        this.setSceneBackgroundSettings({
-            mode: 'solid',
-            solidColor: 0x363645,
-            gradientTopColor: 0x7d8bb0,
-            gradientBottomColor: 0x2b2b40,
-            gradientMode: 'dynamic',
-            gradientSharpness: 0.35,
-            panoramicTexturePath: ''
-        });
+        this.setSceneBackgroundSettings(createDefaultSceneBackgroundSettings());
         this.setSceneCloudSettings(createDefaultSceneCloudSettings());
         this.setSceneLightingSettings(createDefaultSceneLightingSettings());
         this.sceneAmbient = createDefaultSceneAmbientSettings();

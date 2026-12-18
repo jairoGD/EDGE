@@ -55,6 +55,7 @@ function WebGLRenderList() {
 	const opaque = [];
 	const transmissive = [];
 	const transparent = [];
+	const holdouts = [];
 
 	function init() {
 
@@ -63,6 +64,7 @@ function WebGLRenderList() {
 		opaque.length = 0;
 		transmissive.length = 0;
 		transparent.length = 0;
+		holdouts.length = 0;
 
 	}
 
@@ -107,6 +109,15 @@ function WebGLRenderList() {
 	function push( object, geometry, material, groupOrder, z, group ) {
 
 		const renderItem = getNextRenderItem( object, geometry, material, groupOrder, z, group );
+
+		if ( material.userData?.shaderGraphHoldout === true ) {
+
+			holdouts.push( renderItem );
+			return;
+
+		}
+
+		if ( material.userData?._shaderGraphGpuProgram?.holdoutCoverage ) holdouts.push( renderItem );
 
 		if ( material.transmission > 0.0 ) {
 
@@ -177,6 +188,7 @@ function WebGLRenderList() {
 		opaque: opaque,
 		transmissive: transmissive,
 		transparent: transparent,
+		holdouts: holdouts,
 
 		init: init,
 		push: push,

@@ -10,10 +10,18 @@ async function loadEngineForSkyTest() {
     const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
     const skyModuleUrl = pathToFileURL(path.join(root, 'engine/core/SceneSkySettings.js')).href;
     const ambientModuleUrl = pathToFileURL(path.join(root, 'engine/core/SceneAmbientLighting.js')).href;
+    const backgroundModuleUrl = pathToFileURL(path.join(root, 'engine/core/scene/SceneBackgroundSettings.js')).href;
+    const constantsUrl = pathToFileURL(path.join(root, 'engine/Constants.js')).href;
+    const videoModuleUrl = pathToFileURL(path.join(root, 'engine/textures/VideoTexture.js')).href;
     const stubs = `
         import { createDefaultSceneSkySettings, normalizeSceneSkySettings } from '${skyModuleUrl}';
         import { syncSceneAmbientLights } from '${ambientModuleUrl}';
+        import { configureSceneBackgroundTextureProjection, createDefaultSceneBackgroundSettings, normalizeSceneBackgroundTextureLayout } from '${backgroundModuleUrl}';
+        import * as constants from '${constantsUrl}';
+        import { VideoTexture } from '${videoModuleUrl}';
         const THREE = {
+            ...constants,
+            VideoTexture,
             Color: class { constructor(value) { this.value = value; } },
             MathUtils: { clamp(value, min, max) { return Math.max(min, Math.min(max, value)); } }
         };
@@ -85,4 +93,57 @@ test('Sky switch removes visual layers and restores the selected background', as
     assert.equal(calls.clouds.at(-1), false);
     assert.deepEqual(engine.sceneSky, { enabled: false, overrideBackground: false });
     assert.equal(engine.sceneBackground.mode, 'solid');
+});
+
+test('flat scene video keeps playback across layout changes and resolves cancelled loads', async () => {
+    const { Engine } = await loadEngineForSkyTest();
+    const engine = Object.create(Engine.prototype);
+    const videos = [];
+    Object.assign(engine, {
+        scene: { background: null },
+        postProcessConfigByEffect: new Map(),
+        _sceneBackgroundLoadToken: 0,
+        _configureManagedVideoElement() {},
+        _ensureManagedVideoPlayback() {},
+        _syncLayerEnvironmentUniforms() {},
+        absolutizePath: value => value
+    });
+    const originalDocument = global.document;
+    global.document = {
+        hidden: false,
+        createElement() {
+            const video = { currentTime: 0, load() {}, pause() {}, removeAttribute() {} };
+            videos.push(video);
+            return video;
+        },
+        addEventListener() {},
+        removeEventListener() {}
+    };
+    try {
+        engine.setSceneBackgroundSettings({ mode: 'texture', texturePath: 'textures/clip.webm' });
+        const ready = engine._sceneBackgroundReadyPromise;
+        engine.setSceneBackgroundSettings({ textureLayout: 'repeat' });
+        assert.equal(engine._sceneBackgroundReadyPromise, ready);
+        assert.equal(videos.length, 1);
+        videos[0].onloadeddata();
+        assert.equal(await ready, true);
+        const texture = engine.scene.background;
+        assert.equal(texture.isVideoTexture, true);
+        assert.equal(texture.userData.sceneBackgroundTextureLayout, 'repeat');
+
+        videos[0].currentTime = 3;
+        engine.setSceneBackgroundSettings({ textureLayout: 'expand' });
+        assert.equal(engine.scene.background, texture);
+        assert.equal(texture.userData.sceneBackgroundTextureLayout, 'expand');
+        assert.equal(videos[0].currentTime, 3);
+
+        engine.setSceneBackgroundSettings({ texturePath: 'textures/next.mp4' });
+        const cancelled = engine._sceneBackgroundReadyPromise;
+        engine.setSceneBackgroundSettings({ texturePath: '' });
+        assert.equal(await cancelled, false);
+        assert.equal(engine._sceneBackgroundVideo, null);
+    } finally {
+        if (originalDocument === undefined) delete global.document;
+        else global.document = originalDocument;
+    }
 });

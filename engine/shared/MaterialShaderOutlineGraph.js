@@ -1,4 +1,4 @@
-import { MATERIAL_OUTPUT_NODE_ID, cloneMaterialShaderGraph } from './MaterialShaderGraph.js?v=80';
+import { MATERIAL_OUTPUT_NODE_ID, cloneMaterialShaderGraph } from './MaterialShaderGraph.js?v=82';
 
 const OUTLINE_SURFACE_NODE_ID = '__edge_outline_surface';
 

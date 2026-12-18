@@ -13,6 +13,7 @@ import { Color } from '../../math/Color.js';
 import { ColorManagement } from '../../math/ColorManagement.js';
 import { Euler } from '../../math/Euler.js';
 import { Matrix4 } from '../../math/Matrix4.js';
+import { Vector4 } from '../../math/Vector4.js';
 import { Mesh } from '../../objects/Mesh.js';
 import { ShaderLib } from '../shaders/ShaderLib.js';
 import { cloneUniforms, getUnlitUniformColorSpace } from '../shaders/UniformsUtils.js';
@@ -24,6 +25,7 @@ const _m1 = /*@__PURE__*/ new Matrix4();
 function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha, premultipliedAlpha ) {
 
 	const clearColor = new Color( 0x000000 );
+	const viewport = new Vector4();
 	let clearAlpha = alpha === true ? 0 : 1;
 
 	let planeMesh;
@@ -289,6 +291,26 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 
 				} );
 
+				planeMesh.onBeforeRender = function () {
+
+					const material = this.material;
+					const texture = material.uniforms.t2D.value;
+					if ( texture.userData?.sceneBackgroundTextureLayout !== 'repeat' ) return;
+					const image = texture.image;
+					const width = image?.videoWidth || image?.naturalWidth || image?.width;
+					const height = image?.videoHeight || image?.naturalHeight || image?.height;
+					if ( ! width || ! height ) return;
+
+					renderer.getCurrentViewport( viewport );
+					const pixelRatio = renderer.getPixelRatio();
+					const tilesX = viewport.z / ( width * pixelRatio );
+					const tilesY = viewport.w / ( height * pixelRatio );
+					// Repeat at the image's logical pixel size, anchored to the viewport's top left.
+					material.uniforms.uvTransform.value.setUvTransform( 0, 1 - tilesY, tilesX, tilesY, 0, 0, 0 );
+					material.uniformsNeedUpdate = true;
+
+				};
+
 				objects.update( planeMesh );
 
 			}
@@ -306,7 +328,7 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 			planeMesh.material.uniforms.uvTransform.value.copy( background.matrix );
 
 			if ( currentBackground !== background ||
-				currentBackgroundVersion !== background.version ||
+				( background.isVideoTexture !== true && currentBackgroundVersion !== background.version ) ||
 				currentTonemapping !== renderer.toneMapping ) {
 
 				planeMesh.material.needsUpdate = true;

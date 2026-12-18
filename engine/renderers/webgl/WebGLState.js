@@ -761,7 +761,7 @@ function WebGLState( gl, extensions ) {
 
 	}
 
-	function setMaterial( material, frontFaceCW ) {
+	function setMaterial( material, frontFaceCW, depthOnly = false ) {
 
 		material.side === DoubleSide
 			? disable( gl.CULL_FACE )
@@ -772,16 +772,16 @@ function WebGLState( gl, extensions ) {
 
 		setFlipSided( flipSided );
 
-		( material.blending === NormalBlending && material.transparent === false )
+		( depthOnly || ( material.blending === NormalBlending && material.transparent === false ) )
 			? setBlending( NoBlending )
 			: setBlending( material.blending, material.blendEquation, material.blendSrc, material.blendDst, material.blendEquationAlpha, material.blendSrcAlpha, material.blendDstAlpha, material.blendColor, material.blendAlpha, material.premultipliedAlpha );
 
-		depthBuffer.setFunc( material.depthFunc );
-		depthBuffer.setTest( material.depthTest );
-		depthBuffer.setMask( material.depthWrite );
-		colorBuffer.setMask( material.colorWrite );
+		depthBuffer.setFunc( depthOnly ? LessEqualDepth : material.depthFunc );
+		depthBuffer.setTest( depthOnly || material.depthTest );
+		depthBuffer.setMask( depthOnly || material.depthWrite );
+		colorBuffer.setMask( ! depthOnly && material.colorWrite );
 
-		const stencilWrite = material.stencilWrite;
+		const stencilWrite = ! depthOnly && material.stencilWrite;
 		stencilBuffer.setTest( stencilWrite );
 		if ( stencilWrite ) {
 

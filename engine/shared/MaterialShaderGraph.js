@@ -6,6 +6,7 @@ import {
 import { getMeshDepthViewBounds } from './MaterialShaderMeshDepth.js?v=1';
 import { EMPTY_SHADER_OBJECT_TRANSFORM, getShaderObjectTransformMatrix } from './MaterialShaderObjectTransform.js?v=1';
 import { isTriplanarMapping, TRIPLANAR_MASK_OUTPUTS, TRIPLANAR_MASK_DECLARATION } from './MaterialShaderTriplanar.js?v=2';
+import { createHoldoutFragmentMask, HOLDOUT_DEPTH_UNIFORM, resolveShaderGraphHoldoutSurface } from './MaterialShaderHoldout.js?v=1';
 
 export const MATERIAL_OUTPUT_NODE_ID = 'material-output';
 export const PRINCIPLED_BSDF_NODE_ID = 'principled-bsdf';
@@ -2732,6 +2733,13 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
         }
 
         if (!result && type === 'mixShader' && socket === 'Shader') {
+            const visible = resolveShaderGraphHoldoutSurface(context, { from: node.id, fromSocket: socket });
+            if (visible.link && visible.link.from !== node.id) {
+                result = evaluateShaderNodeOutput(context, visible.link.from, visible.link.fromSocket);
+            }
+        }
+
+        if (!result && type === 'mixShader' && socket === 'Shader') {
             const factor = getLinkedInputValue(context, node, 'Factor', makeFloatResult(node.factor, 0.5));
             const shaderA = coerceShaderGraphResultToSurfaceValue(getLinkedInputValue(context, node, 'Shader A', null));
             const shaderB = coerceShaderGraphResultToSurfaceValue(getLinkedInputValue(context, node, 'Shader B', null));
@@ -3289,10 +3297,25 @@ function evaluateMaterialOutputInput(graph, inputSocket, context = null, outputK
     return result;
 }
 
+function getMaterialHoldoutSurface(context) {
+    return context.holdoutSurface ??= resolveShaderGraphHoldoutSurface(
+        context, findMaterialOutputLink(context.graph, 'Surface')
+    );
+}
+
 function evaluateMaterialSurfaceInfo(graph, context = null) {
     const evaluationContext = context || createGraphEvaluationContext(graph);
-    const surfaceLink = findMaterialOutputLink(evaluationContext.graph, 'Surface');
+    const { link: surfaceLink, coverage } = getMaterialHoldoutSurface(evaluationContext);
+    if (coverage === 1) {
+        const link = findMaterialOutputLink(evaluationContext.graph, 'Surface');
+        return { mode: 'holdout', link, sourceNodeId: link.from };
+    }
     if (!surfaceLink) return null;
+    const info = evaluateLinkedMaterialSurfaceInfo(evaluationContext, surfaceLink);
+    return coverage ? { ...info, holdoutCoverage: coverage } : info;
+}
+
+function evaluateLinkedMaterialSurfaceInfo(evaluationContext, surfaceLink) {
     const sourceNode = evaluationContext.nodesById.get(surfaceLink.from);
     if (sourceNode && (
         normalizeShaderNodeType(sourceNode.type) === 'principledBsdf'
@@ -3404,6 +3427,9 @@ function evaluateMaterialOutputValue(graph, outputKey, context = null) {
     if (!socketName) return null;
 
     const evaluationContext = context || createGraphEvaluationContext(graph);
+    const { link: surfaceLink, coverage } = getMaterialHoldoutSurface(evaluationContext);
+    const sourceNode = surfaceLink && evaluationContext.nodesById.get(surfaceLink.from);
+    if (coverage === 1) return createDefaultSurfaceOutputResult(outputKey);
     const directLink = findMaterialOutputLink(evaluationContext.graph, socketName);
     if (directLink) {
         let result = evaluateShaderNodeOutput(evaluationContext, directLink.from, directLink.fromSocket);
@@ -3415,10 +3441,8 @@ function evaluateMaterialOutputValue(graph, outputKey, context = null) {
         return result;
     }
 
-    const surfaceLink = findMaterialOutputLink(evaluationContext.graph, 'Surface');
     if (!surfaceLink) return null;
 
-    const sourceNode = evaluationContext.nodesById.get(surfaceLink.from);
     const principledSpec = getPrincipledOutputSpec(outputKey);
     if (sourceNode && normalizeShaderNodeType(sourceNode.type) === 'principledBsdf' && principledSpec) {
         const shadingModel = normalizePrincipledShadingModel(sourceNode.shadingModel);
@@ -3980,7 +4004,8 @@ function createShaderGraphDefaultOutputExpression(outputKey) {
 }
 
 function createShaderGraphGpuSurfaceInputExpression(context, node, inputSocket, outputKey) {
-    const link = getShaderGraphInputLink(context, node, inputSocket);
+    const input = getShaderGraphInputLink(context, node, inputSocket);
+    const { link } = resolveShaderGraphHoldoutSurface(context, input);
     if (!link) return createShaderGraphDefaultOutputExpression(outputKey);
     const sourceNode = context.nodesById.get(link.from);
     const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
@@ -7354,11 +7379,11 @@ function getImageTextureDrivenColorRampSourceNode(graph, link) {
     return factorNode && isShaderGraphTextureSampleNodeType(factorNode.type) ? factorNode : null;
 }
 
-function findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey) {
+function findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey, visibleSurfaceLink) {
     const directLink = findMaterialShaderGraphOutputLink(graph, outputKey);
     if (directLink) return directLink;
 
-    const surfaceLink = findMaterialOutputLink(graph, 'Surface');
+    const surfaceLink = visibleSurfaceLink || findMaterialOutputLink(graph, 'Surface');
     if (!surfaceLink) return null;
 
     const sourceNode = getShaderGraphLinkSourceNode(graph, surfaceLink);
@@ -7380,13 +7405,13 @@ function canMaterialShaderGraphOutputUseNativeTexturePath(compiledGraph, outputK
 
     if (outputValue.kind === 'texture') {
         if (outputKey === 'alpha' && String(outputValue.channel || 'Color') !== 'Alpha') return false;
-        const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey);
+        const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey, compiledGraph.surfaceInfo?.link);
         const sourceNode = getShaderGraphLinkSourceNode(graph, sourceLink);
         return !!(sourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, sourceNode));
     }
 
     if (outputValue.kind === 'colorRampTexture') {
-        const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey);
+        const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey, compiledGraph.surfaceInfo?.link);
         const sourceNode = getImageTextureDrivenColorRampSourceNode(graph, sourceLink);
         return !!(sourceNode && isShaderGraphStaticImageNodeNativeCompatible(graph, sourceNode));
     }
@@ -7546,7 +7571,7 @@ function createMaterialShaderGraphPostLightingExpression(compiledGraph) {
 function isMaterialShaderGraphNormalOutputNativelyRepresented(compiledGraph) {
     const graph = compiledGraph && compiledGraph.graph;
     if (!graph) return false;
-    const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, 'normal');
+    const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, 'normal', compiledGraph.surfaceInfo?.link);
     const normalNode = getShaderGraphLinkSourceNode(graph, sourceLink);
     const normalType = normalizeShaderNodeType(normalNode && normalNode.type);
     if (!normalNode) return false;
@@ -7593,7 +7618,7 @@ function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey
         return true;
     }
 
-    const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey);
+    const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey, compiledGraph.surfaceInfo?.link);
     if (!sourceLink) return false;
 
     const sourceNode = getShaderGraphLinkSourceNode(graph, sourceLink);
@@ -7611,6 +7636,7 @@ function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey
 function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
     const graph = compiledGraph && compiledGraph.graph;
     const surfaceInfo = compiledGraph && compiledGraph.surfaceInfo;
+    if (surfaceInfo?.mode === 'holdout') return null;
     if (outputKey === 'normal' && isMaterialShaderGraphNormalOutputNativelyRepresented(compiledGraph)) return null;
     const supportsDirectSurfaceUnlitGpu = !!(
         outputKey === 'baseColor'
@@ -7644,7 +7670,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
             else expression = createShaderGraphGpuNodeExpression(context, directLink.from, directLink.fromSocket);
         }
     } else {
-        const surfaceLink = findMaterialOutputLink(graph, 'Surface');
+        const surfaceLink = surfaceInfo?.link || findMaterialOutputLink(graph, 'Surface');
         if (!surfaceLink) return null;
         const sourceNode = context.nodesById.get(surfaceLink.from);
         const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
@@ -7675,6 +7701,23 @@ function createMaterialShaderGraphVertexOffsetExpression(compiledGraph) {
     return expression ? { ...expression, outputKey: 'vertexOffset' } : null;
 }
 
+function createShaderGraphGpuHoldoutCoverage(context, coverage) {
+    if (typeof coverage === 'number') return { code: formatGlslFloat(coverage, 0), uniforms: [] };
+    const node = context.nodesById.get(coverage.nodeId);
+    const factor = getShaderGraphGpuInputExpression(context, node, 'Factor', 'factor', 'float')
+        || { code: formatGlslFloat(node.factor, 0.5), uniforms: [] };
+    const a = createShaderGraphGpuHoldoutCoverage(context, coverage.a);
+    const b = createShaderGraphGpuHoldoutCoverage(context, coverage.b);
+    return {
+        code: `mix( ${a.code}, ${b.code}, clamp( ${factor.code}, 0.0, 1.0 ) )`,
+        uniforms: mergeShaderGraphGpuUniforms(a, b, factor),
+        helpers: mergeShaderGraphGpuHelpers(a, b, factor),
+        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(a, b, factor),
+        attributes: mergeShaderGraphGpuAttributes(a, b, factor),
+        usesUv: mergeShaderGraphGpuUsesUv(a, b, factor)
+    };
+}
+
 export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const sourceCompiledGraph = compiledGraph && compiledGraph.shaderToRgb && compiledGraph.shaderToRgb.sourceCompiledGraph
         ? {
@@ -7692,6 +7735,9 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     let opticsLighting = null;
     let subsurfaceLighting = null;
     const surfaceInfo = sourceCompiledGraph && sourceCompiledGraph.surfaceInfo;
+    const holdoutCoverage = surfaceInfo?.holdoutCoverage
+        ? createShaderGraphGpuHoldoutCoverage(createShaderGraphGpuExpressionContext(sourceCompiledGraph), surfaceInfo.holdoutCoverage)
+        : null;
     const surfaceNodeId = surfaceInfo && surfaceInfo.sourceNodeId ? surfaceInfo.sourceNodeId : '';
     const surfaceNode = sourceCompiledGraph && sourceCompiledGraph.graph && Array.isArray(sourceCompiledGraph.graph.nodes)
         ? sourceCompiledGraph.graph.nodes.find((node) => node && node.id === surfaceNodeId)
@@ -7725,6 +7771,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const attributeBindingsByKey = new Map();
     const allExpressions = [
         ...Object.values(expressions),
+        holdoutCoverage,
         vertexOffset,
         postLightingColor,
         ...(opticsLighting ? [opticsLighting.color, opticsLighting.lightingMix] : []),
@@ -7775,6 +7822,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const toonLightThreshold = clamp01(renderState.toonLightThreshold, 0.7);
     const signature = JSON.stringify({
         outputs: Object.entries(expressions).map(([key, expression]) => [key, expression.glslType, expression.code]),
+        holdoutCoverage: holdoutCoverage?.code,
         vertexOffset: vertexOffset ? [vertexOffset.glslType, vertexOffset.code] : null,
         postLightingColor: postLightingColor
             ? [postLightingColor.glslType, postLightingColor.code]
@@ -7808,12 +7856,13 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         toonLightThreshold
     });
 
-    const hasGpuExpressions = Object.keys(expressions).length > 0 || !!postLightingColor || !!vertexOffset || !!subsurfaceLighting;
+    const hasGpuExpressions = Object.keys(expressions).length > 0 || !!postLightingColor || !!vertexOffset || !!subsurfaceLighting || !!holdoutCoverage;
 
     return {
         supported: hasGpuExpressions,
         signature,
         expressions,
+        holdoutCoverage,
         vertexOffset,
         vertexProgram,
         postLightingColor,
@@ -8322,6 +8371,13 @@ function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, o
     injectMaterialShaderGraphGpuGeometryProgram(shader, program);
     injectMaterialShaderGraphGpuAttributeProgram(shader, program);
     injectMaterialShaderGraphGpuVertexOffsetProgram(shader, program);
+
+    if (program.holdoutCoverage) {
+        shader.fragmentShader = `uniform bool ${HOLDOUT_DEPTH_UNIFORM};\n${shader.fragmentShader}`;
+        shader.fragmentShader = injectAfterInclude(
+            shader.fragmentShader, 'logdepthbuf_fragment', createHoldoutFragmentMask(program.holdoutCoverage.code)
+        );
+    }
 
     const baseColor = program.expressions.baseColor;
     if (baseColor && baseColor.glslType === 'vec3') {
@@ -10407,7 +10463,8 @@ function isTextureOutputValue(outputValue) {
     );
 }
 
-function resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues) {
+function resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues, surfaceInfo) {
+    if (surfaceInfo?.mode === 'holdout') return {};
     const nodesById = new Map(clonedGraph.nodes.map((node) => [node && node.id, node]));
     const texturePaths = {};
 
@@ -10442,6 +10499,7 @@ function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
         texturePaths: { ...(texturePaths || {}) },
         generatedTextures: {},
         renderState: {
+            ...(surfaceInfo?.mode === 'holdout' ? { holdout: true } : {}),
             surfaceMode: surfaceInfo && surfaceInfo.mode === 'unlit' ? 'unlit' : 'lit',
             shadingModel: ['phong', 'lambert', 'toon'].includes(String(surfaceInfo && surfaceInfo.mode || ''))
                 ? String(surfaceInfo.mode)
@@ -10875,9 +10933,9 @@ function analyzeMaterialShaderGraphInternal(source, resolveShaderToRgb = true) {
     });
     let surfaceInfo = evaluateMaterialSurfaceInfo(clonedGraph, context);
     let resolvedOutputValues = outputValues;
-    let texturePaths = resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues);
+    let texturePaths = resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues, surfaceInfo);
     let shaderToRgb = null;
-    if (resolveShaderToRgb) {
+    if (resolveShaderToRgb && surfaceInfo?.mode !== 'holdout' && !surfaceInfo?.holdoutCoverage) {
         const shaderToRgbInfo = findMaterialShaderToRgbInfo(clonedGraph);
         const sourceGraph = createShaderToRgbSourceGraph(clonedGraph, shaderToRgbInfo);
         if (shaderToRgbInfo && sourceGraph) {
@@ -10892,6 +10950,11 @@ function analyzeMaterialShaderGraphInternal(source, resolveShaderToRgb = true) {
         }
     }
     const outputDependencies = cloneOutputDependencies(context.outputDependencies);
+    if (surfaceInfo?.holdoutCoverage) {
+        outputDependencies.holdoutCoverage = collectMaterialShaderGraphLinkDependencies(
+            clonedGraph, findMaterialOutputLink(clonedGraph, 'Surface')
+        );
+    }
     const vertexOffsetLink = findMaterialOutputLink(clonedGraph, 'Vertex Offset')
         || findMaterialOutputLink(clonedGraph, 'Displacement');
     if (vertexOffsetLink) {
@@ -10978,7 +11041,7 @@ export function patchCompiledMaterialShaderGraphNodeValue(compiledGraph, nodeId,
     if (!node) return compiledGraph;
     node[key] = value;
 
-    if (compiledGraph.shaderToRgb || isMaterialShaderGraphStructuralNodeKey(key)) {
+    if (compiledGraph.shaderToRgb || compiledGraph.surfaceInfo?.holdoutCoverage || isMaterialShaderGraphStructuralNodeKey(key)) {
         return compileMaterialShaderGraph(graph);
     }
 
@@ -11006,7 +11069,7 @@ export function patchCompiledMaterialShaderGraphNodeValue(compiledGraph, nodeId,
         ...cloneOutputDependencies(context.outputDependencies)
     };
     const surfaceInfo = evaluateMaterialSurfaceInfo(context.graph, context);
-    const texturePaths = resolveMaterialShaderGraphTexturePaths(context.graph, outputValues);
+    const texturePaths = resolveMaterialShaderGraphTexturePaths(context.graph, outputValues, surfaceInfo);
     const uniformLayout = buildMaterialShaderGraphUniformLayout(context.graph, outputDependencies);
     const topologySignature = JSON.stringify(createGraphSignatureObject(context.graph));
     const textureSignature = createMaterialShaderGraphTextureSignatureFromPaths(texturePaths, uniformLayout);
@@ -11198,6 +11261,8 @@ function applyMaterialShaderGraphNativeModel(material, renderState, THREERef = n
 function applyMaterialShaderGraphSurfaceState(material, renderState) {
     if (!material) return;
     material.userData = material.userData || {};
+    if (renderState?.holdout) material.userData.shaderGraphHoldout = true;
+    else delete material.userData.shaderGraphHoldout;
     const shadingModel = ['phong', 'lambert', 'toon'].includes(String(renderState && renderState.shadingModel || ''))
         ? String(renderState.shadingModel)
         : 'pbr';
