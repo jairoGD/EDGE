@@ -1662,7 +1662,7 @@ export function createSceneInspectorController(options = {}) {
                 const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
                 const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
                 const raycaster = new THREERef.Raycaster();
-                raycaster.setFromCamera({ x, y }, activeEngine.camera);
+                raycaster.setFromCamera({ x, y }, activeEngine.getEditorViewportCamera?.() || activeEngine.camera);
 
                 const hits = raycaster.intersectObject(activeEngine.scene, true);
                 for (let i = 0; i < hits.length; i += 1) {

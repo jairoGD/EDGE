@@ -14,10 +14,16 @@ export function createMeshSurfaceQuery(geometry, matrixWorld, camera, { data = n
         // Raycasts must use the same coordinates as editable topology. GPU
         // Float32 positions can otherwise place hits outside the face plane.
         const rendered = geometry.getAttribute('position'), positions = new Float64Array(rendered.count * 3);
+        const triangleCorners = geometry.userData.triangleCornerIndices;
         for (let triangle = 0; triangle < triangleFaces.length; triangle++) {
             const face = data.faces[triangleFaces[triangle]];
             for (let corner = 0; corner < 3; corner++) {
-                const index = triangle * 3 + corner, point = new THREE.Vector3().fromBufferAttribute(rendered,index);
+                const index = triangle * 3 + corner;
+                if (triangleCorners) {
+                    positions.set(data.vertices[face.vertices[triangleCorners[index]]], index * 3);
+                    continue;
+                }
+                const point = new THREE.Vector3().fromBufferAttribute(rendered,index);
                 let closest = face.vertices[0], distance = Infinity;
                 for (const id of face.vertices) {
                     const d = point.distanceToSquared(new THREE.Vector3(...data.vertices[id]));

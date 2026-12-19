@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 async function loadEngineForSkyTest() {
     const root = path.resolve(__dirname, '..');
@@ -146,4 +147,92 @@ test('flat scene video keeps playback across layout changes and resolves cancell
         if (originalDocument === undefined) delete global.document;
         else global.document = originalDocument;
     }
+});
+
+test('script background properties select modes and clear both media paths', async () => {
+    const { Engine } = await loadEngineForSkyTest();
+    const { BackgroundAPI } = await loadEsmModuleFromRepo('engine/core/api/BackgroundAPI.js');
+    const engine = Object.assign(Object.create(Engine.prototype), {
+        postProcessConfigByEffect: new Map(), applySceneBackgroundSettings() {}
+    });
+    const background = new BackgroundAPI(engine);
+    background.texture = 'textures\\flat.png';
+    background.textureLayout = 'repeat';
+    assert.equal(background.mode, 'texture');
+    assert.equal(background.texture, 'textures/flat.png');
+    assert.equal(background.textureLayout, 'repeat');
+    background.Ptexture = 'textures/sky.hdr';
+    assert.equal(background.mode, 'panorama');
+    background.clear();
+    assert.equal(background.texture, '');
+    assert.equal(background.Ptexture, '');
+    background.gradient.ColorA = '#123456';
+    background.gradient.ColorB = '#654321';
+    background.gradient.mode = 'fixed';
+    background.gradient.sharpness = 0.75;
+    assert.equal(background.mode, 'gradient');
+    assert.equal(background.gradient.ColorA, 0x123456);
+    assert.equal(background.gradient.ColorB, 0x654321);
+    assert.equal(background.gradient.mode, 'fixed');
+    assert.equal(background.gradient.sharpness, 0.75);
+    background.solidColor = '#abcdef';
+    assert.equal(background.mode, 'solid');
+    assert.equal(background.solidColor, 0xabcdef);
+});
+
+test('Set Background node applies every Scene background mode through the API', async () => {
+    const { Engine } = await loadEngineForSkyTest();
+    const { NodeRegistry } = await loadEsmModuleFromRepo('engine/editor/logic/NodeRegistry.js');
+    const { BackgroundAPI } = await loadEsmModuleFromRepo('engine/core/api/BackgroundAPI.js');
+    const { SystemControlNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/SystemControlNodeExecutionService.js');
+    const config = new NodeRegistry().getConfig('EDGE-set-background');
+    assert.equal(config.category, 'Scene');
+    const defaults = Object.fromEntries(config.inputs.filter(port => port.defaultValue !== undefined).map(port => [port.id, port.defaultValue]));
+    assert.deepEqual(config.inputs.find(port => port.id === 'mode').options,
+        ['Solid Color', 'Gradient', 'Panoramic Texture', 'Texture', 'Clear Textures']);
+    let applies = 0;
+    const engine = Object.assign(Object.create(Engine.prototype), {
+        postProcessConfigByEffect: new Map(),
+        applySceneBackgroundSettings() { applies++; }
+    });
+    engine.logic = { background: new BackgroundAPI(engine) };
+    const service = new SystemControlNodeExecutionService(engine);
+    const pulses = [];
+    const run = fields => {
+        const result = service.handleNode({ type: config.type, data: { ...defaults, ...fields } }, {
+            resolveData: (node, port) => node.data[port],
+            followExec: port => pulses.push(port)
+        });
+        assert.deepEqual(result, { handled: true, stop: true });
+    };
+
+    run({ solidColor: { x: 1, y: 0.5, z: 0 } });
+    assert.equal(engine.sceneBackground.solidColor, 0xff8000);
+    run({ mode: 'Gradient', gradientTopColor: '#112233', gradientBottomColor: { x: 0, y: 0, z: 1 },
+        gradientMode: 'Fixed', gradientSharpness: 0.8 });
+    assert.equal(engine.sceneBackground.mode, 'gradient');
+    assert.equal(engine.sceneBackground.gradientTopColor, 0x112233);
+    assert.equal(engine.sceneBackground.gradientBottomColor, 0x0000ff);
+    assert.equal(engine.sceneBackground.gradientMode, 'fixed');
+    assert.equal(engine.sceneBackground.gradientSharpness, 0.8);
+    run({ mode: 'Gradient' });
+    assert.equal(engine.sceneBackground.gradientMode, 'dynamic');
+    assert.equal(engine.sceneBackground.gradientSharpness, 0.35);
+    run({ mode: 'Panoramic Texture', texturePath: 'textures/sky.webm' });
+    assert.equal(engine.sceneBackground.mode, 'panorama');
+    assert.equal(engine.sceneBackground.panoramicTexturePath, 'textures/sky.webm');
+    run({ mode: 'Texture', texturePath: ' textures\\wall.mp4 ', textureLayout: 'Repeat' });
+    assert.equal(engine.sceneBackground.mode, 'texture');
+    assert.equal(engine.sceneBackground.texturePath, 'textures/wall.mp4');
+    assert.equal(engine.sceneBackground.textureLayout, 'repeat');
+    run({ mode: 'Texture', texturePath: 'textures/wall.mp4', textureLayout: 'Repeat' });
+    assert.equal(applies, 5, 'An unchanged node pulse must not reapply the background');
+    run({ mode: 'Texture', texturePath: 'textures/wall.mp4', textureLayout: 'Expand' });
+    assert.equal(engine.sceneBackground.textureLayout, 'expand');
+    run({ mode: 'Clear Textures' });
+    assert.equal(engine.sceneBackground.mode, 'texture');
+    assert.equal(engine.sceneBackground.texturePath, '');
+    assert.equal(engine.sceneBackground.panoramicTexturePath, '');
+    assert.equal(applies, 7);
+    assert.deepEqual(pulses, Array(8).fill('execOut'));
 });

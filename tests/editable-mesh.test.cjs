@@ -11,8 +11,11 @@ async function loadEditableMesh() {
     const root = path.resolve(__dirname, '..');
     const coreUrl = pathToFileURL(path.join(root, 'engine/Core.js')).href;
     const seamsUrl = pathToFileURL(path.join(root, 'engine/core/mesh/EditableMeshSeams.js')).href;
+    const polygonUrl = pathToFileURL(path.join(root, 'engine/shared/PolygonTopology.js')).href;
     const source = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMesh.js'), 'utf8');
-    const moduleSource = source.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`).replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`);
+    const moduleSource = source.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`)
+        .replace("'../../shared/PolygonTopology.js?v=1'", `'${polygonUrl}'`)
+        .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`);
     return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(moduleSource)}`) };
 }
 
@@ -21,7 +24,10 @@ async function loadMeshEditController() {
     const coreUrl = pathToFileURL(path.join(root, 'engine/Core.js')).href;
     const seamsUrl = pathToFileURL(path.join(root, 'engine/core/mesh/EditableMeshSeams.js')).href;
     const meshSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMesh.js'), 'utf8');
-    const meshUrl = `data:text/javascript;base64,${Buffer.from(meshSource.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`).replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)).toString('base64')}`;
+    const polygonUrl = pathToFileURL(path.join(root, 'engine/shared/PolygonTopology.js')).href;
+    const meshUrl = `data:text/javascript;base64,${Buffer.from(meshSource.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`)
+        .replace("'../../shared/PolygonTopology.js?v=1'", `'${polygonUrl}'`)
+        .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)).toString('base64')}`;
     const loopSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMeshLoopCut.js'), 'utf8');
     const loopUrl = `data:text/javascript;base64,${Buffer.from(loopSource.replace("'./EditableMeshSeams.js?v=1'", `'${seamsUrl}'`).replace("'./EditableMesh.js?v=7'", `'${meshUrl}'`)).toString('base64')}`;
     const dissolveSource = await fs.readFile(path.join(root, 'engine/core/mesh/EditableMeshDissolve.js'), 'utf8');
@@ -41,6 +47,8 @@ async function loadMeshEditController() {
     }
     const bevelUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshBevel.js'));
     const faceOpsUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshFaceOperations.js'));
+    const normalsUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshNormals.js'));
+    const mergePrimitivesUrl = await loadLocalModule(path.join(root, 'engine/editor/objects/MergePrimitiveObjects.js'));
     const edgeExtrudeUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshEdgeExtrude.js'));
     const slideUrl = await loadLocalModule(path.join(root, 'engine/core/mesh/EditableMeshSlide.js'));
     const slideToolUrl = await loadLocalModule(path.join(root, 'engine/editor/mesh/MeshEditSlideTool.js'));
@@ -78,10 +86,10 @@ async function loadMeshEditController() {
         .replace("'./MeshEditRemoveDoublesTool.js?v=1'", `'${removeDoublesToolUrl}'`)
         .replace("'./MeshEditSubdivideTool.js?v=2'", `'${subdivideToolUrl}'`)
         .replace("'./MeshEditCornerAngleTool.js?v=2'", `'${cornerAngleToolUrl}'`)
-        .replace("'./MeshEditContextMenu.js?v=5'", `'${contextMenuUrl}'`)
-        .replace("'../../core/mesh/MeshSurfaceQuery.js?v=2'", `'${surfaceQueryUrl}'`)
+        .replace(/'\.\/MeshEditContextMenu\.js\?v=\d+'/, `'${contextMenuUrl}'`)
+        .replace(/'\.\.\/\.\.\/core\/mesh\/MeshSurfaceQuery\.js\?v=\d+'/, `'${surfaceQueryUrl}'`)
         .replace("'./MeshEditResultSelection.js?v=1'", `'${resultSelectionUrl}'`)
-        .replace("'./MeshEditKnifeTool.js?v=6'", `'${knifeToolUrl}'`)
+        .replace(/'\.\/MeshEditKnifeTool\.js\?v=\d+'/, `'${knifeToolUrl}'`)
         .replace("'./MeshEditInflateTool.js?v=2'", `'${inflateToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshConnect.js?v=2'", `'${connectUrl}'`)
         .replace("'./MeshEditMaterialTool.js?v=1'", `'${materialToolUrl}'`)
@@ -89,7 +97,8 @@ async function loadMeshEditController() {
         .replace("'./MeshEditSelectionOverlay.js?v=5'", `'${overlayUrl}'`)
         .replace("'./MeshEditSlideTool.js?v=1'", `'${slideToolUrl}'`)
         .replace("'../../core/mesh/EditableMeshEdgeExtrude.js?v=2'", `'${edgeExtrudeUrl}'`)
-        .replace("'../../core/mesh/EditableMeshFaceOperations.js?v=7'", `'${faceOpsUrl}'`)
+        .replace(/'\.\.\/\.\.\/core\/mesh\/EditableMeshFaceOperations\.js\?v=\d+'/, `'${faceOpsUrl}'`)
+        .replace("'../../core/mesh/EditableMeshNormals.js?v=1'", `'${normalsUrl}'`)
         .replace("import * as THREE from 'three';", `import * as THREE from '${coreUrl}';`)
         .replace("'./MeshEditSelection.js?v=1'", `'${selectionUrl}'`)
         .replace("'./MeshEditTopology.js?v=3'", `'${topologyUrl}'`)
@@ -97,8 +106,8 @@ async function loadMeshEditController() {
         .replace("'../../core/mesh/EditableMeshLoopCut.js?v=5'", `'${loopUrl}'`)
         .replace("'../../core/mesh/EditableMeshDissolve.js?v=6'", `'${dissolveUrl}'`)
         .replace("'../../core/mesh/EditableMeshBevel.js?v=10'", `'${bevelUrl}'`)
-        .replace("'../../core/mesh/EditableMesh.js?v=7'", `'${meshUrl}'`);
-    return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(controllerModule)}`), ...await import(seamsUrl),
+        .replace(/'\.\.\/\.\.\/core\/mesh\/EditableMesh\.js\?v=\d+'/, `'${meshUrl}'`);
+    return { THREE: await import(coreUrl), ...await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(controllerModule)}`), ...await import(seamsUrl), ...await import(mergePrimitivesUrl),
         ...await import(duplicateUrl), ...await import(contextMenuUrl), ...await import(subdivideToolUrl), ...await import(subdivideUrl), ...await import(cornerAngleToolUrl), ...await import(knifeToolUrl), ...await import(knifeUrl), ...await import(inflateToolUrl), ...await import(inflateUrl), ...await import(connectUrl), ...await import(materialToolUrl), ...await import(materialSlotsUrl), ...await import(slideUrl), ...await import(edgeExtrudeUrl), ...await import(faceOpsUrl), ...await import(loopUrl), ...await import(dissolveUrl), ...await import(bevelUrl), ...await import(topologyUrl) };
 }
 
@@ -292,6 +301,9 @@ test('mesh context menu groups operations and omits unavailable entries and empt
     assert.ok(!all.some(item=>item.label==='Delete'));
     assert.ok(all.find(item=>item.label==='Mesh').submenu.some(item=>item.label==='Dissolve Faces'));
     assert.ok(all.find(item=>item.label==='Mesh').submenu.some(item=>item.label==='Delete Faces (Delete)'));
+    assert.ok(!all.find(item=>item.label==='Mesh').submenu.some(item=>item.label==='Knife (K)'));
+    assert.deepEqual(all.find(item=>item.label==='Shading').submenu.slice(0,2).map(item=>item.label),
+        ['Flip Normals','Recalculate Normals (Shift+N)']);
     assert.ok(flattenMenuItems(all).every(item=>!item.disabled));
     all.find(item=>item.label==='Mesh').submenu.find(item=>item.label==='Duplicate (Shift+D)').action();
     const checkbox = all.find(item=>item.label==='Selection').submenu.find(item=>typeof item.checked==='boolean');
@@ -1110,6 +1122,86 @@ test('Knife consistently splits transformed faces when endpoints lie on their bo
     }
 });
 
+test('Knife follows the rendered triangles of a warped leaf and preserves its surface and UVs', async () => {
+    const { THREE, buildEditableGeometry } = await loadEditableMesh();
+    const { knifeEditableMesh, createMeshEditKnifeTool } = await loadMeshEditController();
+    const vertices = [[-3,-2,0.4],[3,-2,1.1],[3,2,1.5],[-3,2,-0.4]];
+    const face = { vertices: [0,1,2,3], uvs: [[0,0],[1,0],[1,1],[0,1]], materialIndex: 2 };
+    const camera = new THREE.OrthographicCamera(-5,5,5,-5,0.1,100);
+    camera.position.z = 10;
+    camera.updateMatrixWorld(true);
+    const matrix = new THREE.Matrix4();
+    const geometry = buildEditableGeometry({ vertices, faces: [face] });
+    const triangles = [];
+    const attr = geometry.getAttribute('position');
+    for (let i = 0; i < attr.count; i += 3) {
+        triangles.push(new THREE.Triangle(...[0,1,2].map(corner => new THREE.Vector3().fromBufferAttribute(attr, i + corner))));
+    }
+    const hitAt = (x,y) => {
+        const ray = new THREE.Ray(new THREE.Vector3(x,y,10), new THREE.Vector3(0,0,-1));
+        return triangles.map(triangle => ray.intersectTriangle(triangle.a,triangle.b,triangle.c,false,new THREE.Vector3()))
+            .find(Boolean).toArray();
+    };
+    const left = [-3,0,0], right = [3,0,1.3], interior = hitAt(0,0.7);
+    const unfinished = { vertices: structuredClone(vertices), faces: [structuredClone(face)] };
+    assert.equal(knifeEditableMesh(unfinished, [[left, interior]], matrix, camera).changed, false);
+    const closed = [[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(([x,y]) => hitAt(x,y));
+    for (const strokes of [[[left,right]], [[left,interior,right]], [closed]]) {
+        const data = { vertices: structuredClone(vertices), faces: [structuredClone(face)] };
+        const result = knifeEditableMesh(data, strokes, matrix, camera);
+        assert.equal(result.changed, true);
+        assert.ok(result.newEdgeKeys.length >= 2, 'Cut must bend with the surface at the triangulation edge');
+        assert.ok(data.vertices.every(point => triangles.some(triangle => {
+            const position = new THREE.Vector3(...point);
+            return triangle.closestPointToPoint(position, new THREE.Vector3()).distanceTo(position) < 1e-6;
+        })));
+        const surface = buildEditableGeometry(data).getAttribute('position');
+        let area = 0;
+        for (let i = 0; i < surface.count; i += 3) {
+            area += new THREE.Triangle(...[0,1,2].map(corner => new THREE.Vector3().fromBufferAttribute(surface, i + corner))).getArea();
+        }
+        assert.ok(Math.abs(area - triangles.reduce((total, triangle) => total + triangle.getArea(), 0)) < 1e-5);
+        data.faces.forEach(part => {
+            assert.equal(part.materialIndex, 2);
+            part.vertices.forEach((id, corner) => {
+                const [x,y] = data.vertices[id], [u,v] = part.uvs[corner];
+                assert.ok(Math.abs(u - (x+3)/6) < 1e-6 && Math.abs(v - (y+2)/4) < 1e-6);
+            });
+        });
+    }
+
+    const mesh = new THREE.Mesh(geometry);
+    mesh.position.set(2,-3,1);
+    mesh.rotation.set(0.4,-0.5,0.15);
+    mesh.scale.set(0.6,1.5,0.8);
+    mesh.updateMatrixWorld(true);
+    const perspective = new THREE.PerspectiveCamera(50,1.5,0.1,120);
+    perspective.position.copy(mesh.localToWorld(new THREE.Vector3(4,3,12)));
+    perspective.lookAt(mesh.position);
+    perspective.updateMatrixWorld(true);
+    const original = { vertices, faces: [face] };
+    const object = { mesh, editableMesh: structuredClone(original) };
+    const state = { object, mode: 'edge', selection: new Set() };
+    const canvas = { style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 600 }) };
+    const commands = [];
+    const tool = createMeshEditKnifeTool({
+        windowRef: { engineRef: { camera: perspective }, historyRef: { execute(command) { commands.push(command); command.execute(); } } },
+        getState: () => state, getCanvas: () => canvas,
+        applyData: next => { object.editableMesh = structuredClone(next); },
+        refreshTransformGizmo() {}, syncToolbar() {}
+    });
+    assert.equal(tool.begin(), true);
+    for (const point of [left, interior, right]) {
+        const p = mesh.localToWorld(new THREE.Vector3(...point)).project(perspective);
+        assert.equal(tool.click({ x: (p.x+1)*450, y: (1-p.y)*300 }), true);
+    }
+    assert.equal(tool.confirm(), true);
+    assert.ok(state.selection.size >= 2);
+    assert.equal(commands.length, 1);
+    commands[0].undo();
+    assert.deepEqual(object.editableMesh, original);
+});
+
 test('Knife ignores retraced edges and unfinished face-interior strokes', async () => {
     const { THREE, createEditableMeshFromGeometry } = await loadEditableMesh();
     const { knifeEditableMesh } = await loadMeshEditController();
@@ -1119,6 +1211,89 @@ test('Knife ignores retraced edges and unfinished face-interior strokes', async 
         assert.equal(knifeEditableMesh(data,[stroke],new THREE.Matrix4(),camera).changed,false);
         assert.deepEqual(data,before);
     }
+});
+
+test('Flip Normals reverses the rendered side of a concave Knife face and preserves its UVs', async () => {
+    const { THREE, buildEditableGeometry } = await loadEditableMesh();
+    const { knifeEditableMesh, flipEditableFaceNormals } = await loadMeshEditController();
+    const data = {
+        vertices: [[-1,-1,0],[5,-1,0],[5,5,0],[-1,5,0]],
+        faces: [{ vertices: [0,1,2,3], uvs: [[0,0],[1,0],[1,1],[0,1]], materialIndex: 2 }]
+    };
+    const camera = new THREE.OrthographicCamera(-6,6,6,-6,0.1,100);
+    camera.position.z = 10;
+    camera.updateMatrixWorld(true);
+    const outline = [[0,0,0],[4,0,0],[4,4,0],[2,1,0],[0,4,0]];
+    assert.equal(knifeEditableMesh(data, [[...outline, outline[0]]], new THREE.Matrix4(), camera).changed, true);
+    const targetIndex = data.faces.findIndex(face => face.vertices.length === outline.length);
+    assert.ok(targetIndex >= 0, 'Knife must create the concave inner face');
+    const original = structuredClone(data);
+
+    function verifySide(direction) {
+        const geometry = buildEditableGeometry(data);
+        const position = geometry.getAttribute('position');
+        const normals = geometry.getAttribute('normal');
+        let area = 0;
+        geometry.userData.triangleFaceIndices.forEach((faceIndex, triangle) => {
+            if (faceIndex !== targetIndex) return;
+            const index = triangle * 3;
+            const corners = [0,1,2].map(corner => new THREE.Vector3().fromBufferAttribute(position, index + corner));
+            const facet = new THREE.Triangle(...corners);
+            assert.ok(facet.getNormal(new THREE.Vector3()).z * direction > 0.99, 'GPU triangle winding must flip');
+            assert.ok(normals.getZ(index) * direction > 0.99, 'Material normals must flip');
+            area += facet.getArea();
+        });
+        assert.ok(Math.abs(area - 10) < 1e-5, 'The concave face keeps its area after flipping');
+        geometry.dispose();
+    }
+
+    verifySide(1);
+    assert.equal(flipEditableFaceNormals(data, [targetIndex]), true);
+    verifySide(-1);
+    const target = data.faces[targetIndex], before = original.faces[targetIndex];
+    assert.deepEqual(target, { ...before, vertices: before.vertices.toReversed(), uvs: before.uvs.toReversed() });
+    assert.deepEqual(data.faces.filter((_,i) => i !== targetIndex), original.faces.filter((_,i) => i !== targetIndex));
+    flipEditableFaceNormals(data, [targetIndex]);
+    assert.deepEqual(data, original);
+    verifySide(1);
+});
+
+test('Recalculate Normals orients disconnected closed shells outward as one undoable edit', async () => {
+    const { THREE, createEditableMeshFromGeometry, buildEditableGeometry } = await loadEditableMesh();
+    const { createMeshEditController, flipEditableFaceNormals } = await loadMeshEditController();
+    const box = createEditableMeshFromGeometry(new THREE.BoxGeometry());
+    const expected = {
+        sourcePath: 'cube',
+        vertices: [...box.vertices, ...box.vertices.map(([x,y,z]) => [x+7,y,z])],
+        faces: [...box.faces, ...box.faces.map(face => ({
+            ...face, vertices: face.vertices.map(id => id + box.vertices.length)
+        }))]
+    };
+    expected.faces = expected.faces.map((face,index) => ({ ...face, uvs: face.uvs.map(uv => [...uv]), materialIndex: index % 2 }));
+    const mixed = structuredClone(expected);
+    flipEditableFaceNormals(mixed, [0,2,6,7,8,9,10,11]);
+    const mesh = new THREE.Mesh(buildEditableGeometry(mixed), new THREE.MeshBasicMaterial());
+    mesh.userData.isPrimitive = true;
+    const object = { uuid: 'mixed-shells', mesh, meshPath: 'cube', editableMesh: mixed };
+    const commands = [];
+    const controller = createMeshEditController({ windowRef: {
+        document: { getElementById() { return null; }, addEventListener() {} },
+        engineRef: { scene: new THREE.Scene(), gameObjects: [object] },
+        addEventListener() {},
+        historyRef: { execute(command) { commands.push(command); command.execute(); } }
+    } });
+    controller.enter(object.uuid);
+    controller.setMode('face');
+    controller.selectAll();
+    const before = structuredClone(object.editableMesh);
+    assert.equal(controller.recalculateNormalsSelection(), true);
+    assert.deepEqual(object.editableMesh, expected);
+    assert.equal(controller.recalculateNormalsSelection(), false);
+    assert.equal(commands.length, 1);
+    commands[0].undo();
+    assert.deepEqual(object.editableMesh, before);
+    commands[0].execute();
+    assert.deepEqual(object.editableMesh, expected);
 });
 
 test('Knife cursor closes cuts on walls and floors using the editable face plane', async () => {
@@ -1265,6 +1440,104 @@ test('primitive cube becomes six editable polygon faces', async () => {
     assert.equal(geometry.getAttribute('position').count, 36);
 });
 
+test('Merge Objects keeps the last primitive, world geometry, materials and saved face slot indices', async () => {
+    const { THREE, createEditableMeshFromGeometry, buildEditableGeometry } = await loadEditableMesh();
+    const { createMergePrimitiveObjectsCommand } = await loadMeshEditController();
+    const { restoreEditableMeshMaterialSlots } = await import(pathToFileURL(
+        path.resolve(__dirname, '../engine/core/mesh/EditableMeshMaterials.js')).href);
+    const scene = new THREE.Scene();
+    function primitive(uuid, geometry, color) {
+        const material = new THREE.MeshBasicMaterial({ color });
+        material.userData.assetUUID = uuid + '-material';
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.userData.isPrimitive = true;
+        return {
+            uuid, mesh, meshPath: uuid + '.model', materialSlots: [`materials/${uuid}.mat`],
+            materialSlotNames: [uuid], materialUUIDs: [material.userData.assetUUID], children: []
+        };
+    }
+    const source = primitive('source', new THREE.PlaneGeometry(), 0xff0000);
+    const target = primitive('target', new THREE.BoxGeometry(), 0x0000ff);
+    source.editableMesh = createEditableMeshFromGeometry(source.mesh.geometry);
+    source.editableMesh.sourcePath = source.meshPath;
+    source.editableMesh.seams = ['0:1'];
+    source.mesh.position.set(3, 1, 2);
+    source.mesh.scale.set(-1, 1, 1);
+    source.mesh.rotation.y = 0.2;
+    target.mesh.position.set(4, 1, 0);
+    target.mesh.rotation.y = 0.4;
+    target.mesh.scale.x = -1;
+    const child = { uuid: 'child', mesh: new THREE.Group(), children: [], parent: source };
+    target.parent = source;
+    source.children.push(target, child);
+    scene.add(source.mesh);
+    source.mesh.add(target.mesh, child.mesh);
+    scene.updateMatrixWorld(true);
+    const originalWorld = source.editableMesh.vertices.map(point => source.mesh.localToWorld(new THREE.Vector3(...point)));
+    const targetPosition = target.mesh.getWorldPosition(new THREE.Vector3());
+    const childPosition = child.mesh.getWorldPosition(new THREE.Vector3());
+    const sourceMaterial = source.mesh.material, targetMaterial = target.mesh.material;
+    const engine = {
+        gameObjects: [source, target, child],
+        addGameObject(object, options) {
+            assert.equal(options.loadMesh, false);
+            this.gameObjects.splice(options.index, 0, object);
+            scene.add(object.mesh);
+        },
+        removeGameObject(object) {
+            if (object.parent) object.parent.children.splice(object.parent.children.indexOf(object), 1);
+            object.mesh.removeFromParent();
+            this.gameObjects.splice(this.gameObjects.indexOf(object), 1);
+        },
+        reparentGameObject(object, parent, { keepWorldTransform }) {
+            if (object.parent?.children.includes(object)) object.parent.children.splice(object.parent.children.indexOf(object), 1);
+            object.parent = parent;
+            if (parent) parent.children.push(object);
+            const host = parent?.mesh || scene;
+            if (keepWorldTransform) host.attach(object.mesh);
+            else host.add(object.mesh);
+        }
+    };
+    const selections = [];
+    const command = createMergePrimitiveObjectsCommand(engine, [source, target], uuids => selections.push(uuids));
+    assert.ok(command);
+    command.execute();
+    assert.deepEqual(engine.gameObjects, [target, child]);
+    assert.equal(target.parent, null);
+    assert.ok(target.mesh.getWorldPosition(new THREE.Vector3()).distanceTo(targetPosition) < 1e-9);
+    assert.ok(child.mesh.getWorldPosition(new THREE.Vector3()).distanceTo(childPosition) < 1e-9);
+    assert.equal(target.editableMesh.faces.length, 7);
+    assert.equal(target.editableMesh.sourcePath, target.meshPath);
+    assert.deepEqual(target.materialSlots, ['materials/target.mat', 'materials/source.mat']);
+    assert.deepEqual(target.mesh.material, [targetMaterial, sourceMaterial]);
+    assert.equal(target.editableMesh.faces.at(-1).materialIndex, 1);
+    assert.deepEqual(target.editableMesh.seams, ['8:9']);
+    target.editableMesh.vertices.slice(8).forEach((point,index) => {
+        assert.ok(target.mesh.localToWorld(new THREE.Vector3(...point)).distanceTo(originalWorld[index]) < 1e-9);
+    });
+
+    const saved = JSON.stringify(Object.fromEntries(['meshPath','editableMesh','materialSlots','materialSlotNames','materialUUIDs']
+        .map(key => [key,target[key]])));
+    const loaded = JSON.parse(saved);
+    loaded.mesh = new THREE.Mesh(buildEditableGeometry(loaded.editableMesh));
+    loaded.mesh.userData.isPrimitive = true;
+    assert.equal(restoreEditableMeshMaterialSlots(loaded, loaded.mesh), true);
+    assert.deepEqual(loaded.materialSlots, target.materialSlots);
+    assert.deepEqual(loaded.materialUUIDs, ['target-material', 'source-material']);
+    assert.deepEqual(loaded.mesh.geometry.groups.map(group => group.materialIndex), [0,1]);
+    assert.deepEqual(loaded.mesh.userData.__EDGESlotMap, [0,1]);
+
+    command.undo();
+    assert.deepEqual(engine.gameObjects, [source, target, child]);
+    assert.equal(target.parent, source);
+    assert.equal(child.parent, source);
+    assert.equal(target.editableMesh, undefined);
+    assert.equal(target.mesh.material, targetMaterial);
+    command.execute();
+    assert.deepEqual(target.editableMesh, loaded.editableMesh);
+    assert.deepEqual(selections, [['target'], ['source','target'], ['target']]);
+});
+
 test('face extrusion and subdivision survive serialization and rebuild', async () => {
     const { THREE, createEditableMeshFromGeometry, buildEditableGeometry, extrudeEditableFace, subdivideEditableFace } = await loadEditableMesh();
     const data = createEditableMeshFromGeometry(new THREE.BoxGeometry(1, 1, 1));
@@ -1283,15 +1556,18 @@ test('face extrusion and subdivision survive serialization and rebuild', async (
 
 test('sphere, cylinder, capsule, and plane primitives produce editable faces', async () => {
     const { THREE, createEditableMeshFromGeometry } = await loadEditableMesh();
-    for (const geometry of [
-        new THREE.SphereGeometry(0.5, 8, 6),
-        new THREE.CylinderGeometry(0.5, 0.5, 1, 8),
-        new THREE.CapsuleGeometry(0.5, 1, 4, 8),
-        new THREE.PlaneGeometry(1, 1)
+    for (const [geometry, triangles, quads, caps] of [
+        [new THREE.SphereGeometry(0.5, 8, 6), 16, 32, 0],
+        [new THREE.CylinderGeometry(0.5, 0.5, 1, 8), 0, 8, 2],
+        [new THREE.CapsuleGeometry(0.5, 1, 4, 8), 16, 56, 0],
+        [new THREE.PlaneGeometry(1, 1), 0, 1, 0]
     ]) {
         const data = createEditableMeshFromGeometry(geometry);
         assert.ok(data.vertices.length >= 4);
-        assert.ok(data.faces.length >= 2);
+        assert.equal(data.faces.filter(face => face.vertices.length === 3).length, triangles, geometry.type);
+        assert.equal(data.faces.filter(face => face.vertices.length === 4).length, quads, geometry.type);
+        assert.equal(data.faces.filter(face => face.vertices.length === 8).length, caps, geometry.type);
+        assert.equal(data.faces.length, triangles + quads + caps, geometry.type);
     }
 });
 

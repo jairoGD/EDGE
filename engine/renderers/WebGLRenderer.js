@@ -29,7 +29,7 @@ import { Vector3 } from '../math/Vector3.js';
 import { Vector4 } from '../math/Vector4.js';
 import { WebGLAnimation } from './webgl/WebGLAnimation.js';
 import { WebGLAttributes } from './webgl/WebGLAttributes.js';
-import { WebGLBackground } from './webgl/WebGLBackground.js?v=2';
+import { WebGLBackground } from './webgl/WebGLBackground.js?v=4';
 import { WebGLBindingStates } from './webgl/WebGLBindingStates.js';
 import { WebGLBufferRenderer } from './webgl/WebGLBufferRenderer.js';
 import { WebGLCapabilities } from './webgl/WebGLCapabilities.js';
@@ -38,7 +38,7 @@ import { refreshCSMUniforms } from './webgl/WebGLCSMUniforms.js';
 import { WebGLCubeMaps } from './webgl/WebGLCubeMaps.js';
 import { WebGLCubeUVMaps } from './webgl/WebGLCubeUVMaps.js';
 import { WebGLExtensions } from './webgl/WebGLExtensions.js';
-import { WebGLGeometries } from './webgl/WebGLGeometries.js';
+import { WebGLGeometries } from './webgl/WebGLGeometries.js?v=2';
 import { WebGLIndexedBufferRenderer } from './webgl/WebGLIndexedBufferRenderer.js';
 import { WebGLInfo } from './webgl/WebGLInfo.js';
 import { WebGLMorphtargets } from './webgl/WebGLMorphtargets.js';
@@ -1208,7 +1208,7 @@ class WebGLRenderer {
 
 			if ( material.wireframe === true ) {
 
-				index = geometries.getWireframeAttribute( geometry );
+				index = geometries.getWireframeAttribute( geometry, material.userData.editorPolygonWireframe === true );
 
 				if ( index === undefined ) return;
 

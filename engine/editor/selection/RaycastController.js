@@ -27,7 +27,7 @@ export function createRaycastController(options = {}) {
         const rect = canvas.getBoundingClientRect();
         const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera({ x, y }, engine.camera);
+        raycaster.setFromCamera({ x, y }, engine.getEditorViewportCamera?.() || engine.camera);
 
         // Layer 1 is used by gizmos/helpers in viewport interaction.
         raycaster.layers.set(1);

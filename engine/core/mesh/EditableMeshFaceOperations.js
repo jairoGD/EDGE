@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getEditableSeamKeys, copyEditableSeams } from './EditableMeshSeams.js?v=1';
-import { listEditableEdges, faceNormal } from './EditableMesh.js?v=7';
+import { listEditableEdges, faceNormal } from './EditableMesh.js?v=9';
 import { VertexFill } from './kokraf/VertexFill.js';
 
 export function flipEditableFaceNormals(data, selectedIndices) {

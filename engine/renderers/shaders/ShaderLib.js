@@ -1,7 +1,8 @@
-import { ShaderChunk } from './ShaderChunk.js';
+import { ShaderChunk } from './ShaderChunk.js?v=2';
 import { mergeUniforms } from './UniformsUtils.js';
 import { Vector2 } from '../../math/Vector2.js';
 import { Vector3 } from '../../math/Vector3.js';
+import { Vector4 } from '../../math/Vector4.js';
 import { UniformsLib } from './UniformsLib.js';
 import { Color } from '../../math/Color.js';
 import { Matrix3 } from '../../math/Matrix3.js';
@@ -218,6 +219,8 @@ const ShaderLib = {
 		uniforms: {
 			uvTransform: { value: /*@__PURE__*/ new Matrix3() },
 			t2D: { value: null },
+			cameraFrame: { value: /*@__PURE__*/ new Vector4( 1, 1, 0, 0 ) },
+			cameraFrameBackground: { value: /*@__PURE__*/ new Color() },
 			backgroundIntensity: { value: 1 }
 		},
 

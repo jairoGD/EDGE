@@ -2,6 +2,29 @@ const assert = require('node:assert/strict');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
+test('Merge Objects appears for a primitive selection in the shared viewport object menu', async () => {
+    const { createOutlinerController } = await loadEsmModuleFromRepo('engine/editor/outliner/OutlinerController.js');
+    const objects = ['first', 'last', 'model'].map((uuid,index) => ({
+        uuid, mesh: { userData: { isPrimitive: index < 2 } }
+    }));
+    let selection = ['first','last'], menu;
+    const windowRef = {
+        engineRef: { gameObjects: objects },
+        getSelectedObjectUUIDs: () => selection,
+        showContextMenu: (_event, items) => { menu = items; }
+    };
+    const controller = createOutlinerController({ windowRef, documentRef: {} });
+    const open = () => controller.showGameObjectContextMenu({ preventDefault() {} }, objects[0], { selectOnOpen: false });
+    open();
+    assert.ok(menu.find(item => item.label === 'Merge Objects'));
+    selection = ['first','model'];
+    open();
+    assert.ok(!menu.find(item => item.label === 'Merge Objects'));
+    selection = ['first'];
+    open();
+    assert.ok(!menu.find(item => item.label === 'Merge Objects'));
+});
+
 test('Outliner Delete Selected executes one command for every selected object', async () => {
     const { createOutlinerController } = await loadEsmModuleFromRepo(
         'engine/editor/outliner/OutlinerController.js'

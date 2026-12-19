@@ -48,7 +48,8 @@ When a `.js` script is attached directly to a GUI widget:
 | Feature | JavaScript entry point |
 | --- | --- |
 | Current script owner | `self` |
-| Active camera | `logic.getActiveCamera()` |
+| Active camera | `logic.getActiveCamera()`, `logic.setCamera(target)` |
+| Scene background | [`logic.background`](../engine/scene-settings.md#changing-the-background-from-scripts) |
 | Atmospheric time | `logic.TimeOfDay` |
 | 3D and planar aiming | `self.lookAt(...)`, `self.lookAt2D(...)` |
 | Global/object variables | `logic.globalvar[name]`, `logic.getGlobalVariable(...)`, `self.getVariable(...)` and setters |

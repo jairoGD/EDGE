@@ -137,7 +137,7 @@ export function createLogicInspectorBindingController(options = {}) {
             const raycaster = new THREERef.Raycaster();
             raycaster.layers.enable(0);
             raycaster.layers.enable(1);
-            raycaster.setFromCamera({ x, y }, engine.camera);
+            raycaster.setFromCamera({ x, y }, engine.getEditorViewportCamera?.() || engine.camera);
             engine.scene.updateMatrixWorld?.(true);
             const target = resolveChildOfViewportTarget(
                 raycaster.intersectObject(engine.scene, true),

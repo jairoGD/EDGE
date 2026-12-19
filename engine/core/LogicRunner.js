@@ -16,7 +16,7 @@ import { MovementNodeExecutionService } from './services/MovementNodeExecutionSe
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=7';
 import { SpriteNodeExecutionService } from './services/SpriteNodeExecutionService.js?v=1';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
-import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=4';
+import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=5';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=12';
 import { CarNodeExecutionService } from './services/CarNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
@@ -2432,6 +2432,7 @@ export class LogicRunner {
             'EDGE-get-owner',
             'EDGE-get-bone',
             'EDGE-set-camera',
+            'EDGE-set-background',
             'EDGE-set-scene',
             'EDGE-set-fullscreen',
             'EDGE-stop-sound',
@@ -5550,6 +5551,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _getCanvasViewportSize() {
+        const viewport = this.engine?.getRenderViewportRect?.();
+        if (viewport?.fixedAspect) return viewport;
         const canvas = this.engine && this.engine.canvas ? this.engine.canvas : null;
         const rect = canvas && typeof canvas.getBoundingClientRect === 'function'
             ? canvas.getBoundingClientRect()
@@ -5562,14 +5565,17 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _getCanvasNormalizedPointer() {
         const input = this.engine && this.engine.input ? this.engine.input : null;
         if (!input || !input.mouse) return null;
-        const { width, height } = this._getCanvasViewportSize();
+        const { width, height, x: offsetX = 0, y: offsetY = 0, fixedAspect } = this._getCanvasViewportSize();
         const x = Number(input.mouse.x) || 0;
         const y = Number(input.mouse.y) || 0;
+        const viewX = x - offsetX;
+        const viewY = y - offsetY;
+        if (fixedAspect && (viewX < 0 || viewX >= width || viewY < 0 || viewY >= height)) return null;
         return {
             x,
             y,
-            nx: (x / width) * 2 - 1,
-            ny: -(y / height) * 2 + 1
+            nx: (viewX / width) * 2 - 1,
+            ny: -(viewY / height) * 2 + 1
         };
     }
 
@@ -5642,11 +5648,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const worldPosition = new THREE.Vector3();
         targetObject3D.getWorldPosition(worldPosition);
         const projected = worldPosition.clone().project(camera);
-        const { width, height } = this._getCanvasViewportSize();
+        const { width, height, x = 0, y = 0 } = this._getCanvasViewportSize();
 
         return {
-            x: (projected.x * 0.5 + 0.5) * width,
-            y: (-projected.y * 0.5 + 0.5) * height,
+            x: x + (projected.x * 0.5 + 0.5) * width,
+            y: y + (-projected.y * 0.5 + 0.5) * height,
             ndcX: projected.x,
             ndcY: projected.y,
             ndcZ: projected.z,

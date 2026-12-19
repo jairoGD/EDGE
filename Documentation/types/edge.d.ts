@@ -513,6 +513,36 @@ interface EdgeGlobalVariableMap {
   [variableName: string]: any;
 }
 
+interface EdgeBackgroundGradientAPI {
+  ColorA: string | number;
+  ColorB: string | number;
+  mode: 'dynamic' | 'fixed';
+  sharpness: number;
+}
+
+interface EdgeBackgroundSettings {
+  mode?: 'solid' | 'gradient' | 'texture' | 'panorama';
+  solidColor?: string | number;
+  gradientTopColor?: string | number;
+  gradientBottomColor?: string | number;
+  gradientMode?: 'dynamic' | 'fixed';
+  gradientSharpness?: number;
+  texturePath?: string;
+  panoramicTexturePath?: string;
+  textureLayout?: 'expand' | 'repeat';
+}
+
+interface EdgeBackgroundAPI {
+  mode: 'solid' | 'gradient' | 'texture' | 'panorama';
+  texture: string;
+  Ptexture: string;
+  textureLayout: 'expand' | 'repeat';
+  solidColor: string | number;
+  readonly gradient: EdgeBackgroundGradientAPI;
+  set(settings: EdgeBackgroundSettings): void;
+  clear(): void;
+}
+
 interface LogicAPIInternal {
   /** GUI namespace. Prefer `gui` in scripts; this property exists for code that needs an explicit reference. */
   readonly gui: GuiAPI;
@@ -532,6 +562,7 @@ interface LogicAPIInternal {
 
   /** Camera API. */
   Camera: EdgeCameraAPI;
+  background: EdgeBackgroundAPI;
 
   /** Sprite object animation and layer controls. */
   Sprite: EdgeSpriteAPI;
@@ -587,6 +618,8 @@ interface LogicAPIInternal {
    * const camera = logic.getActiveCamera();
    */
   getActiveCamera(): EdgeCamera | null;
+  /** Switch the active gameplay camera by object, name, UUID, or tag. */
+  setCamera(target: EdgeTargetRef): boolean;
 
   /** Finds one object by name, uuid, or object reference. */
   getObject(reference: EdgeTargetRef): EdgeGameObject | null;

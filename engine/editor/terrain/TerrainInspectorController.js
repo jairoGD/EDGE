@@ -1,4 +1,4 @@
-import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=12';
+import { createTerrainViewportEditingController } from './TerrainViewportEditingController.js?v=13';
 import { TerrainDensityCommand } from './TerrainEditingHistory.js?v=4';
 import { buildCollisionLayersControl, bindCollisionLayersControl } from '../inspector/CollisionLayersControl.js';
 

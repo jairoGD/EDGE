@@ -269,6 +269,7 @@ export function createViewportInteractionController(options = {}) {
 
     const window = windowRef;
     const document = documentRef;
+    const getViewportCamera = () => window.engineRef?.getEditorViewportCamera?.() || window.engineRef?.camera;
     const raycaster = getRaycaster();
     const VIEWPORT_INTERACTION_DEFAULT_BINDINGS = Object.freeze({
         select_object: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['MouseLeft']) }])
@@ -937,7 +938,7 @@ export function createViewportInteractionController(options = {}) {
             const state = boneCircleSelectState;
             if (!isBoneCirclePaintButtonHeld(state.button, event?.buttons)) return;
             const host = getViewportHostElement();
-            const camera = window.engineRef?.camera;
+            const camera = getViewportCamera();
             const viewportRect = host?.getBoundingClientRect?.();
             if (!state.active || !state.owner || !camera || !viewportRect || state.button < 0) return;
             const matches = collectCircleBoneUUIDs(state.owner, { x: state.x, y: state.y }, state.radius, camera, viewportRect);
@@ -1006,9 +1007,8 @@ export function createViewportInteractionController(options = {}) {
                 return true;
             }
             const host = getViewportHostElement();
-            const engine = window.engineRef;
             const viewportRect = host?.getBoundingClientRect?.();
-            const camera = engine?.camera;
+            const camera = getViewportCamera();
             let matches = [];
             if (viewportRect && camera) {
                 matches = marqueeSelectionState.boxSelect
@@ -1126,18 +1126,18 @@ export function createViewportInteractionController(options = {}) {
                     || (modalTransformState.active && modalTransformState.axisSpace === 'local');
                 if (useLocalAxis) orientActiveAxisToWorld(planeNormal);
 
-                const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
+                const camDir = getViewportCamera().getWorldDirection(new THREE.Vector3());
                 if (Math.abs(camDir.dot(planeNormal)) < 0.15) {
                     window.dragPlane.setFromNormalAndCoplanarPoint(camDir, window.activeGizmo.position);
                 } else {
                     window.dragPlane.setFromNormalAndCoplanarPoint(planeNormal, window.activeGizmo.position);
                 }
             } else if (window.selectedAxis === 'SCREEN') {
-                const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
+                const camDir = getViewportCamera().getWorldDirection(new THREE.Vector3());
                 window.dragPlane.setFromNormalAndCoplanarPoint(camDir, window.activeGizmo.position);
             } else {
                 window.dragPlane.setFromNormalAndCoplanarPoint(
-                    window.engineRef.camera.getWorldDirection(new THREE.Vector3()),
+                    getViewportCamera().getWorldDirection(new THREE.Vector3()),
                     window.activeGizmo.position
                 );
             }
@@ -1277,9 +1277,7 @@ export function createViewportInteractionController(options = {}) {
             const useLocalAxis = modalTransformState.axisSpace === 'local';
             const targetPosition = new THREE.Vector3();
             window.activeGizmo.target.getWorldPosition(targetPosition);
-            const cameraPosition = window.engineRef && window.engineRef.camera
-                ? window.engineRef.camera.position
-                : null;
+            const cameraPosition = getViewportCamera()?.position;
             const distance = cameraPosition ? cameraPosition.distanceTo(targetPosition) : 8;
             const halfLength = Math.max(3, distance * 0.8);
 
@@ -1355,11 +1353,11 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function computeScreenOrbitRotationDelta(event) {
-            if (!window.activeGizmo || !window.engineRef || !window.engineRef.camera) return null;
+            if (!window.activeGizmo || !window.engineRef || !getViewportCamera()) return null;
             const canvas = document.querySelector('#gl-canvas');
             if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
 
-            const screenPos = window.activeGizmo.position.clone().project(window.engineRef.camera);
+            const screenPos = window.activeGizmo.position.clone().project(getViewportCamera());
             const rect = canvas.getBoundingClientRect();
             const centerX = rect.left + (screenPos.x * 0.5 + 0.5) * rect.width;
             const centerY = rect.top + ((-screenPos.y) * 0.5 + 0.5) * rect.height;
@@ -1472,7 +1470,7 @@ export function createViewportInteractionController(options = {}) {
                 trackballRotateState.startClientY = Number(seedEvent.clientY) || 0;
                 window.activeGizmo.target.getWorldPosition(trackballRotateState.pivotWorld);
                 const cameraQuaternion = new THREE.Quaternion();
-                window.engineRef.camera.getWorldQuaternion(cameraQuaternion);
+                getViewportCamera().getWorldQuaternion(cameraQuaternion);
                 trackballRotateState.cameraRightWorld.set(1, 0, 0).applyQuaternion(cameraQuaternion).normalize();
                 trackballRotateState.cameraUpWorld.set(0, 1, 0).applyQuaternion(cameraQuaternion).normalize();
                 trackballRotateState.entries = getTransformableSelectedObjects()
@@ -1559,7 +1557,7 @@ export function createViewportInteractionController(options = {}) {
             // Screen coordinates increase clockwise because Y points downward.
             // A positive angle around the camera's forward vector is also
             // clockwise from the viewer, so the bone follows the cursor exactly.
-            const camera = window.engineRef && window.engineRef.camera;
+            const camera = getViewportCamera();
             if (!camera || typeof camera.getWorldDirection !== 'function') return false;
             camera.updateMatrixWorld?.(true);
             const viewForwardWorld = new THREE.Vector3();
@@ -1701,11 +1699,11 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function projectPointToClient(point) {
-            if (!point || !window.engineRef || !window.engineRef.camera) return null;
+            if (!point || !window.engineRef || !getViewportCamera()) return null;
             const canvas = document.querySelector('#gl-canvas');
             if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
             const rect = canvas.getBoundingClientRect();
-            const projected = point.clone().project(window.engineRef.camera);
+            const projected = point.clone().project(getViewportCamera());
             return {
                 x: rect.left + (projected.x * 0.5 + 0.5) * rect.width,
                 y: rect.top + ((-projected.y) * 0.5 + 0.5) * rect.height
@@ -2010,7 +2008,7 @@ export function createViewportInteractionController(options = {}) {
                 }
                 if (!moveDirection) {
                     moveDirection = new THREE.Vector3(1, 0, 0)
-                        .applyQuaternion(window.engineRef.camera.getWorldQuaternion(new THREE.Quaternion()))
+                        .applyQuaternion(getViewportCamera().getWorldQuaternion(new THREE.Quaternion()))
                         .normalize();
                 }
                 const delta = moveDirection.multiplyScalar(amount);
@@ -2023,7 +2021,7 @@ export function createViewportInteractionController(options = {}) {
                     if (target.name === 'MultiSelectionProxy') translateTargetInWorld(target, delta);
                 }
             } else if (modalTransformState.mode === 'rotate') {
-                const rotationAxis = direction || window.engineRef.camera.getWorldDirection(new THREE.Vector3()).normalize();
+                const rotationAxis = direction || getViewportCamera().getWorldDirection(new THREE.Vector3()).normalize();
                 applyWorldRotationToSelection(rotationAxis, THREE.MathUtils.degToRad(amount));
             } else if (modalTransformState.mode === 'scale') {
                 const factors = new THREE.Vector3(1, 1, 1);
@@ -3047,21 +3045,21 @@ export function createViewportInteractionController(options = {}) {
             if (window.selectedAxis === 'Z') window.axisVector.z = 1;
 
             if (window.selectedAxis === 'SCREEN') {
-                window.engineRef.camera.getWorldDirection(window.axisVector);
+                getViewportCamera().getWorldDirection(window.axisVector);
                 window.axisVector.negate(); // Axis points towards camera
             }
 
             // UNIFORM/PLANE SCALE: Use Screen X (Camera Right) as control axis
             if (window.currentMode === 'scale' && (window.selectedAxis === 'XYZ' || window.selectedAxis === 'XZ')) {
                 const camDir = new THREE.Vector3();
-                window.engineRef.camera.getWorldDirection(camDir);
-                const camRight = new THREE.Vector3().crossVectors(camDir, window.engineRef.camera.up).normalize();
+                getViewportCamera().getWorldDirection(camDir);
+                const camRight = new THREE.Vector3().crossVectors(camDir, getViewportCamera().up).normalize();
                 window.axisVector.copy(camRight);
             }
             if (window.currentMode === 'scale' && (window.selectedAxis === 'XY' || window.selectedAxis === 'YZ')) {
                 const camDir = new THREE.Vector3();
-                window.engineRef.camera.getWorldDirection(camDir);
-                const camRight = new THREE.Vector3().crossVectors(camDir, window.engineRef.camera.up).normalize();
+                getViewportCamera().getWorldDirection(camDir);
+                const camRight = new THREE.Vector3().crossVectors(camDir, getViewportCamera().up).normalize();
                 window.axisVector.copy(camRight);
             }
 
@@ -3099,7 +3097,7 @@ export function createViewportInteractionController(options = {}) {
                     const targetWorldPosition = new THREE.Vector3();
                     window.activeGizmo.target.getWorldPosition(targetWorldPosition);
                     const toCamera = new THREE.Vector3().subVectors(
-                        window.engineRef.camera.position,
+                        getViewportCamera().position,
                         targetWorldPosition
                     ).normalize();
                     const facingSign = axisDir.dot(toCamera) >= 0 ? 1 : -1;

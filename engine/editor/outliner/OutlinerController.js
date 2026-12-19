@@ -469,6 +469,29 @@ export function createOutlinerController(options = {}) {
             }
         });
 
+        if (!engine.isPlaying && !windowRef.__meshEditController?.isActive?.() && targetCount > 1
+            && getSelectedObjectUUIDs().length === targetCount
+            && targets.every(target => target.mesh?.userData?.isPrimitive === true)) {
+            menuItems.push({
+                label: 'Merge Objects',
+                action: async () => {
+                    const { createMergePrimitiveObjectsCommand } = await import('../objects/MergePrimitiveObjects.js?v=1');
+                    if (windowRef.__meshEditController?.isActive?.()) return;
+                    const command = createMergePrimitiveObjectsCommand(engine, targets, selection => {
+                        windowRef.applySelectionState?.(selection);
+                        syncObjectsAfterBatchChange();
+                        windowRef.refreshInspector?.();
+                    });
+                    if (!command) {
+                        windowRef.showToast?.('Could not merge the selected primitives.', 'error');
+                        return;
+                    }
+                    if (windowRef.historyRef) windowRef.historyRef.execute(command);
+                    else command.execute();
+                }
+            });
+        }
+
         menuItems.push({
             label: targetCount > 1 ? 'Delete Selected' : 'Delete (Del)',
             action: () => {

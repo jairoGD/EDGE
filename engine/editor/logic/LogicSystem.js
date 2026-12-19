@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=123';
+import { NodeRegistry } from './NodeRegistry.js?v=124';
 import { SnapshotCommand } from '../history/Commands.js?v=29';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
@@ -7045,7 +7045,15 @@ const LogicUI = {
             else if (this._isScriptFunctionPickerPort(node, port)) container = this.createScriptFunctionField(node, port);
             else if (this._isSceneObjectPickerPort(node, port) || (this._isNewVarValuePort(node, port) && effectivePortType === 'object')) {
                 container = this.createSceneObjectField(node, { ...port, type: 'object', placeholder: port.placeholder || 'Select object...' });
-            } else if (effectivePortType === 'sound') container = this.createSoundField(node, port);
+            } else if (port.fieldType === 'backgroundMedia') container = this.createProjectAssetPathField(node, port, {
+                folder: 'textures',
+                extensions: ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.hdr', '.mp4', '.webm', '.ogv', '.m4v', '.mov',
+                    node.data.mode === 'Panoramic Texture' ? '.tga' : '.avif'],
+                title: 'Select Background Image or Video',
+                invalidRootMessage: 'Select a file inside the project textures folder.',
+                invalidExtensionMessage: 'Select a supported image or video.'
+            });
+            else if (effectivePortType === 'sound') container = this.createSoundField(node, port);
             else if (effectivePortType === 'logic') container = this.createProjectAssetPathField(node, port, {
                 folder: 'logics',
                 extensions: ['.logic'],

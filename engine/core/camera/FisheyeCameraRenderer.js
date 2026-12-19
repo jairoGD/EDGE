@@ -42,6 +42,8 @@ export class FisheyeCameraRenderer {
             uniforms: {
                 tCube: { value: null },
                 uAspect: { value: 1 },
+                uFrameScale: { value: new THREE.Vector2(1, 1) },
+                uFrameOffset: { value: new THREE.Vector2() },
                 uFieldOfView: { value: Math.PI },
                 uZoom: { value: 1 },
                 uEdgeFeather: { value: 0.015 },
@@ -60,6 +62,8 @@ export class FisheyeCameraRenderer {
             fragmentShader: `
                 uniform samplerCube tCube;
                 uniform float uAspect;
+                uniform vec2 uFrameScale;
+                uniform vec2 uFrameOffset;
                 uniform float uFieldOfView;
                 uniform float uZoom;
                 uniform float uEdgeFeather;
@@ -70,7 +74,7 @@ export class FisheyeCameraRenderer {
                 varying vec2 vUv;
 
                 void main() {
-                    vec2 lens = vUv * 2.0 - 1.0;
+                    vec2 lens = (vUv * 2.0 - 1.0 - uFrameOffset) / uFrameScale;
                     lens.x *= uAspect;
                     lens /= max(uZoom, 0.0001);
                     float radius = length(lens);
@@ -156,6 +160,11 @@ export class FisheyeCameraRenderer {
         const height = viewport && Number(viewport.height) > 0 ? viewport.height
             : target && Number(target.height) > 0 ? target.height : renderer.domElement && renderer.domElement.height;
         this.setSize(width, height);
+        const frame = camera.userData?.editorCameraFrame;
+        const uniforms = this._projectionMaterial.uniforms;
+        uniforms.uFrameScale.value.set(frame?.scaleX ?? 1, frame?.scaleY ?? 1);
+        uniforms.uFrameOffset.value.set(frame?.panX ?? 0, frame?.panY ?? 0);
+        if (frame) uniforms.uAspect.value = frame.aspect;
         this._projectionMaterial.uniforms.uFieldOfView.value = THREE.MathUtils.degToRad(
             clampNumber(cameraObject && cameraObject.fisheyeFov, 180, 30, 360)
         );
@@ -209,6 +218,7 @@ export class FisheyeCameraRenderer {
             }
             renderer.setScissorTest(previousScissorTest);
             renderer.clear(true, true, true);
+            this._projectionCamera.userData.editorCameraFrame = camera.userData?.editorCameraFrame;
             renderer.render(this._projectionScene, this._projectionCamera);
         } finally {
             if (useFlatBackground) {

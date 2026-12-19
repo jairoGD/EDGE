@@ -724,6 +724,35 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
+            'EDGE-set-background': {
+                type: 'EDGE-set-background',
+                title: 'SET BACKGROUND',
+                category: 'Scene',
+                color: '#f1c40f',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, hideSocket: true, rerenderOnChange: true,
+                        options: ['Solid Color', 'Gradient', 'Panoramic Texture', 'Texture', 'Clear Textures'], defaultValue: 'Solid Color' },
+                    { id: 'solidColor', label: 'Color', type: 'vec3', fieldType: 'color', inline: true, defaultValue: '#363645',
+                        visibleFor: { field: 'mode', values: ['Solid Color'] } },
+                    { id: 'gradientTopColor', label: 'Color A (Top)', type: 'vec3', fieldType: 'color', inline: true, defaultValue: '#7d8bb0',
+                        visibleFor: { field: 'mode', values: ['Gradient'] } },
+                    { id: 'gradientBottomColor', label: 'Color B (Bottom)', type: 'vec3', fieldType: 'color', inline: true, defaultValue: '#2b2b40',
+                        visibleFor: { field: 'mode', values: ['Gradient'] } },
+                    { id: 'gradientMode', label: 'Gradient Space', type: 'select', inline: true, options: ['Dynamic', 'Fixed'], defaultValue: 'Dynamic',
+                        visibleFor: { field: 'mode', values: ['Gradient'] }, description: 'Dynamic is screen-space. Fixed is world-space.' },
+                    { id: 'gradientSharpness', label: 'Transition Hardness', type: 'float', inline: true, defaultValue: 0.35, min: 0, max: 1, step: 0.01,
+                        visibleFor: { field: 'mode', values: ['Gradient'] } },
+                    { id: 'texturePath', label: 'Texture / Video', type: 'string', fieldType: 'backgroundMedia', inline: true,
+                        defaultValue: '', placeholder: 'textures/background.png', visibleFor: { field: 'mode', values: ['Panoramic Texture', 'Texture'] },
+                        description: 'Select a project image or video. Panoramic media should be equirectangular. Leave empty to clear the media for this mode.' },
+                    { id: 'textureLayout', label: 'Layout', type: 'select', inline: true, options: ['Expand', 'Repeat'], defaultValue: 'Expand',
+                        visibleFor: { field: 'mode', values: ['Texture'] } }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
             'EDGE-reload-scene': {
                 type: 'EDGE-reload-scene',
                 title: 'RELOAD SCENE',

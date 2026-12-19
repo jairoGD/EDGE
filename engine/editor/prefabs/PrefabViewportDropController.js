@@ -229,7 +229,7 @@ export function createPrefabViewportDropController(options = {}) {
         const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
         const raycaster = new THREERef.Raycaster();
-        raycaster.setFromCamera({ x, y }, engine.camera);
+        raycaster.setFromCamera({ x, y }, engine.getEditorViewportCamera?.() || engine.camera);
         const intersections = raycaster.intersectObject(engine.scene, true);
 
         for (let index = 0; index < intersections.length; index += 1) {
@@ -435,7 +435,7 @@ export function createPrefabViewportDropController(options = {}) {
         const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
         const raycaster = new THREERef.Raycaster();
-        raycaster.setFromCamera({ x, y }, engine.camera);
+        raycaster.setFromCamera({ x, y }, engine.getEditorViewportCamera?.() || engine.camera);
 
         const plane = new THREERef.Plane(new THREERef.Vector3(0, 1, 0), 0);
         const targetPos = new THREERef.Vector3();

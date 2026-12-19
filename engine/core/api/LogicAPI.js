@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ObjectAPI } from './ObjectAPI.js?v=33';
 import { AudioAPI } from './AudioAPI.js?v=5';
 import { CameraAPI } from './CameraAPI.js?v=9';
+import { BackgroundAPI } from './BackgroundAPI.js?v=2';
 import { SystemAPI } from './SystemAPI.js?v=8';
 import { CharacterAPI } from './CharacterAPI.js?v=21';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=18';
@@ -49,6 +50,7 @@ export class LogicAPI {
         this._objects = new ObjectAPI(engine);
         this.Audio = new AudioAPI(engine);
         this.Camera = new CameraAPI(engine);
+        this.background = new BackgroundAPI(engine);
         this.Sprite = new SpriteAPI(engine);
         this._car = null;
         this.System = new SystemAPI(engine);
@@ -241,6 +243,10 @@ export class LogicAPI {
 
     getActiveCamera() {
         return this.Camera._getActive();
+    }
+
+    setCamera(target) {
+        return this.Camera.setActive(target);
     }
 
     getObject(reference) {
@@ -1919,6 +1925,7 @@ export class LogicAPI {
 
 if (typeof installPythonKeywordArgumentSupport === 'function') installPythonKeywordArgumentSupport(LogicAPI.prototype, {
     signatures: {
+        setCamera: ['target'],
         sendMessage: ['messageName', 'content', ['target', 'targets', 'targetReference']],
         receiveMessage: ['messageName', 'content', ['sender', 'object', 'senderReference']],
         loadDatabase: ['databasePath', 'forceReload'],

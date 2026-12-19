@@ -1,16 +1,17 @@
 import * as THREE from 'three';
-import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=7';
-import { knifeEditableMesh } from '../../core/mesh/EditableMeshKnife.js?v=5';
+import { listEditableEdges } from '../../core/mesh/EditableMesh.js?v=10';
+import { knifeEditableMesh } from '../../core/mesh/EditableMeshKnife.js?v=8';
 import { selectionForMeshResult } from './MeshEditResultSelection.js?v=1';
-import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=2';
+import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=3';
 import { addSelectionDepthSurface, biasOverlayMaterial } from './MeshEditSelectionOverlay.js?v=3';
 const clone = data => JSON.parse(JSON.stringify(data));
 
 export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyData, refreshTransformGizmo, syncToolbar, getVisibleFaces=()=>null }) {
+    const getViewportCamera = () => windowRef.engineRef.getEditorViewportCamera?.() || windowRef.engineRef.camera;
     let active = null;
     const raycaster = new THREE.Raycaster();
     function pick(point) {
-        const object = active.object, camera = windowRef.engineRef.camera, rect = getCanvas().getBoundingClientRect();
+        const object = active.object, camera = getViewportCamera(), rect = getCanvas().getBoundingClientRect();
         camera.updateMatrixWorld(true); object.mesh.updateMatrixWorld(true);
         const ndc = new THREE.Vector2((point.x-rect.left)/rect.width*2-1, 1-(point.y-rect.top)/rect.height*2);
         raycaster.setFromCamera(ndc, camera);
@@ -101,7 +102,7 @@ export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyD
             strokes:[[]],edges:listEditableEdges(state.object.editableMesh),hover:null,group,lines,dots,label,oldCursor,press:null};
         state.object.mesh.updateMatrixWorld(true);
         active.surfaceMatrix = state.object.mesh.matrixWorld.clone();
-        active.surface = createMeshSurfaceQuery(state.object.mesh.geometry, active.surfaceMatrix, windowRef.engineRef.camera, { data: active.before });
+        active.surface = createMeshSurfaceQuery(state.object.mesh.geometry, active.surfaceMatrix, getViewportCamera(), { data: active.before });
         if(windowRef.activeGizmo)windowRef.activeGizmo.visible=false;
         redraw();syncToolbar();return true;
     }
@@ -158,7 +159,7 @@ export function createMeshEditKnifeTool({ windowRef, getState, getCanvas, applyD
     function cancel(){return !!cleanup();}
     function confirm() {
         if(!active)return false;
-        const tool=active,after=clone(tool.before),camera=windowRef.engineRef.camera;
+        const tool=active,after=clone(tool.before),camera=getViewportCamera();
         tool.object.mesh.updateMatrixWorld(true);
         const result=knifeEditableMesh(after,tool.strokes,tool.object.mesh.matrixWorld,camera,{visibleFaceIndices:getVisibleFaces()});
         cleanup();if(!result.changed)return false;

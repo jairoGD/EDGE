@@ -1,5 +1,7 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+import { createCameraViewFrame } from './CameraViewFrame.js?v=2';
+
 export function createPilotCameraController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -78,6 +80,7 @@ export function createPilotCameraController(options = {}) {
     if (typeof windowRef.pilotCameraTarget === 'undefined') windowRef.pilotCameraTarget = null;
     if (typeof windowRef.prePilotCameraState === 'undefined') windowRef.prePilotCameraState = null;
     let navigationPending = false;
+    const frame = createCameraViewFrame(THREERef, documentRef);
 
     function getSelectedCamera(engine) {
         const selectedUUID = getSingleSelectedUUID();
@@ -162,6 +165,7 @@ export function createPilotCameraController(options = {}) {
             windowRef.pilotCameraTarget = go;
             windowRef.isPilotingCamera = true;
             navigationPending = false;
+            frame.reset();
             alignPilotViewToCamera(go);
 
             windowRef.prePilotCameraState.pilotedGO = go;
@@ -178,6 +182,7 @@ export function createPilotCameraController(options = {}) {
         if (keepView) alignPilotViewToCamera(windowRef.cameraMarkerPreviewTarget || windowRef.pilotCameraTarget);
         windowRef.isPilotingCamera = false;
         navigationPending = false;
+        frame.reset();
         windowRef.pilotCameraTarget = null;
         windowRef.cameraMarkerPreviewTarget = null;
         windowRef.uiActionEditorRefreshCameraMarkerPreview?.();
@@ -226,11 +231,15 @@ export function createPilotCameraController(options = {}) {
         else if (go.editorHelper) go.editorHelper.visible = !suppressed;
     }
 
-    function beginNavigation() {
-        if (!windowRef.isPilotingCamera) return;
+    function beginNavigation(gesture) {
+        const engine = getEngine();
+        if (!windowRef.isPilotingCamera || engine?.isPlaying) return false;
         const go = windowRef.cameraMarkerPreviewTarget || windowRef.pilotCameraTarget;
         if (go?.lockViewToCamera) navigationPending = true;
+        else if (go?.cameraComponent && (gesture?.type === 'pan' || gesture?.type === 'zoom')
+            && frame.navigate(gesture, engine?.canvas)) return true;
         else togglePilotCamera(false, { keepView: true });
+        return false;
     }
 
     function updateCameraView() {
@@ -282,6 +291,17 @@ export function createPilotCameraController(options = {}) {
     const controller = {
         togglePilotCamera,
         beginNavigation,
+        getFramedCamera(source, viewport) {
+            if (!source) {
+                frame.hide();
+                return null;
+            }
+            const go = windowRef.cameraMarkerPreviewTarget || windowRef.pilotCameraTarget;
+            const engine = getEngine();
+            const preview = frame.update(source, engine.canvas, viewport, !!go?.lockViewToCamera);
+            preview.userData.editorCameraFrame.backgroundColor = engine.sceneBackground?.solidColor ?? 0x363645;
+            return preview;
+        },
         updateCameraView,
         setSelectedAsDefault,
         alignPilotViewToCamera,

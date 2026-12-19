@@ -1,6 +1,6 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
-import { createMeshEditController } from '../mesh/MeshEditController.js?v=54';
+import { createMeshEditController } from '../mesh/MeshEditController.js?v=59';
 import { createUVEditorController } from '../uv/UVEditorController.js?v=1';
 
 export function createInspectorBootstrapController(options = {}) {

@@ -23,8 +23,9 @@ const KEYBOARD_KEY_ALIASES = Object.freeze({
 });
 
 export class InputSystem {
-    constructor(canvas) {
+    constructor(canvas, getGameViewport = null) {
         this.canvas = canvas;
+        this.getGameViewport = getGameViewport;
         this.keys = new Map();
         this.keysPressed = new Set();
         this.keysReleased = new Set();
@@ -370,6 +371,11 @@ export class InputSystem {
         if (!event || !this.canvas) return false;
         if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) return true;
 
+        const viewport = this.getGameViewport?.();
+        if (viewport) {
+            return event.clientX >= viewport.left && event.clientX < viewport.left + viewport.width
+                && event.clientY >= viewport.top && event.clientY < viewport.top + viewport.height;
+        }
         const target = event.target;
         if (target === this.canvas) return true;
         if (typeof this.canvas.contains === 'function' && target && this.canvas.contains(target)) return true;
@@ -551,6 +557,12 @@ export class InputSystem {
     }
 
     _onMouseDown(e) {
+        if (this.getGameViewport?.() && !this._isMouseEventInsideGameSurface(e)) return;
+        if (document.pointerLockElement !== this.canvas && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+            const rect = this.canvas.getBoundingClientRect();
+            this.mouse.x = e.clientX - rect.left;
+            this.mouse.y = e.clientY - rect.top;
+        }
         this.mouse.buttons.set(e.button, true);
         this.mouse.buttonsPressed.add(e.button);
 
@@ -593,8 +605,11 @@ export class InputSystem {
 
         const nextX = (Number(this.mouse.x) || 0) + (Number(e.movementX) || 0);
         const nextY = (Number(this.mouse.y) || 0) + (Number(e.movementY) || 0);
-        this.mouse.x = Math.max(0, Math.min(width - 1, nextX));
-        this.mouse.y = Math.max(0, Math.min(height - 1, nextY));
+        const viewport = this.getGameViewport?.();
+        const minX = viewport?.x ?? 0;
+        const minY = viewport?.y ?? 0;
+        this.mouse.x = Math.max(minX, Math.min(minX + (viewport?.width ?? width) - 1, nextX));
+        this.mouse.y = Math.max(minY, Math.min(minY + (viewport?.height ?? height) - 1, nextY));
     }
 
     _findTouch(touchList, identifier = this._activeTouchId) {
@@ -604,6 +619,14 @@ export class InputSystem {
             if (identifier == null || touch.identifier === identifier) return touch;
         }
         return null;
+    }
+
+    constrainLockedPointerToViewport() {
+        if (typeof document === 'undefined' || document.pointerLockElement !== this.canvas) return;
+        const viewport = this.getGameViewport?.();
+        if (!viewport) return;
+        this.mouse.x = Math.max(viewport.x, Math.min(viewport.x + viewport.width - 1, this.mouse.x));
+        this.mouse.y = Math.max(viewport.y, Math.min(viewport.y + viewport.height - 1, this.mouse.y));
     }
 
     _updatePrimaryTouchPosition(touch) {
@@ -627,6 +650,7 @@ export class InputSystem {
         if (this._activeTouchId != null) return;
         const touch = this._findTouch(event && event.changedTouches, null);
         if (!touch) return;
+        if (this.getGameViewport?.() && !this._isMouseEventInsideGameSurface(touch)) return;
         if (typeof event.preventDefault === 'function') event.preventDefault();
 
         this._activeTouchId = touch.identifier;

@@ -37,6 +37,18 @@ In the `Default` keymap profile, the viewport controls are:
 
 Important: keyboard movement is active only while free look (`Mouse Right` hold) is active.
 
+## Viewport Display Modes
+
+Choose a mode in `Display > Mode` or use the top-row number keys while the pointer is over the 3D View.
+
+| Key | Mode |
+| --- | --- |
+| `1` | Shaded |
+| `2` | Solid |
+| `3` | Wireframe |
+
+An active transform uses these keys for numeric input. The numeric keypad keeps its camera navigation bindings.
+
 ## Play and Stop Shortcuts (Default Profile)
 
 - `P`: start the game in the editor viewport.
@@ -101,7 +113,9 @@ Default fallback values:
 - `C` enters the scene's default camera view from the viewport, regardless of which scene object is selected. If the scene has cameras but no default is set, the editor uses the first camera. Press `C` again to return to the previous editor view. You can also toggle this from `Display > Camera View`.
 - `Shift + C` makes the selected Camera the default and enters its view. Save the scene to keep that choice.
 
-By default, navigating while in Camera View leaves the view and continues from the scene camera's position and orientation. Enable `Lock View to Camera` in the Camera Inspector under `Render`, below `Show Frustum`, to move the scene camera with viewport navigation. The scene camera controls the projection while its view is active.
+In Camera View, pan with `Shift + Middle Mouse` and zoom with the mouse wheel to move and scale the camera frame in the editor. The border marks the gameplay image, including the camera's fixed aspect ratio when enabled. The scene outside that frame is dimmed.
+
+Orbit and free navigation leave Camera View from the scene camera's current pose. Enable `Lock View to Camera` in the Camera Inspector under `Render`, below `Show Frustum`, to drive the scene camera with viewport navigation, including pan and zoom.
 
 With a bone or IK control selected, `C` starts circle selection. While Camera View is active, `C` exits the view.
 
@@ -110,6 +124,12 @@ With a bone or IK control selected, `C` starts circle selection. While Camera Vi
 Select a single primitive such as a Cube, Sphere, or Capsule. Press `Tab` over the viewport or Outliner to enter `Edit Mesh`. You can also open it from `Inspector > Render > Geometry > Model > Edit mesh`.
 
 Press `Tab` again or click `Finish editing mesh` in the same Inspector section to leave mesh editing. When a text field or other input has focus, `Tab` keeps its normal focus-navigation behavior.
+
+In face selection mode, select the faces you want to orient outward and press `Shift+N`. The same action is available in the context menu under `Shading > Recalculate Normals`.
+
+## Merging Primitive Objects
+
+Select two or more primitives, selecting the object whose name and pivot you want to keep last. Right-click a selected object and choose `Merge Objects`. The merged primitive keeps the materials assigned to its faces in separate material slots. Save the scene to keep the merged mesh and its material assignments.
 
 ## Modal Transform Workflow
 

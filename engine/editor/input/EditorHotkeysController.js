@@ -13,6 +13,12 @@ import {
 import { notifyDirectTransformCommit } from '../animation/DirectTransformCommit.js?v=1';
 import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=4';
 
+const VIEWPORT_DISPLAY_MODE_BY_CODE = new Map([
+    ['Digit1', 'shaded'],
+    ['Digit2', 'solid'],
+    ['Digit3', 'wireframe']
+]);
+
 export function createEditorHotkeysController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -834,6 +840,18 @@ export function createEditorHotkeysController(options = {}) {
         return hoveredType === 'viewport';
     }
 
+    function handleViewportDisplayModeHotkey(event) {
+        const mode = VIEWPORT_DISPLAY_MODE_BY_CODE.get(event.code);
+        if (!mode || event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey
+            || !isViewportPanelHovered() || windowRef.isViewportModalTransformActive?.()) return false;
+        const engine = getEngine();
+        if (!engine || engine.isPlaying || typeof windowRef.setViewportDisplayMode !== 'function') return false;
+        windowRef.setViewportDisplayMode(mode);
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
+    }
+
     function handleMeshEditTab(event, meshEdit) {
         if (event.code !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.altKey || event.shiftKey
             || event.metaKey || !meshEdit || isTypingInInput() || shouldBlockForViewportNavigation(event)) return false;
@@ -1548,6 +1566,7 @@ export function createEditorHotkeysController(options = {}) {
         if (handleDynamicTransformHotkeys(event)) return;
         if (handleNumpadViewHotkeys(event)) return;
         if (handleModalTransformHotkeys(event)) return;
+        if (handleViewportDisplayModeHotkey(event)) return;
         if (handleViewportContextMenuHotkey(event)) return;
 
         if (handleUndoRedo(event)) return;
@@ -1649,6 +1668,8 @@ export function createEditorHotkeysController(options = {}) {
             const connect = event.code === 'KeyJ' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
             const inflate = event.code === 'KeyS' && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
             const knife = event.code === 'KeyK' && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
+            const recalculateNormals = event.code === 'KeyN' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+                && !event.defaultPrevented && getEngine()?.isPlaying !== true && !shouldBlockForViewportNavigation(event);
             const linked = event.code === 'KeyL' && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
             const invert = event.code === 'KeyI' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
             const hide = event.code==='KeyH'&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&!event.metaKey;
@@ -1669,7 +1690,7 @@ export function createEditorHotkeysController(options = {}) {
                 }
                 event.preventDefault(); event.stopImmediatePropagation?.(); event.stopPropagation(); return;
             }
-            if (plainA || duplicate || loopCut || bevel || focusMesh || focusShift || extrude || connect || inflate || knife || linked || invert || sceneOnly) {
+            if (plainA || duplicate || loopCut || bevel || focusMesh || focusShift || extrude || connect || inflate || knife || recalculateNormals || linked || invert || sceneOnly) {
                 if (!event.repeat && !modalActive) {
                     if (plainA) {
                         if (event.altKey) meshEdit.clearSelection();
@@ -1682,6 +1703,7 @@ export function createEditorHotkeysController(options = {}) {
                     else if (connect) meshEdit.connectSelection();
                     else if (inflate) meshEdit.inflateSelection();
                     else if (knife) meshEdit.knife();
+                    else if (recalculateNormals) meshEdit.recalculateNormalsSelection();
                     else if (linked) meshEdit.selectLinked();
                     else if (invert) meshEdit.invertSelection();
                     else if (focusShift) meshEdit.focusSelection();

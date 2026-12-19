@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { FisheyeCameraRenderer } from '../../core/camera/FisheyeCameraRenderer.js?v=3';
+import { FisheyeCameraRenderer } from '../../core/camera/FisheyeCameraRenderer.js?v=4';
 import { prepareSecondarySceneShadows } from '../camera/SecondarySceneShadows.js?v=1';
 
 export function createInspectorRefreshController(options = {}) {

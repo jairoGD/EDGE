@@ -1006,15 +1006,21 @@ export class EditorCamera {
     }
 
     _onMouseMove(e) {
-        if ((this.isRightMouseNavigationButtonDown || this.isOrbiting || this.isPanning)
-            && (e.clientX !== this._lastMouse.x || e.clientY !== this._lastMouse.y)) this.onNavigate?.();
+        const deltaX = e.clientX - this._lastMouse.x;
+        const deltaY = e.clientY - this._lastMouse.y;
+        if ((deltaX || deltaY) && (this.isRightMouseNavigationButtonDown || this.isOrbiting || this.isPanning)) {
+            const gesture = this.isPanning && !this.isOrbiting && !this.isRightMouseNavigationButtonDown
+                ? { type: 'pan', dx: deltaX, dy: deltaY } : undefined;
+            if (this.onNavigate?.(gesture)) {
+                this._lastMouse.set(e.clientX, e.clientY);
+                return;
+            }
+        }
         if (this.isRightMouseNavigationButtonDown) {
             if (this.camera && this.camera.isOrthographicCamera) {
                 this._stopLookNavigation();
                 return;
             }
-            const deltaX = e.clientX - this._lastMouse.x;
-            const deltaY = e.clientY - this._lastMouse.y;
             this._lastMouse.set(e.clientX, e.clientY);
 
             this._cancelSmoothing();
@@ -1033,8 +1039,6 @@ export class EditorCamera {
 
         if (!this.isOrbiting && !this.isPanning) return;
 
-        const deltaX = e.clientX - this._lastMouse.x;
-        const deltaY = e.clientY - this._lastMouse.y;
         this._lastMouse.set(e.clientX, e.clientY);
 
         // Updates go to END state
@@ -1088,10 +1092,10 @@ export class EditorCamera {
         }
 
         if (e.deltaY === 0) return;
-        this.onNavigate?.();
+        e.preventDefault();
+        if (this.onNavigate?.({ type: 'zoom', deltaY: e.deltaY, clientX: e.clientX, clientY: e.clientY })) return;
         this._cancelSmoothing();
 
-        e.preventDefault();
         const zoomFactor = 1.0 + this.zoomSpeed;
         if (this.camera.isOrthographicCamera) {
             this._orthographicHalfHeight *= e.deltaY > 0 ? zoomFactor : (1 / zoomFactor);

@@ -91,6 +91,7 @@ Background mode options:
 - `Solid`
 - `Gradient`
 - `Panorama`
+- `Texture`
 
 ### Solid
 
@@ -110,13 +111,57 @@ Background mode options:
 
 Use panorama when you need fast sky mood and reflection context.
 
+### Texture
+
+Displays an image or video in screen space. `Expand` fills the camera area, and `Repeat` tiles the media at its original pixel size. Both Texture and Panoramic Texture support video backgrounds.
+
+### Changing the Background from Scripts
+
+The gameplay API is `logic.background`. Assign it to a local alias if you prefer the shorter `edge.background` spelling.
+
+```js
+function start() {
+  const edge = logic;
+  edge.background.textureLayout = 'repeat';
+  edge.background.texture = 'textures/wall.png';
+}
+
+function showSky() {
+  logic.background.Ptexture = 'textures/sky.jpg';
+}
+```
+
+```python
+from edge import logic
+
+def start():
+    edge = logic
+    edge.background.gradient.ColorA = "#7d8bb0"
+    edge.background.gradient.ColorB = "#2b2b40"
+    edge.background.gradient.mode = "fixed"
+    edge.background.gradient.sharpness = 0.35
+```
+
+| Property or method | Behavior |
+| --- | --- |
+| `texture` | Sets a project-relative image or video path and selects Texture mode. |
+| `Ptexture` | Sets a project-relative panoramic image or video path and selects Panoramic Texture mode. |
+| `textureLayout` | Sets the Texture layout to `expand` or `repeat`. |
+| `gradient.ColorA`, `gradient.ColorB` | Set the top and bottom colors and select Gradient mode. |
+| `gradient.mode`, `gradient.sharpness` | Set `dynamic` or `fixed`, and transition sharpness from 0 to 1. |
+| `solidColor` | Sets the color and selects Solid mode. |
+| `mode` | Selects `solid`, `gradient`, `texture`, or `panorama` using the values already set. |
+| `clear()` | Clears both media paths. Texture and Panoramic Texture fall back to the solid color when their path is empty. |
+
+Colors accept hex strings such as `"#1a2338"` or numeric RGB values. Changes apply to the running scene. While **Override 3D View Background** is enabled, the atmospheric sky takes precedence over these settings.
+
 ## Sky
 
 The Sky section and its Background Override, Atmosphere, Sun, Moon, Stars, and Clouds groups start collapsed. Open only the group you want to edit; expanded groups stay open while the inspector refreshes.
 
 `Enabled` is off by default. When off, the procedural atmosphere, sun, moon, stars, clouds, and atmospheric lighting contribution are inactive. Their authored settings are retained.
 
-`Override 3D View Background` displays the procedural atmospheric sky instead of the selected Solid, Gradient, or Panorama background. The background selection stays intact and returns when override is turned off. This checkbox is available only while Sky is enabled.
+`Override 3D View Background` displays the procedural atmospheric sky while preserving the selected background settings. This checkbox is available only while Sky is enabled.
 
 The sun and moon share one sky-layer draw call. Stars are evaluated in the atmospheric background pass when background override is enabled.
 

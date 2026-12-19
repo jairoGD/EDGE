@@ -3,12 +3,12 @@ import { createMeshEditVisibility } from './MeshEditVisibility.js?v=1';
 import { getEditableSeamKeys, setEditableSeams, pruneEditableSeams, editableSeamKey } from '../../core/mesh/EditableMeshSeams.js?v=1';
 import { createMeshEditSubdivideTool } from './MeshEditSubdivideTool.js?v=2';
 import { createMeshEditCornerAngleTool } from './MeshEditCornerAngleTool.js?v=2';
-import { buildMeshEditMenu } from './MeshEditContextMenu.js?v=5';
+import { buildMeshEditMenu } from './MeshEditContextMenu.js?v=7';
 import { selectedFacesForDuplication, duplicateEditableSelection } from '../../core/mesh/EditableMeshDuplicate.js?v=2';
 import { createMeshEditRemoveDoublesTool } from './MeshEditRemoveDoublesTool.js?v=1';
-import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=2';
+import { createMeshSurfaceQuery } from '../../core/mesh/MeshSurfaceQuery.js?v=3';
 import { selectionForMeshResult } from './MeshEditResultSelection.js?v=1';
-import { createMeshEditKnifeTool } from './MeshEditKnifeTool.js?v=6';
+import { createMeshEditKnifeTool } from './MeshEditKnifeTool.js?v=10';
 import { createMeshEditInflateTool } from './MeshEditInflateTool.js?v=2';
 import { connectEditableVertices } from '../../core/mesh/EditableMeshConnect.js?v=2';
 import { syncEditableMeshMaterialSlots } from '../../core/mesh/EditableMeshMaterials.js?v=2';
@@ -20,13 +20,14 @@ import { collectEdgeLoop, collectFaceLoop, shortestMeshSelectionPath, collectLin
 import { createMeshEditBevelTool } from './MeshEditBevelTool.js?v=11';
 import { cutEditableEdgeRing } from '../../core/mesh/EditableMeshLoopCut.js?v=5';
 import { deleteEditableFaces, dissolveEditableSelection } from '../../core/mesh/EditableMeshDissolve.js?v=6';
-import { fillEditableBoundary, extrudeEditableRegion, flipEditableFaceNormals } from '../../core/mesh/EditableMeshFaceOperations.js?v=7';
+import { fillEditableBoundary, extrudeEditableRegion, flipEditableFaceNormals } from '../../core/mesh/EditableMeshFaceOperations.js?v=8';
+import { getFacesToFlipForOutwardNormals } from '../../core/mesh/EditableMeshNormals.js?v=1';
 import { extrudeEditableEdges } from '../../core/mesh/EditableMeshEdgeExtrude.js?v=2';
 import {
     buildEditableGeometry,
     createEditableMeshFromGeometry,
     listEditableEdges
-} from '../../core/mesh/EditableMesh.js?v=7';
+} from '../../core/mesh/EditableMesh.js?v=10';
 
 const cloneMeshData = (data) => JSON.parse(JSON.stringify(data));
 
@@ -38,6 +39,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         drag: null, lastPointer: null, loopCut: null, loopPreview: null, loopLabel: null,
         suppressContextMenu: false, showOccluded: false };
     const getEngine = () => windowRef.engineRef;
+    const getViewportCamera = () => getEngine()?.getEditorViewportCamera?.() || getEngine()?.camera;
     const visibility=createMeshEditVisibility(buildEditableGeometry,listEditableEdges);
     const overlayMaterials = new Map();
     const getCanvas = () => documentRef?.getElementById('gl-canvas');
@@ -402,11 +404,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
     }
 
     function pickEdgeAt(point) {
-        if (!point || !state.object?.editableMesh || !getEngine()?.camera) return -1;
+        if (!point || !state.object?.editableMesh || !getViewportCamera()) return -1;
         const rect = getCanvas()?.getBoundingClientRect?.();
         if (!rect) return -1;
         state.object.mesh.updateMatrixWorld(true);
-        const camera = getEngine().camera;
+        const camera = getViewportCamera();
         camera.updateMatrixWorld(true);
         const surface = state.showOccluded ? null : createMeshSurfaceQuery(state.object.mesh.geometry, state.object.mesh.matrixWorld, camera);
         const vertices = state.object.editableMesh.vertices.map((vertex) => projectPoint(vertex, rect));
@@ -620,7 +622,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         const object = state.object, before = cloneMeshData(object.editableMesh), after = cloneMeshData(before);
         const selection = [...state.selection];
         object.mesh.updateMatrixWorld(true);
-        const result = connectEditableVertices(after, selection, object.mesh.matrixWorld, getEngine()?.camera);
+        const result = connectEditableVertices(after, selection, object.mesh.matrixWorld, getViewportCamera());
         if (!result.changed) { windowRef.showToast?.('Select two vertices that cut across a face.'); return false; }
         const apply = (data, selected) => {
             if (state.object === object) {
@@ -634,19 +636,23 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         return true;
     }
 
-    function flipNormalsSelection() {
+    function editSelectedNormals(recalculate = false) {
         if (!state.object || state.mode !== 'face' || !state.selection.size || state.drag) return false;
         const object = state.object, before = cloneMeshData(object.editableMesh), after = cloneMeshData(before);
         const selected = [...state.selection];
-        if (!flipEditableFaceNormals(after, selected)) return false;
+        const flipped = recalculate ? getFacesToFlipForOutwardNormals(before, selected) : selected;
+        if (!flipEditableFaceNormals(after, flipped)) return false;
         const apply = data => {
             if (state.object === object) state.selection = new Set(state.mode === 'face' ? selected : []);
             applyData(data, object);
         };
-        const command = { name: 'Flip Face Normals', execute: () => apply(after), undo: () => apply(before) };
+        const command = { name: recalculate ? 'Recalculate Face Normals' : 'Flip Face Normals', execute: () => apply(after), undo: () => apply(before) };
         if (windowRef.historyRef?.execute) windowRef.historyRef.execute(command); else command.execute();
         return true;
     }
+
+    const flipNormalsSelection = () => editSelectedNormals();
+    const recalculateNormalsSelection = () => editSelectedNormals(true);
 
     function fillSelection() {
         if (!state.object || state.mode !== 'edge' || !state.selection.size) return false;
@@ -765,13 +771,13 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
 
     function projectPoint(local, rect) {
         const world = state.object.mesh.localToWorld(new THREE.Vector3(...local));
-        const projected = world.project(getEngine().camera);
+        const projected = world.project(getViewportCamera());
         return { x: rect.left + (projected.x + 1) * rect.width * 0.5,
             y: rect.top + (1 - projected.y) * rect.height * 0.5, z: projected.z };
     }
 
     function selectAt(event, { edgeLoop = false } = {}) {
-        const object = state.object, canvas = getCanvas(), camera = getEngine()?.camera;
+        const object = state.object, canvas = getCanvas(), camera = getViewportCamera();
         if (!object?.editableMesh || !canvas || !camera) return false;
         const rect = canvas.getBoundingClientRect();
         const data = object.editableMesh;
@@ -836,10 +842,10 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
 
     function selectInRectangle(rect, { subtractive = false, additive = true } = {}) {
         const object = state.object, canvas = getCanvas();
-        if (!object?.editableMesh || !canvas || !getEngine()?.camera) return false;
+        if (!object?.editableMesh || !canvas || !getViewportCamera()) return false;
         const viewportRect = canvas.getBoundingClientRect();
         object.mesh.updateMatrixWorld(true);
-        getEngine().camera.updateMatrixWorld(true);
+        getViewportCamera().updateMatrixWorld(true);
         const projected = object.editableMesh.vertices.map((point) => projectPoint(point, viewportRect));
         const matches = collectMeshElementsInRect(state.mode, projected,
             listEditableEdges(object.editableMesh), object.editableMesh.faces, rect);
@@ -1002,11 +1008,11 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
             mode: state.mode, count: state.selection.size, showOccluded: state.showOccluded,
             canDuplicate: selectedFacesForDuplication(state.object.editableMesh, state.mode, state.selection).length > 0,
             actions: {
-                subdivide: () => editFace('subdivide'), loopCut, knife, fill: fillSelection,
+                subdivide: () => editFace('subdivide'), loopCut, fill: fillSelection,
                 connect: connectSelection, extrude: () => extrudeSelection(event), duplicate: duplicateSelection,
                 removeDoubles: removeDoublesTool.begin,
                 slide: slideTool.begin, inflate: inflateSelection, bevel: bevelTool.begin,
-                flipNormals: flipNormalsSelection, cornerAngle: cornerAngleTool.begin,
+                flipNormals: flipNormalsSelection, recalculateNormals: recalculateNormalsSelection, cornerAngle: cornerAngleTool.begin,
                 material: () => setSelectionMaterial(event), selectAll: toggleSelectAll, selectLinked,
                 invert: invertSelection, grow: () => resizeSelection(), shrink: () => resizeSelection(true),
                 focus: focusSelection, delete: deleteSelection, dissolve: dissolveSelection,
@@ -1049,6 +1055,7 @@ export function createMeshEditController({ windowRef = globalThis.window } = {})
         extrudeSelection,
         fillSelection,
         flipNormalsSelection,
+        recalculateNormalsSelection,
         adjustCornerAngle: cornerAngleTool.begin,
         handleCornerAngleKey: cornerAngleTool.handleKey,
         handleSubdivideKey: subdivideTool.handleKey,

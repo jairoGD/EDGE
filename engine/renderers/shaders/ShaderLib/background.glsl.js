@@ -1,10 +1,12 @@
 export const vertex = /* glsl */`
 varying vec2 vUv;
+varying vec2 vScreenPosition;
 uniform mat3 uvTransform;
 
 void main() {
 
 	vUv = ( uvTransform * vec3( uv, 1 ) ).xy;
+	vScreenPosition = position.xy;
 
 	gl_Position = vec4( position.xy, 1.0, 1.0 );
 
@@ -14,10 +16,20 @@ void main() {
 export const fragment = /* glsl */`
 uniform sampler2D t2D;
 uniform float backgroundIntensity;
+uniform vec4 cameraFrame;
+uniform vec3 cameraFrameBackground;
 
 varying vec2 vUv;
+varying vec2 vScreenPosition;
 
 void main() {
+
+	if ( any( greaterThan( abs( vScreenPosition - cameraFrame.zw ), cameraFrame.xy ) ) ) {
+
+		gl_FragColor = linearToOutputTexel( vec4( cameraFrameBackground, 1.0 ) );
+		return;
+
+	}
 
 	vec4 texColor = texture2D( t2D, vUv );
 

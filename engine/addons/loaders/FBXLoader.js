@@ -1,3 +1,4 @@
+import { polygonBoundaryMask } from '../../shared/PolygonTopology.js?v=1';
 import {
 	AmbientLight,
 	AnimationClip,
@@ -1689,6 +1690,11 @@ class GeometryParser {
 		positionAttribute.applyMatrix4( preTransform );
 
 		geo.setAttribute( 'position', positionAttribute );
+		if ( buffers.polygonWireframeEdges.some( mask => mask !== 7 ) ) {
+
+			geo.userData.polygonWireframeEdges = buffers.polygonWireframeEdges;
+
+		}
 
 		if ( buffers.colors.length > 0 ) {
 
@@ -1859,6 +1865,7 @@ class GeometryParser {
 			materialIndex: [],
 			vertexWeights: [],
 			weightsIndices: [],
+			polygonWireframeEdges: [],
 		};
 
 		let polygonIndex = 0;
@@ -2139,6 +2146,7 @@ class GeometryParser {
 
 		for ( const [ i0, i1, i2 ] of triangles ) {
 
+			buffers.polygonWireframeEdges.push( polygonBoundaryMask( [ i0, i1, i2 ], faceLength ) );
 			buffers.vertex.push( geoInfo.vertexPositions[ facePositionIndexes[ i0 * 3 ] ] );
 			buffers.vertex.push( geoInfo.vertexPositions[ facePositionIndexes[ i0 * 3 + 1 ] ] );
 			buffers.vertex.push( geoInfo.vertexPositions[ facePositionIndexes[ i0 * 3 + 2 ] ] );

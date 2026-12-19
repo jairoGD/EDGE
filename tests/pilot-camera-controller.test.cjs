@@ -139,6 +139,7 @@ test('Camera View uses the scene default and unlocked navigation exits from the 
     const first = makeCamera('first', 40), second = makeCamera('second', 60);
     const engine = {
         camera: new THREE.PerspectiveCamera(75),
+        canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }) },
         editorCamera: {
             targetEnd: new THREE.Vector3(), target: new THREE.Vector3(),
             sphericalEnd: new THREE.Spherical(), spherical: new THREE.Spherical(),
@@ -166,9 +167,38 @@ test('Camera View uses the scene default and unlocked navigation exits from the 
     parent.add(second.mesh);
     controller.alignPilotViewToCamera(second);
     const savedPosition = second.mesh.getWorldPosition(new THREE.Vector3());
+    const projection = second.cameraComponent.projectionMatrix.clone();
+    const viewport = { width: 1000, height: 500 };
+    const preview = controller.getFramedCamera(second.cameraComponent, viewport);
+    assert.equal(preview.userData.editorCameraFrame.scaleX, 0.4);
+    assert.equal(preview.userData.editorCameraFrame.scaleY, 0.8);
+    const worldPoint = new THREE.Vector3(0, 0, -3);
+    const before = worldPoint.clone().project(preview);
+    assert.equal(controller.beginNavigation({ type: 'pan', dx: 100, dy: 25 }), true);
+    controller.getFramedCamera(second.cameraComponent, viewport);
+    const panned = worldPoint.clone().project(preview);
+    assert.ok(Math.abs((panned.x - before.x) - 0.2) < 1e-9);
+    assert.ok(Math.abs((panned.y - before.y) + 0.1) < 1e-9);
+    assert.equal(controller.beginNavigation({ type: 'zoom', deltaY: -100, clientX: 600, clientY: 275 }), true);
+    controller.getFramedCamera(second.cameraComponent, viewport);
+    assert.ok(Math.abs(preview.userData.editorCameraFrame.scaleX - 0.46) < 1e-9);
+    assert.ok(Math.abs(preview.userData.editorCameraFrame.panX - 0.2) < 1e-9);
+    for (let step = 0; step < 24; step++) {
+        controller.beginNavigation({ type: 'zoom', deltaY: -100, clientX: 500, clientY: 250 });
+    }
+    for (const direction of [1, -1]) {
+        controller.beginNavigation({ type: 'pan', dx: direction * 10000, dy: direction * 10000 });
+        const { scaleX, scaleY, panX, panY } = controller.getFramedCamera(second.cameraComponent, viewport).userData.editorCameraFrame;
+        assert.ok(scaleX > 1 && scaleY > 1);
+        assert.ok(direction * panX > scaleX && direction * panX < scaleX + 1);
+        assert.ok(-direction * panY > scaleY && -direction * panY < scaleY + 1);
+    }
+    assert.ok(second.cameraComponent.projectionMatrix.equals(projection));
+    assert.equal(windowRef.isPilotingCamera, true);
+    assert.ok(second.mesh.getWorldPosition(new THREE.Vector3()).equals(savedPosition));
     assert.equal(controller.updateCameraView(), false);
     second.lockViewToCamera = true;
-    controller.beginNavigation();
+    assert.equal(controller.beginNavigation({ type: 'pan', dx: 100, dy: 25 }), false);
     assert.equal(windowRef.isPilotingCamera, true);
     engine.camera.position.y += 2;
     assert.equal(controller.updateCameraView(), true);

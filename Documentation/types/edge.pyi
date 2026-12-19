@@ -1599,6 +1599,37 @@ class EdgeSpriteAPI(Protocol):
     def getCompletion(self, target: EdgeTargetRef) -> Dict[str, Any]: ...
 
 
+class EdgeBackgroundGradientAPI(Protocol):
+    ColorA: Union[str, int]
+    ColorB: Union[str, int]
+    mode: Literal["dynamic", "fixed"]
+    sharpness: float
+
+
+class EdgeBackgroundSettings(TypedDict, total=False):
+    mode: Literal["solid", "gradient", "texture", "panorama"]
+    solidColor: Union[str, int]
+    gradientTopColor: Union[str, int]
+    gradientBottomColor: Union[str, int]
+    gradientMode: Literal["dynamic", "fixed"]
+    gradientSharpness: float
+    texturePath: str
+    panoramicTexturePath: str
+    textureLayout: Literal["expand", "repeat"]
+
+
+class EdgeBackgroundAPI(Protocol):
+    mode: Literal["solid", "gradient", "texture", "panorama"]
+    texture: str
+    Ptexture: str
+    textureLayout: Literal["expand", "repeat"]
+    solidColor: Union[str, int]
+    @property
+    def gradient(self) -> EdgeBackgroundGradientAPI: ...
+    def set(self, settings: EdgeBackgroundSettings) -> None: ...
+    def clear(self) -> None: ...
+
+
 class _LogicAPIInternal(Protocol):
     gui: GuiAPI
     input: EdgeInputAPI
@@ -1606,6 +1637,7 @@ class _LogicAPIInternal(Protocol):
     globalvar: EdgeGlobalVariableMap
     Audio: EdgeAudioAPI
     Camera: EdgeCameraAPI
+    background: EdgeBackgroundAPI
     Sprite: EdgeSpriteAPI
     Car: EdgeCarAPI
     System: EdgeSystemAPI
@@ -1642,6 +1674,7 @@ class _LogicAPIInternal(Protocol):
     def setNormalizedScreenPosition(self, target: EdgeTargetRef, x: float, y: float) -> bool: ...
     def isOnScreen(self, targetOrOptions: Union[EdgeTargetRef, EdgeOnScreenOptions], options: Optional[EdgeOnScreenOptions] = ...) -> bool: ...
     def getActiveCamera(self) -> Optional[EdgeCamera]: ...
+    def setCamera(self, target: EdgeTargetRef) -> bool: ...
     def getObject(self, reference: EdgeTargetRef) -> EdgeGameObject: ...
     def getObjects(self) -> List[EdgeGameObject]: ...
     def getObjectByTag(self, tag: str) -> Optional[EdgeGameObject]:
@@ -1990,11 +2023,13 @@ class LogicAPI(Protocol):
     globalvar: EdgeGlobalVariableMap
     Audio: EdgeAudioAPI
     Camera: EdgeCameraAPI
+    background: EdgeBackgroundAPI
     Sprite: EdgeSpriteAPI
     Car: EdgeCarAPI
     System: EdgeSystemAPI
 
     def getActiveCamera(self) -> Optional[EdgeCamera]: ...
+    def setCamera(self, target: EdgeTargetRef) -> bool: ...
     def getObject(self, reference: EdgeTargetRef) -> Optional[EdgeGameObject]: ...
     def getObjects(self) -> List[EdgeGameObject]: ...
     def getObjectByTag(self, tag: str) -> Optional[EdgeGameObject]: ...

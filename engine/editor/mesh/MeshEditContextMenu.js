@@ -22,7 +22,6 @@ export function buildMeshEditMenu({ mode, count, showOccluded, canDuplicate, act
         { label: 'Mesh', submenu: [
             { label: 'Subdivide', disabled: !selected || mode === 'vertex', action: a.subdivide },
             { label: 'Loop Cut (Ctrl+R)', action: a.loopCut },
-            { label: 'Knife (K)', action: a.knife },
             { label: 'Fill Hole (F)', disabled: !edges || !selected, action: a.fill },
             { label: 'Connect Vertices (J)', disabled: mode !== 'vertex' || count !== 2, action: a.connect },
             { label: 'Extrude (E)', disabled: mode === 'vertex' || !selected, action: a.extrude },
@@ -41,6 +40,7 @@ export function buildMeshEditMenu({ mode, count, showOccluded, canDuplicate, act
         ] },
         { label: 'Shading', submenu: [
             { label: 'Flip Normals', disabled: !faces || !selected, action: a.flipNormals },
+            { label: 'Recalculate Normals (Shift+N)', disabled: !faces || !selected, action: a.recalculateNormals },
             { label: 'Corner Angle', disabled: !faces || !selected, action: a.cornerAngle },
             { label: 'Set Material…', disabled: !faces || !selected, action: a.material }
         ] },

@@ -20,7 +20,7 @@ def start():
         print("Active camera:", camera.name)
 ```
 
-Use `logic.getActiveCamera()` to read the active camera and `logic.Camera.setActive(...)` to change it.
+Use `logic.getActiveCamera()` to read the active camera and `logic.setCamera("Camera Name")` to change it. See the [Camera API](../scripting/api-camera.md#switching-cameras-during-gameplay) and [scene background controls](../engine/scene-settings.md#changing-the-background-from-scripts).
 
 ## Normalized Screen Position
 

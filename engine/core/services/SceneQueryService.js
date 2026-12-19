@@ -88,6 +88,8 @@ export class SceneQueryService {
     }
 
     _getCanvasViewportSize() {
+        const viewport = this.engine?.getRenderViewportRect?.();
+        if (viewport?.fixedAspect) return viewport;
         const fn = this.adapters.getCanvasViewportSize;
         if (typeof fn === 'function') return fn();
         const canvas = this.engine && this.engine.canvas
@@ -630,8 +632,8 @@ export class SceneQueryService {
         const projected = worldPosition.clone().project(camera);
         const viewport = this._getCanvasViewportSize();
         return {
-            x: (projected.x * 0.5 + 0.5) * viewport.width,
-            y: (-projected.y * 0.5 + 0.5) * viewport.height,
+            x: (viewport.x ?? 0) + (projected.x * 0.5 + 0.5) * viewport.width,
+            y: (viewport.y ?? 0) + (-projected.y * 0.5 + 0.5) * viewport.height,
             ndcX: projected.x,
             ndcY: projected.y,
             ndcZ: projected.z,

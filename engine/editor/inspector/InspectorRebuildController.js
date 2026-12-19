@@ -13,7 +13,7 @@ import {
     bindGPUInstancerInspectorControls,
     buildGPUInstancerInspectorContent
 } from './GPUInstancerInspectorController.js?v=8';
-import { syncGPUInstanceViewportEditor } from '../instances/GPUInstanceViewportController.js?v=1';
+import { syncGPUInstanceViewportEditor } from '../instances/GPUInstanceViewportController.js?v=2';
 import { bindAnimatorInspectorControls, buildAnimatorInspectorContent } from './AnimatorInspectorController.js?v=1';
 import { buildTrailRendererInspectorContent } from './TrailRendererInspector.js?v=1';
 import { buildSpriteInspectorContent, bindSpriteInspectorControls } from './SpriteInspector.js?v=1';

@@ -1,4 +1,4 @@
-import { createGPUInstanceViewportController } from '../instances/GPUInstanceViewportController.js?v=1';
+import { createGPUInstanceViewportController } from '../instances/GPUInstanceViewportController.js?v=2';
 
 const TOOLS = Object.freeze([
     { id: 'none', label: 'Disable tools', icon: 'gpu_instancer.svg' },

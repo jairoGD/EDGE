@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { polygonBoundaryMask, readPrimitivePolygons } from '../../shared/PolygonTopology.js?v=1';
 import { splitEditableSeams } from './EditableMeshSeams.js?v=1';
 
 const coordinateKey = (x, y, z) => `${x.toFixed(5)}:${y.toFixed(5)}:${z.toFixed(5)}`;
@@ -28,32 +29,9 @@ export function createEditableMeshFromGeometry(geometry) {
     };
     const count = index ? index.count : position.count;
 
-    // BoxGeometry has two triangles per side. Keep each side as one editable quad.
-    if (geometry.type === 'BoxGeometry' && geometry.groups?.length === 6) {
-        for (const group of geometry.groups) {
-            const directed = [];
-            const counts = new Map();
-            for (let i = group.start; i < group.start + group.count; i += 3) {
-                const triangle = [rawIndex(i), rawIndex(i + 1), rawIndex(i + 2)];
-                for (let j = 0; j < 3; j++) {
-                    const a = triangle[j], b = triangle[(j + 1) % 3];
-                    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
-                    counts.set(key, (counts.get(key) || 0) + 1);
-                    directed.push({ a, b, key });
-                }
-            }
-            const boundary = directed.filter((edge) => counts.get(edge.key) === 1);
-            const corners = boundary.length ? [boundary[0].a] : [];
-            while (corners.length && corners.length < boundary.length) {
-                const next = boundary.find((edge) => edge.a === corners.at(-1) && !corners.includes(edge.b));
-                if (!next) break;
-                corners.push(next.b);
-            }
-            if (corners.length === 4) addFace(corners);
-            else for (let i = group.start; i < group.start + group.count; i += 3) {
-                addFace([rawIndex(i), rawIndex(i + 1), rawIndex(i + 2)]);
-            }
-        }
+    const primitive = readPrimitivePolygons(geometry);
+    if (primitive) {
+        primitive.polygons.forEach(addFace);
     } else {
         for (let i = 0; i + 2 < count; i += 3) {
             addFace([rawIndex(i), rawIndex(i + 1), rawIndex(i + 2)]);
@@ -65,14 +43,24 @@ export function createEditableMeshFromGeometry(geometry) {
 export function faceNormal(data, face) {
     const ids = face.vertices;
     if (ids.length < 3) return new THREE.Vector3(0, 1, 0);
-    const a = new THREE.Vector3(...data.vertices[ids[0]]);
-    for (let i = 1; i + 1 < ids.length; i++) {
-        const b = new THREE.Vector3(...data.vertices[ids[i]]);
-        const c = new THREE.Vector3(...data.vertices[ids[i + 1]]);
-        const normal = b.sub(a).cross(c.sub(a));
-        if (normal.lengthSq() > 1e-12) return normal.normalize();
+    const origin = new THREE.Vector3(...data.vertices[ids[0]]);
+    const previous = new THREE.Vector3(...data.vertices[ids[1]]).sub(origin);
+    const current = new THREE.Vector3(), cross = new THREE.Vector3();
+    const normal = new THREE.Vector3(), fallback = new THREE.Vector3(0, 1, 0);
+    let foundFallback = false;
+    // Sum signed triangle areas over the contour. A reflex corner can have
+    // the opposite winding from its polygon, so a single triangle is not enough.
+    for (let i = 2; i < ids.length; i++) {
+        current.fromArray(data.vertices[ids[i]]).sub(origin);
+        cross.crossVectors(previous, current);
+        normal.add(cross);
+        if (!foundFallback && cross.lengthSq() > 1e-12) {
+            fallback.copy(cross).normalize();
+            foundFallback = true;
+        }
+        previous.copy(current);
     }
-    return new THREE.Vector3(0, 1, 0);
+    return normal.lengthSq() > 0 ? normal.normalize() : fallback;
 }
 
 function triangulateFace(data, face, normal) {
@@ -92,7 +80,7 @@ function triangulateFace(data, face, normal) {
 
 export function buildEditableGeometry(data) {
     const geometry = new THREE.BufferGeometry();
-    const positions = [], normals = [], uvs = [], triangleFaceIndices = [];
+    const positions = [], normals = [], uvs = [], triangleFaceIndices = [], triangleCornerIndices = [], polygonWireframeEdges = [];
     const faceNormals = data.faces.map((face) => faceNormal(data, face));
     const incident = data.vertices.map(() => []);
     data.faces.forEach((face, index) => face.vertices.forEach((id) => incident[id]?.push(index)));
@@ -147,12 +135,16 @@ export function buildEditableGeometry(data) {
                 uvs.push(uv[0], uv[1]);
             }
             triangleFaceIndices.push(faceIndex);
+            triangleCornerIndices.push(...corners);
+            polygonWireframeEdges.push(polygonBoundaryMask(corners, ids.length));
         }
     });
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.userData.triangleFaceIndices = triangleFaceIndices;
+    geometry.userData.triangleCornerIndices = triangleCornerIndices;
+    geometry.userData.polygonWireframeEdges = polygonWireframeEdges;
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     return geometry;

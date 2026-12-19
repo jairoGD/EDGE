@@ -7,13 +7,27 @@ This page documents camera control available to runtime scripts in `logic`.
 ```js
 function start() {
   // Switch active camera to a camera GameObject by name
-  logic.Camera.setActive('Main Camera');
+  logic.setCamera('Main Camera');
 
   const camera = logic.getActiveCamera();
   camera.projection = 'perspective';
   camera.fov = 70;
 }
 ```
+
+## Switching Cameras During Gameplay
+
+Call `logic.setCamera(target)` when a cutscene starts, a trigger fires, or a game state changes. Pass a Camera object, its name, UUID, or tag. The method returns `true` on success and `false` if the reference cannot be resolved. The switch changes the runtime camera and leaves the scene's saved default camera as configured in the editor.
+
+```python
+from edge import logic
+
+def start():
+    if logic.setCamera("Cinematic Camera"):
+        logic.Camera.fov = 60
+```
+
+Use `logic.Camera.setActive(...)` when you need the optional source, controller ID, or explicit-activation settings.
 
 ## 1. Core Camera API
 
@@ -26,6 +40,7 @@ Accepted references:
 - GameObject instance
 - object name
 - object UUID
+- object tag
 
 The remaining arguments are optional regular values, not a configuration
 dictionary: `source` identifies who requested the switch, `controlId` identifies
@@ -68,7 +83,7 @@ if (activeCam) {
 }
 ```
 
-This is the only camera getter. Camera activation remains `logic.Camera.setActive(...)`.
+Use `logic.setCamera(...)` to switch cameras and `logic.getActiveCamera()` to read the current camera.
 
 ## Camera properties
 

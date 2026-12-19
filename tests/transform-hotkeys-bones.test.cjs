@@ -260,6 +260,70 @@ test('Dynamic modal transforms accept numeric keypad values before viewport shor
     assert.deepEqual(numericKeys, ['9', '0', '.', '5', 'Backspace', '-']);
 });
 
+test('Viewport display digits and Shift+N yield to transform input and text fields', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const renderModes = [], numbers = [];
+    let modal = false, editing = true, recalculations = 0;
+    const engine = { isPlaying: false };
+    const layoutMgr = { hoveredPanel: { type: 'viewport' } };
+    const harness = createHotkeyHarness({ windowRef: {
+        engineRef: engine,
+        layoutMgr,
+        setViewportDisplayMode: mode => renderModes.push(mode),
+        __meshEditController: {
+            isActive: () => editing,
+            recalculateNormalsSelection: () => recalculations++
+        },
+        isDynamicTransformMode: true,
+        startViewportModalTransform(mode) { modal = mode === 'rotate'; return modal; },
+        isViewportModalTransformActive: () => modal,
+        inputViewportModalTransformNumber(key) { numbers.push(key); return true; },
+        confirmViewportModalTransform() { modal = false; }
+    } });
+    createEditorHotkeysController({ windowRef: harness.windowRef, documentRef: harness.documentRef, THREE: {} });
+    const dispatch = (code, overrides) => {
+        const event = createKeyEvent(code, 100, overrides);
+        harness.getKeydownCapture()(event);
+        if (!event.defaultPrevented) harness.getKeydown()(event);
+        return event;
+    };
+
+    dispatch('KeyN');
+    dispatch('KeyN', { shiftKey: true });
+    dispatch('KeyN', { shiftKey: true, repeat: true });
+    assert.equal(recalculations, 1);
+    for (const code of ['Digit1', 'Digit2', 'Digit3']) {
+        assert.equal(dispatch(code).defaultPrevented, true);
+    }
+    assert.deepEqual(renderModes, ['shaded', 'solid', 'wireframe']);
+
+    dispatch('KeyR');
+    for (const code of ['Digit1', 'Digit2', 'Digit3']) dispatch(code);
+    dispatch('KeyN', { shiftKey: true });
+    dispatch('Enter');
+    assert.deepEqual(numbers, ['1', '2', '3']);
+    assert.equal(recalculations, 1);
+    assert.equal(renderModes.length, 3);
+
+    dispatch('Numpad1');
+    dispatch('Digit2', { ctrlKey: true });
+    harness.documentRef.activeElement = { tagName: 'INPUT' };
+    dispatch('Digit3');
+    dispatch('KeyN', { shiftKey: true });
+    harness.documentRef.activeElement = null;
+    layoutMgr.hoveredPanel.type = 'outliner';
+    dispatch('Digit2');
+    dispatch('KeyN', { shiftKey: true });
+    layoutMgr.hoveredPanel.type = 'viewport';
+    editing = false;
+    dispatch('KeyN', { shiftKey: true });
+    assert.equal(recalculations, 1);
+    assert.equal(renderModes.length, 3);
+    engine.isPlaying = true;
+    dispatch('Digit1');
+    assert.equal(renderModes.length, 3);
+});
+
 test('viewport numpad shortcuts switch axis views, orbit by 15 degrees, and toggle projection', async () => {
     const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
     const axisViews = [];

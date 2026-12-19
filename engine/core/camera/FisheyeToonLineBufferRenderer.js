@@ -260,6 +260,8 @@ export class FisheyeToonLineBufferRenderer {
             uniforms: {
                 tCubeGeometry: { value: null },
                 uAspect: { value: 1 },
+                uFrameScale: { value: new THREE.Vector2(1, 1) },
+                uFrameOffset: { value: new THREE.Vector2() },
                 uFieldOfView: { value: Math.PI },
                 uZoom: { value: 1 },
                 uEdgeFeather: { value: 0.015 }
@@ -274,13 +276,15 @@ export class FisheyeToonLineBufferRenderer {
             fragmentShader: `
                 uniform samplerCube tCubeGeometry;
                 uniform float uAspect;
+                uniform vec2 uFrameScale;
+                uniform vec2 uFrameOffset;
                 uniform float uFieldOfView;
                 uniform float uZoom;
                 uniform float uEdgeFeather;
                 varying vec2 vUv;
 
                 void main() {
-                    vec2 lens = vUv * 2.0 - 1.0;
+                    vec2 lens = (vUv * 2.0 - 1.0 - uFrameOffset) / uFrameScale;
                     lens.x *= uAspect;
                     lens /= max(uZoom, 0.0001);
                     float radius = length(lens);
@@ -563,7 +567,11 @@ export class FisheyeToonLineBufferRenderer {
             this._cubeCamera.update(renderer, scene);
 
             this._projectionMaterial.uniforms.tCubeGeometry.value = this._cubeTarget.texture;
-            this._projectionMaterial.uniforms.uAspect.value = width / height;
+            const frame = camera.userData?.editorCameraFrame;
+            const uniforms = this._projectionMaterial.uniforms;
+            uniforms.uAspect.value = frame?.aspect ?? width / height;
+            uniforms.uFrameScale.value.set(frame?.scaleX ?? 1, frame?.scaleY ?? 1);
+            uniforms.uFrameOffset.value.set(frame?.panX ?? 0, frame?.panY ?? 0);
             this._projectionMaterial.uniforms.uFieldOfView.value = THREE.MathUtils.degToRad(
                 THREE.MathUtils.clamp(Number(cameraObject.fisheyeFov) || 180, 30, 360)
             );

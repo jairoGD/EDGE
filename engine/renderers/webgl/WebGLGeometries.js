@@ -1,10 +1,12 @@
 import { Uint16BufferAttribute, Uint32BufferAttribute } from '../../runtime_core/BufferAttribute.js';
 import { arrayNeedsUint32 } from '../../Utils.js';
+import { readPrimitivePolygons } from '../../shared/PolygonTopology.js?v=1';
 
 function WebGLGeometries( gl, attributes, info, bindingStates ) {
 
 	const geometries = {};
 	const wireframeAttributes = new WeakMap();
+	const polygonWireframeAttributes = new WeakMap();
 
 	function onGeometryDispose( event ) {
 
@@ -26,12 +28,11 @@ function WebGLGeometries( gl, attributes, info, bindingStates ) {
 
 		delete geometries[ geometry.id ];
 
-		const attribute = wireframeAttributes.get( geometry );
+		for ( const cache of [ wireframeAttributes, polygonWireframeAttributes ] ) {
 
-		if ( attribute ) {
-
-			attributes.remove( attribute );
-			wireframeAttributes.delete( geometry );
+			const attribute = cache.get( geometry );
+			if ( attribute ) attributes.remove( attribute );
+			cache.delete( geometry );
 
 		}
 
@@ -77,13 +78,29 @@ function WebGLGeometries( gl, attributes, info, bindingStates ) {
 
 	}
 
-	function updateWireframeAttribute( geometry ) {
+	function updateWireframeAttribute( geometry, cache, polygonBoundaries ) {
 
 		const indices = [];
 
 		const geometryIndex = geometry.index;
 		const geometryPosition = geometry.attributes.position;
+		const triangleCount = ( geometryIndex?.count ?? geometryPosition?.count ?? 0 ) / 3;
+		let masks = null;
+		if ( polygonBoundaries ) {
+
+			const source = geometry.userData.polygonWireframeEdges;
+			masks = source?.length === triangleCount ? source : readPrimitivePolygons( geometry )?.masks;
+
+		}
 		let version = 0;
+
+		function addEdges( a, b, c, offset ) {
+
+			const mask = masks?.[ offset / 3 ] ?? 7;
+			// Keep six slots per triangle so drawRange and groups retain their offsets.
+			indices.push( a, mask & 1 ? b : a, b, mask & 2 ? c : b, c, mask & 4 ? a : c );
+
+		}
 
 		if ( geometryIndex !== null ) {
 
@@ -96,22 +113,21 @@ function WebGLGeometries( gl, attributes, info, bindingStates ) {
 				const b = array[ i + 1 ];
 				const c = array[ i + 2 ];
 
-				indices.push( a, b, b, c, c, a );
+				addEdges( a, b, c, i );
 
 			}
 
 		} else if ( geometryPosition !== undefined ) {
 
-			const array = geometryPosition.array;
 			version = geometryPosition.version;
 
-			for ( let i = 0, l = ( array.length / 3 ) - 1; i < l; i += 3 ) {
+			for ( let i = 0, l = geometryPosition.count; i + 2 < l; i += 3 ) {
 
 				const a = i + 0;
 				const b = i + 1;
 				const c = i + 2;
 
-				indices.push( a, b, b, c, c, a );
+				addEdges( a, b, c, i );
 
 			}
 
@@ -128,43 +144,28 @@ function WebGLGeometries( gl, attributes, info, bindingStates ) {
 
 		//
 
-		const previousAttribute = wireframeAttributes.get( geometry );
+		const previousAttribute = cache.get( geometry );
 
 		if ( previousAttribute ) attributes.remove( previousAttribute );
 
 		//
 
-		wireframeAttributes.set( geometry, attribute );
+		cache.set( geometry, attribute );
 
 	}
 
-	function getWireframeAttribute( geometry ) {
+	function getWireframeAttribute( geometry, polygonBoundaries = false ) {
 
-		const currentAttribute = wireframeAttributes.get( geometry );
+		const cache = polygonBoundaries ? polygonWireframeAttributes : wireframeAttributes;
+		const currentAttribute = cache.get( geometry );
+		const version = ( geometry.index ?? geometry.attributes.position )?.version ?? 0;
+		if ( ! currentAttribute || currentAttribute.version < version ) {
 
-		if ( currentAttribute ) {
-
-			const geometryIndex = geometry.index;
-
-			if ( geometryIndex !== null ) {
-
-				// if the attribute is obsolete, create a new one
-
-				if ( currentAttribute.version < geometryIndex.version ) {
-
-					updateWireframeAttribute( geometry );
-
-				}
-
-			}
-
-		} else {
-
-			updateWireframeAttribute( geometry );
+			updateWireframeAttribute( geometry, cache, polygonBoundaries );
 
 		}
 
-		return wireframeAttributes.get( geometry );
+		return cache.get( geometry );
 
 	}
 

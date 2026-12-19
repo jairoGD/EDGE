@@ -12,10 +12,11 @@ import { ShaderMaterial } from '../../materials/ShaderMaterial.js';
 import { Color } from '../../math/Color.js';
 import { ColorManagement } from '../../math/ColorManagement.js';
 import { Euler } from '../../math/Euler.js';
+import { Matrix3 } from '../../math/Matrix3.js';
 import { Matrix4 } from '../../math/Matrix4.js';
 import { Vector4 } from '../../math/Vector4.js';
 import { Mesh } from '../../objects/Mesh.js';
-import { ShaderLib } from '../shaders/ShaderLib.js';
+import { ShaderLib } from '../shaders/ShaderLib.js?v=2';
 import { cloneUniforms, getUnlitUniformColorSpace } from '../shaders/UniformsUtils.js';
 
 const _rgb = { r: 0, b: 0, g: 0 };
@@ -26,6 +27,7 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 
 	const clearColor = new Color( 0x000000 );
 	const viewport = new Vector4();
+	const frameUvTransform = new Matrix3();
 	let clearAlpha = alpha === true ? 0 : 1;
 
 	let planeMesh;
@@ -291,22 +293,42 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 
 				} );
 
-				planeMesh.onBeforeRender = function () {
+				planeMesh.onBeforeRender = function ( _renderer, _scene, camera ) {
 
 					const material = this.material;
-					const texture = material.uniforms.t2D.value;
-					if ( texture.userData?.sceneBackgroundTextureLayout !== 'repeat' ) return;
-					const image = texture.image;
-					const width = image?.videoWidth || image?.naturalWidth || image?.width;
-					const height = image?.videoHeight || image?.naturalHeight || image?.height;
-					if ( ! width || ! height ) return;
-
-					renderer.getCurrentViewport( viewport );
-					const pixelRatio = renderer.getPixelRatio();
-					const tilesX = viewport.z / ( width * pixelRatio );
-					const tilesY = viewport.w / ( height * pixelRatio );
-					// Repeat at the image's logical pixel size, anchored to the viewport's top left.
-					material.uniforms.uvTransform.value.setUvTransform( 0, 1 - tilesY, tilesX, tilesY, 0, 0, 0 );
+					const uniforms = material.uniforms;
+					const texture = uniforms.t2D.value;
+					const layout = texture.userData?.sceneBackgroundTextureLayout;
+					const frame = camera.userData?.editorCameraFrame;
+					const transform = uniforms.uvTransform.value;
+					const repeat = layout === 'repeat';
+					const clippedFrame = layout && frame;
+					uniforms.cameraFrame.value.set( clippedFrame?.scaleX ?? 1, clippedFrame?.scaleY ?? 1,
+						clippedFrame?.panX ?? 0, clippedFrame?.panY ?? 0 );
+					if ( clippedFrame ) uniforms.cameraFrameBackground.value.set( clippedFrame.backgroundColor ?? 0x363645 );
+					if ( repeat ) {
+						const image = texture.image;
+						const width = image?.videoWidth || image?.naturalWidth || image?.width;
+						const height = image?.videoHeight || image?.naturalHeight || image?.height;
+						if ( width && height ) {
+							renderer.getCurrentViewport( viewport );
+							const pixelRatio = renderer.getPixelRatio();
+							const cameraWidth = frame ? Math.min( viewport.z, viewport.w * frame.aspect ) : viewport.z;
+							const cameraHeight = frame ? Math.min( viewport.w, viewport.z / frame.aspect ) : viewport.w;
+							const tilesX = cameraWidth / ( width * pixelRatio );
+							const tilesY = cameraHeight / ( height * pixelRatio );
+							// Anchor the pattern to the top left of the camera frame.
+							transform.setUvTransform( 0, 1 - tilesY, tilesX, tilesY, 0, 0, 0 );
+						}
+					}
+					if ( frame ) {
+						frameUvTransform.setUvTransform(
+							( frame.scaleX - 1 - frame.panX ) / ( 2 * frame.scaleX ),
+							( frame.scaleY - 1 - frame.panY ) / ( 2 * frame.scaleY ),
+							1 / frame.scaleX, 1 / frame.scaleY, 0, 0, 0
+						);
+						transform.multiply( frameUvTransform );
+					}
 					material.uniformsNeedUpdate = true;
 
 				};

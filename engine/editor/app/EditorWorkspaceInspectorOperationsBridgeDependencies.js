@@ -7,7 +7,7 @@ import {
 } from '../state/SelectionStore.js?v=1';
 import { createSelectionHelpersController } from '../selection/SelectionHelpersController.js?v=2';
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
-import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=57';
+import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=61';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=3';
 import { createSelectionController } from '../selection/SelectionController.js?v=26';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
@@ -16,9 +16,9 @@ import { createAssetFileOperationsController } from '../assets/AssetFileOperatio
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=16';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
-import { createOutlinerController } from '../outliner/OutlinerController.js?v=38';
+import { createOutlinerController } from '../outliner/OutlinerController.js?v=39';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=13';
-import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=30';
+import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=31';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=11';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=10';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=3';
@@ -31,7 +31,7 @@ import { createModelMaterialRenderInspectorController } from '../inspector/Model
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=3';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=3';
 import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=35';
-import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=35';
+import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=36';
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
@@ -46,7 +46,7 @@ import { createMaterialSlotController } from '../inspector/MaterialSlotControlle
 import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=35';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=3';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
-import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=15';
+import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=16';
 import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=6';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
 import { createContextMenuController } from '../ui/ContextMenuController.js?v=4';

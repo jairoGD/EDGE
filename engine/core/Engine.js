@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { normalizeCameraMarkers } from '../shared/CameraMarkerTrack.js?v=1';
 import { normalizeTimelineMarkers } from '../shared/TimelineMarkerTrack.js?v=1';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js?v=2';
 import { consolidateFbxSkinnedMeshes } from '../shared/FbxRig.js?v=1';
 import { stabilizeImportedRootOrientation } from '../shared/ImportedRootOrientation.js?v=1';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
@@ -36,19 +36,19 @@ import {
     createDefaultSceneBackgroundSettings,
     normalizeSceneBackgroundTextureLayout
 } from './scene/SceneBackgroundSettings.js?v=2';
-import { InputSystem } from './InputSystem.js?v=114'; // Mapping Input System
+import { InputSystem } from './InputSystem.js?v=115'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=188';
 import { SpriteObj } from './SpriteObj.js?v=1';
 import { createPrefabSpritePreview, disposePrefabSpritePreviews, updatePrefabSpritePreviews } from './prefabs/PrefabSpritePreview.js?v=1';
-import { buildEditableGeometry } from './mesh/EditableMesh.js?v=7';
+import { buildEditableGeometry } from './mesh/EditableMesh.js?v=10';
 import { syncEditableMeshMaterialSlots, restoreEditableMeshMaterialSlots } from './mesh/EditableMeshMaterials.js?v=2';
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { updateActionMixerWithAdditiveMotion } from './animation/AdditiveObjectMotion.js?v=1';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=126';
-import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=3';
-import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
-import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
+import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=4';
+import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=3';
+import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=6';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=126';
 import { probeCharacterGroundSupport } from './character/CharacterGroundSupport.js';
@@ -61,16 +61,16 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { LightProbeGrid } from './LightProbeGrid.js?v=2';
 import { ParticleEmitter } from './ParticleEmitter.js?v=18';
 import { TrailRenderer } from './TrailRenderer.js?v=2';
-import { EditorCamera } from '../editor/camera/EditorCamera.js?v=114';
+import { EditorCamera } from '../editor/camera/EditorCamera.js?v=115';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=104';
-import { LogicAPI } from './api/LogicAPI.js?v=87';
+import { LogicAPI } from './api/LogicAPI.js?v=89';
 import { PrefabActor } from './PrefabActor.js?v=111';
 import { Empty } from './Empty.js?v=118';
 import { Speaker } from './Speaker.js?v=9';
 import { Text3D } from './Text3D.js?v=22';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
 import { Terrain } from './Terrain.js?v=41';
-import { LogicRunner } from './LogicRunner.js?v=277';
+import { LogicRunner } from './LogicRunner.js?v=279';
 import {
     addCharacterHorizontalMotion,
     resetCharacterRootMotionState,
@@ -80,7 +80,7 @@ import {
 import { AssetPreloader } from './AssetPreloader.js?v=8';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=3';
-import { GUIManager } from './GUIManager.js?v=196';
+import { GUIManager } from './GUIManager.js?v=197';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -389,7 +389,9 @@ export class Engine {
 
         // Modules
         this.time = new Time();
-        this.input = new InputSystem(this.canvas); // Bind to canvas
+        this.input = new InputSystem(this.canvas, () => this.isPlaying && this._renderViewportRect?.fixedAspect
+            ? this.getRenderViewportRect()
+            : null);
         this.logic = new LogicAPI(this);
         this.guiManager = this.isEditorMode ? null : new GUIManager(this);
         if (this.guiManager && this.guiManager.applyInterfaceMipmapSetting) {
@@ -646,7 +648,7 @@ export class Engine {
 
         // Editor Camera
         this.editorCamera = new EditorCamera(this.camera, this.canvas, {
-            onNavigate: () => window.__pilotCameraController?.beginNavigation(),
+            onNavigate: (gesture) => window.__pilotCameraController?.beginNavigation(gesture),
             getNavigationPreferences: () => (
                 typeof window !== 'undefined' && window.editorPreferences
                     ? window.editorPreferences.viewportNavigation
@@ -1660,6 +1662,7 @@ export class Engine {
         if (!this.isEditorMode || !this.isPlaying || !this._editorPointerWindowActive || !this._editorPointerPageVisible) return;
         if (!this.canvas || typeof this.canvas.requestPointerLock !== 'function') return;
         if (!event || event.target !== this.canvas) return;
+        if (this._renderViewportRect?.fixedAspect && this.input?._isMouseEventInsideGameSurface?.(event) === false) return;
         this.resumeEditorGamePointerCapture();
         if (!this._isEditorPointerLockWanted()) return;
         if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) return;
@@ -6262,7 +6265,14 @@ export class Engine {
             const canvasHeight = Math.max(1, Math.round(Number(viewport.canvasHeight) || Number(viewport.height) || 1));
             this.renderer.setViewport(0, 0, canvasWidth, canvasHeight);
             this.renderer.setScissorTest(false);
-            this.renderer.clear();
+            const clearColor = this.renderer.getClearColor(this._viewportClearColor ??= new THREE.Color());
+            const clearAlpha = this.renderer.getClearAlpha();
+            this.renderer.setClearColor(0x000000, 1);
+            try {
+                this.renderer.clear();
+            } finally {
+                this.renderer.setClearColor(clearColor, clearAlpha);
+            }
         }
         this._applyRenderViewportState();
         this.renderer.clear();
@@ -6296,11 +6306,12 @@ export class Engine {
         const canvasHeight = Math.max(1, Number(viewport.canvasHeight) || Number(canvasRect.height) || 1);
         const cssScaleX = Math.max(0.0001, (Number(canvasRect.width) || canvasWidth) / canvasWidth);
         const cssScaleY = Math.max(0.0001, (Number(canvasRect.height) || canvasHeight) / canvasHeight);
+        const viewportTop = canvasHeight - (viewport.y || 0) - (viewport.height || canvasHeight);
         return {
             left: (Number(canvasRect.left) || 0) + (Number(viewport.x) || 0) * cssScaleX,
-            top: (Number(canvasRect.top) || 0) + (Number(viewport.y) || 0) * cssScaleY,
+            top: (Number(canvasRect.top) || 0) + viewportTop * cssScaleY,
             x: (Number(viewport.x) || 0) * cssScaleX,
-            y: (Number(viewport.y) || 0) * cssScaleY,
+            y: viewportTop * cssScaleY,
             width: Math.max(1, (Number(viewport.width) || canvasWidth) * cssScaleX),
             height: Math.max(1, (Number(viewport.height) || canvasHeight) * cssScaleY),
             canvasWidth: Math.max(1, Number(canvasRect.width) || canvasWidth),
@@ -8221,6 +8232,7 @@ export class Engine {
             fog: false
         });
         wireframe.name = 'EDGE Editor Wireframe View';
+        wireframe.userData.editorPolygonWireframe = true;
         wireframe.toneMapped = false;
 
         this._editorViewportDisplayMaterials = { matcap, solid, wireframe };
@@ -8264,8 +8276,19 @@ export class Engine {
         }
     }
 
+    getEditorViewportCamera() {
+        if (this.isEditorMode && !this.isPlaying && window.isPilotingCamera) {
+            return this._framedEditorCamera || this.camera;
+        }
+        return this.camera;
+    }
+
     render() {
-        if (this.isEditorMode && this._editorViewportVisible === false) return;
+        const pilot = this.isEditorMode ? window.__pilotCameraController : null;
+        if (this.isEditorMode && this._editorViewportVisible === false) {
+            this._framedEditorCamera = pilot?.getFramedCamera?.(null);
+            return;
+        }
         if (this.isEditorMode && !this.isPlaying) window.__pilotCameraController?.updateCameraView();
 
         // Apply object visibility (editor/runtime use independent flags)
@@ -8296,6 +8319,12 @@ export class Engine {
             this.onResize();
         } else {
             this._ensureRendererViewportSizeCurrent();
+        }
+
+        this._framedEditorCamera = pilot?.getFramedCamera?.(viewedCamera, this._renderViewportRect);
+        if (this._framedEditorCamera) this.camera = this._framedEditorCamera;
+        if (this.isEditorMode && window.standardTransformControls) {
+            window.standardTransformControls.camera = this.getEditorViewportCamera();
         }
 
         const rStart = performance.now();
@@ -8462,8 +8491,7 @@ export class Engine {
         let isFixedFormat = false;
         let targetAspect = width / height;
 
-        const shouldUseCameraFixedAspect = !(this.isEditorMode && this.isPlaying);
-        if (shouldUseCameraFixedAspect && this.camera && this.camera.userData && this.camera.userData.gameObject) {
+        if (this.camera?.userData?.gameObject) {
             const camObj = this.camera.userData.gameObject;
             if (camObj.fixedAspect) {
                 isFixedFormat = true;
@@ -8473,7 +8501,7 @@ export class Engine {
             }
         }
 
-        if (isFixedFormat) {
+        if (isFixedFormat && (!this.isEditorMode || this.isPlaying)) {
             // Calculate letterbox/pillarbox dimensions
             const windowAspect = width / height;
             let viewportWidth = width;
@@ -8483,12 +8511,12 @@ export class Engine {
 
             if (windowAspect > targetAspect) {
                 // Window is wider than target aspect ratio (Pillarbox - black bars on left/right)
-                viewportWidth = height * targetAspect;
-                viewportX = (width - viewportWidth) / 2;
+                viewportWidth = Math.max(1, Math.round(height * targetAspect));
+                viewportX = Math.floor((width - viewportWidth) / 2);
             } else {
                 // Window is taller than target aspect ratio (Letterbox - black bars on top/bottom)
-                viewportHeight = width / targetAspect;
-                viewportY = (height - viewportHeight) / 2;
+                viewportHeight = Math.max(1, Math.round(width / targetAspect));
+                viewportY = Math.floor((height - viewportHeight) / 2);
             }
 
             // Apply viewport and scissor to restrict rendering area
@@ -8528,9 +8556,9 @@ export class Engine {
 
             if (this.camera) {
                 if (this.camera.userData && this.camera.userData.gameObject && typeof this.camera.userData.gameObject.applyProjectionAspect === 'function') {
-                    this.camera.userData.gameObject.applyProjectionAspect(width / height);
+                    this.camera.userData.gameObject.applyProjectionAspect(targetAspect);
                 } else {
-                    this.camera.aspect = width / height;
+                    this.camera.aspect = targetAspect;
                 }
             }
         }
@@ -8574,6 +8602,10 @@ export class Engine {
             }
         }
         this._lastRendererHostSizeKey = this._getRendererHostSizeKey();
+        if (this.isPlaying) {
+            this.input?.constrainLockedPointerToViewport?.();
+            if (this.isEditorMode) this.guiManager?.ensureRuntimeContainerSync?.();
+        }
     }
 
     // --- GAME OBJECT MANAGEMENT ---
@@ -10165,13 +10197,13 @@ export class Engine {
         this._restoreEditorRenderModeVisuals(go, cache);
     }
 
-    addGameObject(go) {
+    addGameObject(go, { loadMesh = true, index = this.gameObjects.length } = {}) {
         if (!go || this.gameObjects.find(g => g.uuid === go.uuid)) return false;
         if (go.type === 'Terrain' && this.hasSceneTerrain(go)) return false;
         if (typeof go.bindEngine === 'function') go.bindEngine(this);
         go.__removedFromEngine = false;
         this.ensureUniqueGameObjectName(go);
-        this.gameObjects.push(go);
+        this.gameObjects.splice(index, 0, go);
         this._markGameObjectLookupDirty();
 
         // ONLY add to scene root if not naturally parented to another mesh
@@ -10179,7 +10211,7 @@ export class Engine {
             this.scene.add(go.mesh);
         }
 
-        if (go.meshPath) this.loadMeshForObject(go);
+        if (loadMesh && go.meshPath) this.loadMeshForObject(go);
         // Prefab proxy visuals are editor-only. Building them in runtime can leave
         // transient duplicate visuals around play-start expansion.
         if (go.type === 'PrefabActor' && this.isEditorMode) this.updatePrefabProxyVisuals(go);

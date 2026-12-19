@@ -5,10 +5,10 @@ import { createAssetPanelsBootstrapController } from '../assets/AssetPanelsBoots
 import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=38';
 import { createAssetSidebarController } from '../assets/AssetSidebarController.js?v=13';
 import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=8';
-import { createPilotCameraController } from '../camera/PilotCameraController.js?v=5';
-import { createRaycastController } from '../selection/RaycastController.js?v=1';
-import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=58';
-import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=85';
+import { createPilotCameraController } from '../camera/PilotCameraController.js?v=7';
+import { createRaycastController } from '../selection/RaycastController.js?v=2';
+import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=59';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=86';
 import { createEditorIKController } from '../constraints/EditorIKController.js?v=48';
 import { createActionEditorSceneAnimationService } from '../animation/ActionEditorSceneAnimationService.js?v=19';
 import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=6';

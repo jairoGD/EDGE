@@ -1,3 +1,13 @@
+function resolveBackgroundColor(value) {
+    if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim())) {
+        return Number.parseInt(value.trim().slice(1), 16);
+    }
+    if (typeof value !== 'object' || value === null) return value;
+    const channels = [value.x ?? value.r, value.y ?? value.g, value.z ?? value.b];
+    if (!channels.every(Number.isFinite)) return undefined;
+    return channels.reduce((hex, channel) => hex * 256 + Math.round(Math.min(1, Math.max(0, channel)) * 255), 0);
+}
+
 export class SystemControlNodeExecutionService {
     constructor(engine) {
         this.engine = engine;
@@ -34,6 +44,45 @@ export class SystemControlNodeExecutionService {
             }
         } else if (target) {
             this._emitUnavailableApi(runtime, node, 'logic.Camera.setActive');
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetBackground(node, runtime) {
+        const background = this.engine?.logic?.background;
+        if (typeof background?.set !== 'function') {
+            this._emitUnavailableApi(runtime, node, 'logic.background.set');
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        const read = port => runtime.resolveData(node, port);
+        const mode = String(read('mode') || 'Solid Color').trim().toLowerCase();
+        const texturePath = () => {
+            const path = read('texturePath');
+            return typeof path === 'string' ? path.trim().replace(/\\/g, '/') : '';
+        };
+        if (mode === 'clear textures') {
+            background.clear();
+        } else if (mode === 'gradient') {
+            const sharpness = Number(read('gradientSharpness'));
+            background.set({
+                mode: 'gradient',
+                gradientTopColor: resolveBackgroundColor(read('gradientTopColor')),
+                gradientBottomColor: resolveBackgroundColor(read('gradientBottomColor')),
+                gradientMode: String(read('gradientMode')).toLowerCase() === 'fixed' ? 'fixed' : 'dynamic',
+                gradientSharpness: Number.isFinite(sharpness) ? Math.max(0, Math.min(1, sharpness)) : undefined
+            });
+        } else if (mode === 'panoramic texture' || mode === 'panorama') {
+            background.set({ mode: 'panorama', panoramicTexturePath: texturePath() });
+        } else if (mode === 'texture') {
+            background.set({
+                mode: 'texture', texturePath: texturePath(),
+                textureLayout: String(read('textureLayout')).toLowerCase() === 'repeat' ? 'repeat' : 'expand'
+            });
+        } else {
+            background.set({ mode: 'solid', solidColor: resolveBackgroundColor(read('solidColor')) });
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -190,6 +239,7 @@ export class SystemControlNodeExecutionService {
     handleNode(node, runtime = {}) {
         if (!node || !node.type) return { handled: false, stop: false };
         if (node.type === 'EDGE-set-camera') return this._handleSetCamera(node, runtime);
+        if (node.type === 'EDGE-set-background') return this._handleSetBackground(node, runtime);
         if (node.type === 'EDGE-set-fullscreen') return this._handleSetFullscreen(node, runtime);
         if (node.type === 'EDGE-set-time-scale') return this._handleSetTimeScale(node, runtime);
         if (node.type === 'EDGE-set-scene') return this._handleSetScene(node, runtime);

@@ -561,6 +561,20 @@ Parameters:
 
 - No input parameters.
 
+### `SET BACKGROUND` (`EDGE-set-background`)
+
+Changes the current scene's 3D View Background when the input pulse arrives. Choose a mode to show its controls.
+
+| Mode | Controls |
+| --- | --- |
+| Solid Color | Pick a color or link a color value. |
+| Gradient | Set the top and bottom colors, choose Dynamic (screen-space) or Fixed (world-space), and set Transition Hardness from 0 to 1. |
+| Panoramic Texture | Pick or link an equirectangular image or video from the project. |
+| Texture | Pick or link a flat image or video and choose Expand or Repeat. |
+| Clear Textures | Clear both saved media paths while keeping the current mode. |
+
+Leave **Texture / Video** empty to clear the media for the selected mode. The output pulse continues after the settings are applied. Images and videos may still be loading at that point. If the scene sky overrides the background, the new settings become visible when the override is disabled.
+
 ### `SET CAMERA` (`EDGE-set-camera`)
 
 Sets or adjusts `SET CAMERA` state/configuration on the target.

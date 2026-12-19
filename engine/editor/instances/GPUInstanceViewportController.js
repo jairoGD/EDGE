@@ -89,7 +89,7 @@ export function createGPUInstanceViewportController(options = {}) {
         const engine = getEngine();
         const target = owner.type === 'Terrain' ? owner.surfaceMesh : owner.mesh;
         owner.mesh.updateMatrixWorld(true);
-        raycaster.setFromCamera(pointer, engine.camera || engine.editorCamera);
+        raycaster.setFromCamera(pointer, engine.getEditorViewportCamera?.() || engine.camera || engine.editorCamera);
         return raycaster.intersectObject(target, true).find((hit) => {
             if (hit.object?.userData?.isGPUInstance || hit.object?.userData?.isHelper) return false;
             const hitOwner = hit.object?.userData?.gameObject;
@@ -100,7 +100,7 @@ export function createGPUInstanceViewportController(options = {}) {
     function raycastInstance(event) {
         if (!isActive() || !updatePointer(event)) return null;
         const engine = getEngine();
-        raycaster.setFromCamera(pointer, engine.camera || engine.editorCamera);
+        raycaster.setFromCamera(pointer, engine.getEditorViewportCamera?.() || engine.camera || engine.editorCamera);
         return raycaster.intersectObject(owner.gpuInstancer.runtimeGroup, true).find((hit) => (
             hit.object?.userData?.isGPUInstance
             && hit.object.userData.gpuInstanceLayerId === layerId

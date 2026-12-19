@@ -217,7 +217,7 @@ export function createTerrainViewportEditingController(options = {}) {
     function raycastTerrain(event) {
         if (!isEditing() || !updatePointer(event)) return null;
         const engine = getEngine();
-        const camera = engine.camera || engine.editorCamera;
+        const camera = engine.getEditorViewportCamera?.() || engine.camera || engine.editorCamera;
         if (!camera) return null;
         terrain.mesh.updateMatrixWorld(true);
         raycaster.setFromCamera(pointer, camera);

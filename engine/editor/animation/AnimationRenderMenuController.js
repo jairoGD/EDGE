@@ -253,7 +253,7 @@ export function createAnimationRenderMenuController(options = {}) {
         }
         if (cameraObject.projectionType === 'fisheye' && !fisheyeRenderer) {
             const FisheyeRenderer = options.FisheyeCameraRenderer
-                || (await import('../../core/camera/FisheyeCameraRenderer.js?v=3')).FisheyeCameraRenderer;
+                || (await import('../../core/camera/FisheyeCameraRenderer.js?v=4')).FisheyeCameraRenderer;
             fisheyeRenderer = new FisheyeRenderer();
         }
         const previousBackground = engine.scene.background;

@@ -1550,8 +1550,13 @@ export class GUIManager {
     handlePointerDown(event) {
         const target = event ? event.target : null;
         const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        const viewport = this.engine?.isPlaying ? this.engine.getRenderViewportRect?.() : null;
+        const insideCamera = !viewport?.fixedAspect || this.isPointerLockedToCanvas() || (
+            event?.clientX >= viewport.left && event.clientX < viewport.left + viewport.width
+            && event.clientY >= viewport.top && event.clientY < viewport.top + viewport.height
+        );
         const targetsRuntimeViewport = !!(
-            target
+            insideCamera && target
             && (
                 (this.viewportFrame && (target === this.viewportFrame || this.viewportFrame.contains(target)))
                 || target === canvas
