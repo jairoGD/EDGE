@@ -252,7 +252,8 @@ def ensure_python_editor_support(project_root):
 
 def strip_edge_type_imports(source_text):
     pattern = re.compile(
-        r'^[ \t]*from[ \t]+edge[ \t]+import[ \t]+(?:\([^)]*\)|[^\r\n]+)[ \t]*(?:\r?\n|$)',
+        r'^[ \t]*(?:from[ \t]+edge[ \t]+import[ \t]+(?:\([^)]*\)|[^\r\n]+)'
+        r'|import[ \t]+edge(?:[ \t]*\#[^\r\n]*)?)[ \t]*(?:\r?\n|$)',
         re.MULTILINE
     )
     return pattern.sub('', str(source_text or ''))

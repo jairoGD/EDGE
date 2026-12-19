@@ -787,6 +787,32 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
+            'EDGE-set-viewport-framing': {
+                type: 'EDGE-set-viewport-framing',
+                title: 'SET VIEWPORT FRAMING',
+                category: 'Game',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, hideSocket: true, rerenderOnChange: true,
+                        options: ['Zoom and Center', 'Zoom', 'Center', 'Follow Object', 'Zoom and Follow'],
+                        defaultValue: 'Zoom and Center' },
+                    { id: 'zoom', label: 'Zoom', type: 'float', inline: true, defaultValue: 1, min: 0.01, max: 100, step: 0.01,
+                        visibleFor: { field: 'mode', values: ['Zoom and Center', 'Zoom', 'Zoom and Follow'] },
+                        description: '1 is the original frame.' },
+                    { id: 'center', label: 'Center', type: 'vec2', inline: true, defaultValue: { x: 0.5, y: 0.5 },
+                        visibleFor: { field: 'mode', values: ['Zoom and Center', 'Center'] },
+                        description: 'Normalized point in the original frame. The view stops at the frame edges.' },
+                    { id: 'target', label: 'Object', type: 'object', inline: true, sceneObjectPicker: true,
+                        visibleFor: { field: 'mode', values: ['Follow Object', 'Zoom and Follow'] },
+                        description: 'Object to follow in the gameplay viewport.' },
+                    { id: 'smoothing', label: 'Pan Smoothing', type: 'float', inline: true, fieldType: 'slider',
+                        defaultValue: 0.25, min: 0, max: 1, step: 0.01,
+                        visibleFor: { field: 'mode', values: ['Follow Object', 'Zoom and Follow'] },
+                        description: '0 follows immediately. Higher values ease the pan more slowly.' }
+                ],
+                outputs: [{ id: 'execOut', label: '', type: 'exec' }]
+            },
             'EDGE-get-delta-time': {
                 type: 'EDGE-get-delta-time',
                 title: 'GET DELTA TIME',

@@ -46,9 +46,10 @@ import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { updateActionMixerWithAdditiveMotion } from './animation/AdditiveObjectMotion.js?v=1';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=126';
-import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=4';
-import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=3';
-import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=6';
+import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=5';
+import { beginGameplayCameraFrame } from './camera/GameplayCameraFrame.js?v=3';
+import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=4';
+import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=7';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=126';
 import { probeCharacterGroundSupport } from './character/CharacterGroundSupport.js';
@@ -63,14 +64,14 @@ import { ParticleEmitter } from './ParticleEmitter.js?v=18';
 import { TrailRenderer } from './TrailRenderer.js?v=2';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=115';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=104';
-import { LogicAPI } from './api/LogicAPI.js?v=89';
+import { LogicAPI } from './api/LogicAPI.js?v=92';
 import { PrefabActor } from './PrefabActor.js?v=111';
 import { Empty } from './Empty.js?v=118';
 import { Speaker } from './Speaker.js?v=9';
 import { Text3D } from './Text3D.js?v=22';
 import { extractDatabaseItems } from '../shared/DatabaseDocument.js?v=1';
 import { Terrain } from './Terrain.js?v=41';
-import { LogicRunner } from './LogicRunner.js?v=279';
+import { LogicRunner } from './LogicRunner.js?v=282';
 import {
     addCharacterHorizontalMotion,
     resetCharacterRootMotionState,
@@ -1358,6 +1359,7 @@ export class Engine {
             this._cancelSpawnPrefabWarmupTask();
             this._resetRuntimeGlobalScopeForPlay();
             this.logic?._resetCameraControllerStates?.();
+            this.logic?.System?._resetViewportFrame?.();
             if (this.guiManager && typeof this.guiManager.clearWidgetActionPlayers === 'function') {
                 this.guiManager.clearWidgetActionPlayers({ restore: true, render: false });
             }
@@ -1864,6 +1866,7 @@ export class Engine {
         this._runtimeScriptFunctionCache = new WeakMap();
         this.physicsContacts?.clear();
         this.logic?._resetCameraControllerStates?.();
+        this.logic?.System?._resetViewportFrame?.();
         this._resetRuntimeGlobalScopeForPlay();
         if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
             this.prefabSpawnUsageCount.clear();
@@ -6238,9 +6241,8 @@ export class Engine {
         this.onResize();
     }
 
-    _applyRenderViewportState() {
+    _applyRenderViewportState(viewport = this._renderViewportRect || {}) {
         if (!this.renderer) return;
-        const viewport = this._renderViewportRect || {};
         const canvasWidth = Math.max(1, Number(viewport.canvasWidth) || Number(viewport.width) || 1);
         const canvasHeight = Math.max(1, Number(viewport.canvasHeight) || Number(viewport.height) || 1);
         const x = Math.round(Number(viewport.x) || 0);
@@ -6257,9 +6259,8 @@ export class Engine {
         }
     }
 
-    _clearMainRenderTarget() {
+    _clearMainRenderTarget(viewport = this._renderViewportRect || {}) {
         if (!this.renderer) return;
-        const viewport = this._renderViewportRect || {};
         if (viewport.fixedAspect) {
             const canvasWidth = Math.max(1, Math.round(Number(viewport.canvasWidth) || Number(viewport.width) || 1));
             const canvasHeight = Math.max(1, Math.round(Number(viewport.canvasHeight) || Number(viewport.height) || 1));
@@ -6274,7 +6275,7 @@ export class Engine {
                 this.renderer.setClearColor(clearColor, clearAlpha);
             }
         }
-        this._applyRenderViewportState();
+        this._applyRenderViewportState(viewport);
         this.renderer.clear();
     }
 
@@ -8050,7 +8051,7 @@ export class Engine {
         };
     }
 
-    _renderMainScene() {
+    _renderMainScene(viewport = this._renderViewportRect) {
         const baseEffectPasses = Array.isArray(this.postProcessEffectPasses)
             ? this.postProcessEffectPasses.filter(Boolean)
             : [];
@@ -8062,7 +8063,7 @@ export class Engine {
         if (!shouldUsePostProcess) {
             if (fisheyeCameraObject) {
                 this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
-                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null, this._renderViewportRect);
+                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null, viewport);
             } else if (useSelectionOutline) {
                 this._getEditorSelectionPixelOutline().renderViewport(
                     this.renderer, this.scene, this.camera, this.editorSelectionTint
@@ -8078,7 +8079,7 @@ export class Engine {
         if (!this.postProcessComposer || !this.postProcessRenderPass) {
             if (fisheyeCameraObject) {
                 this._ensureFisheyeCameraRenderPass(fisheyeCameraObject)
-                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null, this._renderViewportRect);
+                    .renderScene(this.renderer, this.scene, this.camera, fisheyeCameraObject, null, viewport);
             } else {
                 this.renderer.render(this.scene, this.camera);
             }
@@ -8307,6 +8308,7 @@ export class Engine {
         const originalLayerMask = cameraLayers?.mask;
         const editing = this.isEditorMode && !this.isPlaying;
         const showEditorGizmos = editing && this.editorViewportGizmosVisible !== false;
+        let gameplayFrameScope;
         try {
         if (this.isEditorMode && cameraLayers) {
             if (editing) cameraLayers.enable(EDITOR_GRID_LAYER);
@@ -8327,19 +8329,26 @@ export class Engine {
             window.standardTransformControls.camera = this.getEditorViewportCamera();
         }
 
+        const framingSystem = this.isPlaying ? this.logic?.System : null;
+        framingSystem?._updateViewportFollow(this.time.deltaTime, this._renderViewportRect);
+        const gameplayFrame = framingSystem?._getViewportFrame();
+        if (gameplayFrame) {
+            gameplayFrameScope = beginGameplayCameraFrame(THREE, this.camera, gameplayFrame, this._renderViewportRect);
+        }
+        const renderViewport = gameplayFrameScope?.viewport || this._renderViewportRect;
         const rStart = performance.now();
         this._refreshManagedAnimatedGifTexturesForFrame();
         this._updateLayerDepthFactorUniformsForFrame();
         this._updateLayerSceneColorUniformsForFrame();
         this._updateLayerOpticsSceneCaptureUniformsForFrame();
-        this._clearMainRenderTarget();
+        this._clearMainRenderTarget(renderViewport);
         const editorViewportDisplayOverrides = this._prepareEditorViewportDisplayOverrides();
         const hasSelection = editing && this.editorSelectionTintTargets?.size > 0;
         try {
             if (hasSelection) {
                 this.renderer.setEditorSelectionTint?.(this.scene, this.editorSelectionTintTargets);
             }
-            this._renderMainScene();
+            this._renderMainScene(renderViewport);
         } finally {
             if (hasSelection) this.renderer.setEditorSelectionTint?.(null);
             this._restoreEditorViewportDisplayOverrides(editorViewportDisplayOverrides);
@@ -8364,6 +8373,10 @@ export class Engine {
         }
         this.stats.render = performance.now() - rStart;
         } finally {
+            gameplayFrameScope?.restore();
+            if (gameplayFrameScope && gameplayFrameScope.viewport !== this._renderViewportRect) {
+                this._applyRenderViewportState();
+            }
             if (cameraLayers) cameraLayers.mask = originalLayerMask;
             this.camera = previousRenderCamera;
         }
@@ -11673,6 +11686,7 @@ export class Engine {
     }
 
     async _fromJSONWithSuspendedPhysics(json, options = {}) {
+        this.logic?.System?._resetViewportFrame?.();
         const reportProgress = (value) => {
             if (typeof options.onProgress !== 'function') return;
             try { options.onProgress(value); } catch (error) { console.warn('[Scene] Loading progress callback failed:', error); }
@@ -17693,6 +17707,8 @@ export class Engine {
             const factory = new Function(
                 'logic',
                 'gui',
+                'edge',
+                'System',
                 'scriptOwner',
                 'input',
                 'Time',
@@ -17705,6 +17721,8 @@ export class Engine {
             const module = factory(
                 this.logic,
                 this.logic.gui,
+                this.logic,
+                this.logic.System,
                 gameObject,
                 this.input,
                 this.time,
@@ -20878,6 +20896,7 @@ export class Engine {
         if (!script._scope) {
             script._scope = {
                 logic: this.logic,
+                edge: this.logic,
                 gui: this.logic.gui,
                 input: this.input,
                 Time: this.time,

@@ -1,13 +1,13 @@
 # System API Reference
 
-This page documents runtime system-level scripting functions available through `logic.System`.
+Use `edge.System` in JavaScript. In Python, use `import edge` to access `edge.System`, or `from edge import System` to access `System` directly. Existing scripts can also use `logic.System`.
 
 ## Quick Start
 
 ```js
 function start() {
   // Slow motion example
-  logic.System.setTimeScale(0.5);
+  edge.System.setTimeScale(0.5);
 }
 ```
 
@@ -31,6 +31,42 @@ Main namespace:
 - `logic.System.getDeltaTime()`
 - `logic.System.exitGame()`
 - `logic.System.setDisplayMode(...)`
+- `edge.System.zoom(factor)`
+- `edge.System.centerOn(x, y)`
+
+## 2D Gameplay Framing
+
+The viewport frames the scene and its background together. The zoom and center carry over when the active camera changes and reset when loading a scene or starting a new Play session.
+
+- `zoom(1)` shows the original frame. Values above `1` crop into it. Values below `1` show the full frame centered with black padding. Positive factors are clamped to `0.01` through `100`.
+- `centerOn(x, y)` takes a normalized point in the original camera frame. `(0, 0)` is the top-left corner and `(1, 1)` is the bottom-right. The viewport stops panning at the original frame boundary.
+
+Use an object's normalized position to follow it.
+
+```js
+function start() {
+  edge.System.zoom(1.5);
+}
+
+function update() {
+  const point = logic.getNormalizedScreenPosition('Player');
+  if (point) edge.System.centerOn(point.x, point.y);
+}
+```
+
+```python
+from edge import System, logic
+
+def start():
+    System.zoom(1.5)
+
+def update():
+    point = logic.getNormalizedScreenPosition("Player")
+    if point is not None:
+        System.centerOn(point.x, point.y)
+```
+
+In a Logic graph, use **Game > Set Viewport Framing** to set zoom and center or follow a scene object automatically.
 
 ## 1. Runtime Messaging
 

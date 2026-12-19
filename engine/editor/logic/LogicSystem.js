@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=124';
+import { NodeRegistry } from './NodeRegistry.js?v=126';
 import { SnapshotCommand } from '../history/Commands.js?v=29';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
 
@@ -8301,19 +8301,30 @@ const LogicUI = {
         const input = this.createInput();
 
         const isNumeric = port.type === 'float' || port.type === 'int';
+        const isSlider = isNumeric && port.fieldType === 'slider';
         if (isNumeric) {
-            input.type = "number";
+            input.type = isSlider ? "range" : "number";
             if (port.min !== undefined) input.min = port.min;
             if (port.max !== undefined) input.max = port.max;
             if (port.type === 'float') input.step = "0.1";
+            if (isSlider) {
+                input.step = port.step ?? "any";
+                input.setAttribute("aria-label", port.label || port.id);
+            }
         } else {
             input.type = "text";
         }
 
         input.style.width = "100%";
-        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.value = node.data[port.id] ?? (isSlider ? port.defaultValue : '');
         if (port.placeholder) input.placeholder = port.placeholder;
 
+        const sliderValue = isSlider ? document.createElement("output") : null;
+        if (sliderValue) {
+            sliderValue.value = input.value;
+            sliderValue.style.minWidth = "4ch";
+            sliderValue.style.fontSize = "11px";
+        }
         input.addEventListener('input', (e) => {
             const rawValue = e.target.value;
             let val = rawValue;
@@ -8323,10 +8334,11 @@ const LogicUI = {
                     val = parsed.value;
                 }
             }
+            if (sliderValue) sliderValue.value = String(val);
             node.data[port.id] = val;
             this.notifyNodeDataChanged(node);
         });
-        if (isNumeric) {
+        if (isNumeric && !isSlider) {
             input.addEventListener('blur', (e) => {
                 const parsed = this._parseNumericValue(e.target.value, port);
                 const fallbackValue = port.defaultValue !== undefined ? Number(port.defaultValue) : 0;
@@ -8337,6 +8349,7 @@ const LogicUI = {
             });
         }
         container.appendChild(input);
+        if (sliderValue) container.appendChild(sliderValue);
         root.appendChild(container);
         return root;
     },
@@ -11252,6 +11265,7 @@ const LogicUI = {
     },
 
     _isSceneObjectPickerPort(node, port) {
+        if (port?.sceneObjectPicker === true) return true;
         return !!(
             node &&
             port &&

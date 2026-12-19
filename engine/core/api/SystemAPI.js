@@ -1,8 +1,88 @@
 import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.js?v=2';
+import { projectViewportTarget } from '../camera/GameplayCameraFrame.js?v=3';
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export class SystemAPI {
     constructor(engine) {
         this.engine = engine;
+        this._resetViewportFrame();
+    }
+
+    zoom(factor) {
+        if (!Number.isFinite(factor) || factor <= 0) return false;
+        this._viewportFrame.scale = clamp(factor, 0.01, 100);
+        return true;
+    }
+
+    centerOn(x, y) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        this._viewportFollow = null;
+        this._viewportFrame.x = clamp(x, 0, 1);
+        this._viewportFrame.y = clamp(y, 0, 1);
+        return true;
+    }
+
+    _followViewportObject(target, smoothing = 0.25) {
+        this._viewportFollow = target ? {
+            target,
+            smoothing: Number.isFinite(smoothing) ? clamp(smoothing, 0, 1) : 0.25
+        } : null;
+    }
+
+    _updateViewportFollow(deltaTime, viewport) {
+        const follow = this._viewportFollow;
+        if (!follow || !this.engine?.isPlaying) return;
+        if (follow.target.__removedFromEngine) {
+            this._viewportFollow = null;
+            return;
+        }
+
+        const frame = this._viewportFrame;
+        if (frame.scale <= 1 || follow.target.enabled === false) return;
+        const { smoothing, target } = follow;
+        if (smoothing > 0 && !(deltaTime > 0 && Number.isFinite(deltaTime))) return;
+
+        const camera = this.engine.camera;
+        if (!camera) return;
+        const position = projectViewportTarget(camera, target, viewport?.aspect);
+        if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return;
+
+        // Clamp the destination before easing so reversing at an edge responds immediately.
+        const min = 0.5 / frame.scale;
+        const max = 1 - min;
+        const x = clamp(frame.x, min, max);
+        const y = clamp(frame.y, min, max);
+        const targetX = clamp(0.5 + position.x * 0.5, min, max);
+        const targetY = clamp(0.5 - position.y * 0.5, min, max);
+        const weight = smoothing === 0 ? 1 : -Math.expm1(-deltaTime / (0.75 * smoothing));
+        frame.x = x + (targetX - x) * weight;
+        frame.y = y + (targetY - y) * weight;
+    }
+
+    _getViewportFrame() {
+        const { scale, x, y } = this._viewportFrame;
+        if (!this.engine?.isPlaying || scale === 1) return null;
+        const limit = Math.max(0, scale - 1);
+        return {
+            scale,
+            panX: clamp((1 - 2 * x) * scale, -limit, limit),
+            panY: clamp((2 * y - 1) * scale, -limit, limit)
+        };
+    }
+
+    _toViewportCameraNdc(x, y) {
+        const frame = this._getViewportFrame();
+        if (!frame) return { x, y };
+        const cameraX = (x - frame.panX) / frame.scale;
+        const cameraY = (y - frame.panY) / frame.scale;
+        if (Math.abs(cameraX) > 1 || Math.abs(cameraY) > 1) return null;
+        return { x: cameraX, y: cameraY };
+    }
+
+    _resetViewportFrame() {
+        this._viewportFrame = { scale: 1, x: 0.5, y: 0.5 };
+        this._viewportFollow = null;
     }
 
     _resolveTarget(reference) {
@@ -321,5 +401,7 @@ export class SystemAPI {
 }
 
 if (typeof installPythonKeywordArgumentSupport === 'function') {
-    installPythonKeywordArgumentSupport(SystemAPI.prototype);
+    installPythonKeywordArgumentSupport(SystemAPI.prototype, {
+        signatures: { zoom: ['factor'], centerOn: ['x', 'y'] }
+    });
 }

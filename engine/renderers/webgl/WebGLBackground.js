@@ -299,7 +299,7 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 					const uniforms = material.uniforms;
 					const texture = uniforms.t2D.value;
 					const layout = texture.userData?.sceneBackgroundTextureLayout;
-					const frame = camera.userData?.editorCameraFrame;
+					const frame = camera.userData?.gameplayCameraFrame ?? camera.userData?.editorCameraFrame;
 					const transform = uniforms.uvTransform.value;
 					const repeat = layout === 'repeat';
 					const clippedFrame = layout && frame;
@@ -313,8 +313,9 @@ function WebGLBackground( renderer, cubemaps, cubeuvmaps, state, objects, alpha,
 						if ( width && height ) {
 							renderer.getCurrentViewport( viewport );
 							const pixelRatio = renderer.getPixelRatio();
-							const cameraWidth = frame ? Math.min( viewport.z, viewport.w * frame.aspect ) : viewport.z;
-							const cameraHeight = frame ? Math.min( viewport.w, viewport.z / frame.aspect ) : viewport.w;
+							const reference = renderer.getRenderTarget() === null ? frame?.referenceViewport : null;
+							const cameraWidth = reference ? reference.width * pixelRatio : frame ? Math.min( viewport.z, viewport.w * frame.aspect ) : viewport.z;
+							const cameraHeight = reference ? reference.height * pixelRatio : frame ? Math.min( viewport.w, viewport.z / frame.aspect ) : viewport.w;
 							const tilesX = cameraWidth / ( width * pixelRatio );
 							const tilesY = cameraHeight / ( height * pixelRatio );
 							// Anchor the pattern to the top left of the camera frame.

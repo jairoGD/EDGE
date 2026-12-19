@@ -1442,6 +1442,8 @@ MessageHandler = Callable[[Any, EdgeLogicMessage], None]
 
 
 class EdgeSystemAPI(Protocol):
+    def zoom(self, factor: float) -> bool: ...
+    def centerOn(self, x: float, y: float) -> bool: ...
     def getCurrentScenePath(self) -> str: ...
     def setScene(self, scenePath: str, options: Optional[EdgeSceneLoadOptions] = ...) -> Any: ...
     def reloadScene(self, options: Optional[EdgeSceneLoadOptions] = ...) -> Any: ...
@@ -2286,6 +2288,7 @@ class GuiAPI(Protocol):
 
 
 logic: LogicAPI
+System: EdgeSystemAPI
 gui: GuiAPI
 self: EdgeScriptOwner
 state: EdgeStateMachineAPI

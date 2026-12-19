@@ -160,7 +160,7 @@ export class FisheyeCameraRenderer {
         const height = viewport && Number(viewport.height) > 0 ? viewport.height
             : target && Number(target.height) > 0 ? target.height : renderer.domElement && renderer.domElement.height;
         this.setSize(width, height);
-        const frame = camera.userData?.editorCameraFrame;
+        const frame = camera.userData?.gameplayCameraFrame ?? camera.userData?.editorCameraFrame;
         const uniforms = this._projectionMaterial.uniforms;
         uniforms.uFrameScale.value.set(frame?.scaleX ?? 1, frame?.scaleY ?? 1);
         uniforms.uFrameOffset.value.set(frame?.panX ?? 0, frame?.panY ?? 0);
@@ -219,6 +219,7 @@ export class FisheyeCameraRenderer {
             renderer.setScissorTest(previousScissorTest);
             renderer.clear(true, true, true);
             this._projectionCamera.userData.editorCameraFrame = camera.userData?.editorCameraFrame;
+            this._projectionCamera.userData.gameplayCameraFrame = camera.userData?.gameplayCameraFrame;
             renderer.render(this._projectionScene, this._projectionCamera);
         } finally {
             if (useFlatBackground) {

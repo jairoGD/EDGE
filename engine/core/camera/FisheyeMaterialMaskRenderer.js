@@ -288,7 +288,7 @@ export class FisheyeMaterialMaskRenderer {
             this._cubeCamera.update(renderer, scene);
 
             this._projectionMaterial.uniforms.tCubeMask.value = this._cubeTarget.texture;
-            const frame = camera.userData?.editorCameraFrame;
+            const frame = camera.userData?.gameplayCameraFrame ?? camera.userData?.editorCameraFrame;
             const uniforms = this._projectionMaterial.uniforms;
             uniforms.uAspect.value = frame?.aspect ?? width / height;
             uniforms.uFrameScale.value.set(frame?.scaleX ?? 1, frame?.scaleY ?? 1);

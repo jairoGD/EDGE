@@ -88,6 +88,29 @@ export class SystemControlNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _handleSetViewportFraming(node, runtime) {
+        const system = this.engine?.logic?.System;
+        if (typeof system?.zoom !== 'function' || typeof system?.centerOn !== 'function') {
+            this._emitUnavailableApi(runtime, node, 'System viewport framing');
+        } else {
+            const mode = runtime.resolveData(node, 'mode');
+            const followObject = mode === 'Follow Object' || mode === 'Zoom and Follow';
+            if (mode !== 'Center' && mode !== 'Follow Object') {
+                system.zoom(runtime.resolveData(node, 'zoom'));
+            }
+            if (followObject) {
+                const targetInput = runtime.resolveData(node, 'target');
+                const target = runtime.resolveTargetFromInput(node, 'target', targetInput, false);
+                system._followViewportObject(target, runtime.resolveData(node, 'smoothing'));
+            } else if (mode !== 'Zoom') {
+                const center = runtime.resolveData(node, 'center');
+                system.centerOn(center?.x, center?.y);
+            }
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _handleSetFullscreen(node, runtime) {
         const data = this._ensureNodeData(node);
         if (data._setFullscreenBusy) return { handled: true, stop: true };
@@ -240,6 +263,7 @@ export class SystemControlNodeExecutionService {
         if (!node || !node.type) return { handled: false, stop: false };
         if (node.type === 'EDGE-set-camera') return this._handleSetCamera(node, runtime);
         if (node.type === 'EDGE-set-background') return this._handleSetBackground(node, runtime);
+        if (node.type === 'EDGE-set-viewport-framing') return this._handleSetViewportFraming(node, runtime);
         if (node.type === 'EDGE-set-fullscreen') return this._handleSetFullscreen(node, runtime);
         if (node.type === 'EDGE-set-time-scale') return this._handleSetTimeScale(node, runtime);
         if (node.type === 'EDGE-set-scene') return this._handleSetScene(node, runtime);

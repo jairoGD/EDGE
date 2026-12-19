@@ -306,7 +306,7 @@ test('Engine viewport display overrides are editor-only, procedural, and restore
     assert.match(source, /new THREE\.MeshBasicMaterial\(\{[\s\S]*?wireframe: true/);
     assert.match(source, /wireframe\.userData\.editorPolygonWireframe = true/);
     assert.match(source, /if \(!this\.isEditorMode \|\| this\.isPlaying \|\| mode === 'shaded'\) return \[\]/);
-    assert.match(source, /const editorViewportDisplayOverrides = this\._prepareEditorViewportDisplayOverrides\(\);[\s\S]*?try \{[\s\S]*?this\._renderMainScene\(\);[\s\S]*?finally \{[\s\S]*?this\._restoreEditorViewportDisplayOverrides\(editorViewportDisplayOverrides\)/);
+    assert.match(source, /const editorViewportDisplayOverrides = this\._prepareEditorViewportDisplayOverrides\(\);[\s\S]*?try \{[\s\S]*?this\._renderMainScene\(renderViewport\);[\s\S]*?finally \{[\s\S]*?this\._restoreEditorViewportDisplayOverrides\(editorViewportDisplayOverrides\)/);
     assert.match(source, /node\.isPoints \|\| node\.isSprite/);
 });
 

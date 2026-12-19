@@ -16,7 +16,7 @@ import { MovementNodeExecutionService } from './services/MovementNodeExecutionSe
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=7';
 import { SpriteNodeExecutionService } from './services/SpriteNodeExecutionService.js?v=1';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=2';
-import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=5';
+import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=7';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=12';
 import { CarNodeExecutionService } from './services/CarNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
@@ -2433,6 +2433,7 @@ export class LogicRunner {
             'EDGE-get-bone',
             'EDGE-set-camera',
             'EDGE-set-background',
+            'EDGE-set-viewport-framing',
             'EDGE-set-scene',
             'EDGE-set-fullscreen',
             'EDGE-stop-sound',
@@ -5571,11 +5572,17 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const viewX = x - offsetX;
         const viewY = y - offsetY;
         if (fixedAspect && (viewX < 0 || viewX >= width || viewY < 0 || viewY >= height)) return null;
+        const nx = (viewX / width) * 2 - 1;
+        const ny = -(viewY / height) * 2 + 1;
+        const system = this.engine?.logic?.System;
+        const point = typeof system?._toViewportCameraNdc === 'function'
+            ? system._toViewportCameraNdc(nx, ny) : { x: nx, y: ny };
+        if (!point) return null;
         return {
             x,
             y,
-            nx: (viewX / width) * 2 - 1,
-            ny: -(viewY / height) * 2 + 1
+            nx: point.x,
+            ny: point.y
         };
     }
 

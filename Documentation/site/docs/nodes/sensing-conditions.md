@@ -79,6 +79,18 @@ Parameters:
 
 - `Mode` (id: `mode`, type: `select`) (default: `Windowed`; options: `Windowed`, `Borderless`, `Fullscreen`) - Changes the current game window display mode.
 
+### `SET VIEWPORT FRAMING` (`EDGE-set-viewport-framing`)
+
+Changes the gameplay viewport's 2D zoom and center. The settings carry over when the active camera changes.
+
+- **Mode** offers **Zoom and Center**, **Zoom**, **Center**, **Follow Object**, and **Zoom and Follow**.
+- **Zoom** is an absolute factor. A value of `1` shows the original frame.
+- **Center** is a Vector2 with normalized coordinates. Setting it ends automatic follow.
+- **Object** accepts a connection such as **Get Object** or a selection from the scene picker. Trigger the node once to start following. **Follow Object** uses the current zoom. **Zoom and Follow** sets zoom and starts following in the same step.
+- **Pan Smoothing** ranges from `0` for immediate movement to `1` for the slowest adjustment. The default is `0.25`.
+
+Pan is available at zoom values above `1`. It stops at the edges of the original frame, so an object near a corner may stay off-center.
+
 ### `SET TIME SCALE` (`EDGE-set-time-scale`)
 
 Sets or adjusts `SET TIME SCALE` state/configuration on the target.

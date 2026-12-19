@@ -85,6 +85,10 @@ if (activeCam) {
 
 Use `logic.setCamera(...)` to switch cameras and `logic.getActiveCamera()` to read the current camera.
 
+## 2D Gameplay Framing
+
+Viewport zoom and pan carry over when the active camera changes. See [2D Gameplay Framing](./api-system#2d-gameplay-framing) for the System methods.
+
 ## Camera properties
 
 Camera settings are regular readable and writable properties. They work on the

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { ObjectAPI } from './ObjectAPI.js?v=33';
 import { AudioAPI } from './AudioAPI.js?v=5';
-import { CameraAPI } from './CameraAPI.js?v=9';
+import { CameraAPI } from './CameraAPI.js?v=11';
 import { BackgroundAPI } from './BackgroundAPI.js?v=2';
-import { SystemAPI } from './SystemAPI.js?v=8';
+import { SystemAPI } from './SystemAPI.js?v=10';
 import { CharacterAPI } from './CharacterAPI.js?v=21';
 import { GuiAPI, GUI_API_METHODS } from './GuiAPI.js?v=18';
 import { CarAPI } from './CarAPI.js?v=1';

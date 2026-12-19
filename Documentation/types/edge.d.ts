@@ -369,6 +369,9 @@ declare global {
   /** Main scripting API available inside game scripts. */
   const logic: LogicAPI;
 
+  /** Alias for the gameplay scripting API. */
+  const edge: LogicAPI;
+
   /**
    * GUI and widget API. Prefer this namespace for all runtime interface work.
    * Python equivalent: `from edge import gui`.
@@ -1174,6 +1177,11 @@ type GuiAPI = Pick<LogicAPIInternal,
 type LogicAPI = Omit<LogicAPIInternal, keyof GuiAPI | 'gui'>;
 
 interface EdgeSystemAPI {
+  /** Sets the 2D zoom factor of the gameplay viewport. */
+  zoom(factor: number): boolean;
+  /** Pans towards a normalized point of the original game frame. */
+  centerOn(x: number, y: number): boolean;
+
   /** Returns the current scene path. */
   getCurrentScenePath(): string;
 
