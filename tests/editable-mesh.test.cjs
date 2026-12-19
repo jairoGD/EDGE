@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const flattenMenuItems = items => items.flatMap(item => item.submenu ? flattenMenuItems(item.submenu) : [item]);
 
@@ -341,6 +342,56 @@ test('seam marks follow subdivision, copying, loop cuts and vertex compaction',a
         const keys=new Set(listEditableEdges(data).map(e=>e.a<e.b?`${e.a}:${e.b}`:`${e.b}:${e.a}`));
         assert.ok(data.seams.every(key=>keys.has(key)));
     }
+});
+
+test('Tab toggles primitive mesh editing and shares the Inspector finish action', async () => {
+    const { THREE, createMeshEditController } = await loadMeshEditController();
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    mesh.userData.isPrimitive = true;
+    const cube = { uuid: 'cube', mesh, meshPath: 'cube', physicsType: 'NONE' };
+    const imported = { uuid: 'imported', mesh: new THREE.Mesh() };
+    const documentRef = { activeElement: null, getElementById: () => null, addEventListener() {} };
+    const listeners = [];
+    const windowRef = {
+        document: documentRef,
+        engineRef: { scene: new THREE.Scene(), gameObjects: [cube, imported] },
+        layoutMgr: { hoveredPanel: { type: 'viewport' } },
+        addEventListener(type, listener, capture) { listeners.push({ type, listener, capture }); }
+    };
+    const meshEdit = createMeshEditController({ windowRef });
+    let selected = imported.uuid;
+    createEditorHotkeysController({ windowRef, documentRef, THREE, getSingleSelectedUUID: () => selected });
+    const { listener: keydown } = listeners.findLast(entry => entry.type === 'keydown' && entry.capture === true);
+    const tab = (overrides = {}) => {
+        let handled = false;
+        keydown({ code: 'Tab', key: 'Tab', preventDefault() { handled = true; }, ...overrides });
+        return handled;
+    };
+
+    assert.equal(tab(), false);
+    selected = cube.uuid;
+    assert.equal(tab(), true);
+    assert.equal(meshEdit.isEditing(cube), true);
+    meshEdit.selectAll();
+    meshEdit.clearSelection();
+    assert.equal(tab({ repeat: true }), true);
+    assert.equal(meshEdit.isEditing(cube), true);
+    documentRef.activeElement = { tagName: 'INPUT' };
+    assert.equal(tab(), false);
+    documentRef.activeElement = null;
+    assert.equal(tab({ shiftKey: true }), false);
+    assert.equal(tab(), true);
+    assert.equal(meshEdit.isActive(), false);
+    assert.equal(tab({ repeat: true }), true);
+    assert.equal(meshEdit.isActive(), false);
+
+    windowRef.layoutMgr.hoveredPanel.type = 'outliner';
+    assert.equal(tab(), true);
+    assert.equal(windowRef.uiEditMesh(cube.uuid), true);
+    assert.equal(meshEdit.isActive(), false);
+    windowRef.engineRef.isPlaying = true;
+    assert.equal(tab(), false);
 });
 
 test('whole-mesh duplication works in face, edge and vertex modes and selects only each copy', async () => {

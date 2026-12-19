@@ -831,6 +831,36 @@ export function createEditorHotkeysController(options = {}) {
         return hoveredType === 'viewport';
     }
 
+    function handleMeshEditTab(event, meshEdit) {
+        if (event.code !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.altKey || event.shiftKey
+            || event.metaKey || !meshEdit || isTypingInInput() || shouldBlockForViewportNavigation(event)) return false;
+        const panel = String(getLayoutManager()?.hoveredPanel?.type || '').toLowerCase();
+        if (panel && panel !== 'viewport' && panel !== 'outliner') return false;
+        const engine = getEngine();
+        if (!engine || engine.isPlaying) return false;
+
+        const editing = meshEdit.isActive();
+        if (!editing && (windowRef.isViewportModalTransformActive?.() || windowRef.isViewportBoxSelectActive?.()
+            || windowRef.isViewportBoneCircleSelectActive?.())) return false;
+        const uuid = editing ? null : getSingleSelectedUUID();
+        if (!editing) {
+            if (!uuid) return false;
+            const mesh = engine.gameObjects?.find(object => object.uuid === uuid)?.mesh;
+            if (!mesh?.isMesh || mesh.userData?.isPrimitive !== true) return false;
+        }
+
+        if (!event.repeat) {
+            if (editing) {
+                if (windowRef.isViewportModalTransformActive?.()) windowRef.confirmViewportModalTransform?.();
+                if (windowRef.isViewportBoxSelectActive?.()) windowRef.stopViewportBoxSelect?.();
+                meshEdit.exit();
+            } else if (!meshEdit.enter(uuid)) return false;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation?.();
+        return true;
+    }
+
     function handleNumpadViewHotkeys(event) {
         if (!isViewportPanelHovered() || event.altKey || event.metaKey || event.shiftKey) return false;
         if (typeof windowRef.isViewportModalTransformActive === 'function'
@@ -1545,6 +1575,7 @@ export function createEditorHotkeysController(options = {}) {
             }
         }
         const meshEdit = windowRef.__meshEditController;
+        if (handleMeshEditTab(event, meshEdit)) return;
         if (meshEdit?.handleRemoveDoublesKey?.(event)) return;
         if (meshEdit?.handleSubdivideKey?.(event)) return;
         if (meshEdit?.handleCornerAngleKey?.(event)) return;
