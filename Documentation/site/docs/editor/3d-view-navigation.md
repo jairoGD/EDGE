@@ -95,17 +95,21 @@ Default fallback values:
 - Rotate step: `45 degrees` (`PI/4`)
 - Scale step: `1`
 
-## Focus and Camera View (Pilot Camera)
+## Focus and Camera View
 
-- `F`: focus selected object(s) in editor camera.
-- `Shift + F`: toggle `Camera View` for the selected Camera object.
-- `Display > Camera View`: same feature from menu.
+- `F` focuses the selected objects in the editor viewport.
+- `C` enters the scene's default camera view from the viewport, regardless of which scene object is selected. If the scene has cameras but no default is set, the editor uses the first camera. Press `C` again to return to the previous editor view. You can also toggle this from `Display > Camera View`.
+- `Shift + C` makes the selected Camera the default and enters its view. Save the scene to keep that choice.
 
-When piloting a camera:
+By default, navigating while in Camera View leaves the view and continues from the scene camera's position and orientation. Enable `Lock View to Camera` in the Camera Inspector under `Render`, below `Show Frustum`, to move the scene camera with viewport navigation. The scene camera controls the projection while its view is active.
 
-- The editor switches to that camera's scene view.
-- The scene camera FOV drives the viewport.
-- Editor FOV input is temporarily disabled.
+With a bone or IK control selected, `C` starts circle selection. While Camera View is active, `C` exits the view.
+
+## Editing Primitive Meshes
+
+Select a single primitive such as a Cube, Sphere, or Capsule. Press `Tab` over the viewport or Outliner to enter `Edit Mesh`. You can also open it from `Inspector > Render > Geometry > Model > Edit mesh`.
+
+Press `Tab` again or click `Finish editing mesh` in the same Inspector section to leave mesh editing. When a text field or other input has focus, `Tab` keeps its normal focus-navigation behavior.
 
 ## Modal Transform Workflow
 
@@ -131,8 +135,10 @@ You can:
 - Save custom profiles
 - Export/import profile JSON
 
-Relevant play actions in `3D Viewport` keymap:
+Camera and play actions in the `3D Viewport` keymap:
 
+- `Toggle Scene Camera View` default: `C`
+- `Set Default Scene Camera` default: `Shift + C`
 - `Play Game (In Editor)` default: `P`
 - `Play Game (Window)` default: `Alt + P`
 - `Stop In-Editor Game` default: `Esc`
