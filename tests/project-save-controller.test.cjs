@@ -237,6 +237,24 @@ test('project autosave writes Terrain before the scene and reports Terrain save 
     assert.ok(!events.some((event) => event.startsWith('save:')));
 });
 
+test('project save writes the current default camera instead of the previous scene camera', async () => {
+    const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
+    let savedScene;
+    const windowRef = {
+        projectRoot: 'C:/project',
+        currentScenePath: 'C:/project/scenes/main.scene',
+        currentSceneInitialCamera: 'new-camera-uuid',
+        engineRef: { gameObjects: [], materialCache: new Map(), toJSON: () => ({ objects: [] }) },
+        fetch: async (url, options) => {
+            if (url === '/api/save') savedScene = JSON.parse(JSON.parse(options.body).content);
+            return { ok: true, text: async () => JSON.stringify({ initialCamera: 'old-camera' }) };
+        }
+    };
+    const save = createProjectSaveController({ windowRef });
+    assert.equal(await save.saveProject({ silentToast: true }), true);
+    assert.equal(savedScene.initialCamera, 'new-camera-uuid');
+});
+
 test('Project save includes the dirty Animator without its dedicated success toast', async () => {
     const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
     const events = [];

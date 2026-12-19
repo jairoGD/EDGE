@@ -285,6 +285,7 @@ function getMouseButtonBindingToken(button) {
 
 export class EditorCamera {
     constructor(camera, domElement, options = {}) {
+        this.onNavigate = options.onNavigate;
         this.camera = camera;
         this.domElement = domElement;
         this.getNavigationPreferences = typeof options.getNavigationPreferences === 'function'
@@ -442,7 +443,8 @@ export class EditorCamera {
         this.camera.updateProjectionMatrix();
     }
 
-    toggleProjection() {
+    toggleProjection({ navigation = true } = {}) {
+        if (navigation) this.onNavigate?.();
         const current = this.camera;
         const aspect = Math.max(0.01, Number(current.aspect) || 1);
 
@@ -456,7 +458,7 @@ export class EditorCamera {
             const matchingDistance = this._orthographicHalfHeight * perspectiveZoom / Math.tan(verticalFov * 0.5);
             this.sphericalEnd.radius = Math.max(this.minDistance, Math.min(this.maxDistance, matchingDistance));
             this.spherical.radius = this.sphericalEnd.radius;
-            this.update(0);
+            this.syncOrbitPose();
             next.updateProjectionMatrix();
             this.projectionMode = 'perspective';
             return true;
@@ -501,6 +503,7 @@ export class EditorCamera {
         }[view];
         if (!angles) return false;
 
+        this.onNavigate?.();
         this._cancelSmoothing();
         this.camera.up.set(0, 1, 0);
         this.sphericalEnd.phi = angles.phi;
@@ -508,7 +511,7 @@ export class EditorCamera {
         this.spherical.copy(this.sphericalEnd);
         this.target.copy(this.targetEnd);
         this.update(0);
-        if (!this.camera.isOrthographicCamera) return this.toggleProjection();
+        if (!this.camera.isOrthographicCamera) return this.toggleProjection({ navigation: false });
         return true;
     }
 
@@ -517,6 +520,7 @@ export class EditorCamera {
         const vertical = Number(verticalDegrees) || 0;
         if (horizontal === 0 && vertical === 0) return false;
 
+        this.onNavigate?.();
         this._cancelSmoothing();
         this.sphericalEnd.theta += THREE.MathUtils.degToRad(horizontal);
         this.sphericalEnd.phi += THREE.MathUtils.degToRad(vertical);
@@ -839,6 +843,7 @@ export class EditorCamera {
             return;
         }
 
+        this.onNavigate?.();
         this._cancelSmoothing();
 
         const dt = Number.isFinite(deltaTime) && deltaTime > 0 ? Math.min(deltaTime, 0.1) : (1 / 60);
@@ -906,7 +911,10 @@ export class EditorCamera {
             this.spherical.copy(this.sphericalEnd);
         }
 
-        // Apply
+        this.syncOrbitPose();
+    }
+
+    syncOrbitPose() {
         const offset = new THREE.Vector3().setFromSpherical(this.spherical);
         this.camera.position.copy(this.target).add(offset);
         this.camera.lookAt(this.target);
@@ -915,6 +923,7 @@ export class EditorCamera {
     focus(targetOrBox) {
         if (!targetOrBox) return;
 
+        this.onNavigate?.();
         this.enableSmoothing = true;
 
         let box;
@@ -997,6 +1006,8 @@ export class EditorCamera {
     }
 
     _onMouseMove(e) {
+        if ((this.isRightMouseNavigationButtonDown || this.isOrbiting || this.isPanning)
+            && (e.clientX !== this._lastMouse.x || e.clientY !== this._lastMouse.y)) this.onNavigate?.();
         if (this.isRightMouseNavigationButtonDown) {
             if (this.camera && this.camera.isOrthographicCamera) {
                 this._stopLookNavigation();
@@ -1076,6 +1087,8 @@ export class EditorCamera {
             return;
         }
 
+        if (e.deltaY === 0) return;
+        this.onNavigate?.();
         this._cancelSmoothing();
 
         e.preventDefault();

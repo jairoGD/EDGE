@@ -59,7 +59,6 @@ export function createEditorInteractionBootstrapController(options = {}) {
         getCurrentSceneInitialCameraName: () => getCurrentSceneInitialCameraName(),
         getSingleSelectedUUID: () => getSingleSelectedUUID(),
         showToast: (...args) => showToast(...args),
-        clearSelection: (...args) => clearSelection(...args),
         alertUser: (message) => alertUser(message)
     });
 

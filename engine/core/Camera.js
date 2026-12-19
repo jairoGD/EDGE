@@ -14,6 +14,7 @@ export class Camera extends SceneObject {
         this.meshPath = null;
         this.materialSlots = [];
         this._showFOV = false;
+        this.lockViewToCamera = false;
         this._projectionType = 'perspective';
         this._orthographicSize = 10;
         this._perspectiveFov = 75;
@@ -651,6 +652,7 @@ export class Camera extends SceneObject {
             near: this.near,
             far: this.far,
             showFOV: this.showFOV,
+            lockViewToCamera: this.lockViewToCamera,
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
             scripts: this.scripts.map(s => ({
                 path: s.path,
@@ -728,6 +730,7 @@ export class Camera extends SceneObject {
         if (data.near !== undefined) this.near = data.near;
         if (data.far !== undefined) this.far = data.far;
         if (data.showFOV !== undefined) this.showFOV = data.showFOV;
+        this.lockViewToCamera = data.lockViewToCamera === true;
         if (data.tags) this.tags = Array.isArray(data.tags) ? [...data.tags] : [];
 
         if (data.scripts) {

@@ -125,7 +125,8 @@ export function createEditorHotkeysController(options = {}) {
         modal_scale_constraint_z_sequence: Object.freeze([]),
         open_context_menu: Object.freeze([]),
         focus_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyF']) }]),
-        pilot_selected_camera: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyF']) }]),
+        view_scene_camera: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyC']) }]),
+        set_default_scene_camera: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyC']) }]),
         toggle_visibility_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyH']) }]),
         reveal_hidden_all: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) }]),
         toggle_selection_lock_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyL']) }]),
@@ -628,16 +629,18 @@ export function createEditorHotkeysController(options = {}) {
         return false;
     }
 
-    function handleSelectedCameraViewShortcut(event) {
-        if (!isViewportHotkeyActionTriggered(event, 'pilot_selected_camera', 'press')) return false;
-
-        const pilotCheckbox = documentRef.getElementById('chk-pilot');
-        if (!pilotCheckbox || typeof windowRef.togglePilotCamera !== 'function') return false;
-
+    function handleCameraViewShortcut(event, preferDefaultAssignment = false) {
+        if (!isViewportPanelHovered() || event.repeat || getEngine()?.isPlaying) return false;
+        const pilot = windowRef.__pilotCameraController;
+        if (!pilot) return false;
+        const assign = isViewportHotkeyActionTriggered(event, 'set_default_scene_camera', 'press');
+        if (!assign && (preferDefaultAssignment || !isViewportHotkeyActionTriggered(event, 'view_scene_camera', 'press'))) return false;
         event.preventDefault();
-        const nextState = !pilotCheckbox.checked;
-        pilotCheckbox.checked = nextState;
-        windowRef.togglePilotCamera(nextState);
+        if (assign) {
+            if (pilot.setSelectedAsDefault()) windowRef.stopViewportBoneCircleSelect?.();
+        } else {
+            pilot.togglePilotCamera(!windowRef.isPilotingCamera);
+        }
         return true;
     }
     function handleFocusSelected(event) {
@@ -1515,7 +1518,11 @@ export function createEditorHotkeysController(options = {}) {
             event.stopPropagation();
             return;
         }
-        if (windowRef.isViewportBoneCircleSelectActive?.() === true) {
+        const navigationBlocksHotkey = shouldBlockForViewportNavigation(event);
+        const circleSelectActive = windowRef.isViewportBoneCircleSelectActive?.() === true;
+        if (!navigationBlocksHotkey && (windowRef.isPilotingCamera || circleSelectActive)
+            && handleCameraViewShortcut(event, !windowRef.isPilotingCamera)) return;
+        if (circleSelectActive) {
             if (event.key === 'Escape' || event.code === 'KeyC') {
                 windowRef.stopViewportBoneCircleSelect?.();
             }
@@ -1524,7 +1531,7 @@ export function createEditorHotkeysController(options = {}) {
             return;
         }
         if (event.code === 'KeyC' && !event.repeat && !event.ctrlKey && !event.altKey
-            && !event.metaKey && !event.shiftKey && isViewportPanelHovered()
+            && !event.metaKey && !event.shiftKey && !windowRef.isPilotingCamera && isViewportPanelHovered()
             && windowRef.startViewportBoneCircleSelect?.() === true) {
             event.preventDefault();
             event.stopPropagation();
@@ -1537,14 +1544,14 @@ export function createEditorHotkeysController(options = {}) {
             event.stopPropagation();
             return;
         }
-        if (shouldBlockForViewportNavigation(event)) return;
+        if (navigationBlocksHotkey) return;
         if (handleDynamicTransformHotkeys(event)) return;
         if (handleNumpadViewHotkeys(event)) return;
         if (handleModalTransformHotkeys(event)) return;
         if (handleViewportContextMenuHotkey(event)) return;
 
         if (handleUndoRedo(event)) return;
-        if (handleSelectedCameraViewShortcut(event)) return;
+        if (!windowRef.isPilotingCamera && handleCameraViewShortcut(event)) return;
         if (handleModeHotkeys(event)) return;
         if (handleFocusSelected(event)) return;
         if (handleSelectAll(event)) return;

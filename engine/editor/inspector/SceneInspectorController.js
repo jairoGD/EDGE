@@ -919,11 +919,13 @@ export function createSceneInspectorController(options = {}) {
             dropdown.innerHTML = '<option value="">-- None --</option>';
             cameras.forEach((cam) => {
                 const option = document.createElement('option');
-                option.value = cam.name;
+                option.value = cam.uuid || cam.name;
                 option.textContent = cam.name;
                 dropdown.appendChild(option);
             });
-            dropdown.value = getCurrentSceneInitialCamera() || '';
+            const currentCamera = getCurrentSceneInitialCamera();
+            const camera = cameras.find(cam => cam.uuid === currentCamera) || cameras.find(cam => cam.name === currentCamera);
+            dropdown.value = camera?.uuid || camera?.name || '';
             dropdown.onchange = async (event) => {
                 const cameraName = event.target.value;
                 setCurrentSceneInitialCamera(cameraName);

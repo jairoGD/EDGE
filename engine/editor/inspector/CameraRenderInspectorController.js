@@ -65,6 +65,7 @@ export function createCameraRenderInspectorController(options = {}) {
                     </div>
                 </div>
                 ${isFisheye ? '' : ui.row('Show Frustum', ui.checkbox('inspector-camera-show-fov', obj.showFOV))}
+                ${ui.row('Lock View to Camera', ui.checkbox('inspector-camera-lock-view', obj.lockViewToCamera))}
             </div>
         `;
 

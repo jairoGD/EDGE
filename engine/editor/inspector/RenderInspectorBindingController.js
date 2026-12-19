@@ -321,6 +321,12 @@ export function createRenderInspectorBindingController(options = {}) {
         }
 
         const lockCheck = document.getElementById('inspector-camera-lock');
+        const lockViewCheck = document.getElementById('inspector-camera-lock-view');
+        if (lockViewCheck) {
+            lockViewCheck.addEventListener('change', () => {
+                executePropertyChange(obj, 'lockViewToCamera', lockViewCheck.checked);
+            });
+        }
         if (lockCheck) {
             lockCheck.addEventListener('change', () => {
                 setLockedInspectorUUID(lockCheck.checked ? obj.uuid : null);

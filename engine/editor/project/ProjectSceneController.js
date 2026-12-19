@@ -104,7 +104,7 @@ export function createProjectSceneController(options = {}) {
     function getCamerasInScene() {
         const engine = getEngine();
         if (!engine || !engine.gameObjects) return [];
-        return engine.gameObjects.filter((go) => go.type === 'Camera');
+        return (engine.getAllGameObjects?.() || engine.gameObjects).filter((go) => go.type === 'Camera');
     }
 
     function resetEditorCameraToWorldCenter(engine) {
@@ -137,9 +137,7 @@ export function createProjectSceneController(options = {}) {
             return;
         }
 
-        const activeCamera = (engine.gameObjects || []).find((go) =>
-            go && go.type === 'Camera' && go.name === cameraName && go.cameraComponent && go.mesh
-        );
+        const activeCamera = engine.resolveCameraGameObject?.(cameraName, { allowTagLookup: false });
 
         if (!activeCamera || !activeCamera.cameraComponent || !activeCamera.mesh) {
             resetEditorCameraToWorldCenter(engine);
@@ -199,6 +197,7 @@ export function createProjectSceneController(options = {}) {
                 const content = await res.text();
                 const json = JSON.parse(content);
 
+                if (windowRef.isPilotingCamera) windowRef.togglePilotCamera?.(false);
                 // Store initial camera if present
                 windowRef.currentSceneInitialCamera = json.initialCamera || '';
 
@@ -233,7 +232,8 @@ export function createProjectSceneController(options = {}) {
     }
 
     async function updateSceneInitialCamera(scenePath, cameraName) {
-        if (!scenePath || !getEngine()) return;
+        const engine = getEngine();
+        if (!scenePath || !engine) return;
 
         try {
             const res = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(scenePath));
@@ -259,7 +259,7 @@ export function createProjectSceneController(options = {}) {
                 return;
             }
 
-            windowRef.currentSceneInitialCamera = cameraName;
+            if (windowRef.currentSceneInitialCamera === cameraName) engine.currentSceneInitialCamera = cameraName;
             markSceneDirty();
         } catch (error) {
             console.error('Error updating initial camera:', error);

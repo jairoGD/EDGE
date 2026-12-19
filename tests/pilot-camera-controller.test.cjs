@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
@@ -96,7 +97,7 @@ test('Camera View mirrors the scene camera FOV, restores it on exit, and does no
     assert.equal(projectionUpdates, 3);
 });
 
-test('Camera marker changes align Camera View once and pilot the marked camera', async () => {
+test('Camera marker changes align Camera View once and follow the marked camera', async () => {
     const { createPilotCameraController } = await loadEsmModuleFromRepo('engine/editor/camera/PilotCameraController.js');
     let viewUpdates = 0;
     const camera = (uuid, fov) => ({
@@ -124,9 +125,97 @@ test('Camera marker changes align Camera View once and pilot the marked camera',
     windowRef.cameraMarkerPreviewTarget = markedCamera;
     controller.alignPilotViewToCamera(markedCamera);
     assert.equal(viewUpdates, 2);
-    assert.equal(windowRef.pilotLockFrames, 2);
     assert.equal(engine.camera.fov, 65);
 
     const source = fs.readFileSync(path.join(__dirname, '..', 'engine/core/Engine.js'), 'utf8');
-    assert.match(source, /if \(window\.isPilotingCamera && window\.pilotCameraTarget\) \{\s*const go = window\.cameraMarkerPreviewTarget \|\| window\.pilotCameraTarget;/);
+    assert.match(source, /window\.__pilotCameraController\?\.updateCameraView\(\)/);
+});
+
+test('Camera View uses the scene default and unlocked navigation exits from the current view', async () => {
+    const { createPilotCameraController } = await loadEsmModuleFromRepo('engine/editor/camera/PilotCameraController.js');
+    const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Core.js')).href);
+    const makeCamera = (uuid, fov) => ({ uuid, type: 'Camera',
+        cameraComponent: new THREE.PerspectiveCamera(fov), mesh: new THREE.Object3D() });
+    const first = makeCamera('first', 40), second = makeCamera('second', 60);
+    const engine = {
+        camera: new THREE.PerspectiveCamera(75),
+        editorCamera: {
+            targetEnd: new THREE.Vector3(), target: new THREE.Vector3(),
+            sphericalEnd: new THREE.Spherical(), spherical: new THREE.Spherical(),
+            syncOrbitPose() {
+                engine.camera.position.setFromSpherical(this.spherical).add(this.target);
+                engine.camera.lookAt(this.target);
+            }
+        },
+        gameObjects: [first, second]
+    };
+    const windowRef = { currentSceneInitialCamera: first.uuid };
+    const controller = createPilotCameraController({
+        windowRef, documentRef: { getElementById: () => null }, THREE,
+        getEngine: () => engine, getSingleSelectedUUID: () => second.uuid
+    });
+    assert.equal(controller.togglePilotCamera(true), true);
+    assert.equal(windowRef.pilotCameraTarget, first);
+    assert.equal(controller.setSelectedAsDefault(), true);
+    assert.equal(windowRef.pilotCameraTarget, second);
+    assert.equal(windowRef.currentSceneInitialCamera, second.uuid);
+    assert.equal(engine.currentSceneInitialCamera, second.uuid);
+
+    const parent = new THREE.Object3D();
+    parent.position.set(10, 0, 0);
+    parent.add(second.mesh);
+    controller.alignPilotViewToCamera(second);
+    const savedPosition = second.mesh.getWorldPosition(new THREE.Vector3());
+    assert.equal(controller.updateCameraView(), false);
+    second.lockViewToCamera = true;
+    controller.beginNavigation();
+    assert.equal(windowRef.isPilotingCamera, true);
+    engine.camera.position.y += 2;
+    assert.equal(controller.updateCameraView(), true);
+    const movedPosition = second.mesh.getWorldPosition(new THREE.Vector3());
+    assert.ok(movedPosition.distanceTo(savedPosition.clone().add(new THREE.Vector3(0, 2, 0))) < 1e-9);
+    second.lockViewToCamera = false;
+    controller.beginNavigation();
+    assert.equal(windowRef.isPilotingCamera, false);
+    assert.equal(controller.updateCameraView(), false);
+    assert.ok(engine.camera.position.distanceTo(movedPosition) < 1e-9);
+    assert.ok(second.mesh.getWorldPosition(new THREE.Vector3()).distanceTo(movedPosition) < 1e-9);
+    assert.equal(engine.camera.fov, 60);
+});
+
+test('C toggles Camera View, Shift+C assigns the default, and bone selection keeps Circle Select', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    let assignCount = 0, circleCount = 0, hasSelectedBone = false;
+    const windowRef = {
+        layoutMgr: { hoveredPanel: { type: 'viewport' } },
+        engineRef: {},
+        addEventListener() {},
+        startViewportBoneCircleSelect() {
+            if (!hasSelectedBone) return false;
+            circleCount += 1;
+            return true;
+        },
+        __pilotCameraController: {
+            togglePilotCamera(enabled) { windowRef.isPilotingCamera = enabled; },
+            setSelectedAsDefault() { assignCount += 1; return true; }
+        }
+    };
+    const controller = createEditorHotkeysController({
+        windowRef, documentRef: { getElementById: () => null }, THREE: {}
+    });
+    const key = (code, shiftKey = false) => controller.handleKeyDown({
+        code, key: code.slice(-1), shiftKey, preventDefault() {}, stopPropagation() {}
+    });
+    key('KeyC');
+    assert.equal(windowRef.isPilotingCamera, true);
+    hasSelectedBone = true;
+    key('KeyC');
+    assert.equal(windowRef.isPilotingCamera, false);
+    assert.equal(circleCount, 0);
+    key('KeyC');
+    assert.equal(circleCount, 1);
+    key('KeyC', true);
+    assert.equal(assignCount, 1);
+    key('KeyF', true);
+    assert.equal(windowRef.isPilotingCamera, false);
 });

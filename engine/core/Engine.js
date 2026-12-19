@@ -45,7 +45,7 @@ import { syncEditableMeshMaterialSlots, restoreEditableMeshMaterialSlots } from 
 import { AnimatorRuntime } from './animation/AnimatorRuntime.js?v=6';
 import { updateActionMixerWithAdditiveMotion } from './animation/AdditiveObjectMotion.js?v=1';
 import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
-import { Camera } from './Camera.js?v=125';
+import { Camera } from './Camera.js?v=126';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=3';
 import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=2';
 import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=5';
@@ -61,7 +61,7 @@ import { SpotLight } from './SpotLight.js?v=120';
 import { LightProbeGrid } from './LightProbeGrid.js?v=2';
 import { ParticleEmitter } from './ParticleEmitter.js?v=18';
 import { TrailRenderer } from './TrailRenderer.js?v=2';
-import { EditorCamera } from '../editor/camera/EditorCamera.js?v=113';
+import { EditorCamera } from '../editor/camera/EditorCamera.js?v=114';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=104';
 import { LogicAPI } from './api/LogicAPI.js?v=87';
 import { PrefabActor } from './PrefabActor.js?v=111';
@@ -646,6 +646,7 @@ export class Engine {
 
         // Editor Camera
         this.editorCamera = new EditorCamera(this.camera, this.canvas, {
+            onNavigate: () => window.__pilotCameraController?.beginNavigation(),
             getNavigationPreferences: () => (
                 typeof window !== 'undefined' && window.editorPreferences
                     ? window.editorPreferences.viewportNavigation
@@ -8265,41 +8266,7 @@ export class Engine {
 
     render() {
         if (this.isEditorMode && this._editorViewportVisible === false) return;
-        if (window.isPilotingCamera && window.pilotCameraTarget) {
-            const go = window.cameraMarkerPreviewTarget || window.pilotCameraTarget;
-            if (go && go.mesh) {
-                if (typeof window.syncPilotCameraProjection === 'function') {
-                    window.syncPilotCameraProjection();
-                }
-
-                // OrbitControls drives an unparented camera while piloting.
-                // A parented camera inherits its object or bone transform, and
-                // the viewport renders its cameraComponent directly below.
-                if (window.pilotLockFrames && window.pilotLockFrames > 0) {
-                    window.pilotLockFrames--;
-                } else if (!go.parent) {
-                    // The scene camera has a local 180-degree Y rotation inside its mesh.
-                    const flipQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
-                    const newQuat = this.camera.quaternion.clone().multiply(flipQuat);
-                    const parent = go.mesh.parent;
-                    if (parent) {
-                        parent.updateWorldMatrix(true, false);
-                        go.mesh.position.copy(parent.worldToLocal(this.camera.position.clone()));
-                        const parentQuat = new THREE.Quaternion();
-                        parent.getWorldQuaternion(parentQuat);
-                        go.mesh.quaternion.copy(parentQuat.invert().multiply(newQuat));
-                    } else {
-                        go.mesh.position.copy(this.camera.position);
-                        go.mesh.quaternion.copy(newQuat);
-                    }
-                }
-
-                // If gizmo is currently attached to this camera, force it to follow
-                if (window.activeGizmo && window.activeGizmo.target === go.mesh) {
-                    if (window.updateGizmoWithTarget) window.updateGizmoWithTarget(go.mesh);
-                }
-            }
-        }
+        if (this.isEditorMode && !this.isPlaying) window.__pilotCameraController?.updateCameraView();
 
         // Apply object visibility (editor/runtime use independent flags)
         for (let i = 0; i < this.gameObjects.length; i++) {

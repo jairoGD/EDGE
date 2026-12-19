@@ -207,25 +207,7 @@ export function createProjectSaveController(options = {}) {
         console.log('[SaveProject] Attempting save to: ' + savePath + ' (SceneName: ' + currentSceneName + ')');
 
         try {
-            let existingData = {};
-            try {
-                const res = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(savePath));
-                if (res.ok) {
-                    const content = await res.text();
-                    existingData = JSON.parse(content);
-                }
-            } catch (error) {
-                console.log('No existing scene file to preserve fields from');
-            }
-
-            if (existingData.initialCamera) {
-                sceneJson.initialCamera = existingData.initialCamera;
-            } else {
-                const currentSceneInitialCamera = getCurrentSceneInitialCamera();
-                if (currentSceneInitialCamera) {
-                    sceneJson.initialCamera = currentSceneInitialCamera;
-                }
-            }
+            sceneJson.initialCamera = getCurrentSceneInitialCamera();
 
             const success = await windowRef.fetch('/api/save', {
                 method: 'POST',
