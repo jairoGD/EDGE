@@ -3213,6 +3213,7 @@ function createShaderEditorPanelContent(container, panel) {
 
     function getSocketColor(socketName, side = 'out') {
         const normalized = String(socketName || '').toLowerCase();
+        if (normalized === 'image') return '#6ed5a9';
         if (normalized.includes('offset') || normalized.includes('direction') || normalized.includes('vector')) return '#78c7ff';
         if (normalized.includes('normal')) return '#7bdcff';
         if (normalized.includes('rough') || normalized.includes('metal') || normalized.includes('alpha') || normalized.includes('ao') || normalized.includes('value')) return '#ffd166';
@@ -3985,8 +3986,13 @@ function createShaderEditorPanelContent(container, panel) {
         if (!graph || !fromNodeId || !fromSocket || !toNodeId || !toSocket) return false;
         if (fromNodeId === toNodeId) return false;
         const fromNode = graph.nodes.find(node => node.id === fromNodeId);
+        const toNode = graph.nodes.find(node => node.id === toNodeId);
+        const imageInput = getShaderNodeType(toNode) === 'imageTexture' && toSocket === 'Image';
+        if (imageInput && (getShaderNodeType(fromNode) !== 'getVar' || fromSocket !== 'Value')) {
+            window.showToast?.('Connect Get Var → Value to the Image input.');
+            return false;
+        }
         if (getShaderNodeType(fromNode) === 'holdout') {
-            const toNode = graph.nodes.find(node => node.id === toNodeId);
             const isSurface = toNodeId === MATERIAL_OUTPUT_NODE_ID && toSocket === 'Surface';
             const isMixInput = getShaderNodeType(toNode) === 'mixShader' && ['Shader A', 'Shader B'].includes(toSocket);
             if (!isSurface && !isMixInput) {
@@ -4580,19 +4586,22 @@ function createShaderEditorPanelContent(container, panel) {
         return root;
     }
 
-    function createShaderTextureControlField(node, control) {
+    function createShaderTextureControlField(node, control, linked = null) {
         const root = document.createElement('div');
         Object.assign(root.style, {
             display: 'flex',
             flexDirection: 'column',
             gap: '2px',
             height: `${SHADER_NODE_TEXTURE_FIELD_HEIGHT}px`,
-            margin: `0 12px ${SHADER_NODE_TEXTURE_FIELD_GAP}px`,
+            margin: linked === null ? `0 12px ${SHADER_NODE_TEXTURE_FIELD_GAP}px` : '0',
             boxSizing: 'border-box',
             fontFamily: 'monospace'
         });
 
-        root.appendChild(createShaderLogicLabel(control.label || 'Texture', control.description || 'Project texture path used by this node.'));
+        root.appendChild(createShaderLogicLabel(
+            control.label || 'Texture',
+            linked ? 'Fallback image when the connected variable has an empty path.' : control.description || 'Project texture path used by this node.'
+        ));
 
         const row = document.createElement('div');
         row.classList.add('logic-inline-input');
@@ -5191,7 +5200,11 @@ function createShaderEditorPanelContent(container, panel) {
                 return label;
             };
 
-            if (rowData.kind === 'input') {
+            if (rowData.kind === 'input' && rowData.control?.kind === 'texture') {
+                row.style.paddingLeft = '18px';
+                row.appendChild(createSocketDot(rowData.input, 'in'));
+                row.appendChild(createShaderTextureControlField(node, rowData.control, hasShaderNodeInputLink(node, rowData.input)));
+            } else if (rowData.kind === 'input') {
                 const inputIsLinked = hasShaderNodeInputLink(node, rowData.input);
                 Object.assign(row.style, {
                     gridTemplateColumns: rowData.control ? '72px minmax(0, 1fr)' : '1fr',

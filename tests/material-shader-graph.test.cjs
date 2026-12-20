@@ -8486,6 +8486,61 @@ test('MaterialShaderGraph clears serialized GPU runtime userData before load/app
     assert.equal(userData._shaderGraphGpuSuppressedMap, undefined);
 });
 
+test('Image Texture binds project paths from Get Var without recompiling shared materials', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const { createMaterialShaderNodeFromDefinition } = await loadEsmModuleFromRepo('engine/shared/MaterialShaderNodeRegistry.js');
+    const graph = mod.createDefaultMaterialShaderGraph();
+    const image = createMaterialShaderNodeFromDefinition('imageTexture', { id: 'image' });
+    const variable = createMaterialShaderNodeFromDefinition('getVar', { id: 'read-image' });
+    variable.varName = 'skin';
+    graph.nodes.push(image, variable);
+    graph.links.push(
+        { from: variable.id, fromSocket: 'Value', to: image.id, toSocket: 'Image' },
+        { from: image.id, fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+    );
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    assert.deepEqual(compiled.diagnostics, []);
+    assert.deepEqual(mod.getMaterialShaderGraphNativeTexturePaths(graph), {});
+    const material = { type: 'MeshStandardMaterial', userData: { shaderGraph: graph } };
+    const loadTexture = (sourcePath, role, options) => {
+        assert.equal(role, 'map');
+        assert.equal(options.repeatWrapping, true);
+        return { isTexture: true, sourcePath };
+    };
+    assert.equal(mod.applyMaterialShaderGraphGpuBackend(material, compiled, { loadTexture }), true);
+    const backend = material.userData._shaderGraphGpuBackend;
+    const sampler = backend.program.uniforms.find((uniform) => uniform.type === 'sampler2D');
+    assert.equal(sampler?.type, 'sampler2D');
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
+    material.onBeforeCompile(shader);
+    assert.equal(shader.uniforms[sampler.name].value, null);
+
+    const makeObject = (value) => ({ userData: { gameObject: { vars: [{ name: 'skin', value }] } } });
+    const first = makeObject('textures\\red.png');
+    const second = makeObject('textures/blue.png');
+    const draw = (object, options) => {
+        assert.equal(mod.updateMaterialShaderGraphVariableUniforms(material, object, null, null, null, null, options), true);
+        assert.equal(material.userData._shaderGraphGpuBackend, backend);
+        return shader.uniforms[sampler.name].value?.sourcePath ?? null;
+    };
+    assert.equal(draw(first), 'textures/red.png');
+    assert.equal(draw(second), 'textures/blue.png');
+    first.userData.gameObject.vars[0].value = 'textures/green.png';
+    assert.equal(draw(first), 'textures/green.png');
+    assert.equal(draw(makeObject('')), null);
+
+    variable.scope = 'Global';
+    image.path = 'textures/fallback.png';
+    assert.equal(mod.applyMaterialShaderGraphGpuBackend(material, mod.compileMaterialShaderGraph(graph), { loadTexture }), true);
+    const engine = { globalLogicHost: { vars: [{ name: 'skin', value: 'textures/global.png' }] } };
+    assert.equal(mod.updateMaterialShaderGraphVariableUniforms(material, first, null, null, null, null, { engine }), true);
+    assert.equal(shader.uniforms[sampler.name].value.sourcePath, 'textures/global.png');
+    engine.globalLogicHost.vars[0].value = '';
+    mod.updateMaterialShaderGraphVariableUniforms(material, first, null, null, null, null, { engine });
+    assert.equal(shader.uniforms[sampler.name].value.sourcePath, 'textures/fallback.png');
+});
+
 test('MaterialShaderGraph Get Var reads object float variables into output values', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {

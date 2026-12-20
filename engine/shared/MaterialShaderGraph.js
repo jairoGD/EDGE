@@ -2279,6 +2279,7 @@ function resolveShaderGraphGetVarLinkedSocket(context, link, targetKind = '') {
     if (normalizeShaderNodeType(sourceNode && sourceNode.type) !== 'getVar') return linkedSocket;
     if (targetKind === 'color' || targetKind === 'vec3') return 'Color';
     if (targetKind === 'vector' || targetKind === 'vec2') return 'Vector';
+    if (targetKind === 'texturePath') return 'texturePath';
     return linkedSocket;
 }
 
@@ -2360,6 +2361,7 @@ function coerceShaderGraphVariableToFloat(value, fallback = 0) {
 function evaluateShaderGraphGetVarNode(node, socket, runtimeContext = null) {
     const variable = findShaderGraphRuntimeVariable(node, runtimeContext);
     const rawValue = variable ? variable.value : undefined;
+    if (socket === 'texturePath') return { kind: 'texturePath', value: normalizeTexturePath(rawValue) };
     if (socket === 'Color') {
         return makeColorResult(
             variable ? coerceShaderGraphVariableToColor(rawValue, node.defaultColor || '#ffffff') : (node.defaultColor || '#ffffff'),
@@ -3191,13 +3193,17 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
         }
 
         if (!result && isShaderGraphTextureSampleNodeType(type) && (socket === 'Color' || socket === 'Alpha')) {
+            const pickerPath = normalizeTexturePath(node.path);
+            const image = type === 'imageTexture'
+                ? getLinkedInputState(context, node, 'Image', { kind: 'texturePath', value: pickerPath }).value
+                : null;
             getLinkedInputState(context, node, 'Vector', null);
             getLinkedInputState(context, node, 'Tiling', makeFloatResult(1, 1));
             getLinkedInputState(context, node, 'Offset', makeFloatResult(0, 0));
             if (type === 'playVideo') {
                 getLinkedInputState(context, node, 'Time', makeFloatResult(node.time, 0));
             }
-            const path = normalizeTexturePath(node.path);
+            const path = (image?.kind === 'texturePath' && image.value) || pickerPath;
             if (path) result = { kind: 'texture', value: path, channel: socket, nodeId: node.id, mapProp: node.mapProp || '' };
         }
 
@@ -3799,7 +3805,8 @@ export function validateMaterialShaderGraphStructure(source) {
             ));
         }
 
-        if (isShaderGraphTextureSampleNodeType(sourceNode.type) && !String(sourceNode.path || '').trim()) {
+        if (isShaderGraphTextureSampleNodeType(sourceNode.type) && !normalizeTexturePath(sourceNode.path)
+            && !isShaderGraphNodeInputLinked(graph, fromNodeId, 'Image')) {
             diagnostics.push(createGraphValidationDiagnostic(
                 'missing-texture-path',
                 'warning',
@@ -3850,6 +3857,14 @@ function cloneUniformLayout(uniformLayout) {
     }));
 }
 
+function loadShaderGraphVariableTexture(uniform, path, loadTexture) {
+    if (!path || typeof loadTexture !== 'function') return null;
+    return loadTexture(path, uniform.mapProp || 'map', {
+        repeatWrapping: uniform.repeatWrapping === true,
+        mediaType: 'image'
+    }) || null;
+}
+
 function createShaderGraphGpuUniformValue(uniform, THREERef = null, options = {}) {
     if (!uniform) return null;
     if (uniform.type === 'vec4Array8') {
@@ -3891,6 +3906,7 @@ function createShaderGraphGpuUniformValue(uniform, THREERef = null, options = {}
     if (uniform.type === 'sampler2D') {
         const path = normalizeTexturePath(uniform.value);
         const loadTexture = typeof options.loadTexture === 'function' ? options.loadTexture : null;
+        if (uniform.shaderGraphSocket === 'texturePath') return loadShaderGraphVariableTexture(uniform, path, loadTexture);
         const onAsyncTextureLoaded = typeof options.onAsyncTextureLoaded === 'function' ? options.onAsyncTextureLoaded : null;
         if (!path || !loadTexture) return uniform.value || null;
         const material = options.material || null;
@@ -3973,6 +3989,24 @@ function createShaderGraphUniformExpression(context, node, key, glslType) {
         glslType,
         code: uniform.name,
         uniforms: [uniform]
+    };
+}
+
+function createShaderGraphImageSamplerExpression(context, node) {
+    const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
+    if (!sampler || normalizeShaderNodeType(node.type) !== 'imageTexture') return sampler;
+    const link = getShaderGraphInputLink(context, node, 'Image');
+    const source = link && context.nodesById.get(link.from);
+    if (normalizeShaderNodeType(source?.type) !== 'getVar' || link.fromSocket !== 'Value') return sampler;
+    return {
+        ...sampler,
+        uniforms: [{
+            ...sampler.uniforms[0],
+            shaderGraphSource: 'logicVar',
+            shaderGraphScope: normalizeShaderGraphVariableScope(source.scope),
+            shaderGraphVarName: String(source.varName || '').trim(),
+            shaderGraphSocket: 'texturePath'
+        }]
     };
 }
 
@@ -4371,7 +4405,7 @@ function createShaderGraphWaterRippleCountExpression(node) {
 }
 
 function createShaderGraphWaterRippleTextureSamplerExpression(context, textureNode) {
-    const sampler = createShaderGraphUniformExpression(context, textureNode, 'path', 'sampler2D');
+    const sampler = createShaderGraphImageSamplerExpression(context, textureNode);
     if (!sampler) return null;
     return {
         ...sampler,
@@ -6650,7 +6684,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 );
             }
         } else if (isShaderGraphTextureSampleNodeType(type) && (socket === 'Color' || socket === 'Alpha' || socket === 'R' || socket === 'G' || socket === 'B')) {
-            const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
+            const sampler = createShaderGraphImageSamplerExpression(context, node);
             const vectorLink = getShaderGraphInputLink(context, node, 'Vector');
             const vectorSourceNode = vectorLink ? context.nodesById.get(vectorLink.from) : null;
             const vectorSourceType = normalizeShaderNodeType(vectorSourceNode && vectorSourceNode.type);
@@ -7352,7 +7386,8 @@ function isShaderGraphNodeInputLinked(graph, nodeId, inputSocket) {
 function isShaderGraphImageTextureNodeNativeCompatible(graph, node) {
     if (!graph || !node || !isShaderGraphTextureSampleNodeType(node.type)) return false;
     return !(
-        isShaderGraphNodeInputLinked(graph, node.id, 'Vector')
+        isShaderGraphNodeInputLinked(graph, node.id, 'Image')
+        || isShaderGraphNodeInputLinked(graph, node.id, 'Vector')
         || isShaderGraphNodeInputLinked(graph, node.id, 'Tiling')
         || isShaderGraphNodeInputLinked(graph, node.id, 'Offset')
     );
@@ -9988,6 +10023,7 @@ function readShaderGraphRuntimeVariableValue(uniform, runtimeContext = {}) {
     };
     const result = evaluateShaderGraphGetVarNode(node, uniform.shaderGraphSocket, runtimeContext);
     if (!result) return undefined;
+    if (uniform.shaderGraphSocket === 'texturePath') return result.value || uniform.value;
     if (uniform.shaderGraphSocket === 'Color') return coerceShaderGraphVariableToColor(result.value, '#ffffff');
     if (uniform.shaderGraphSocket === 'Vector') return coerceShaderGraphVariableToVector(result.value, [0, 0, 0]);
     return getFloatResultValue(result, Number(uniform.value) || 0);
@@ -9995,10 +10031,12 @@ function readShaderGraphRuntimeVariableValue(uniform, runtimeContext = {}) {
 
 export function updateMaterialShaderGraphVariableUniforms(material, object = null, camera = null, group = null, renderer = null, programHandle = null, options = {}) {
     if (!material || !material.userData) return false;
-    const backend = material.userData._shaderGraphGpuBackend;
-    const graphProgram = backend && backend.program;
-    if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
-    const variableUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'logicVar');
+    const shadowSource = MATERIAL_SHADER_GRAPH_SHADOW_SOURCE_MATERIALS.get(material);
+    const backend = (shadowSource || material).userData._shaderGraphGpuBackend;
+    const uniforms = shadowSource ? backend?.program?.vertexProgram?.uniforms : backend?.program?.uniforms;
+    if (!uniforms) return false;
+    const variableUniforms = uniforms.filter((uniform) => uniform.shaderGraphSource === 'logicVar'
+        && (!shadowSource || uniform.type === 'sampler2D'));
     if (variableUniforms.length === 0) return false;
 
     const shader = material.userData._compiledShaderGraphGpuShader || null;
@@ -10010,14 +10048,24 @@ export function updateMaterialShaderGraphVariableUniforms(material, object = nul
         group
     };
 
-    variableUniforms.forEach((uniform) => {
+    for (const uniform of variableUniforms) {
         const nextValue = readShaderGraphRuntimeVariableValue(uniform, runtimeContext);
-        if (nextValue === undefined) return;
-        setShaderGraphProgramUniformValue(material, shader, uniform.name, createShaderGraphGpuUniformValue({
-            ...uniform,
-            value: nextValue
-        }, options.THREE || null, { ...options, material }), renderer, programHandle, uniform.type);
-    });
+        if (nextValue === undefined) continue;
+        if (uniform.type === 'sampler2D') {
+            const texture = loadShaderGraphVariableTexture(uniform, nextValue, options.loadTexture || backend.loadTexture);
+            const programUniforms = programHandle?.getUniforms?.();
+            if (programUniforms?.rebindTexture2D && renderer?.textures) {
+                // Keep the sampler in the slot assigned by the material uniform upload.
+                programUniforms.rebindTexture2D(renderer.getContext(), uniform.name, texture, renderer.textures);
+                setShaderGraphProgramUniformValue(material, shader, uniform.name, texture);
+            } else {
+                setShaderGraphProgramUniformValue(material, shader, uniform.name, texture, renderer, programHandle, uniform.type);
+            }
+        } else {
+            const value = createShaderGraphGpuUniformValue({ ...uniform, value: nextValue }, options.THREE || null);
+            setShaderGraphProgramUniformValue(material, shader, uniform.name, value, renderer, programHandle, uniform.type);
+        }
+    }
 
     material.uniformsNeedUpdate = true;
     return true;
@@ -10214,6 +10262,7 @@ export function applyMaterialShaderGraphGpuBackend(material, compiledGraph, opti
         runtimeVersion: MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION,
         signature: graphProgram.signature,
         program: graphProgram,
+        loadTexture: options.loadTexture,
         baseOnBeforeCompile,
         baseCustomProgramCacheKey,
         baseCustomDepthMaterial,

@@ -1157,6 +1157,17 @@ class WebGLUniforms {
 
 	}
 
+	rebindTexture2D( gl, name, texture, textures ) {
+
+		const uniform = this.map[ name ];
+		if ( uniform === undefined || uniform.type !== gl.SAMPLER_2D ) return;
+
+		const unit = uniform.cache[ 0 ];
+		if ( unit === undefined ) uniform.setValue( gl, texture, textures );
+		else textures.setTexture2D( texture || emptyTexture, unit );
+
+	}
+
 	setOptional( gl, object, name ) {
 
 		const v = object[ name ];
