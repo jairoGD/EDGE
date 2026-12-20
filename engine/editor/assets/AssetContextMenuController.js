@@ -139,7 +139,7 @@ export function createAssetContextMenuController(options = {}) {
             menuItems.push({ separator: true });
             menuItems.push({ label: 'Edit Prefab', action: () => windowRef.uiEditPrefab && windowRef.uiEditPrefab(normalizedPath) });
             menuItems.push({ label: 'Export as Package...', action: () => packageController.exportPrefab(normalizedPath) });
-        } else if (!isMultiSelection && (safeName.endsWith('.js') || safeName.endsWith('.py'))) {
+        } else if (!isMultiSelection && !isDir && /\.(?:m?js|py|html?|css)$/i.test(safeName)) {
             menuItems.push({ separator: true });
             menuItems.push({ label: 'Edit', action: () => openScriptEditor(normalizedPath) });
             if (safeName.endsWith('.py')) {

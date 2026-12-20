@@ -20,6 +20,23 @@ Use for image-based UI elements and icon animations.
 Use for `.model` previews, inventory items, equipment, or a live scene object
 such as the player character. See [3D Viewer Widget](3d-viewer.md).
 
+- `html-viewer`
+Use for a complete interface authored in HTML, CSS, and JavaScript. Add **HTML Viewer** from the GUI widget menu, then pick the project's HTML entry file in **HTML Source**. **New HTML Interface** creates `index.html`, `style.css`, and `main.js` in a folder under **Scripts**.
+
+The GUI Editor shows the HTML and CSS preview. In **Play**, the viewer also runs JavaScript and provides the same `edge` API as gameplay scripts. Use relative paths for local scripts, stylesheets, and images.
+
+Use the **Expand** anchor preset to fill the GUI canvas. To ship an interface with linked CSS, JavaScript, or images, export the game with **Pack project files** disabled so the browser can load the files by their relative URLs.
+
+```js
+const items = Object.entries(edge.globalvar.inventory ?? {});
+const list = document.querySelector('#inventory');
+list.replaceChildren(...items.map(([name, quantity]) => {
+    const row = document.createElement('li');
+    row.textContent = `${name} × ${quantity}`;
+    return row;
+}));
+```
+
 - `progress-bar`
 Use for health, stamina, loading, cooldown progress.
 

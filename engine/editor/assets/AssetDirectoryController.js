@@ -1526,6 +1526,10 @@ export function createAssetDirectoryController(options = {}) {
                 {
                     label: 'New Python Script',
                     action: `window.uiAddPythonScriptAsset && window.uiAddPythonScriptAsset('${escapedTargetPath}')`
+                },
+                {
+                    label: 'New HTML Interface',
+                    action: `window.uiAddHTMLInterface && window.uiAddHTMLInterface('${escapedTargetPath}')`
                 }
             ];
         }
@@ -1566,6 +1570,7 @@ export function createAssetDirectoryController(options = {}) {
         } else if (normalizedCategory === 'scripts') {
             menuItems.push({ label: 'New JavaScript', action: () => windowRef.uiAddScriptAsset && windowRef.uiAddScriptAsset(targetPath) });
             menuItems.push({ label: 'New Python Script', action: () => windowRef.uiAddPythonScriptAsset && windowRef.uiAddPythonScriptAsset(targetPath) });
+            menuItems.push({ label: 'New HTML Interface', action: () => windowRef.uiAddHTMLInterface?.(targetPath) });
         } else if (normalizedCategory === 'others') {
             menuItems.push({ label: 'New Database', action: () => windowRef.uiAddDatabase && windowRef.uiAddDatabase(targetPath) });
             menuItems.push({ label: 'New Dialogue', action: () => windowRef.uiAddDialogue && windowRef.uiAddDialogue(targetPath) });
@@ -1677,7 +1682,7 @@ export function createAssetDirectoryController(options = {}) {
         if (TEXTURE_EXTENSIONS.has(ext)) return 'textures';
         if (VIDEO_EXTENSIONS.has(ext)) return 'textures';
         if (AUDIO_EXTENSIONS.has(ext)) return 'sounds';
-        if (ext === 'js') return 'scripts';
+        if (['js', 'mjs', 'html', 'htm', 'css'].includes(ext)) return 'scripts';
         if (ext === 'logic') return 'logics';
         if (ext === 'mat') return 'materials';
         if (ext === 'scene') return 'scenes';
@@ -1693,7 +1698,7 @@ export function createAssetDirectoryController(options = {}) {
         if (normalized.startsWith('image/')) return 'textures';
         if (normalized.startsWith('video/')) return 'textures';
         if (normalized.startsWith('audio/')) return 'sounds';
-        if (normalized.includes('javascript')) return 'scripts';
+        if (normalized.includes('javascript') || normalized === 'text/html' || normalized === 'text/css') return 'scripts';
         if (normalized.includes('json')) return 'others';
         return '';
     }
@@ -2554,7 +2559,7 @@ export function createAssetDirectoryController(options = {}) {
                         }
                     } else if (ext === 'prefab') {
                         if (typeof windowRef.uiEditPrefab === 'function') windowRef.uiEditPrefab(file.path);
-                    } else if (ext === 'js' || ext === 'py') {
+                    } else if (['js', 'mjs', 'py', 'html', 'htm', 'css'].includes(ext)) {
                         if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
                             windowRef.layoutMgr.openPanel('scripteditor');
                         }

@@ -3,10 +3,10 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js?v=2';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createEditorModalController } from '../ui/EditorModalController.js?v=2';
 import { createEditorCoreBootstrapController } from './EditorCoreBootstrapController.js?v=4';
-import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=419';
+import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=421';
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=7';
-import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=308';
-import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=152';
+import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=309';
+import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=153';
 import { createAnimationRenderMenuController } from '../animation/AnimationRenderMenuController.js?v=10';
 
 function createStartupProgressReporter(windowRef, documentRef) {

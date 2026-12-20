@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=76';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -32,7 +32,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=80';
+} from '../../shared/GUIAsset.js?v=81';
 import { SnapshotCommand } from '../history/Commands.js?v=29';
 import {
     extractScriptFunctionNames,
@@ -45,6 +45,8 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 import { createGUI3DViewerService } from '../../core/GUI3DViewerService.js?v=7';
+import { HTMLViewerFrames } from '../../core/gui/HTMLViewer.js?v=2';
+import { normalizeHTMLViewerPath } from '../../shared/HTMLViewerPath.js?v=1';
 
 const GUI_EDITOR_VERSION = 'v96';
 const CONTEXT_SUBMENU_CLOSE_DELAY_MS = 180;
@@ -55,7 +57,7 @@ const GUI_WIDGET_CATEGORIES = Object.freeze([
     }),
     Object.freeze({
         label: 'Display',
-        types: Object.freeze(['label', 'sprite', 'progress-bar', '3d-viewer'])
+        types: Object.freeze(['label', 'sprite', 'progress-bar', '3d-viewer', 'html-viewer'])
     }),
     Object.freeze({
         label: 'Controls',
@@ -73,6 +75,7 @@ const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     panel: 'engine/editor/ui/icons/panel.svg',
     sprite: 'engine/editor/ui/icons/sprite.svg',
     '3d-viewer': 'engine/editor/ui/icons/3dviewport.svg',
+    'html-viewer': 'engine/editor/ui/icons/code.svg',
     mask: 'engine/editor/ui/icons/mask.svg',
     'grid-layout': 'engine/editor/ui/icons/grid.svg',
     'directional-pad': 'engine/editor/ui/icons/DirectionalPad.svg',
@@ -351,6 +354,7 @@ function normalizeProjectRoot(projectRoot) {
 
 function formatWidgetTypeLabel(type) {
     if (String(type || '').trim().toLowerCase() === '3d-viewer') return '3D Viewer';
+    if (type === 'html-viewer') return 'HTML Viewer';
     if (String(type || '').trim().toLowerCase() === 'ui-selector') return 'UI Selector';
     return String(type || '')
         .split('-')
@@ -908,6 +912,7 @@ class GUIEditorPanelController {
         this.colorLayerPreviewRaf = null;
         this.stageScrollbarStates = [];
         this.viewer3DService = createGUI3DViewerService({ getEngine: () => window.engineRef || null });
+        this.htmlViewerFrames = new HTMLViewerFrames();
         this.stageScrollbarSyncHandle = null;
         this.viewportResizeFrame = null;
         this._panelActive = true;
@@ -1565,6 +1570,7 @@ class GUIEditorPanelController {
         this.stopColorLayerEditorDrag();
         this.viewer3DService?.dispose();
         this.viewer3DService = null;
+        this.htmlViewerFrames.clear();
         if (this.stageBackgroundClickSuppressTimer !== null) {
             clearTimeout(this.stageBackgroundClickSuppressTimer);
             this.stageBackgroundClickSuppressTimer = null;
@@ -2869,6 +2875,7 @@ class GUIEditorPanelController {
         }
         this.stageScene.innerHTML = '';
         this.viewer3DService?.pruneDisconnected();
+        this.htmlViewerFrames.prune();
         this.stageWorld = createElement('div', {
             position: 'absolute',
             left: '50%',
@@ -5182,6 +5189,15 @@ class GUIEditorPanelController {
             wrapper.style.boxShadow = 'none';
             return;
         }
+        if (widget.type === 'html-viewer') {
+            wrapper.style.overflow = 'hidden';
+            this.htmlViewerFrames.attach(widget.id, wrapper, {
+                projectRoot: window.projectRoot || this.editor.projectRoot,
+                path: widget.htmlPath,
+                title: widget.name
+            });
+            return;
+        }
         if (widget.type === '3d-viewer') {
             wrapper.textContent = '';
             wrapper.style.display = 'block';
@@ -7265,6 +7281,43 @@ class GUIEditorPanelController {
         }
         if (widget.type === '3d-viewer') {
             this.render3DViewerInspector(widget, typeTab);
+        }
+        if (widget.type === 'html-viewer') {
+            const section = this.createInspectorSectionCard('HTML Source', 'widget-html-viewer-source');
+            const interfaceId = this.editor.selectedInterfaceId;
+            const setPath = (value) => {
+                const htmlPath = normalizeHTMLViewerPath(value);
+                if (value && !htmlPath) {
+                    window.showToast?.('Select an HTML file inside the project.', 'error');
+                    return;
+                }
+                this.recordEditorMutation('GUI: Set HTML Source', () => {
+                    this.editor.updateWidget(interfaceId, widget.id, { htmlPath });
+                });
+                this.renderStage();
+                this.renderInspector();
+            };
+            section.body.appendChild(this.compactifyField(this.createCompactAssetPickerField(
+                'HTML File', widget.htmlPath, ['.html', '.htm'], setPath,
+                { defaultFolder: 'scripts', placeholder: 'scripts/Interface/index.html' }
+            )));
+            const create = createElement('button', { cursor: 'pointer' }, 'New HTML Interface');
+            create.type = 'button';
+            create.addEventListener('click', async () => {
+                const path = await window.uiAddHTMLInterface?.();
+                if (path && interfaceId === this.editor.selectedInterfaceId
+                    && widget.id === this.editor.selectedWidgetId) {
+                    setPath(this.relativizeProjectPath(path));
+                }
+            });
+            section.body.appendChild(create);
+            if (widget.htmlPath) {
+                const reload = createElement('button', { cursor: 'pointer' }, 'Reload Preview');
+                reload.type = 'button';
+                reload.addEventListener('click', () => this.renderStage());
+                section.body.appendChild(reload);
+            }
+            typeTab.appendChild(section.container);
         }
 
         if (widget.type === 'button') {
@@ -15506,6 +15559,7 @@ def update():
             panel: { width: 320, height: 180 },
             sprite: { width: 128, height: 128 },
             '3d-viewer': { width: 220, height: 220 },
+            'html-viewer': { width: 480, height: 300 },
             mask: { width: 128, height: 128 },
             'grid-layout': { width: 420, height: 260 },
             'directional-pad': { width: 320, height: 240 },

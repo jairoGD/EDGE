@@ -1,7 +1,7 @@
 // Panels.js
 import { createUVEditorPanelContent } from '../uv/UVEditorPanel.js?v=6';
 import { LogicSystem } from '../logic/LogicSystem.js?v=177';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=187';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=189';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=10';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=2';
 import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=155';
@@ -5986,7 +5986,9 @@ export function createPanelContent(type, panel) {
             const loadId = ++scriptLoadId;
             const wasSameFile = panel?.state?.openFilePath === path;
             if (!wasSameFile && panel?.state) panel.state.unsavedContent = '';
-            const isPython = String(path).toLowerCase().endsWith('.py');
+            const extension = String(path).split('.').pop().toLowerCase();
+            const language = { py: 'python', html: 'html', htm: 'html', css: 'css' }[extension] || 'javascript';
+            const isPython = language === 'python';
             const info = container.querySelector('#script-editor-file-info');
             if (info) info.innerText = path.split('/').pop();
 
@@ -6049,10 +6051,11 @@ export function createPanelContent(type, panel) {
                 if (loadId !== scriptLoadId) return;
                 activeScriptEditor?.dispose();
                 activeScriptModel?.dispose();
-                if (!isPython) await loadJavaScriptProjectTypes(monaco);
+                if (language === 'javascript') await loadJavaScriptProjectTypes(monaco);
                 if (loadId !== scriptLoadId || !editorDiv.isConnected) return;
-                const model = monaco.editor.createModel(content,
-                    isPython ? 'python' : 'javascript', monaco.Uri.file(path));
+                const modelLanguage = monaco.languages.getLanguages().some(entry => entry.id === language)
+                    ? language : 'plaintext';
+                const model = monaco.editor.createModel(content, modelLanguage, monaco.Uri.file(path));
                 const editor = monaco.editor.create(editorDiv, {
                     model, theme: 'vs-dark', automaticLayout: true,
                     minimap: { enabled: false },

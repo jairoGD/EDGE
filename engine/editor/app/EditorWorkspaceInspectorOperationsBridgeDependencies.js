@@ -13,7 +13,7 @@ import { createSelectionController } from '../selection/SelectionController.js?v
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
 import { createAssetWorkspaceController } from '../assets/AssetWorkspaceController.js?v=2';
 import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=10';
-import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=16';
+import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=17';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
 import { createOutlinerController } from '../outliner/OutlinerController.js?v=39';
@@ -54,7 +54,7 @@ import { createFilePickerController } from '../ui/FilePickerController.js?v=12';
 import { createProjectWorkflowBootstrapController } from '../project/ProjectWorkflowBootstrapController.js?v=30';
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=5';
-import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=12';
+import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=13';
 import { createProjectImportController } from '../project/ProjectImportController.js?v=41';
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=11';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=10';

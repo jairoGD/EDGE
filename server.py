@@ -1334,6 +1334,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
         print(f"DEBUG: HEAD request for {self.path}")
         if self.path.startswith('/fs/read?path='):
             self.handle_fs_read(head_only=True)
+        elif self.path.startswith('/project-web/'):
+            self.handle_project_web(head_only=True)
         else:
             super().do_HEAD()
 
@@ -1350,6 +1352,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
         # 2. FS API: Read File
         elif self.path.startswith('/fs/read?path='):
             self.handle_fs_read()
+        elif self.path.startswith('/project-web/'):
+            self.handle_project_web()
         # 3. FS API: Import Script (serves as JS module)
         elif self.path.startswith('/fs/import?path='):
             self.handle_fs_import()
@@ -1821,8 +1825,25 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
         except Exception as e:
             self.send_error(500, str(e))
 
-    def handle_fs_read(self, head_only=False):
-        path = self.get_query_param('path')
+    def handle_project_web(self, head_only=False):
+        encoded_path = urllib.parse.urlsplit(self.path).path.removeprefix('/project-web/')
+        encoded_root, separator, relative_path = encoded_path.partition('/')
+        if not separator or not relative_path:
+            self.send_error(404, 'Project asset not found')
+            return
+        try:
+            root = Path(urllib.parse.unquote(encoded_root)).resolve()
+            file_path = (root / urllib.parse.unquote(relative_path)).resolve()
+            if not is_edge_project_root(root) or not file_path.is_relative_to(root) or not file_path.is_file():
+                self.send_error(404, 'Project asset not found')
+                return
+        except (OSError, ValueError):
+            self.send_error(404, 'Project asset not found')
+            return
+        self.handle_fs_read(head_only=head_only, path=file_path)
+
+    def handle_fs_read(self, head_only=False, path=None):
+        path = path if path is not None else self.get_query_param('path')
         if not path or not os.path.exists(path):
             self.send_error(404, "File not found")
             return

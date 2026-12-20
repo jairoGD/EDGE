@@ -3,6 +3,7 @@
 import { getScriptTemplate, getScriptTemplates } from '../templates/ScriptTemplateCatalog.js?v=2';
 import { serializeDatabaseDocument } from '../../shared/DatabaseDocument.js?v=1';
 import { createAnimatorDocument } from '../animation/AnimatorDocument.js?v=3';
+import { HTML_INTERFACE_TEMPLATE } from '../templates/HTMLInterfaceTemplate.js?v=1';
 
 export function createProjectAssetCreationController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -412,6 +413,47 @@ export function createProjectAssetCreationController(options = {}) {
         }
     }
 
+    async function uiAddHTMLInterface(targetDir) {
+        const projectRoot = getProjectRoot().replace(/\\/g, '/').replace(/\/$/, '');
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return;
+        }
+        const scripts = `${projectRoot}/scripts`;
+        const selected = String(targetDir || '').replace(/\\/g, '/').replace(/\/$/, '');
+        const lower = selected.toLowerCase();
+        const scriptsLower = scripts.toLowerCase();
+        const parent = (lower === scriptsLower || lower.startsWith(scriptsLower + '/'))
+            && !selected.split('/').includes('..') ? selected : scripts;
+        const name = String(await getEditorModal()?.prompt('HTML Interface Folder:', 'Interface') || '').trim();
+        if (!name) return;
+        if (/^[.]|[<>:"/\\|?*\u0000-\u001f]|[.]$/.test(name)
+            || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name)) {
+            alertUser('Enter a valid folder name.');
+            return;
+        }
+        const folder = `${parent}/${name}`;
+        const post = (url, data) => windowRef.fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+        try {
+            const created = await post('/api/create_folder', { path: folder });
+            if (!created.ok) throw new Error(await created.text());
+            if ((await created.json()).alreadyExists) throw new Error('This folder already exists.');
+            await Promise.all(Object.entries(HTML_INTERFACE_TEMPLATE).map(async ([file, content]) => {
+                const saved = await post('/api/save', { path: `${folder}/${file}`, content });
+                if (!saved.ok) throw new Error(`Could not save ${file}.`);
+            }));
+            loadDirectory(folder);
+            showToast(`HTML interface created: ${name}`, 'success');
+            return `${folder}/index.html`;
+        } catch (error) {
+            alertUser(`Could not create HTML interface: ${error.message}`);
+        }
+    }
+
     async function uiAddScriptAsset(targetDir) {
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
@@ -649,6 +691,7 @@ def update():
         uiAddActionSource,
         uiAddAnimator,
         uiAddScriptAsset,
+        uiAddHTMLInterface,
         uiAddPythonScriptAsset,
         uiCreateScriptTemplate,
         populatePythonTemplateMenu,
@@ -661,6 +704,7 @@ def update():
             windowRef.uiAddActionSource = uiAddActionSource;
             windowRef.uiAddAnimator = uiAddAnimator;
             windowRef.uiAddScriptAsset = uiAddScriptAsset;
+            windowRef.uiAddHTMLInterface = uiAddHTMLInterface;
             windowRef.uiAddPythonScriptAsset = uiAddPythonScriptAsset;
             windowRef.uiCreateScriptTemplate = uiCreateScriptTemplate;
             windowRef.uiAddDatabase = uiAddDatabase;

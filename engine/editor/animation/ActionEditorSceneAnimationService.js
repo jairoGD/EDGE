@@ -23,7 +23,7 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
 import { applyActionChildOfInverses, getActionChildOfInverseBaselines } from './ActionChildOfInverse.js?v=2';
 import { applyActionConstraintEnabledStates } from './ActionConstraintEnabledStates.js?v=1';
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=76';
 
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';
 

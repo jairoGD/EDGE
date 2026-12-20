@@ -1,6 +1,6 @@
 import { NodeRegistry } from './NodeRegistry.js?v=126';
 import { SnapshotCommand } from '../history/Commands.js?v=29';
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=76';
 
 const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';
 const GROUP_OUTPUT_NODE_TYPE = 'EDGE-group-outputs';

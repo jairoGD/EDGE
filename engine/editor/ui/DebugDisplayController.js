@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { GUIManager } from '../../core/GUIManager.js?v=197';
+import { GUIManager } from '../../core/GUIManager.js?v=199';
 import { clearEditorConsoleOnPlay } from './EditorConsolePreferences.js?v=1';
 import { getActiveTransformTool, restoreActiveTransformTool } from '../gizmos/ActiveTransformTool.js?v=1';
 

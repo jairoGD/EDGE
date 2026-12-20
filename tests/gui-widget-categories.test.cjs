@@ -7,7 +7,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 test('GUI Add Widget menu groups every widget into four categories', async () => {
     const source = await fs.readFile(path.join(REPO_ROOT, 'engine/editor/ui/GUIEditorPanel.js'), 'utf8');
     assert.match(source, /label: 'Layout',[\s\S]*?types: Object\.freeze\(\['empty', 'panel', 'mask', 'grid-layout', 'tabs', 'popover'\]\)/);
-    assert.match(source, /label: 'Display',[\s\S]*?types: Object\.freeze\(\['label', 'sprite', 'progress-bar', '3d-viewer'\]\)/);
+    assert.match(source, /label: 'Display',[\s\S]*?types: Object\.freeze\(\['label', 'sprite', 'progress-bar', '3d-viewer', 'html-viewer'\]\)/);
     assert.match(source, /label: 'Controls',[\s\S]*?types: Object\.freeze\(\['button', 'slider', 'switch', 'text-input', 'dropdown'\]\)/);
     assert.match(source, /label: 'Game Input',[\s\S]*?types: Object\.freeze\(\['directional-pad', 'gesture-pad', 'ui-selector'\]\)/);
 });

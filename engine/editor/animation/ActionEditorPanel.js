@@ -72,7 +72,7 @@ import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=3';
 import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=11';
 import { showActionFbxExportDialog } from './ActionFbxExportDialog.js?v=3';
 import { loadActionFbxClip } from './ActionFbxClipSelection.js?v=3';
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=75';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=76';
 
 const STYLE_ID = 'edge-action-editor-styles';
 const GLOBAL_TIMELINE_STATE_KEY = '__edgeActionEditorGlobalTimeline';

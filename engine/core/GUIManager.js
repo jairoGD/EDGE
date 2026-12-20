@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=80';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=81';
 
 import {
     createWidget,
@@ -32,7 +32,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=80';
+} from '../shared/GUIAsset.js?v=81';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -43,6 +43,7 @@ import { createGUI3DViewerService } from './GUI3DViewerService.js?v=7';
 import { selectionIndicator as positionSelectionIndicator } from './gui/SelectionIndicator.js?v=1';
 import { attachPanelDragInteraction, createPanelDragState, updatePanelDrag } from './gui/PanelDragInteraction.js?v=1';
 import { updateUISelectors } from './gui/UISelectorRuntime.js?v=1';
+import { HTMLViewerFrames } from './gui/HTMLViewer.js?v=2';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -634,6 +635,8 @@ export class GUIManager {
         this.widgetActionLoads = new Map();
         this.propertyBindingsBySourceKey = new Map();
         this.viewer3DService = createGUI3DViewerService({ getEngine: () => this.engine });
+        this.htmlViewerFrames = new HTMLViewerFrames();
+        this.htmlViewerWasPlaying = false;
         this.renderViewer3DCanvases = null;
 
         this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
@@ -782,6 +785,7 @@ export class GUIManager {
         this.propertyBindingsBySourceKey.clear();
         this.viewer3DService?.dispose();
         this.viewer3DService = null;
+        this.htmlViewerFrames.clear();
         this.renderScrollPositions = null;
         this.renderScrollReleaseScheduled = false;
         if (this.holdTickHandle !== null) {
@@ -4590,6 +4594,8 @@ export class GUIManager {
             renderedElements.forEach((element) => {
                 const widgetId = String(element?.dataset?.widgetId || '').trim();
                 if (widgetId) this.dropdownPortalWidgetIds.add(widgetId);
+                const record = this.widgetRecordsById.get(widgetId);
+                if (record?.widget.type === 'html-viewer') this.mountHTMLViewer(record);
             });
             this.dropdownPortalEntries.push({ widget: child, element: childElement });
         });
@@ -4603,6 +4609,7 @@ export class GUIManager {
             String(this.expandedPopupWidgetId || '').trim()
         ].filter(Boolean));
         this.renderExpandedDropdownPortal();
+        this.htmlViewerFrames?.prune();
         affectedIds.forEach((widgetId) => {
             const record = this.widgetRecordsById?.get(widgetId) || null;
             if (record?.widget?.type === 'dropdown' && record.element && record.contentElement) {
@@ -6921,6 +6928,9 @@ export class GUIManager {
     }
 
     update() {
+        if (this.htmlViewerWasPlaying !== !!this.engine?.isPlaying) {
+            this.render();
+        }
         this.ensureRuntimeContainerSync();
         this.syncWindowState();
         this.syncSystemCursorVisibility();
@@ -7396,6 +7406,7 @@ export class GUIManager {
 
     render() {
         if (!this.viewportFrame) return;
+        this.htmlViewerWasPlaying = !!this.engine?.isPlaying;
         this.viewer3DService?.pruneDisconnected();
         // Runtime tree edits can cause several complete renders in one call
         // (destroying old children, then creating their replacements). Keep the
@@ -7411,7 +7422,9 @@ export class GUIManager {
             this.expandedPopupWidgetId = null;
         }
 
-        this.viewportFrame.innerHTML = '';
+        // Keep old layers connected until the HTML viewers have moved into the new layout.
+        const previousLayers = this.htmlViewerFrames.frames.size ? [...this.viewportFrame.children] : [];
+        if (previousLayers.length === 0) this.viewportFrame.innerHTML = '';
         this.dropdownPortalElement = null;
         this.dropdownPortalWidgetIds = new Set();
         this.dropdownPortalEntries = [];
@@ -7470,8 +7483,13 @@ export class GUIManager {
             this.viewportFrame.appendChild(layer);
         });
 
+        for (const record of this.widgetRecordsById.values()) {
+            if (record.widget.type === 'html-viewer') this.mountHTMLViewer(record);
+        }
+        previousLayers.forEach(layer => layer.remove());
         this.ensureDropdownPortal();
         this.renderExpandedDropdownPortal();
+        this.htmlViewerFrames.prune();
 
         this.applyPendingWidgetTextUpdates();
         this.applyPendingWidgetValueUpdates();
@@ -7491,6 +7509,18 @@ export class GUIManager {
         this.schedulePanelScrollbarSync();
         this.renderViewer3DCanvases = null;
         this.viewer3DService?.pruneDisconnected();
+    }
+
+    mountHTMLViewer(record) {
+        if (!this.engine?.isPlaying || !record.contentElement.isConnected) return;
+        const { widget, contentElement } = record;
+        this.htmlViewerFrames.attach(widget.id, contentElement, {
+            projectRoot: this.projectRoot || this.engine.projectRoot,
+            path: widget.htmlPath,
+            title: widget.name,
+            getEdge: () => this.engine.isPlaying ? this.engine.logic : undefined,
+            interactive: this.isWidgetRecordPointerInteractive(record)
+        });
     }
 
     schedulePanelScrollbarSync(frameDelay = 6) {
@@ -8370,7 +8400,9 @@ export class GUIManager {
 
         const preserveSpriteGifElement = this.shouldPreserveSpriteAnimatedGifElement(record);
         const preserveViewer3DElement = widget.type === '3d-viewer' && record.viewer3DCanvas?.isConnected;
-        if (!preserveSpriteGifElement && !preserveViewer3DElement) contentElement.textContent = '';
+        if (!preserveSpriteGifElement && !preserveViewer3DElement && widget.type !== 'html-viewer') {
+            contentElement.textContent = '';
+        }
         contentElement.style.display = 'block';
         contentElement.style.padding = '0';
         contentElement.style.margin = '0';
@@ -8475,6 +8507,11 @@ export class GUIManager {
             return;
         }
 
+        if (widget.type === 'html-viewer') {
+            contentElement.style.overflow = 'hidden';
+            this.mountHTMLViewer(record);
+            return;
+        }
         if (widget.type === '3d-viewer') {
             this.animatedButtonRecords.delete(record);
             this.animatedSwitchSpriteRecords.delete(record);

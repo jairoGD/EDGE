@@ -1,20 +1,9 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const path = require('node:path');
 const { test } = require('./harness.cjs');
-
-async function loadGUIAssetForAnchorTest() {
-    const source = await fs.readFile(path.join(__dirname, '..', 'engine/shared/GUIAsset.js'), 'utf8');
-    const sourceWithoutImport = source.replace(/^import[\s\S]*?;\s*/, '');
-    const stubs = `
-const normalizeScriptExecutionMode = (value) => value;
-const normalizeScriptFunctionName = (value) => value;
-`;
-    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImport}`)}`);
-}
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 test('GUI anchor presets expose the complete 3x3 screen grid', async () => {
-    const guiAsset = await loadGUIAssetForAnchorTest();
+    const guiAsset = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
     const expected = {
         'top-left': [[0, 0, 0, 0], [0, 0]],
         'top-center': [[0.5, 0, 0.5, 0], [0.5, 0]],

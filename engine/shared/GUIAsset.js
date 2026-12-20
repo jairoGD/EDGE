@@ -2,6 +2,7 @@ import {
     normalizeScriptExecutionMode,
     normalizeScriptFunctionName
 } from './ScriptAttachment.js?v=1';
+import { normalizeHTMLViewerPath } from './HTMLViewerPath.js?v=1';
 
 export const PROJECT_GUI_FILENAME = '.project.gui';
 export const PROJECT_GUI_LABEL = 'Project GUI';
@@ -11,7 +12,7 @@ export const GUI_ASSET_VERSION = 3;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
-const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', '3d-viewer', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'ui-selector', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
+const WIDGET_TYPES = new Set(['empty', 'button', 'label', 'panel', 'sprite', '3d-viewer', 'html-viewer', 'mask', 'grid-layout', 'directional-pad', 'gesture-pad', 'ui-selector', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'popover', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
 const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
@@ -1947,6 +1948,14 @@ function normalizeTabsList(rawTabs, fallbackTabs = DEFAULT_TABS) {
 }
 
 function getWidgetDefaults(type) {
+    if (type === 'html-viewer') {
+        return {
+            ...getWidgetDefaults('empty'),
+            width: 480,
+            height: 300,
+            htmlPath: ''
+        };
+    }
     if (type === 'ui-selector') {
         return {
             width: 48,
@@ -2754,6 +2763,8 @@ export function sanitizeWidget(raw = {}) {
             over: overSprite,
             click: clickSprite
         };
+    } else if (type === 'html-viewer') {
+        sanitized.htmlPath = normalizeHTMLViewerPath(raw.htmlPath);
     } else if (type === '3d-viewer') {
         sanitized.viewerSourceMode = String(raw.viewerSourceMode || raw.sourceMode || defaults.viewerSourceMode).trim().toLowerCase() === 'scene'
             ? 'scene'
@@ -3525,6 +3536,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         spriteShadowX: overrides.spriteShadowX ?? defaults.spriteShadowX,
         spriteShadowY: overrides.spriteShadowY ?? defaults.spriteShadowY,
         spriteShadowBlur: overrides.spriteShadowBlur ?? defaults.spriteShadowBlur,
+        htmlPath: overrides.htmlPath ?? defaults.htmlPath,
         viewerSourceMode: overrides.viewerSourceMode ?? overrides.sourceMode ?? defaults.viewerSourceMode,
         modelPath: overrides.modelPath ?? overrides.model ?? defaults.modelPath,
         sceneObjectId: overrides.sceneObjectId ?? overrides.objectId ?? overrides.objectUuid ?? defaults.sceneObjectId,
