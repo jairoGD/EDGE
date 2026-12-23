@@ -308,6 +308,8 @@ export class EditorCamera {
         this.targetEnd = new THREE.Vector3(0, 0, 0);
         this.sphericalEnd = new THREE.Spherical();
         this.sphericalEnd.radius = 10;
+        this.orbitRoll = 0;
+        this._orbitEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
         // Input State
         this.isOrbiting = false;
@@ -444,7 +446,7 @@ export class EditorCamera {
     }
 
     toggleProjection({ navigation = true } = {}) {
-        if (navigation) this.onNavigate?.();
+        if (navigation) this.onNavigate?.({ type: 'projection' });
         const current = this.camera;
         const aspect = Math.max(0.01, Number(current.aspect) || 1);
 
@@ -503,9 +505,9 @@ export class EditorCamera {
         }[view];
         if (!angles) return false;
 
-        this.onNavigate?.();
+        this.onNavigate?.({ type: 'axis-view' });
         this._cancelSmoothing();
-        this.camera.up.set(0, 1, 0);
+        this.orbitRoll = 0;
         this.sphericalEnd.phi = angles.phi;
         this.sphericalEnd.theta = angles.theta;
         this.spherical.copy(this.sphericalEnd);
@@ -856,9 +858,7 @@ export class EditorCamera {
         if (this._navForward.lengthSq() < 1e-8) this._navForward.set(0, 0, -1);
         else this._navForward.normalize();
 
-        this._navRight.crossVectors(this._navForward, this._navUp);
-        if (this._navRight.lengthSq() < 1e-8) this._navRight.set(1, 0, 0);
-        else this._navRight.normalize();
+        this._navRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
 
         this._navMove.set(0, 0, 0);
         if (moveForward) this._navMove.add(this._navForward);
@@ -914,10 +914,29 @@ export class EditorCamera {
         this.syncOrbitPose();
     }
 
+    setOrbitPoseFromCamera(source, distance = 10) {
+        const rotation = source.getWorldQuaternion(new THREE.Quaternion());
+        const offset = new THREE.Vector3(0, 0, distance).applyQuaternion(rotation);
+        this.target.copy(source.getWorldPosition(new THREE.Vector3())).sub(offset);
+        this.spherical.setFromVector3(offset);
+        this.targetEnd.copy(this.target);
+        this.sphericalEnd.copy(this.spherical);
+
+        // Decompose the camera orientation into world yaw/pitch and roll around its view axis.
+        const { phi, theta } = this.spherical;
+        const unrolled = new THREE.Quaternion().setFromEuler(this._orbitEuler.set(phi - Math.PI / 2, theta, 0));
+        const roll = unrolled.invert().multiply(rotation);
+        this.orbitRoll = 2 * Math.atan2(roll.z, roll.w);
+        this.enableSmoothing = false;
+        this.syncOrbitPose();
+    }
+
     syncOrbitPose() {
         const offset = new THREE.Vector3().setFromSpherical(this.spherical);
         this.camera.position.copy(this.target).add(offset);
-        this.camera.lookAt(this.target);
+        const { phi, theta } = this.spherical;
+        this.camera.quaternion.setFromEuler(this._orbitEuler.set(phi - Math.PI / 2, theta, this.orbitRoll));
+        this.camera.updateMatrixWorld(true);
     }
 
     focus(targetOrBox) {
@@ -1048,15 +1067,13 @@ export class EditorCamera {
             this.sphericalEnd.phi = Math.max(0.01, Math.min(Math.PI - 0.01, this.sphericalEnd.phi));
         }
         else if (this.isPanning) {
-            const right = new THREE.Vector3();
-            this.camera.getWorldDirection(right);
-            right.cross(this.camera.up);
+            const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
 
             const position = this.camera.position;
             const dist = position.distanceTo(this.target); // Use current target for speed calc? Or End? Current is smoother.
             const factor = dist * this.panSpeed;
 
-            const panRight = right.clone().multiplyScalar(-deltaX * factor);
+            const panRight = right.multiplyScalar(-deltaX * factor);
             const panUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion).multiplyScalar(deltaY * factor);
 
             this.targetEnd.add(panRight).add(panUp);

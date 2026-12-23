@@ -80,6 +80,8 @@ export function createPilotCameraController(options = {}) {
     if (typeof windowRef.pilotCameraTarget === 'undefined') windowRef.pilotCameraTarget = null;
     if (typeof windowRef.prePilotCameraState === 'undefined') windowRef.prePilotCameraState = null;
     let navigationPending = false;
+    let projectionPending = false;
+    let lockedCamera = null;
     const frame = createCameraViewFrame(THREERef, documentRef);
 
     function getSelectedCamera(engine) {
@@ -104,32 +106,17 @@ export function createPilotCameraController(options = {}) {
     function alignPilotViewToCamera(go) {
         const engine = getEngine();
         const ec = engine?.editorCamera;
-        if (!go?.mesh || !ec) return false;
-        const component = go.cameraComponent;
-        if (component && ec.camera) {
-            if (!!component.isOrthographicCamera !== !!ec.camera.isOrthographicCamera) ec.toggleProjection?.({ navigation: false });
-            if (component.isOrthographicCamera && ec.camera.isOrthographicCamera) {
-                ec._orthographicHalfHeight = (component.top - component.bottom) / (2 * component.zoom);
-                ec.setProjectionAspect(ec.camera.aspect);
-            }
+        const component = go?.cameraComponent;
+        if (!component || !ec?.camera) return false;
+        const orthographic = !!component.isOrthographicCamera;
+        if (orthographic !== !!ec.camera.isOrthographicCamera && !ec.toggleProjection({ navigation: false })) {
+            return false;
         }
-        const sceneCamPos = new THREERef.Vector3();
-        go.mesh.getWorldPosition(sceneCamPos);
-        const flipQuat = new THREERef.Quaternion().setFromAxisAngle(new THREERef.Vector3(0, 1, 0), Math.PI);
-        const sceneCamQuat = new THREERef.Quaternion();
-        go.mesh.getWorldQuaternion(sceneCamQuat);
-        sceneCamQuat.multiply(flipQuat);
-        ec.camera?.up?.copy(new THREERef.Vector3(0, 1, 0).applyQuaternion(sceneCamQuat));
-        const forward = new THREERef.Vector3(0, 0, -1).applyQuaternion(sceneCamQuat);
-        const newTarget = sceneCamPos.clone().add(forward.multiplyScalar(10));
-        ec.targetEnd.copy(newTarget);
-        ec.target.copy(newTarget);
-        const offset = new THREERef.Vector3().copy(sceneCamPos).sub(newTarget);
-        ec.sphericalEnd.setFromVector3(offset);
-        ec.spherical.copy(ec.sphericalEnd);
-        ec.enableSmoothing = false;
-        if (ec.syncOrbitPose) ec.syncOrbitPose();
-        else ec.update();
+        if (orthographic) {
+            ec._orthographicHalfHeight = (component.top - component.bottom) / (2 * component.zoom);
+            ec.setProjectionAspect(ec.camera.aspect);
+        }
+        ec.setOrbitPoseFromCamera(component);
         syncPilotCameraProjection();
         return true;
     }
@@ -155,7 +142,7 @@ export function createPilotCameraController(options = {}) {
                 target: ec.targetEnd.clone(),
                 spherical: ec.sphericalEnd.clone(),
                 fov: engine.camera.fov,
-                up: engine.camera.up?.clone(),
+                roll: ec.orbitRoll,
                 orthographic: !!engine.camera.isOrthographicCamera,
                 orthographicHalfHeight: ec._orthographicHalfHeight,
                 fovInputDisabled: fovInput ? fovInput.disabled : false
@@ -165,6 +152,8 @@ export function createPilotCameraController(options = {}) {
             windowRef.pilotCameraTarget = go;
             windowRef.isPilotingCamera = true;
             navigationPending = false;
+            projectionPending = false;
+            lockedCamera = go.lockViewToCamera ? go : null;
             frame.reset();
             alignPilotViewToCamera(go);
 
@@ -182,6 +171,8 @@ export function createPilotCameraController(options = {}) {
         if (keepView) alignPilotViewToCamera(windowRef.cameraMarkerPreviewTarget || windowRef.pilotCameraTarget);
         windowRef.isPilotingCamera = false;
         navigationPending = false;
+        projectionPending = false;
+        lockedCamera = null;
         frame.reset();
         windowRef.pilotCameraTarget = null;
         windowRef.cameraMarkerPreviewTarget = null;
@@ -198,7 +189,7 @@ export function createPilotCameraController(options = {}) {
             ec.target.copy(windowRef.prePilotCameraState.target);
             ec.sphericalEnd.copy(windowRef.prePilotCameraState.spherical);
             ec.spherical.copy(windowRef.prePilotCameraState.spherical);
-            if (previous.up) engine.camera.up.copy(previous.up);
+            ec.orbitRoll = previous.roll;
 
             if (Number.isFinite(windowRef.prePilotCameraState.fov)) {
                 engine.camera.fov = windowRef.prePilotCameraState.fov;
@@ -235,10 +226,18 @@ export function createPilotCameraController(options = {}) {
         const engine = getEngine();
         if (!windowRef.isPilotingCamera || engine?.isPlaying) return false;
         const go = windowRef.cameraMarkerPreviewTarget || windowRef.pilotCameraTarget;
-        if (go?.lockViewToCamera) navigationPending = true;
-        else if (go?.cameraComponent && (gesture?.type === 'pan' || gesture?.type === 'zoom')
-            && frame.navigate(gesture, engine?.canvas)) return true;
-        else togglePilotCamera(false, { keepView: true });
+        if (go?.lockViewToCamera) {
+            lockedCamera = go;
+            navigationPending = true;
+            if (gesture?.type === 'axis-view' || gesture?.type === 'projection') projectionPending = true;
+        } else if (lockedCamera === go) {
+            togglePilotCamera(false, { keepView: true });
+        } else if (go?.cameraComponent && (gesture?.type === 'pan' || gesture?.type === 'zoom')
+            && frame.navigate(gesture, engine?.canvas)) {
+            return true;
+        } else {
+            togglePilotCamera(false, { keepView: true });
+        }
         return false;
     }
 
@@ -247,12 +246,20 @@ export function createPilotCameraController(options = {}) {
         const go = windowRef.cameraMarkerPreviewTarget || windowRef.pilotCameraTarget;
         if (!windowRef.isPilotingCamera || engine?.isPlaying || !engine?.camera || !go?.mesh) return false;
 
-        syncPilotCameraProjection();
+        if (lockedCamera === go && !go.lockViewToCamera) {
+            togglePilotCamera(false, { keepView: true });
+            return false;
+        }
+        lockedCamera = go.lockViewToCamera ? go : null;
+
         const moveCamera = go.lockViewToCamera && (navigationPending || engine.editorCamera?.enableSmoothing);
+        const applyProjection = projectionPending;
         navigationPending = false;
+        projectionPending = false;
+        syncPilotCameraProjection();
         if (!moveCamera) return false;
 
-        const view = engine.camera;
+        const view = engine.editorCamera.camera;
         // The camera component faces the opposite direction from its owning mesh.
         const flip = new THREERef.Quaternion().setFromAxisAngle(new THREERef.Vector3(0, 1, 0), Math.PI);
         const rotation = view.quaternion.clone().multiply(flip);
@@ -265,9 +272,16 @@ export function createPilotCameraController(options = {}) {
         }
         go.mesh.position.copy(position);
         go.mesh.quaternion.copy(rotation);
-        if (view.isOrthographicCamera && go.cameraComponent?.isOrthographicCamera) {
-            const size = (view.top - view.bottom) * go.cameraComponent.zoom;
+        const orthographic = !!view.isOrthographicCamera;
+        const projectionChanged = applyProjection && orthographic !== !!go.cameraComponent?.isOrthographicCamera;
+        if (projectionChanged) go.projectionType = orthographic ? 'orthographic' : 'perspective';
+        if (orthographic && go.cameraComponent?.isOrthographicCamera) {
+            const size = (view.top - view.bottom) * go.cameraComponent.zoom / view.zoom;
             if (Math.abs(size - go.orthographicSize) > 1e-6) go.orthographicSize = size;
+        }
+        if (projectionChanged) {
+            syncPilotCameraProjection();
+            windowRef.refreshInspector?.();
         }
         if (windowRef.activeGizmo?.target === go.mesh) windowRef.updateGizmoWithTarget?.(go.mesh);
         windowRef.markSceneDirty?.();

@@ -889,7 +889,7 @@ export function createEditorHotkeysController(options = {}) {
 
         const engine = getEngine();
         const editorCamera = engine && engine.editorCamera;
-        if (!editorCamera || engine.camera !== editorCamera.camera) return false;
+        if (!editorCamera || engine.isPlaying || (engine.camera !== editorCamera.camera && !windowRef.isPilotingCamera)) return false;
 
         const code = String(event.code || '').trim();
         const axisViews = {

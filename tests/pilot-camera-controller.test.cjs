@@ -36,6 +36,7 @@ test('Camera View mirrors the scene camera FOV, restores it on exit, and does no
         target: new CopyableValue(),
         sphericalEnd: new CopyableValue(),
         spherical: new CopyableValue(),
+        setOrbitPoseFromCamera() {},
         update() {}
     };
     let projectionUpdates = 0;
@@ -45,6 +46,7 @@ test('Camera View mirrors the scene camera FOV, restores it on exit, and does no
         quaternion: new Quaternion(),
         updateProjectionMatrix() { projectionUpdates += 1; }
     };
+    editorCamera.camera = viewportCamera;
     let helperSuppressed = false;
     const sceneCamera = {
         uuid: 'camera-1',
@@ -111,11 +113,12 @@ test('Camera marker changes align Camera View once and follow the marked camera'
         editorCamera: {
             targetEnd: new CopyableValue(), target: new CopyableValue(),
             sphericalEnd: new CopyableValue(), spherical: new CopyableValue(),
-            update() { viewUpdates++; }
+            setOrbitPoseFromCamera() { viewUpdates++; }
         },
         gameObjects: [selectedCamera, markedCamera]
     };
     const windowRef = {};
+    engine.editorCamera.camera = engine.camera;
     const controller = createPilotCameraController({
         windowRef, documentRef: { getElementById() { return null; } },
         THREE: { Vector3: CopyableValue, Quaternion }, getEngine: () => engine,
@@ -134,22 +137,19 @@ test('Camera marker changes align Camera View once and follow the marked camera'
 test('Camera View uses the scene default and unlocked navigation exits from the current view', async () => {
     const { createPilotCameraController } = await loadEsmModuleFromRepo('engine/editor/camera/PilotCameraController.js');
     const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Core.js')).href);
-    const makeCamera = (uuid, fov) => ({ uuid, type: 'Camera',
-        cameraComponent: new THREE.PerspectiveCamera(fov), mesh: new THREE.Object3D() });
+    const makeCamera = (uuid, fov) => {
+        const cameraComponent = new THREE.PerspectiveCamera(fov);
+        cameraComponent.rotation.y = Math.PI;
+        const mesh = new THREE.Object3D().add(cameraComponent);
+        return { uuid, type: 'Camera', cameraComponent, mesh };
+    };
     const first = makeCamera('first', 40), second = makeCamera('second', 60);
     const engine = {
         camera: new THREE.PerspectiveCamera(75),
         canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }) },
-        editorCamera: {
-            targetEnd: new THREE.Vector3(), target: new THREE.Vector3(),
-            sphericalEnd: new THREE.Spherical(), spherical: new THREE.Spherical(),
-            syncOrbitPose() {
-                engine.camera.position.setFromSpherical(this.spherical).add(this.target);
-                engine.camera.lookAt(this.target);
-            }
-        },
         gameObjects: [first, second]
     };
+    await attachEditorCamera(engine);
     const windowRef = { currentSceneInitialCamera: first.uuid };
     const controller = createPilotCameraController({
         windowRef, documentRef: { getElementById: () => null }, THREE,
@@ -248,4 +248,145 @@ test('C toggles Camera View, Shift+C assigns the default, and bone selection kee
     assert.equal(assignCount, 1);
     key('KeyF', true);
     assert.equal(windowRef.isPilotingCamera, false);
+});
+
+async function attachEditorCamera(engine, onNavigate) {
+    const file = path.join(__dirname, '..', 'engine/editor/camera/EditorCamera.js');
+    const threeUrl = pathToFileURL(path.join(__dirname, '..', 'engine/Core.js')).href;
+    const source = fs.readFileSync(file, 'utf8').replace("from 'three'", 'from ' + JSON.stringify(threeUrl));
+    const url = 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+    const { EditorCamera } = await import(url);
+    class TestEditorCamera extends EditorCamera {
+        _bindEvents() {}
+    }
+    engine.editorCamera = new TestEditorCamera(engine.camera, engine.canvas, {
+        onNavigate,
+        onCameraChanged(camera) { engine.camera = camera; }
+    });
+    return engine.editorCamera;
+}
+
+test('Orbit leaves a parented Camera View using its world pose and keeps roll during drag', async () => {
+    const { createPilotCameraController } = await loadEsmModuleFromRepo('engine/editor/camera/PilotCameraController.js');
+    const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Core.js')).href);
+    const cameraComponent = new THREE.PerspectiveCamera(55);
+    cameraComponent.rotation.y = Math.PI;
+    const mesh = new THREE.Object3D().add(cameraComponent);
+    mesh.position.set(5, 3, -4);
+    mesh.rotation.set(0.9, -0.7, 0.8, 'YXZ');
+    const parent = new THREE.Object3D().add(mesh);
+    parent.position.set(-2, 7, 10);
+    parent.rotation.y = -1;
+    const go = { uuid: 'rolled', type: 'Camera', mesh, cameraComponent };
+    const engine = { camera: new THREE.PerspectiveCamera(75), gameObjects: [go] };
+    let pilot;
+    const editor = await attachEditorCamera(engine, gesture => pilot.beginNavigation(gesture));
+    const windowRef = {};
+    pilot = createPilotCameraController({
+        windowRef, documentRef: { getElementById: () => null }, THREE, getEngine: () => engine
+    });
+    assert.equal(pilot.togglePilotCamera(true), true);
+    // Simulate an external change while the preview is visible.
+    mesh.rotation.x += 0.1;
+    const sceneRotation = cameraComponent.getWorldQuaternion(new THREE.Quaternion());
+    const scenePosition = cameraComponent.getWorldPosition(new THREE.Vector3());
+    pilot.beginNavigation();
+    assert.equal(windowRef.isPilotingCamera, false);
+    assert.ok(engine.camera.position.distanceTo(scenePosition) < 1e-8);
+    assert.ok(1 - Math.abs(engine.camera.quaternion.dot(sceneRotation)) < 1e-12);
+
+    const { phi, theta } = editor.spherical;
+    const roll = editor.orbitRoll;
+    editor.isOrbiting = true;
+    editor._lastMouse.set(0, 0);
+    editor._onMouseMove({ clientX: 36, clientY: -24 });
+    editor.update();
+    const expected = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(phi + 24 * editor.rotateSpeed - Math.PI / 2, theta - 36 * editor.rotateSpeed, roll, 'YXZ')
+    );
+    assert.ok(1 - Math.abs(engine.camera.quaternion.dot(expected)) < 1e-12);
+    assert.ok(1 - Math.abs(cameraComponent.getWorldQuaternion(new THREE.Quaternion()).dot(sceneRotation)) < 1e-12);
+});
+
+test('Numpad changes the locked scene camera while Camera View remains active', async () => {
+    const { createPilotCameraController } = await loadEsmModuleFromRepo('engine/editor/camera/PilotCameraController.js');
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const THREE = await import(pathToFileURL(path.join(__dirname, '..', 'engine/Core.js')).href);
+    const cameraComponent = new THREE.PerspectiveCamera(45);
+    cameraComponent.rotation.y = Math.PI;
+    const mesh = new THREE.Object3D().add(cameraComponent);
+    mesh.position.set(5, 7, -2);
+    mesh.rotation.set(0.8, 0.4, 0.5);
+    const go = {
+        uuid: 'locked-camera', type: 'Camera', mesh, cameraComponent, lockViewToCamera: true,
+        get fov() { return 45; },
+        set projectionType(type) {
+            const next = type === 'orthographic'
+                ? new THREE.OrthographicCamera(-1, 1, 1, -1)
+                : new THREE.PerspectiveCamera(this.fov);
+            next.rotation.y = Math.PI;
+            mesh.remove(this.cameraComponent);
+            mesh.add(next);
+            this.cameraComponent = next;
+        },
+        set orthographicSize(size) {
+            this._orthographicSize = size;
+            this.cameraComponent.top = size / 2;
+            this.cameraComponent.bottom = -size / 2;
+            this.cameraComponent.updateProjectionMatrix();
+        },
+        get orthographicSize() { return this._orthographicSize; }
+    };
+    const engine = { camera: new THREE.PerspectiveCamera(75), gameObjects: [go] };
+    const windowRef = { layoutMgr: { hoveredPanel: { type: 'viewport' } }, addEventListener() {} };
+    const documentRef = { getElementById: () => null };
+    let pilot;
+    const editor = await attachEditorCamera(engine, gesture => pilot.beginNavigation(gesture));
+    pilot = createPilotCameraController({ windowRef, documentRef, THREE, getEngine: () => engine });
+    const hotkeys = createEditorHotkeysController({ windowRef, documentRef, THREE, getEngine: () => engine });
+    function key(code, ctrlKey = false) {
+        const event = { code, key: code.slice(-1), ctrlKey, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+        hotkeys.handleKeyDown(event);
+        assert.equal(event.defaultPrevented, true);
+    }
+    key('KeyC');
+    assert.equal(windowRef.isPilotingCamera, true);
+    for (const [code, ctrl, expected] of [
+        ['Numpad1', false, new THREE.Vector3(0, 0, -1)],
+        ['Numpad3', true, new THREE.Vector3(1, 0, 0)],
+        ['Numpad7', false, new THREE.Vector3(0, -1, 0)]
+    ]) {
+        key(code, ctrl);
+        assert.equal(pilot.updateCameraView(), true);
+        assert.equal(windowRef.isPilotingCamera, true);
+        assert.equal(go.cameraComponent.isOrthographicCamera, true);
+        assert.ok(go.cameraComponent.getWorldDirection(new THREE.Vector3()).distanceTo(expected) < 1e-5);
+        assert.equal(editor.orbitRoll, 0);
+    }
+
+    key('Numpad2');
+    assert.equal(pilot.updateCameraView(), true);
+    assert.ok(go.cameraComponent.getWorldDirection(new THREE.Vector3()).distanceTo(new THREE.Vector3(0, -1, 0)) > 0.1);
+
+    key('Numpad5');
+    assert.equal(pilot.updateCameraView(), true);
+    assert.equal(windowRef.isPilotingCamera, true);
+    assert.equal(go.cameraComponent.isPerspectiveCamera, true);
+    const lockedPose = mesh.quaternion.clone();
+    key('KeyC');
+    assert.equal(windowRef.isPilotingCamera, false);
+    assert.ok(mesh.quaternion.equals(lockedPose));
+
+    key('KeyC');
+    go.lockViewToCamera = false;
+    assert.equal(pilot.updateCameraView(), false);
+    assert.equal(windowRef.isPilotingCamera, false);
+    assert.ok(mesh.quaternion.equals(lockedPose));
+
+    key('KeyC');
+    key('Numpad1');
+    assert.equal(windowRef.isPilotingCamera, false);
+    assert.equal(engine.camera.isOrthographicCamera, true);
+    assert.equal(go.cameraComponent.isPerspectiveCamera, true);
+    assert.ok(mesh.quaternion.equals(lockedPose));
 });
