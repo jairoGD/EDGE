@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=81';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=83';
 
 import {
     createWidget,
@@ -32,7 +32,7 @@ import {
     isWidgetPropertyBindingVariableCompatible,
     normalizeWidgetPropertyBindings,
     resolveWidgetTextureLayerBindingIndex
-} from '../shared/GUIAsset.js?v=81';
+} from '../shared/GUIAsset.js?v=83';
 import {
     hasActionCurveHandles,
     getActionCurveControlPoint
@@ -43,7 +43,7 @@ import { createGUI3DViewerService } from './GUI3DViewerService.js?v=7';
 import { selectionIndicator as positionSelectionIndicator } from './gui/SelectionIndicator.js?v=1';
 import { attachPanelDragInteraction, createPanelDragState, updatePanelDrag } from './gui/PanelDragInteraction.js?v=1';
 import { updateUISelectors } from './gui/UISelectorRuntime.js?v=1';
-import { HTMLViewerFrames } from './gui/HTMLViewer.js?v=2';
+import { HTMLViewerFrames } from './gui/HTMLViewer.js?v=4';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -635,7 +635,15 @@ export class GUIManager {
         this.widgetActionLoads = new Map();
         this.propertyBindingsBySourceKey = new Map();
         this.viewer3DService = createGUI3DViewerService({ getEngine: () => this.engine });
-        this.htmlViewerFrames = new HTMLViewerFrames();
+        this.htmlViewerPointerActive = false;
+        this.htmlViewerFrames = new HTMLViewerFrames(event => {
+            if (event.type === 'pointerdown' && this.engine?.isEditorMode && this.engine?.isPlaying) {
+                this.engine.resumeEditorGamePointerCapture?.();
+            }
+            this.updateCursorFromInput();
+            this.syncSystemCursorVisibility();
+            this.refreshCursorElement();
+        });
         this.htmlViewerWasPlaying = false;
         this.renderViewer3DCanvases = null;
 
@@ -696,7 +704,7 @@ export class GUIManager {
             left: '0',
             top: '0',
             transform: 'none',
-            pointerEvents: 'auto',
+            pointerEvents: 'none',
             overflow: 'hidden',
             touchAction: 'none',
             overscrollBehavior: 'none'
@@ -1010,7 +1018,7 @@ export class GUIManager {
             position: 'fixed',
             inset: '0',
             zIndex: '10000',
-            pointerEvents: 'auto',
+            pointerEvents: 'none',
             overflow: 'hidden',
             touchAction: 'none',
             overscrollBehavior: 'none',
@@ -1618,6 +1626,7 @@ export class GUIManager {
             this.refreshCursorElement();
         }
         if (!this.shouldHideSystemCursor()) return;
+        if (this.usesHTMLViewerPointer(event)) return;
 
         if (!canvas || typeof canvas.requestPointerLock !== 'function') return;
 
@@ -2825,6 +2834,10 @@ export class GUIManager {
         this.pageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
     }
 
+    usesHTMLViewerPointer(event) {
+        return !!this.htmlViewerFrames?.getCursorAt(event?.clientX, event?.clientY);
+    }
+
     shouldHideSystemCursor() {
         const editorCaptureActive = !this.engine?.isEditorMode
             || (typeof this.engine.isEditorGamePointerCaptureActive === 'function'
@@ -2862,7 +2875,8 @@ export class GUIManager {
             else document.body.style.removeProperty('cursor');
         }
 
-        if (!hideCursor && typeof document !== 'undefined' && typeof document.exitPointerLock === 'function') {
+        if ((!hideCursor || this.htmlViewerPointerActive) && typeof document !== 'undefined'
+            && typeof document.exitPointerLock === 'function') {
             if (document.pointerLockElement === canvas) {
                 document.exitPointerLock();
             }
@@ -2953,7 +2967,12 @@ export class GUIManager {
         if (!Number.isFinite(mx) || !Number.isFinite(my)) return;
 
         const runtimePoint = this.convertCanvasPointToRuntimePoint(mx, my);
-        this.setCursorPosition(runtimePoint.x, runtimePoint.y, { syncInput: false, refresh: false });
+        const rect = this.getRuntimeContainerRect();
+        const viewerCursor = this.htmlViewerFrames?.getCursorAt(rect.left + runtimePoint.x, rect.top + runtimePoint.y);
+        this.htmlViewerPointerActive = !!viewerCursor;
+        const x = viewerCursor ? viewerCursor.x - rect.left : runtimePoint.x;
+        const y = viewerCursor ? viewerCursor.y - rect.top : runtimePoint.y;
+        this.setCursorPosition(x, y, { syncInput: false, refresh: false });
     }
 
     refreshCursorElement() {
@@ -6933,8 +6952,8 @@ export class GUIManager {
         }
         this.ensureRuntimeContainerSync();
         this.syncWindowState();
-        this.syncSystemCursorVisibility();
         this.updateCursorFromInput();
+        this.syncSystemCursorVisibility();
         this.syncLockedPointerHoverState();
         this.refreshCursorElement();
         const dt = this.engine?.time?.deltaTime || 0;

@@ -11,6 +11,7 @@ test('HTML Viewer saves its local HTML source in the GUI asset', async () => {
     const [restored] = sanitizeGUIAsset(JSON.parse(JSON.stringify(asset))).interfaces[0].widgets;
     assert.equal(restored.type, 'html-viewer');
     assert.equal(restored.htmlPath, 'scripts/Inventory/index.html');
+    assert.equal(Object.hasOwn(restored, 'htmlCursorMode'), false);
 });
 
 test('HTML Viewer keeps project paths relative and resolves assets for Play and unbundled exports', async () => {
@@ -32,11 +33,19 @@ test('HTML Viewer matches the embedded page color scheme instead of the editor t
     const { HTMLViewerFrames } = await loadEsmModuleFromRepo('engine/core/gui/HTMLViewer.js');
     let colorScheme = 'normal';
     let onLoad;
+    const pageEvents = new EventTarget();
+    const parentEvents = new EventTarget();
+    const cursorStyle = {};
     const frame = {
         style: {},
+        isConnected: true,
+        getBoundingClientRect: () => ({ left: 100, top: 50, right: 500, bottom: 250, width: 400, height: 200 }),
         contentDocument: {
             documentElement: {},
-            defaultView: { getComputedStyle: () => ({ colorScheme }) }
+            defaultView: { getComputedStyle: () => ({ colorScheme }), innerWidth: 800, innerHeight: 400 },
+            head: { appendChild: () => {} },
+            createElement: () => cursorStyle,
+            addEventListener: pageEvents.addEventListener.bind(pageEvents)
         },
         addEventListener: (type, callback) => {
             assert.equal(type, 'load');
@@ -45,7 +54,7 @@ test('HTML Viewer matches the embedded page color scheme instead of the editor t
     };
     const host = {
         ownerDocument: {
-            defaultView: { location: { href: 'http://localhost:8080/' } },
+            defaultView: { location: { href: 'http://localhost:8080/' }, addEventListener: parentEvents.addEventListener.bind(parentEvents) },
             createElement: tag => tag === 'iframe' ? frame : { style: {}, outerHTML: '<p></p>' }
         },
         appendChild: () => {}
@@ -59,6 +68,48 @@ test('HTML Viewer matches the embedded page color scheme instead of the editor t
     colorScheme = 'normal';
     onLoad();
     assert.equal(frame.style.colorScheme, 'normal');
+    assert.match(cursorStyle.textContent, /cursor: none/);
+    const event = new Event('pointermove');
+    Object.assign(event, { clientX: 200, clientY: 100, pointerType: 'mouse' });
+    pageEvents.dispatchEvent(event);
+    assert.deepEqual(viewers.getCursorAt(0, 0), { x: 200, y: 100 });
+    parentEvents.dispatchEvent(new Event('pointermove'));
+    assert.equal(viewers.getCursorAt(0, 0), null);
+    assert.deepEqual(viewers.getCursorAt(150, 100), { x: 150, y: 100 });
+    assert.equal(frame.style.pointerEvents, 'none');
+    viewers.attach('hud', host, { getEdge: () => ({}), interactive: true });
+    assert.equal(frame.style.pointerEvents, 'auto');
+    assert.match(cursorStyle.textContent, /cursor: none/);
+    const contextMenu = new Event('contextmenu', { cancelable: true });
+    pageEvents.dispatchEvent(contextMenu);
+    assert.equal(contextMenu.defaultPrevented, true);
+});
+
+test('Runtime cursor follows the HTML Viewer without replacing gameplay input', async () => {
+    const { GUIManager } = await loadEsmModuleFromRepo('engine/core/GUIManager.js');
+    const manager = Object.create(GUIManager.prototype);
+    manager.engine = { isPlaying: true, input: { mouse: { x: 20, y: 30 } } };
+    manager.cursorElement = { style: {} };
+    manager.cursorState = { visible: true, width: 16, height: 16, hotspotX: 0, hotspotY: 0 };
+    manager.windowActive = manager.pageVisible = true;
+    manager.getRuntimeContainerRect = () => ({ left: 100, top: 50, width: 400, height: 200 });
+    manager.convertCanvasPointToRuntimePoint = (x, y) => ({ x, y });
+    let viewerPointer = { x: 230, y: 170 };
+    manager.htmlViewerFrames = { getCursorAt: () => viewerPointer };
+
+    manager.updateCursorFromInput();
+    manager.refreshCursorElement();
+    assert.equal(manager.cursorElement.style.display, 'block');
+    assert.equal(manager.cursorElement.style.transform, 'translate3d(230px, 170px, 0)');
+    assert.deepEqual(manager.engine.input.mouse, { x: 20, y: 30 });
+
+    assert.equal(manager.htmlViewerPointerActive, true);
+    viewerPointer = null;
+    manager.updateCursorFromInput();
+    manager.refreshCursorElement();
+    assert.equal(manager.htmlViewerPointerActive, false);
+    assert.equal(manager.cursorElement.style.display, 'block');
+    assert.equal(manager.cursorElement.style.transform, 'translate3d(120px, 80px, 0)');
 });
 
 test('New HTML Interface generates the page, stylesheet and script under Scripts', async () => {

@@ -26,8 +26,27 @@ async function loadDocument(window, url, runtime, signal) {
 }
 
 export class HTMLViewerFrames {
-    constructor() {
+    constructor(onPointer = null) {
         this.frames = new Map();
+        this.onPointer = onPointer;
+        this.pointer = null;
+    }
+
+    getCursorAt(x, y) {
+        if (this.pointer?.entry.frame.isConnected) {
+            const { clientX, clientY } = this.pointer;
+            return { x: clientX, y: clientY };
+        }
+
+        // Passive viewers still define the cursor in their visible area.
+        for (const entry of [...this.frames.values()].reverse()) {
+            if (!entry.runtime || !entry.frame.isConnected) continue;
+            const rect = entry.frame.getBoundingClientRect();
+            if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) {
+                return { x, y };
+            }
+        }
+        return null;
     }
 
     attach(key, host, { projectRoot, path, title, getEdge, interactive = false }) {
@@ -44,15 +63,42 @@ export class HTMLViewerFrames {
             if (!runtime) frame.setAttribute('sandbox', 'allow-same-origin');
             frame.style.cssText = 'display:block;border:0;width:100%;height:100%;background:transparent';
             frame.style.colorScheme = 'normal';
+            const controller = new AbortController();
+            entry = { frame, controller, url, runtime };
+            this.frames.set(key, entry);
+
+            if (runtime) {
+                window.addEventListener('pointermove', () => {
+                    if (this.pointer?.entry === entry) this.pointer = null;
+                }, { signal: controller.signal });
+            }
             frame.addEventListener('load', () => {
                 const page = frame.contentDocument;
                 if (!page?.documentElement || !page.defaultView) return;
                 // A color-scheme mismatch makes Chromium paint an opaque iframe canvas.
                 frame.style.colorScheme = page.defaultView.getComputedStyle(page.documentElement).colorScheme || 'normal';
+                if (!page.head) return;
+                page.addEventListener('contextmenu', event => event.preventDefault(), true);
+                if (!runtime) return;
+
+                const cursorStyle = page.createElement('style');
+                cursorStyle.textContent = ':root, *, *::before, *::after { cursor: none !important; }';
+                page.head.appendChild(cursorStyle);
+
+                const trackPointer = (event) => {
+                    if (event.pointerType === 'touch') return;
+                    const rect = frame.getBoundingClientRect();
+                    this.pointer = {
+                        entry,
+                        clientX: rect.left + event.clientX * rect.width / Math.max(1, page.defaultView.innerWidth),
+                        clientY: rect.top + event.clientY * rect.height / Math.max(1, page.defaultView.innerHeight)
+                    };
+                    this.onPointer?.(event);
+                };
+                for (const type of ['pointermove', 'pointerdown', 'pointerup']) {
+                    page.addEventListener(type, trackPointer, true);
+                }
             });
-            const controller = new AbortController();
-            entry = { frame, controller, url, runtime };
-            this.frames.set(key, entry);
             if (url) {
                 frame.srcdoc = messageDocument(document, 'Loading HTML…');
                 loadDocument(window, url, runtime, controller.signal).then(html => {
@@ -84,6 +130,7 @@ export class HTMLViewerFrames {
         const entry = this.frames.get(key);
         if (!entry) return;
         this.frames.delete(key);
+        if (this.pointer?.entry === entry) this.pointer = null;
         entry.controller.abort();
         entry.frame.remove();
     }

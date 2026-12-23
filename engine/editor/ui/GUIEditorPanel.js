@@ -32,7 +32,7 @@ import {
     resolveWidgetTextureLayerBindingIndex,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=81';
+} from '../../shared/GUIAsset.js?v=83';
 import { SnapshotCommand } from '../history/Commands.js?v=29';
 import {
     extractScriptFunctionNames,
@@ -45,7 +45,7 @@ import {
     getGUIOutlinerWidgetRefKey
 } from './GUIOutlinerSelection.js?v=1';
 import { createGUI3DViewerService } from '../../core/GUI3DViewerService.js?v=7';
-import { HTMLViewerFrames } from '../../core/gui/HTMLViewer.js?v=2';
+import { HTMLViewerFrames } from '../../core/gui/HTMLViewer.js?v=4';
 import { normalizeHTMLViewerPath } from '../../shared/HTMLViewerPath.js?v=1';
 
 const GUI_EDITOR_VERSION = 'v96';
@@ -7317,7 +7317,7 @@ class GUIEditorPanelController {
                 reload.addEventListener('click', () => this.renderStage());
                 section.body.appendChild(reload);
             }
-            typeTab.appendChild(section.container);
+            typeTab.appendChild(section.section);
         }
 
         if (widget.type === 'button') {

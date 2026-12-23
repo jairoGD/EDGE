@@ -81,7 +81,7 @@ import {
 import { AssetPreloader } from './AssetPreloader.js?v=8';
 import { applyActionCurveHandlesToClip } from '../shared/ActionCurveHandles.js?v=6';
 import { RuntimeLoadingScreen } from './RuntimeLoadingScreen.js?v=3';
-import { GUIManager } from './GUIManager.js?v=199';
+import { GUIManager } from './GUIManager.js?v=202';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import { PhysicsContactState } from './services/PhysicsContactState.js?v=1';
 import { installPythonKeywordArgumentSupport } from './PythonKeywordArguments.js?v=2';
@@ -1666,7 +1666,7 @@ export class Engine {
         if (!event || event.target !== this.canvas) return;
         if (this._renderViewportRect?.fixedAspect && this.input?._isMouseEventInsideGameSurface?.(event) === false) return;
         this.resumeEditorGamePointerCapture();
-        if (!this._isEditorPointerLockWanted()) return;
+        if (!this._isEditorPointerLockWanted() || this.guiManager?.usesHTMLViewerPointer?.(event)) return;
         if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) return;
 
         try {
