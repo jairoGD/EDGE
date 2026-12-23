@@ -160,6 +160,14 @@ Data outputs:
 
 - `Value` (id: `value`, type: `object`)
 
+### `LOCAL VAR` (`EDGE-local-var`)
+
+Use **New** to declare a name and type and assign an initial value when the node runs. Running New again with the same name preserves the current value.
+
+**Set** and **Get** list the names declared by New nodes in the current graph, including Main and other states. Set updates an existing value using its declared type. Get returns null until New runs.
+
+Local variables are separate for each running instance of the logic, survive state changes, and reset when a new instance starts. Array and Dictionary values can be linked or entered as JSON.
+
 ### `GET VAR` (`EDGE-get-var`)
 
 Reads `GET VAR` data/state and returns values through data outputs.

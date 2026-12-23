@@ -203,6 +203,147 @@ test('LogicRunner keeps scene picking for click sensors', async () => {
     assert.equal(pickCount, 1);
 });
 
+test('Mouse button sensors evaluate Pressed, Hold and Released for the selected button and hit', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const mouse = {
+        buttons: new Map(),
+        buttonsPressed: new Set(),
+        buttonsReleased: new Set()
+    };
+    const runner = new LogicRunner({ input: { mouse } });
+    runner.resolveData = (node, fieldId) => node.data[fieldId];
+    const object = { name: 'Target' };
+    let match = true;
+    runner._pickGameObjectAtPointer = (filterType, filterValue) => {
+        assert.equal(filterType, 'Name');
+        assert.equal(filterValue, 'Target');
+        return match ? { object, point: { x: 3, y: 0, z: 2 } } : null;
+    };
+    for (const [sensor, button] of [['Left Click', 0], ['Middle Button Click', 1], ['Right Click', 2]]) {
+        const node = { type: 'EDGE-mouse', data: { sensor, filterType: 'Name', filterValue: 'Target' } };
+        const evaluate = (state) => {
+            node.data.buttonState = state;
+            const result = runner._calculateMouseResult(node, {}, {});
+            assert.equal(node.data.output, result.triggered);
+            return result;
+        };
+
+        mouse.buttons.set(button, true);
+        mouse.buttonsPressed.add(button);
+        assert.equal(evaluate(undefined).triggered, true);
+        assert.equal(evaluate('Pressed').triggered, true);
+        assert.equal(evaluate('Released').triggered, false);
+        mouse.buttonsPressed.clear();
+        assert.equal(evaluate('Pressed').triggered, false);
+        match = false;
+        assert.equal(evaluate('Hold').triggered, false);
+        match = true;
+        for (let frame = 0; frame < 2; frame++) {
+            const result = evaluate('Hold');
+            assert.equal(result.triggered, true);
+            assert.deepEqual(result.point, { x: 3, y: 0, z: 2 });
+        }
+
+        mouse.buttons.set(button, false);
+        mouse.buttonsReleased.add(button);
+        assert.equal(evaluate('Hold').triggered, false);
+        assert.equal(evaluate('Released').triggered, true);
+        assert.equal(evaluate('Pressed').triggered, false);
+        mouse.buttonsReleased.clear();
+        assert.equal(evaluate('Released').triggered, false);
+
+        const other = (button + 1) % 3;
+        mouse.buttons.set(other, true);
+        mouse.buttonsPressed.add(other);
+        mouse.buttonsReleased.add(other);
+        for (const state of ['Pressed', 'Hold', 'Released']) assert.equal(evaluate(state).triggered, false);
+        mouse.buttons.clear();
+        mouse.buttonsPressed.clear();
+        mouse.buttonsReleased.clear();
+    }
+});
+
+test('Mouse node exposes the state dropdown only for button sensors', async () => {
+    const { NodeRegistry } = await loadEsmModuleFromRepo('engine/editor/logic/NodeRegistry.js');
+    const config = new NodeRegistry().getConfig('EDGE-mouse');
+    const [sensor, state] = config.inputs;
+    assert.equal(sensor.id, 'sensor');
+    assert.equal(state.id, 'buttonState');
+    assert.deepEqual(state.options, ['Pressed', 'Hold', 'Released']);
+    assert.equal(state.defaultValue, 'Pressed');
+    assert.deepEqual(state.visibleFor, {
+        field: 'sensor',
+        values: ['Left Click', 'Right Click', 'Middle Button Click']
+    });
+});
+
+test('LOCAL VAR is scoped to one .logic instance and survives state changes', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const { DataNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/DataNodeExecutionService.js');
+    const runner = new LogicRunner({});
+    runner.dataNodeExecution = new DataNodeExecutionService(null);
+    runner.gameObject = {};
+    runner.context = { script: { state: { activeStateId: 'first' } } };
+    const graph = {};
+    const declare = { id: 'new', type: 'EDGE-local-var', data: { mode: 'New', varName: ' score ', varType: 'Int', value: '7.8' } };
+    const set = { id: 'set', type: 'EDGE-local-var', data: { mode: 'Set', localName: 'score', value: '11.9' } };
+    const get = { id: 'get', type: 'EDGE-local-var', data: { mode: 'Get', localName: 'score' } };
+    const next = { id: 'next', data: {} };
+    const index = {
+        nodes: new Map([[get.id, get], [declare.id, declare], [set.id, set]]),
+        linksByTarget: new Map([[next.id, new Map([['input', { sNode: get.id, sPort: 'output' }]])]])
+    };
+    const followed = [];
+    runner._followExec = (_node, port) => followed.push(port);
+    const read = (logic = graph) => runner.resolveData(next, 'input', logic, null, index);
+    assert.equal(read(), null);
+    runner.executeNode(declare, graph, index, true);
+    assert.equal(read(), null);
+    runner.executeNode(set, graph, index);
+    assert.equal(read(), null);
+    runner.executeNode(declare, graph, index);
+    runner.context.script.state.activeStateId = 'second';
+    assert.equal(read(), 7);
+    runner.executeNode(set, graph, index);
+    assert.equal(read(), 11);
+    runner.executeNode(declare, graph, index);
+    assert.equal(read(), 11);
+    assert.deepEqual(followed, ['execOut', 'execOut', 'execOut', 'execOut']);
+    assert.equal(read({}), null);
+    runner.context.script = { state: {} };
+    assert.equal(read(), null);
+});
+
+test('LOCAL VAR Set and Get list New declarations from live edits, Main and other states', async () => {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/editor/logic/LogicSystem.js'), 'utf8');
+    const code = source.replace(/^import .*;\r?\n/gm, '');
+    const { LogicSystem } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+    const { NodeRegistry } = await loadEsmModuleFromRepo('engine/editor/logic/NodeRegistry.js');
+    const editor = Object.create(LogicSystem.prototype);
+    const localVar = (varName, mode = 'New') => ({ type: 'EDGE-local-var', data: { varName, mode, varType: 'Int' } });
+    editor.globalState = { nodes: [localVar('Main value')] };
+    editor.states = [{ id: 'a', nodes: [localVar('Old name')] },
+        { id: 'b', nodes: [localVar('Other state'), localVar('Main value'), localVar('Ignore Get', 'Get'), localVar('Ignore Set', 'Set')] }];
+    editor.activeStateId = 'a';
+    editor.viewContext = { mode: 'state' };
+    editor.nodes = [localVar(' Live name ')];
+    editor.links = [];
+    const declarations = editor._getLocalVariableDeclarations();
+    assert.deepEqual([...declarations.keys()].sort(), ['Live name', 'Main value', 'Other state']);
+    assert.equal(declarations.get('Live name'), 'Int');
+    const config = new NodeRegistry().getConfig('EDGE-local-var');
+    const declaration = editor._getNodeRenderablePorts(localVar('a'), config);
+    const set = editor._getNodeRenderablePorts(localVar('a', 'Set'), config);
+    const get = editor._getNodeRenderablePorts(localVar('a', 'Get'), config);
+    assert.deepEqual(declaration.inputs.map(port => port.id), ['execIn', 'mode', 'varName', 'varType', 'value']);
+    assert.deepEqual(declaration.outputs.map(port => port.id), ['execOut']);
+    assert.deepEqual(set.inputs.map(port => port.id), ['execIn', 'mode', 'localName', 'value']);
+    assert.deepEqual(set.outputs.map(port => port.id), ['execOut']);
+    assert.equal(set.inputs.find(port => port.id === 'localName').localVariablePicker, true);
+    assert.equal(get.inputs.find(port => port.id === 'localName').localVariablePicker, true);
+    assert.deepEqual(get.outputs.map(port => port.id), ['output']);
+});
+
 test('LogicRunner JIT delegates Game Camera to the shared Character API path', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const calls = [];

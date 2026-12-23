@@ -74,6 +74,7 @@ Executes the `MOUSE` action according to connected parameters.
 Parameters:
 
 - `Sensor` (id: `sensor`, type: `select`) (default: `Left Click`; options: `Left Click`, `Right Click`, `Middle Button Click`, `Wheel Up`, `Wheel Down`, `Mouse Movement`)
+- `State` (id: `buttonState`, type: `select`) appears for the three mouse buttons. `Pressed` (default) fires when the button is pressed, `Hold` fires each frame while held, and `Released` fires when released. All three use the object currently under the pointer and respect the filter.
 - `Filter` (id: `filterType`, type: `select`) (default: `Any`; options: `Any`, `Name`, `Tag`)
 - `Value` (id: `filterValue`, type: `string`)
 

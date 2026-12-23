@@ -7,7 +7,7 @@ import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=14';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=7';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=7';
-import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=8';
+import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=10';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=4';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=11';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
@@ -180,6 +180,7 @@ const FAST_FLOW_NODE_TYPES = new Set([
     'EDGE-sequence'
 ]);
 const FAST_DATA_NODE_TYPES = new Set([
+    'EDGE-local-var',
     'EDGE-compare',
     'EDGE-const-float',
     'EDGE-const-boolean'
@@ -2428,6 +2429,7 @@ export class LogicRunner {
         const index = mainIndex.states.get(stateId);
         if (!index) return null;
         const jitUnsupportedTypes = new Set([
+            'EDGE-local-var',
             'EDGE-print',
             'EDGE-get-owner',
             'EDGE-get-bone',
@@ -4987,6 +4989,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
 
     _executeDataNode(node, logicData, index, skipFollow = false, triggeredPort = null) {
         return this.dataNodeExecution.handleNode(node, {
+            logicData,
+            logicInstance: this.context?.script?.state || this.gameObject,
+            normalizeLogicVariableTypeName: (type) => this._normalizeLogicVariableTypeName(type),
             skipFollow: !!skipFollow,
             triggeredPort,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
@@ -5420,6 +5425,12 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         this.executeNode(sNode, logicData, index, true); // skipFollow = true
                     }
 
+                    if (sNode.type === 'EDGE-local-var') {
+                        if (sNode.data?.mode !== 'Get' || !sourcePortId || sourcePortId !== 'output') return 0;
+                        if (!sourceNodeIsResolving) this.executeNode(sNode, logicData, index, true);
+                        return this._resolveComponentValue(sNode.data.output ?? null, component);
+                    }
+
                     // Dynamic resolution for GetObject
                     if (sNode.type === 'EDGE-get-object') {
                         const name = sNode.data['objName'];
@@ -5777,7 +5788,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             }
             distance = Number(hoverHit.distance) || 0;
         }
-        const requiresHitObject = String(filterType || 'Any').trim().toLowerCase() !== 'any';
 
         const moved = !!(mouse && ((Math.abs(Number(mouse.dx) || 0) > 0.0001) || (Math.abs(Number(mouse.dy) || 0) > 0.0001)));
         const anyActivity = !!(mouse && (
@@ -5801,14 +5811,16 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 triggered = !!object;
                 break;
             case 'Left Click':
-                triggered = !!(mouse && mouse.buttonsPressed.has(0) && object);
-                break;
             case 'Right Click':
-                triggered = !!(mouse && mouse.buttonsPressed.has(2) && object);
+            case 'Middle Button Click': {
+                if (!mouse || !object) break;
+                const button = sensor === 'Left Click' ? 0 : sensor === 'Right Click' ? 2 : 1;
+                const state = String(this.resolveData(node, 'buttonState', logicData, null, index) || '').trim().toLowerCase();
+                if (state === 'hold') triggered = mouse.buttons.get(button) === true;
+                else if (state === 'released') triggered = mouse.buttonsReleased.has(button);
+                else triggered = mouse.buttonsPressed.has(button);
                 break;
-            case 'Middle Button Click':
-                triggered = !!(mouse && mouse.buttonsPressed.has(1) && object);
-                break;
+            }
             case 'Wheel Up':
                 triggered = !!(mouse && mouse.wheelUp);
                 value = triggered ? 1 : 0;

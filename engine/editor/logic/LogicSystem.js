@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=126';
+import { NodeRegistry } from './NodeRegistry.js?v=129';
 import { SnapshotCommand } from '../history/Commands.js?v=29';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=76';
 
@@ -1891,6 +1891,32 @@ export class LogicSystem {
     _getCurrentStateRecord() {
         if (this.viewContext && this.viewContext.mode === 'global') return this.globalState;
         return this.states.find(s => s.id === this.activeStateId) || null;
+    }
+
+    _getLocalVariableDeclarations() {
+        const activeGroup = this._getCurrentGroupRecord();
+        const activeState = activeGroup ? null : this._getCurrentStateRecord();
+        const declarations = new Map();
+        const visitedGroups = new Set();
+        const collect = (nodes) => {
+            for (const node of nodes || []) {
+                if (node.type === 'EDGE-local-var' && node.data?.mode === 'New') {
+                    const name = String(node.data.varName ?? '').trim();
+                    if (name && !declarations.has(name)) declarations.set(name, node.data.varType || 'Float');
+                }
+                if (!this._isGroupNodeType(node.type)) continue;
+                const id = this._getGroupIdFromNode(node);
+                if (!id || visitedGroups.has(id)) continue;
+                visitedGroups.add(id);
+                const group = this._getGroupById(id);
+                if (group) collect(group === activeGroup ? this.nodes : group.nodes);
+            }
+        };
+        for (const state of [this.globalState, ...this.states]) {
+            collect(state === activeState ? this.nodes : state?.nodes);
+        }
+        if (activeGroup) collect(this.nodes);
+        return declarations;
     }
 
     _getCurrentGroupRecord() {
@@ -6923,14 +6949,17 @@ const LogicUI = {
         return !!(
             node &&
             port &&
-            String(node.type || '') === 'EDGE-new-var' &&
-            String(port.id || '') === 'value'
+            (node.type === 'EDGE-new-var' || node.type === 'EDGE-local-var') &&
+            port.id === 'value'
         );
     },
 
-    _getNewVarValueInputType(node) {
+    _getNewVarValueInputType(node, system) {
         if (!node || !node.data) return 'float';
-        const token = String(node.data.varType || 'Float').trim().toLowerCase();
+        const type = node.type === 'EDGE-local-var' && node.data.mode === 'Set'
+            ? system._getLocalVariableDeclarations().get(String(node.data.localName ?? '').trim())
+            : node.data.varType;
+        const token = String(type || 'Float').trim().toLowerCase();
         if (token === 'vector3' || token === 'vec3') return 'vec3';
         if (token === 'vector2' || token === 'vec2') return 'vec2';
         if (token === 'boolean' || token === 'bool') return 'boolean';
@@ -6939,12 +6968,13 @@ const LogicUI = {
         if (token === 'string' || token === 'str' || token === 'text') return 'string';
         if (token === 'int' || token === 'integer') return 'int';
         if (token === 'array' || token === 'list') return 'array';
+        if (node.type === 'EDGE-local-var' && token === 'dictionary') return 'string';
         return 'float';
     },
 
-    _resolveEffectiveInlinePortType(node, port, isOutput) {
+    _resolveEffectiveInlinePortType(node, port, isOutput, system) {
         if (isOutput || !port || !port.inline) return port && port.type ? port.type : 'any';
-        if (this._isNewVarValuePort(node, port)) return this._getNewVarValueInputType(node);
+        if (this._isNewVarValuePort(node, port)) return this._getNewVarValueInputType(node, system);
         return port && port.type ? port.type : 'any';
     },
 
@@ -6953,7 +6983,7 @@ const LogicUI = {
             ? system._getNodeWidth(node)
             : 180;
         const fieldG = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
-        const effectivePortType = this._resolveEffectiveInlinePortType(node, port, isOutput);
+        const effectivePortType = this._resolveEffectiveInlinePortType(node, port, isOutput, system);
         const isAnimationCurveInline =
             !isOutput &&
             port &&
@@ -7031,7 +7061,7 @@ const LogicUI = {
             else if (effectivePortType === 'vec3') container = this.createVector3Field(node, { ...port, type: 'vec3' });
             else if (effectivePortType === 'vec2') container = this.createVector2Field(node, { ...port, type: 'vec2' });
             else if (effectivePortType === 'toggle' || effectivePortType === 'boolean') container = this.createToggleField(node, { ...port, type: 'boolean' });
-            else if (effectivePortType === 'select') container = this.createDropdownField(node, port);
+            else if (effectivePortType === 'select') container = this.createDropdownField(node, port, system);
             else if (this._isInputMappingPickerPort(node, port)) container = this.createInputMappingField(node, port);
             else if (this._isActionPickerPort(node, port)) container = this.createActionField(node, port);
             else if (this._isSetStateLogicPickerPort(node, port)) container = this.createSetStateLogicField(node, port);
@@ -12140,7 +12170,7 @@ const LogicUI = {
         return root;
     },
 
-    createDropdownField(node, port) {
+    createDropdownField(node, port, system) {
         const root = document.createElement("div");
         root.style.display = "flex";
         root.style.flexDirection = "column";
@@ -12163,21 +12193,33 @@ const LogicUI = {
             cursor: "pointer"
         });
 
-        const options = port.options || [];
-        options.forEach(opt => {
-            const el = document.createElement("option");
-            el.value = opt;
-            el.text = opt;
-            const description = port.optionDescriptions && port.optionDescriptions[opt]
-                ? String(port.optionDescriptions[opt])
-                : '';
-            if (description) el.title = description;
-            select.appendChild(el);
-        });
-
-        const defaultValue = port.defaultValue !== undefined ? port.defaultValue : (options[0] || '');
-        select.value = (node.data[port.id] !== undefined) ? node.data[port.id] : defaultValue;
-        if (node.data[port.id] === undefined && defaultValue !== undefined) node.data[port.id] = defaultValue;
+        const appendOption = (value, label = value) => {
+            const option = document.createElement("option");
+            option.value = value;
+            option.text = label;
+            const description = port.optionDescriptions?.[value];
+            if (description) option.title = String(description);
+            select.appendChild(option);
+        };
+        if (port.localVariablePicker) {
+            const refreshOptions = () => {
+                select.replaceChildren();
+                appendOption('', 'Select local variable…');
+                const names = Array.from(system._getLocalVariableDeclarations().keys());
+                for (const name of names.sort((a, b) => a.localeCompare(b))) appendOption(name);
+                select.value = node.data[port.id] || '';
+                if (select.selectedIndex < 0) select.value = '';
+            };
+            refreshOptions();
+            select.addEventListener('pointerdown', refreshOptions);
+            select.addEventListener('focus', refreshOptions);
+        } else {
+            const options = port.options || [];
+            options.forEach(value => appendOption(value));
+            const defaultValue = port.defaultValue !== undefined ? port.defaultValue : (options[0] || '');
+            select.value = node.data[port.id] !== undefined ? node.data[port.id] : defaultValue;
+            if (node.data[port.id] === undefined) node.data[port.id] = defaultValue;
+        }
         const updateSelectTitle = () => {
             const description = port.optionDescriptions && port.optionDescriptions[select.value]
                 ? String(port.optionDescriptions[select.value])

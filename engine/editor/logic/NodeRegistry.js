@@ -1627,6 +1627,19 @@ export class NodeRegistry {
                         defaultValue: 'Left Click'
                     },
                     {
+                        id: 'buttonState',
+                        label: 'State',
+                        type: 'select',
+                        inline: true,
+                        options: ['Pressed', 'Hold', 'Released'],
+                        defaultValue: 'Pressed',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Left Click', 'Right Click', 'Middle Button Click']
+                        },
+                        description: 'Pressed and Released fire once. Hold fires every frame while the button remains down.'
+                    },
+                    {
                         id: 'filterType',
                         label: 'Filter',
                         type: 'select',
@@ -2862,6 +2875,32 @@ export class NodeRegistry {
                 color: '#f1c40f',
                 outputs: [
                     { id: 'output', label: 'Camera', type: 'object' }
+                ]
+            },
+            'EDGE-local-var': {
+                type: 'EDGE-local-var',
+                title: 'LOCAL VAR',
+                category: 'Variables',
+                color: '#27ae60',
+                description: 'Stores a value in this instance of the .logic, across its states.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec', visibleFor: { field: 'mode', values: ['New', 'Set'] } },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, hideSocket: true,
+                        options: ['New', 'Set', 'Get'], defaultValue: 'New', rerenderOnChange: true },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true, hideSocket: true,
+                        defaultValue: '', placeholder: 'myVariable', visibleFor: { field: 'mode', values: ['New'] } },
+                    { id: 'localName', label: 'Variable', type: 'select', inline: true, hideSocket: true,
+                        localVariablePicker: true, defaultValue: '', rerenderOnChange: true,
+                        visibleFor: { field: 'mode', values: ['Set', 'Get'] } },
+                    { id: 'varType', label: 'Type', type: 'select', inline: true, hideSocket: true,
+                        options: ['Boolean', 'Int', 'Float', 'String', 'Vector2', 'Vector3', 'Array', 'Dictionary', 'Object'],
+                        defaultValue: 'Float', rerenderOnChange: true, visibleFor: { field: 'mode', values: ['New'] } },
+                    { id: 'value', label: 'Value', type: 'any', inline: true,
+                        visibleFor: { field: 'mode', values: ['New', 'Set'] } }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec', visibleFor: { field: 'mode', values: ['New', 'Set'] } },
+                    { id: 'output', label: 'Value', type: 'any', visibleFor: { field: 'mode', values: ['Get'] } }
                 ]
             },
             'EDGE-get-var': {

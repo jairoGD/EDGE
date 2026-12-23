@@ -3,11 +3,48 @@ import { extractDatabaseItems } from '../../shared/DatabaseDocument.js?v=1';
 export class DataNodeExecutionService {
     constructor(engine) {
         this.engine = engine;
+        this.localVariablesByLogic = new WeakMap();
     }
 
     _ensureNodeData(node) {
         if (!node.data) node.data = {};
         return node.data;
+    }
+
+    _handleLocalVariable(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const instance = runtime.logicInstance;
+        const logicData = runtime.logicData;
+        const instances = logicData && this.localVariablesByLogic.get(logicData);
+        const variables = instance && instances?.get(instance);
+        if (data.mode === 'Get') {
+            const name = String(data.localName ?? '').trim();
+            data.output = variables?.get(name)?.value ?? null;
+            return { handled: true, stop: false };
+        }
+
+        if (!runtime.skipFollow) {
+            const creating = data.mode === 'New';
+            const name = String((creating ? data.varName : data.localName) ?? '').trim();
+            const variable = variables?.get(name);
+            const shouldWrite = creating ? !variable : data.mode === 'Set' && !!variable;
+            if (name && instance && logicData && shouldWrite) {
+                const owners = instances || new WeakMap();
+                const values = variables || new Map();
+                if (!instances) this.localVariablesByLogic.set(logicData, owners);
+                if (!variables) owners.set(instance, values);
+
+                const type = variable?.type ?? runtime.normalizeLogicVariableTypeName(data.varType);
+                const linked = runtime.getTargetMap(node)?.has('value');
+                let value = linked || Object.hasOwn(data, 'value') ? runtime.resolveData(node, 'value') : undefined;
+                if (!linked && typeof value === 'string' && (type === 'Array' || type === 'Dictionary')) {
+                    try { value = JSON.parse(value); } catch { value = undefined; }
+                }
+                values.set(name, { type, value: runtime.coerceLogicVariableValue(type, value) });
+            }
+            runtime.followExec('execOut');
+        }
+        return { handled: true, stop: true };
     }
 
     _readVec3(runtime, fieldId) {
@@ -1230,6 +1267,7 @@ export class DataNodeExecutionService {
         if (!node || !node.type) return { handled: false, stop: false };
         runtime.node = node;
 
+        if (node.type === 'EDGE-local-var') return this._handleLocalVariable(node, runtime);
         if (node.type === 'EDGE-compare') return this._handleCompare(node, runtime);
         if (node.type === 'EDGE-type') return this._handleType(node, runtime);
         if (node.type === 'EDGE-to-float') return this._handleToFloat(node, runtime);
