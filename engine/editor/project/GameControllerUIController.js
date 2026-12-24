@@ -1,6 +1,7 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=3';
+import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=4';
 import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
+import { createGlobalVariableCategoriesUI } from './GameControllerGlobalCategories.js?v=1';
 import {
     readGameControllerLoadingScreen,
     applyGameControllerLoadingScreen,
@@ -36,6 +37,7 @@ export function createGameControllerUIController(options = {}) {
         return undefined;
     };
     const GLOBAL_VAR_TYPES = GLOBAL_VARIABLE_TYPES;
+    const variableCategories = createGlobalVariableCategoriesUI(documentRef, getGameControllerPanel);
     const GLOBAL_VAR_ASSET_CONFIGS = Object.freeze({
         Texture: Object.freeze({ folder: 'textures', extensions: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.ktx2'], placeholder: 'textures/image.png' }),
         Sound: Object.freeze({ folder: 'sounds', extensions: ['.wav', '.mp3', '.ogg', '.m4a', '.flac', '.aac', '.opus'], placeholder: 'sounds/audio.mp3' }),
@@ -256,6 +258,7 @@ export function createGameControllerUIController(options = {}) {
                 <div class="gc-global-var-value-wrap gc-flex-fill">
                     ${getGlobalVarRowWidget(normalized)}
                 </div>
+                <select class="gc-input gc-global-var-category" aria-label="Category" title="Category"></select>
                 <button type="button" class="gc-btn-small gc-global-var-del" title="Remove">&times;</button>
             </div>`;
     }
@@ -308,7 +311,9 @@ export function createGameControllerUIController(options = {}) {
         } else {
             value = row.querySelector('.gc-global-var-value')?.value || '';
         }
-        return normalizeGlobalVariable({ name, type, value, saveEnabled, debugEnabled });
+        const variable = normalizeGlobalVariable({ name, type, value, saveEnabled, debugEnabled });
+        const category = row.querySelector('.gc-global-var-category')?.value;
+        return category ? { ...variable, category } : variable;
     }
 
     function ensureAssetPickerHelper() {
@@ -662,7 +667,13 @@ export function createGameControllerUIController(options = {}) {
             ? normalizeGlobalVariable(variable)
             : normalizeGlobalVariable({ name: variable || '', val: legacyValue });
         div.innerHTML = buildGlobalVarRow(normalized);
-        contentDiv.appendChild(div);
+        variableCategories.addRow(div.firstElementChild, variable?.category, variable === null);
+    }
+
+    function replaceGlobalVarRow(row, variable) {
+        const wrapper = documentRef.createElement('div');
+        wrapper.innerHTML = buildGlobalVarRow(variable);
+        variableCategories.replaceRow(row, wrapper.firstElementChild);
     }
 
     function getBindingDisplayValue(binding) {
@@ -1000,10 +1011,12 @@ export function createGameControllerUIController(options = {}) {
         const vsync = panel.querySelector('#gc-vsync')?.checked ?? true;
 
         const vars = [];
-        panel.querySelectorAll('.gc-global-var-row').forEach((row) => {
-            const variable = readGlobalVarRow(row);
-            if (variable && String(variable.name || '').trim()) vars.push(variable);
-        });
+        Array.from(panel.querySelectorAll('.gc-global-var-row'))
+            .sort((a, b) => Number(a.dataset.varOrder) - Number(b.dataset.varOrder))
+            .forEach((row) => {
+                const variable = readGlobalVarRow(row);
+                if (variable && String(variable.name || '').trim()) vars.push(variable);
+            });
 
         const actions = [];
         panel.querySelectorAll('.gc-action-name').forEach((el) => {
@@ -1060,6 +1073,7 @@ export function createGameControllerUIController(options = {}) {
             useInterfaceMipmaps,
             vsync,
             loadingScreen: readGameControllerLoadingScreen(panel),
+            globalVariableCategories: variableCategories.getCategories(),
             globalVars: vars,
             actions,
             axes,
@@ -1098,7 +1112,7 @@ export function createGameControllerUIController(options = {}) {
 
             const varsList = panel.querySelector('#gc-vars-list');
             if (varsList) {
-                varsList.innerHTML = '';
+                variableCategories.load(data.globalVariableCategories);
                 (data.globalVars || []).forEach((v) => uiGCAddVar(v));
             }
 
@@ -1230,7 +1244,7 @@ export function createGameControllerUIController(options = {}) {
         const deleteButton = event.target.closest('.gc-global-var-del');
         if (deleteButton) {
             const row = deleteButton.closest('.gc-global-var-row');
-            if (row) row.remove();
+            if (row) variableCategories.removeRow(row);
             return;
         }
 
@@ -1239,12 +1253,7 @@ export function createGameControllerUIController(options = {}) {
             const checkbox = saveToggle.querySelector('.gc-global-var-save-enabled');
             if (checkbox) checkbox.checked = !checkbox.checked;
             const row = saveToggle.closest('.gc-global-var-row');
-            if (row) {
-                const wrapper = documentRef.createElement('div');
-                wrapper.innerHTML = buildGlobalVarRow(readGlobalVarRow(row));
-                const nextRow = wrapper.firstElementChild;
-                if (nextRow) row.replaceWith(nextRow);
-            }
+            if (row) replaceGlobalVarRow(row, readGlobalVarRow(row));
             return;
         }
 
@@ -1253,12 +1262,7 @@ export function createGameControllerUIController(options = {}) {
             const checkbox = debugToggle.querySelector('.gc-global-var-debug-enabled');
             if (checkbox) checkbox.checked = !checkbox.checked;
             const row = debugToggle.closest('.gc-global-var-row');
-            if (row) {
-                const wrapper = documentRef.createElement('div');
-                wrapper.innerHTML = buildGlobalVarRow(readGlobalVarRow(row));
-                const nextRow = wrapper.firstElementChild;
-                if (nextRow) row.replaceWith(nextRow);
-            }
+            if (row) replaceGlobalVarRow(row, readGlobalVarRow(row));
             return;
         }
 
@@ -1353,12 +1357,7 @@ export function createGameControllerUIController(options = {}) {
         const variable = readGlobalVarRow(row) || { name: '', type: 'String', value: '', saveEnabled: false, debugEnabled: false };
         variable.type = typeSelect.value;
         variable.value = getGlobalVarDefaultValue(variable.type);
-        const wrapper = documentRef.createElement('div');
-        wrapper.innerHTML = buildGlobalVarRow(variable);
-        const nextRow = wrapper.firstElementChild;
-        if (nextRow) {
-            row.replaceWith(nextRow);
-        }
+        replaceGlobalVarRow(row, variable);
     }
 
     function handleGlobalScriptPanelClick(event) {
@@ -1415,6 +1414,7 @@ export function createGameControllerUIController(options = {}) {
         documentRef.addEventListener('click', handleGlobalScriptPanelClick);
         documentRef.addEventListener('change', handleGlobalVarPanelChange);
         documentRef.addEventListener('input', handleGlobalVarPanelInput);
+        variableCategories.installListeners();
         installGameControllerLoadingScreenUI(documentRef, { getProjectRoot, showPicker, normalizePath, relativizePath });
         windowRef.__gameControllerUIChangeListenerInstalled = true;
     }

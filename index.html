@@ -2345,6 +2345,42 @@
             width: 50px;
         }
 
+        .gc-global-vars-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .gc-global-vars-header .ui-card-title { margin: 0; }
+        .gc-variable-categories, .gc-global-var-group { margin-bottom: 8px; }
+        .gc-variable-categories summary, .gc-global-var-group-header {
+            cursor: pointer;
+            padding: 7px 8px;
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+            background: var(--editor-surface-2);
+            color: var(--editor-text);
+        }
+
+        #gc-variable-category-form, .gc-variable-category-entry {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 6px 0;
+        }
+
+        #gc-variable-category-form button { white-space: nowrap; }
+        #gc-variable-categories-list { padding: 0; margin: 0; list-style: none; }
+        .gc-variable-category-entry { justify-content: space-between; overflow-wrap: anywhere; }
+        .gc-global-var-group-name { margin-left: 3px; overflow-wrap: anywhere; }
+        .gc-global-var-group-count { margin-left: 8px; font-size: 11px; color: var(--editor-text-muted); }
+        .gc-global-var-group-rows { padding-top: 5px; }
+        .gc-global-var-group-empty { margin: 2px 8px 8px; color: var(--editor-text-muted); font-size: 12px; }
+        .gc-global-var-group-empty[hidden] { display: none; }
+        .gc-global-var-category { flex: 0 1 126px; min-width: 78px; }
+
         .gc-global-var-row {
             display: flex;
             align-items: center;
@@ -5870,9 +5906,19 @@
 
                             <section class="gc-tab-panel" data-gc-panel="globals" hidden>
                                 <div class="gc-section ui-card">
-                                    <h3 class="ui-card-title">Global Variables</h3>
+                                    <div class="gc-global-vars-header">
+                                        <h3 class="ui-card-title">Global Variables</h3>
+                                        <button type="button" class="gc-btn-small" onclick="window.uiGCAddVar()">+ Add Variable</button>
+                                    </div>
+                                    <details class="gc-variable-categories">
+                                        <summary>Manage Categories</summary>
+                                        <form id="gc-variable-category-form">
+                                            <input id="gc-variable-category-name" class="gc-input" placeholder="Category name" aria-label="Category name" required>
+                                            <button type="submit" class="gc-btn-small">Add Category</button>
+                                        </form>
+                                        <ul id="gc-variable-categories-list"></ul>
+                                    </details>
                                     <div id="gc-vars-list"></div>
-                                    <button class="gc-btn-small ui-btn-block" onclick="window.uiGCAddVar()">+ Add Variable</button>
                                 </div>
                             </section>
                         </div>
@@ -6006,7 +6052,7 @@
     </script>
 
     <script type="module">
-        import './editor-main.js?v=39';
+        import './editor-main.js?v=40';
     </script>
 </body>
 

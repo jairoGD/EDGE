@@ -3,10 +3,11 @@
 import {
     createDefaultGameControllerData,
     DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS
-} from './GameControllerDefaults.js?v=3';
+} from './GameControllerDefaults.js?v=4';
 import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
 import { normalizeSceneAppearanceProfiles } from './SceneAppearanceProfiles.js?v=1';
 import { normalizeLoadingScreenSettings } from '../../shared/LoadingScreenSettings.js?v=1';
+import { findGlobalVariableCategory, normalizeGlobalVariableCategories } from './GameControllerGlobalCategories.js?v=1';
 
 function buildDefaultGCData() {
     return createDefaultGameControllerData();
@@ -183,8 +184,13 @@ export function createGameControllerDataController(options = {}) {
     }
 
     function ensureGCDataShape(data = {}) {
-        const normalizedGlobalVars = Array.isArray(data && data.globalVars)
-            ? data.globalVars.map((variable) => normalizeGlobalVariable(variable))
+        const globalVariableCategories = normalizeGlobalVariableCategories(data?.globalVariableCategories);
+        const normalizedGlobalVars = Array.isArray(data?.globalVars)
+            ? data.globalVars.map((variable) => {
+                const normalized = normalizeGlobalVariable(variable);
+                const category = findGlobalVariableCategory(globalVariableCategories, variable?.category);
+                return category ? { ...normalized, category } : normalized;
+            })
             : [];
         return {
             ...buildDefaultGCData(),
@@ -193,6 +199,7 @@ export function createGameControllerDataController(options = {}) {
             sceneAppearanceProfiles: normalizeSceneAppearanceProfiles(data && data.sceneAppearanceProfiles),
             globalScripts: normalizeGlobalScripts(data && data.globalScripts),
             loadingScreen: normalizeLoadingScreenSettings(data && data.loadingScreen),
+            globalVariableCategories,
             globalVars: normalizedGlobalVars
         };
     }

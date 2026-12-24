@@ -2,12 +2,14 @@
 const PANEL_HEADER_ICON_SIZE = 30;
 const PANEL_HEADER_HEIGHT = Math.max(24, PANEL_HEADER_ICON_SIZE + 4);
 
+const SETTINGS_PANEL_DEFAULT_SIZE = Object.freeze({ width: 1200, height: 600 });
+
 const FLOATING_PANEL_DEFAULT_SIZES = Object.freeze({
     viewport: Object.freeze({ width: 960, height: 600 }),
     outliner: Object.freeze({ width: 340, height: 560 }),
     files: Object.freeze({ width: 860, height: 540 }),
     inspector: Object.freeze({ width: 380, height: 620 }),
-    gamecontroller: Object.freeze({ width: 700, height: 600 }),
+    gamecontroller: SETTINGS_PANEL_DEFAULT_SIZE,
     debug: Object.freeze({ width: 1200, height: 600 }),
     scripteditor: Object.freeze({ width: 800, height: 600 }),
     logiceditor: Object.freeze({ width: 1000, height: 600 }),
@@ -20,7 +22,7 @@ const FLOATING_PANEL_DEFAULT_SIZES = Object.freeze({
     databasefields: Object.freeze({ width: 520, height: 360 }),
     console: Object.freeze({ width: 820, height: 360 }),
     profiler: Object.freeze({ width: 1120, height: 540 }),
-    preferences: Object.freeze({ width: 1200, height: 600 })
+    preferences: SETTINGS_PANEL_DEFAULT_SIZE
 });
 const FLOATING_PANEL_Z_INDEX_MIN = 6000;
 const FLOATING_PANEL_Z_INDEX_MAX = 9400;
