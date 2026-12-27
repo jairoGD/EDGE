@@ -8159,6 +8159,8 @@ const LogicUI = {
         container.classList.add('logic-inline-input');
         container.style.marginTop = "1px";
         const axisLabels = (port.axisLabels && typeof port.axisLabels === 'object') ? port.axisLabels : {};
+        const numericPort = { ...port, type: 'float' };
+        const defaults = { x: port.defaultValue?.x ?? 0, y: port.defaultValue?.y ?? 0 };
 
         ['x', 'y'].forEach(axis => {
             const axisLabel = axisLabels[axis] || axis.toUpperCase();
@@ -8170,19 +8172,18 @@ const LogicUI = {
             input.type = "text";
             input.style.width = "100%";
             input.style.marginRight = "4px";
-            const val = (node.data[port.id] && node.data[port.id][axis] !== undefined) ? node.data[port.id][axis] : 0;
-            input.value = val;
+            input.value = node.data[port.id]?.[axis] ?? defaults[axis];
             input.addEventListener('input', (e) => {
-                if (!node.data[port.id]) node.data[port.id] = { x: 0, y: 0 };
+                if (!node.data[port.id]) node.data[port.id] = { ...defaults };
                 const rawValue = e.target.value;
-                const parsed = this._parseNumericValue(rawValue, { type: 'float' });
+                const parsed = this._parseNumericValue(rawValue, numericPort);
                 node.data[port.id][axis] = parsed.valid ? parsed.value : rawValue;
                 this.notifyNodeDataChanged(node);
             });
             input.addEventListener('blur', (e) => {
-                if (!node.data[port.id]) node.data[port.id] = { x: 0, y: 0 };
-                const parsed = this._parseNumericValue(e.target.value, { type: 'float' });
-                const nextValue = parsed.valid ? parsed.value : 0;
+                if (!node.data[port.id]) node.data[port.id] = { ...defaults };
+                const parsed = this._parseNumericValue(e.target.value, numericPort);
+                const nextValue = parsed.valid ? parsed.value : defaults[axis];
                 node.data[port.id][axis] = nextValue;
                 e.target.value = String(nextValue);
                 this.notifyNodeDataChanged(node);

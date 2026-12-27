@@ -1197,6 +1197,8 @@ class EdgePlayerCameraOptions(TypedDict, total=False):
     # Alias of height used by Game Camera nodes. height takes priority.
     yOffset: float
     camOffset: EdgeVec2
+    pitchLimits: EdgeVec2  # Dynamic X tilt limits in degrees, x is Min and y is Max.
+    yawLimits: EdgeVec2  # Dynamic Z orbit limits in degrees, x is Min and y is Max.
     invX: bool
     invY: bool
     colTag: str

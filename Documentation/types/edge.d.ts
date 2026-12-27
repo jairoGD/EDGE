@@ -2373,6 +2373,10 @@ interface EdgePlayerCameraOptions {
   /** Alias of `height`, kept for Game Camera nodes. `height` takes priority when both are present. */
   yOffset?: number;
   camOffset?: EdgeVec2;
+  /** Dynamic X tilt limits in degrees relative to the horizon. x is Min, y is Max. Defaults to -90 and 90. */
+  pitchLimits?: EdgeVec2;
+  /** Dynamic Z orbit limits in degrees relative to the initial heading. x is Min, y is Max. Defaults to -180 and 180. */
+  yawLimits?: EdgeVec2;
   invX?: boolean;
   invY?: boolean;
   colTag?: string;

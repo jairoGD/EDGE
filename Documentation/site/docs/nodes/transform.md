@@ -127,6 +127,9 @@ Parameters:
 - `Sens. Y` (id: `sensY`, type: `float`; Dynamic only) (default: `1`) - Vertical Mouse Sensitivity
 - `Height Adjust` (id: `yOffset`, type: `float`) (default: `1`) - Vertical offset applied to player focus point
 - `Cam offset adjust` (id: `camOffset`, type: `vec2`) (default: `{"x":0,"y":0}`) - Framing offset relative to camera axes (H = horizontal, V = vertical)
+- `X Angle (°)` (id: `pitchLimits`, type: `vec2`) — Dynamic only. Min and Max set vertical tilt below and above the horizon. Default: −90° to 90°.
+- `Z Angle (°)` (id: `yawLimits`, type: `vec2`) — Dynamic only. Min and Max set horizontal orbit relative to the starting heading. Default: −180° to 180° for continuous rotation.
+- Both axes accept signed values from −180° to 180°. Set Min and Max to the same value to lock that axis.
 - `Invert X` (id: `invX`, type: `toggle`; Dynamic only) (default: `false`) - Invert Horizontal Look Direction
 - `Invert Y` (id: `invY`, type: `toggle`; Dynamic only) (default: `false`) - Invert Vertical Look Direction
 - `Look at Player` (id: `lookAtPlayer`, type: `toggle`) (default: `true`) - Face the player while following. When off, the camera keeps its direction from the start of play.

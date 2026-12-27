@@ -3,6 +3,16 @@ import { installPythonKeywordArgumentSupport } from '../PythonKeywordArguments.j
 import { getCameraCollisionService } from "../services/CameraCollisionService.js?v=3";
 import { setCharacterRootMotionBone } from '../character/CharacterRootMotion.js?v=10';
 
+const DEGREES_TO_RADIANS = Math.PI / 180;
+
+function readOrbitLimits(limits, minDefault, maxDefault) {
+    const minValue = Number.parseFloat(limits?.x);
+    const maxValue = Number.parseFloat(limits?.y);
+    const min = Number.isFinite(minValue) ? Math.max(-180, Math.min(180, minValue)) : minDefault;
+    const max = Number.isFinite(maxValue) ? Math.max(-180, Math.min(180, maxValue)) : maxDefault;
+    return [Math.min(min, max), Math.max(min, max)];
+}
+
 export class CharacterAPI {
     constructor(engine) {
         this.engine = engine;
@@ -256,14 +266,15 @@ export class CharacterAPI {
             const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 5.0;
             const inferredPitch = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
             const inferredYaw = Math.atan2(dx, dz);
-            const degreesToRadians = Math.PI / 180;
             const startPitchDegrees = startAngleValues[0];
             const startYawDegrees = startAngleValues[1];
             const startRollDegrees = startAngleValues[2];
+            const initialYaw = Number.isFinite(startYawDegrees) ? startYawDegrees * DEGREES_TO_RADIANS : inferredYaw;
             camGo._camState = {
-                yaw: Number.isFinite(startYawDegrees) ? startYawDegrees * degreesToRadians : inferredYaw,
-                pitch: Number.isFinite(startPitchDegrees) ? startPitchDegrees * degreesToRadians : inferredPitch,
-                roll: Number.isFinite(startRollDegrees) ? startRollDegrees * degreesToRadians : 0,
+                yaw: initialYaw,
+                initialYaw,
+                pitch: Number.isFinite(startPitchDegrees) ? startPitchDegrees * DEGREES_TO_RADIANS : inferredPitch,
+                roll: Number.isFinite(startRollDegrees) ? startRollDegrees * DEGREES_TO_RADIANS : 0,
                 distance: dist,
                 startAngleSignature,
                 initialQuaternion
@@ -306,11 +317,22 @@ export class CharacterAPI {
         camGo._camState.followTarget = playerGo;
         const followPos = camGo._camState.followPosition;
 
-        camGo._camState.yaw -= ax * (sx * 50.0) * dt;
-        camGo._camState.pitch += ay * (sy * 50.0) * dt;
+        const dynamic = mode === 'Dynamic';
+        const [minYaw, maxYaw] = readOrbitLimits(dynamic ? opts.yawLimits : null, -180, 180);
+        const [minPitch, maxPitch] = readOrbitLimits(dynamic ? opts.pitchLimits : null, -90, 90);
+        const yaw = camGo._camState.yaw - ax * (sx * 50.0) * dt;
+        const pitch = camGo._camState.pitch + ay * (sy * 50.0) * dt;
+        const centerYaw = camGo._camState.initialYaw;
+        const defaultPitchLimits = minPitch === -90 && maxPitch === 90;
+        const pitchSafety = defaultPitchLimits ? 0.02 : 0;
+        const pitchFloor = minPitch * DEGREES_TO_RADIANS + pitchSafety;
+        const pitchCeiling = maxPitch * DEGREES_TO_RADIANS - pitchSafety;
 
-        const maxPitch = (Math.PI / 2) - 0.02;
-        camGo._camState.pitch = Math.max(-maxPitch, Math.min(maxPitch, camGo._camState.pitch));
+        camGo._camState.yaw = maxYaw - minYaw === 360 ? yaw : Math.max(
+            centerYaw + minYaw * DEGREES_TO_RADIANS,
+            Math.min(centerYaw + maxYaw * DEGREES_TO_RADIANS, yaw)
+        );
+        camGo._camState.pitch = maxPitch - minPitch === 360 ? pitch : Math.max(pitchFloor, Math.min(pitchCeiling, pitch));
         camGo._camState.distance = Math.max(0, baseD);
 
         const cy = Math.cos(camGo._camState.yaw);
@@ -345,10 +367,13 @@ export class CharacterAPI {
 
         if (lookAtPlayer) {
             const lookTarget = followPos.clone();
+            // Use the orbit's up direction when the camera can travel over the poles.
+            const reachesPole = !defaultPitchLimits && (minPitch <= -90 || maxPitch >= 90);
+            const orbitUp = reachesPole ? new THREE.Vector3(-sp * syYaw, cp, -sp * cy) : null;
             if (camOffsetH !== 0 || camOffsetV !== 0) {
                 const forwardVec = new THREE.Vector3().subVectors(followPos, targetPos).normalize();
-                const worldUp = new THREE.Vector3(0, 1, 0);
-                const rightVec = new THREE.Vector3().crossVectors(forwardVec, worldUp);
+                const up = orbitUp || new THREE.Vector3(0, 1, 0);
+                const rightVec = new THREE.Vector3().crossVectors(forwardVec, up);
                 if (rightVec.lengthSq() < 1e-6) rightVec.set(1, 0, 0);
                 rightVec.normalize();
                 const upVec = new THREE.Vector3().crossVectors(rightVec, forwardVec).normalize();
@@ -356,7 +381,10 @@ export class CharacterAPI {
                 lookTarget.addScaledVector(upVec, camOffsetV);
             }
 
+            const originalUp = orbitUp && camGo.mesh.up?.clone();
+            if (originalUp) camGo.mesh.up.copy(orbitUp);
             camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
+            if (originalUp) camGo.mesh.up.copy(originalUp);
             if (
                 Number.isFinite(camGo._camState.roll)
                 && Math.abs(camGo._camState.roll) > 1e-8

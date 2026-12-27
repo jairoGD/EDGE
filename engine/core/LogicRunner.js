@@ -4443,6 +4443,8 @@ engine.logic.playerCamera(${target}, ${player}, {
     sensY: ${getVal('sensY')},
     yOffset: ${getVal('yOffset')},
     camOffset: { x: ${camOffsetH}, y: ${camOffsetV} },
+    pitchLimits: ${getVal('pitchLimits')},
+    yawLimits: ${getVal('yawLimits')},
     invX: ${getVal('invX')},
     invY: ${getVal('invY')},
     colTag: ${getVal('colTag')},

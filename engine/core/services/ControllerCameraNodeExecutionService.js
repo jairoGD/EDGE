@@ -128,6 +128,8 @@ export class ControllerCameraNodeExecutionService {
                     x: runtime.resolveData(node, 'camOffset', 'x'),
                     y: runtime.resolveData(node, 'camOffset', 'y')
                 },
+                pitchLimits: runtime.resolveData(node, 'pitchLimits'),
+                yawLimits: runtime.resolveData(node, 'yawLimits'),
                 invX: runtime.resolveData(node, 'invX'),
                 invY: runtime.resolveData(node, 'invY'),
                 colTag: runtime.resolveData(node, 'colTag'),
