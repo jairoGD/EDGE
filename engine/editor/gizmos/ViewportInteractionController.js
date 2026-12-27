@@ -331,6 +331,7 @@ export function createViewportInteractionController(options = {}) {
         numericStartEntries: [],
         numericStartProxy: null,
         lastViewportPointerEvent: null,
+        translatePointer: null,
         axisGuide: null,
         axisGuideSecondary: null,
         gizmosHidden: false
@@ -2069,6 +2070,7 @@ export function createViewportInteractionController(options = {}) {
                 if (seed && getMouseRay(seed) !== false) {
                     configureActiveDragPlane();
                     raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+                    modalTransformState.translatePointer = seed;
                 }
             }
             return applied;
@@ -2422,6 +2424,7 @@ export function createViewportInteractionController(options = {}) {
                     getMouseRay(seedEvent);
                     configureActiveDragPlane();
                     raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+                    modalTransformState.translatePointer = seedEvent;
                 }
                 if (window.currentMode === 'rotate') {
                     window.isFirstDragFrame = true;
@@ -2526,6 +2529,7 @@ export function createViewportInteractionController(options = {}) {
 
             modalTransformState.active = true;
             modalTransformState.mode = normalizedMode;
+            modalTransformState.translatePointer = normalizedMode === 'translate' ? seedEvent : null;
             modalTransformState.axis = axis;
             modalTransformState.axisSpace = 'global';
             modalTransformState.numericText = '';
@@ -2992,7 +2996,18 @@ export function createViewportInteractionController(options = {}) {
             if (updateMarqueeSelection(event)) return;
 
             // Update Raycaster for both Dragging and Hover
-            getMouseRay(event);
+            if (modalTransformState.active && modalTransformState.mode === 'translate'
+                && window.isDragging && !modalTransformState.numericText) {
+                const previous = modalTransformState.translatePointer;
+                modalTransformState.translatePointer = { clientX: event.clientX, clientY: event.clientY };
+                if (!previous || (previous.clientX === event.clientX && previous.clientY === event.clientY)) return;
+
+                // Use the current viewport and camera for both points. A resize or
+                // a framed camera update can change the ray under a stationary cursor.
+                if (getMouseRay(previous) === false
+                    || !raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint)) return;
+            }
+            if (getMouseRay(event) === false) return;
 
             // Hover, picking and transform math belong to the official
             // TransformControls implementation when the standard gizmo is active.
