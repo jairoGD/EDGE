@@ -291,9 +291,9 @@ test('Action Editor keeps unsaved Actions in a shared working set while selectio
     assert.doesNotMatch(panel, /Discard unsaved changes to \$\{getFilename\(currentPath\)\}/);
     assert.match(panel, /saveDirtyActions\(\)/);
     assert.match(workingSet, /getPreviewData\(path\)/);
-    assert.match(workingSet, /async saveAll\(fetchRef, options = \{\}\)/);
+    assert.match(workingSet, /saveAll\(fetchRef, options = \{\}\)/);
     assert.match(projectSave, /getActionEditorWorkingSet\(windowRef\)\.saveAll/);
-    assert.match(projectSave, /\{ projectRoot \}/);
+    assert.match(projectSave, /\{ projectRoot, includeProject: true \}/);
 });
 
 test('Action Source exposes constraint property strips with modal timeline editing', () => {
@@ -1424,7 +1424,7 @@ test('File menu exposes a bone-only Save As Action bake through the Actions expl
     assert.match(fbxPicker, /'Save As FBX \(\.fbx\)', actionsRoot/);
     assert.doesNotMatch(fbxPicker, /rootPath:|rootLabel:/);
     assert.match(panel, /\[saveButton, bakeActionButton, saveFbxButton, reloadButton, revertButton\]\.forEach\(\(item\) => fileMenu\.addItem\(item\)\)/);
-    assert.match(panel, /bakeActionSourceBones\(\{/);
+    assert.match(panel, /queueSave\(\(\) => saveBakedAction\(\{/);
     assert.match(panel, /restoreActionTargetState\(baseSnapshot\);\s*\n\s*if \(clip\.sourceFile\)/);
     assert.match(panel, /rootPath: actionsRoot/);
     assert.match(panel, /rootLabel: 'Actions'/);
@@ -1432,7 +1432,6 @@ test('File menu exposes a bone-only Save As Action bake through the Actions expl
     assert.match(panel, /label: 'Action Name'/);
     assert.match(panel, /extension: '\.action'/);
     assert.match(panel, /syncWithSelection: true/);
-    assert.match(panel, /includeConstantTrack: \(\) => true/);
     assert.match(picker, /stripConfiguredFileNameExtension\(value, pickerFileNameConfig\.extension\)/);
     assert.match(picker, /pickerFileNameConfig\?\.syncWithSelection/);
     assert.match(picker, /setPickerFileNameValue\(item\.name\)/);
@@ -2122,6 +2121,7 @@ test('Action Editor keeps animated widget values in the live widget state', () =
 });
 
 test('Action Editor follows GUI widget selection and previews associated widget Actions', () => {
+    const exporter = read('engine/editor/animation/ActionSourceConstraintExport.js');
     const panel = read('engine/editor/animation/ActionEditorPanel.js');
     const guiPanel = read('engine/editor/ui/GUIEditorPanel.js');
     const service = read('engine/editor/animation/ActionEditorSceneAnimationService.js');
@@ -2130,7 +2130,7 @@ test('Action Editor follows GUI widget selection and previews associated widget 
     assert.match(panel, /window\.addEventListener\('edge-widget-selection-changed', onSelectedWidgetChanged\)/);
     assert.match(panel, /getSelectedTargetContext\(\)/);
     assert.match(panel, /actionAssociations\.getWidget\(widgetKey\)/);
-    assert.match(panel, /bakeWidgetActionSource\(model\.sourceDocument/);
+    assert.match(exporter, /return bakeWidgetActionSource\(source,/);
     assert.match(service, /associations\.document\?\.widgetActions/);
     assert.match(service, /guiController\?\.previewActionTargetWidget\?/);
 });

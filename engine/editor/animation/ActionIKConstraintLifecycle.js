@@ -1,5 +1,5 @@
 import { ActionEditorAssociationStore } from './ActionEditorAssociationStore.js?v=5';
-import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
+import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=2';
 import { ActionSourceModel } from './ActionSourceModel.js?v=32';
 
 const pendingByPath = new Map();
@@ -33,6 +33,9 @@ export async function removeDeletedIKConstraintTracks(owner, boneName, options =
         if (entry?.sourceFile !== true || typeof entry.model?.removeIKTracks !== 'function') return false;
         if (!entry.model.removeIKTracks(name)) return false;
 
+        if (!entry.bakeContext && owner.mesh) {
+            entry.bakeContext = { descriptor: { kind: 'object', key: `object:${ownerId}`, object: owner } };
+        }
         await workingSet.save(actionPath, fetchRef);
         windowRef?.engineRef?.preloader?.invalidateAsset?.(actionPath, { clearPending: true });
         windowRef?.dispatchEvent?.(new CustomEvent('edge-ik-action-tracks-removed', {

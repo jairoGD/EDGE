@@ -18,6 +18,7 @@ test('removing an IK constraint deletes only its tracks from the associated Acti
     };
     const saved = [];
     const fetchRef = async (url, options = {}) => {
+        if (url.startsWith('/fs/search?')) return { ok: true, json: async () => ({ items: [] }) };
         if (url.includes('action-bindings.json')) return {
             ok: true, text: async () => JSON.stringify({ objectActions: { hero: 'actions/Combat.actionsrc' } })
         };
@@ -52,6 +53,7 @@ test('clearing two IK constraints together preserves both deletions in one Actio
     };
     const saved = [];
     const fetchRef = async (url, options = {}) => {
+        if (url.startsWith('/fs/search?')) return { ok: true, json: async () => ({ items: [] }) };
         if (url.includes('action-bindings.json')) return {
             ok: true, text: async () => JSON.stringify({ objectActions: { hero: 'actions/Combat.actionsrc' } })
         };

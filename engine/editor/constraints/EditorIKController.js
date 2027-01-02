@@ -474,11 +474,11 @@ export function createEditorIKController(options = {}) {
     const getSelectedObjects = () => (typeof options.getSelectedObjects === 'function'
         ? (options.getSelectedObjects() || [])
         : (windowRef.getSelectedObjects?.() || []));
-    const states = new Map();
+    let states = new Map();
     const helperEntries = new Map();
     const selectionObjects = new Map();
-    const externalChildOfStates = new Map();
-    const dampedTrackStates = new Map();
+    let externalChildOfStates = new Map();
+    let dampedTrackStates = new Map();
     let helpersRoot = null;
     let animationFrame = null;
     let suspended = false;
@@ -486,7 +486,8 @@ export function createEditorIKController(options = {}) {
     let lastActiveContexts = new Map();
     // Anchor captured in memory per constraint instance, so a writer that drops
     // the space key from the saved settings cannot cause a per-frame re-anchor.
-    const inverseCache = new Map();
+    let inverseCache = new Map();
+    let bakingAction = false;
     // While this is > 0 the timeline/Action system is writing elements' OWN
     // transforms. Any other change to a constrained element is a user edit of the
     // pose on screen (gizmo, inspector, script) and has to be converted back.
@@ -1115,7 +1116,7 @@ export function createEditorIKController(options = {}) {
         if (stored && isLegacyChildOfInverseKey(constraint.inverseSpaceKey, spaceKey)) {
             inverseCache.set(cacheId, { key: spaceKey, matrix: stored.clone() });
             updateEditorBoneChildOfSettings(owner, constraint.id, { inverseSpaceKey: spaceKey });
-            windowRef.markSceneDirty?.();
+            if (!bakingAction) windowRef.markSceneDirty?.();
             return stored;
         }
         // A settings writer that drops `inverseSpaceKey` (an older module instance
@@ -1128,7 +1129,7 @@ export function createEditorIKController(options = {}) {
             inverseMatrix: inverseMatrix.toArray(),
             inverseSpaceKey: spaceKey
         });
-        windowRef.markSceneDirty?.();
+        if (!bakingAction) windowRef.markSceneDirty?.();
         return inverseMatrix;
     }
 
@@ -2209,7 +2210,8 @@ export function createEditorIKController(options = {}) {
             ? collectOwners(engine)
             : [];
         const physicsOwners = options.skipBonePhysics === true ? [] : prepareEditorBonePhysicsPreview(
-            previewOwners, animationPlaying
+            options.bakeOwner ? previewOwners.filter((owner) => owner === options.bakeOwner) : previewOwners,
+            animationPlaying
         );
         restoreDampedTrackStates();
         if (suspended || !engine || engine.isEditorMode === false || engine.isPlaying === true) {
@@ -2260,14 +2262,15 @@ export function createEditorIKController(options = {}) {
                         && resolveChildOfAffect(constraint.affect, true) === 'ikTarget'
                     ));
                     const key = stateKey(owner, settings.boneName);
-                    if (!actionEditorOpen && !drivesIKHandle && !reverseDrivenIKHandles.has(key)) return;
+                    if (!actionEditorOpen && owner !== options.bakeOwner
+                        && !drivesIKHandle && !reverseDrivenIKHandles.has(key)) return;
                     activeKeys.add(key);
                     const context = updateConstraint(owner, settings);
                     if (context) activeContexts.set(key, context);
                 });
             });
             [...states.keys()].forEach((key) => {
-                if (!activeKeys.has(key)) clearState(key);
+                if (!activeKeys.has(key)) clearState(key, bakingAction);
             });
             lastActiveContexts = activeContexts;
         };
@@ -2282,8 +2285,58 @@ export function createEditorIKController(options = {}) {
                 );
             }
         });
-        updateHelpers(activeContexts);
+        if (!bakingAction) updateHelpers(activeContexts);
         return activeContexts.size > 0;
+    }
+
+    function withActionBake(callback) {
+        // Sample with independent solver state while preserving live poses and parenting proxies.
+        const owners = collectOwners(getEngine());
+        const poses = new Map();
+        const capture = (object) => {
+            if (object?.position?.clone && object?.quaternion?.clone && object?.scale?.clone) {
+                poses.set(object, [object.position.clone(), object.quaternion.clone(), object.scale.clone()]);
+            }
+        };
+        owners.forEach((owner) => {
+            capture(owner);
+            capture(owner.mesh);
+            owner.mesh?.traverse?.((node) => { if (node.isBone) capture(node); });
+        });
+        const preview = { states, externalChildOfStates, dampedTrackStates, inverseCache, lastActiveContexts, externalUpdateSerial };
+        const proxies = [];
+        externalChildOfStates.forEach((state) => {
+            if (state.proxy) proxies.push([state, state.proxy]);
+            detachChildOfProxy(state);
+            restoreExternalChildOfState(state);
+        });
+        dampedTrackStates = new Map(dampedTrackStates);
+        restoreDampedTrackStates();
+        states.forEach(restoreState);
+        states = new Map();
+        externalChildOfStates = new Map();
+        inverseCache = new Map();
+        bakingAction = true;
+        try {
+            return callback();
+        } finally {
+            externalChildOfStates.forEach(detachChildOfProxy);
+            ({ states, externalChildOfStates, dampedTrackStates, inverseCache, lastActiveContexts, externalUpdateSerial } = preview);
+            for (const [state, proxy] of proxies) {
+                state.originalParent?.add(proxy);
+                proxy.add(state.object);
+                state.proxy = proxy;
+                proxy.updateMatrixWorld?.(true);
+            }
+            poses.forEach(([position, quaternion, scale], object) => {
+                object.position.copy(position);
+                object.quaternion.copy(quaternion);
+                object.scale.copy(scale);
+                object.updateMatrix?.();
+            });
+            owners.forEach((owner) => owner.mesh?.updateWorldMatrix?.(true, true));
+            bakingAction = false;
+        }
     }
 
     function notifySettingsChanged(owner, boneName) {
@@ -2492,6 +2545,7 @@ export function createEditorIKController(options = {}) {
 
     const controller = {
         update,
+        withActionBake,
         getRotationResetHandle(owner, boneName) {
             const entry = helperEntries.get(stateKey(owner, boneName));
             return entry?.group.visible && entry.context ? entry.targetSelection : null;

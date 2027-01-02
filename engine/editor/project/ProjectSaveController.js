@@ -1,6 +1,6 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
-import { getActionEditorWorkingSet } from '../animation/ActionEditorWorkingSet.js?v=1';
+import { getActionEditorWorkingSet } from '../animation/ActionEditorWorkingSet.js?v=2';
 
 export function createProjectSaveController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -116,7 +116,7 @@ export function createProjectSaveController(options = {}) {
 
         const actionSaveResult = await getActionEditorWorkingSet(windowRef).saveAll(
             windowRef.fetch.bind(windowRef),
-            { projectRoot }
+            { projectRoot, includeProject: true }
         );
         if (actionSaveResult.failed.length > 0) {
             const firstFailure = actionSaveResult.failed[0];
@@ -126,6 +126,9 @@ export function createProjectSaveController(options = {}) {
         }
         if (actionSaveResult.saved.length > 0) {
             console.log(`[SaveProject] Auto-saved ${actionSaveResult.saved.length} Action asset(s).`);
+        }
+        if (actionSaveResult.updated.length > 0) {
+            console.log(`[SaveProject] Updated ${actionSaveResult.updated.length} baked Action asset(s).`);
         }
 
         // Terrain density is intentionally stored outside the scene. Each Terrain owns

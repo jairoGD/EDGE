@@ -25,10 +25,8 @@ import {
     getBoneConstraintAnimatedPropertyKey,
     readBoneConstraintAnimatedProperty
 } from './BoneConstraintPropertyRegistry.js?v=8';
-import {
-    bakeActionSourceBones,
-    resolveBakedActionPath
-} from './ActionSourceBake.js?v=2';
+import { resolveBakedActionPath } from './ActionSourceBake.js?v=3';
+import { saveBakedAction } from './ActionSourceExport.js?v=1';
 import {
     ACTION_KEYING_SETS,
     applyActionTargetPreview,
@@ -57,18 +55,11 @@ import {
     withFreshBonePhysicsBakeRuntimes
 } from './ActionBonePhysicsBake.js?v=7';
 import { applyActionEditorScenePreview } from './ActionEditorScenePreview.js?v=8';
-import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=1';
+import { getActionEditorWorkingSet } from './ActionEditorWorkingSet.js?v=2';
 import { applyActionChildOfInverses, getActionChildOfInverseBaselines } from './ActionChildOfInverse.js?v=2';
 import { applyActionConstraintEnabledStates } from './ActionConstraintEnabledStates.js?v=1';
 import { disableActiveBoneConstraints } from './ActionBoneConstraintActivation.js?v=1';
-import {
-    collectActiveActionConstraintTypes,
-    resolveActionConstraintBakeTypes,
-    withActionConstraintBakeSelection
-} from './ActionConstraintBake.js?v=1';
-import { showActionConstraintBakeDialog } from './ActionConstraintBakeDialog.js?v=2';
 import { createActionSourceFromClip, findAvailableActionSourcePath } from './ActionSourceConversion.js?v=3';
-import { bakeWidgetActionSource } from './ActionWidgetBake.js?v=3';
 import { captureActionFbxRestPose, exportActionFbx, resolveFbxPath } from './ActionFbxExport.js?v=11';
 import { showActionFbxExportDialog } from './ActionFbxExportDialog.js?v=3';
 import { loadActionFbxClip } from './ActionFbxClipSelection.js?v=3';
@@ -481,7 +472,6 @@ export function createActionEditorPanelContent(panel) {
     };
     let bakeMotionPopup = null;
     let bakeSelectionPopup = null;
-    const constraintBakeDialogAbort = new AbortController();
     let startupRequestedPath = normalizePath(
         panel?.options?.openActionPath || panel?.state?.openActionPath || ''
     );
@@ -1075,12 +1065,6 @@ export function createActionEditorPanelContent(panel) {
             if (applyPropertyStripValue(owner, entry)) applied += 1;
         });
         return applied;
-    }
-
-    function applyBakePropertyStrips(source, time, owner) {
-        evaluateActionSourcePropertyStrips(source, time).forEach((entry) => {
-            applyBoneConstraintAnimatedProperty(owner, entry.target, entry.value);
-        });
     }
 
     function getBindingClip() {
@@ -1717,8 +1701,13 @@ export function createActionEditorPanelContent(panel) {
     }
 
     function ensureBoundTargetPreviewSnapshot() {
-        if ((!isSourceMode() && boundTarget?.kind !== 'object') || boundTargetPreviewSnapshot) return;
-        boundTargetPreviewSnapshot = captureActionTargetState(availableChannels);
+        if (!isSourceMode() && boundTarget?.kind !== 'object') return;
+        if (!boundTargetPreviewSnapshot) boundTargetPreviewSnapshot = captureActionTargetState(availableChannels);
+        const entry = actionWorkingSet.get(currentPath);
+        if (entry?.sourceFile && boundTarget
+            && (entry.bakeContext?.descriptor !== boundTarget || entry.bakeContext?.snapshot !== boundTargetPreviewSnapshot)) {
+            entry.bakeContext = { descriptor: boundTarget, snapshot: boundTargetPreviewSnapshot };
+        }
     }
 
     function getBoundTargetBaseValues() {
@@ -3426,6 +3415,7 @@ export function createActionEditorPanelContent(panel) {
     async function saveAction() {
         if (!currentPath || !model.document) return false;
         try {
+            ensureBoundTargetPreviewSnapshot();
             await actionWorkingSet.save(currentPath, window.fetch.bind(window));
             const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
             if (preloader && typeof preloader.invalidateAsset === 'function') {
@@ -3496,8 +3486,10 @@ export function createActionEditorPanelContent(panel) {
     async function saveDirtyActions() {
         const projectRoot = normalizePath(window.projectRoot || getEditorEngine()?.projectRoot || '');
         const dirtyEntries = actionWorkingSet.getDirtyEntries({ projectRoot });
-        if (!dirtyEntries.length) return true;
-        const result = await actionWorkingSet.saveAll(window.fetch.bind(window), { projectRoot });
+        const includePath = isSourceMode() ? currentPath : '';
+        if (!dirtyEntries.length && !includePath) return true;
+        ensureBoundTargetPreviewSnapshot();
+        const result = await actionWorkingSet.saveAll(window.fetch.bind(window), { projectRoot, includePath });
         const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
         result.saved.forEach((entry) => {
             preloader?.invalidateAsset?.(entry.path, { clearPending: true });
@@ -3508,10 +3500,14 @@ export function createActionEditorPanelContent(panel) {
         if (result.failed.length) {
             const firstFailure = result.failed[0];
             console.error('[ActionEditor] Failed to save Action:', firstFailure.error);
-            window.showToast?.(`Could not save ${getFilename(firstFailure.entry.path)}.`, 'error');
+            window.showToast?.(firstFailure.error.message || `Could not save ${getFilename(firstFailure.entry.path)}.`, 'error');
             return false;
         }
-        window.showToast?.(`${result.saved.length} Action${result.saved.length === 1 ? '' : 's'} saved.`, 'success');
+        if (result.saved.length || result.updated.length) {
+            window.showToast?.(result.saved.length
+                ? `${result.saved.length} Action${result.saved.length === 1 ? '' : 's'} saved.`
+                : `${getFilename(result.updated[0])} updated.`, 'success');
+        }
         return true;
     }
 
@@ -3549,10 +3545,13 @@ export function createActionEditorPanelContent(panel) {
         const actionsRoot = `${projectRoot}/actions`;
         const sourceName = getFilename(currentPath).replace(/\.actionsrc$/i, '') || 'BakedAction';
         const defaultActionName = sourceName;
+        const sourceDirectory = normalizePath(currentPath).slice(0, currentPath.lastIndexOf('/'));
+        const startPath = sourceDirectory.toLowerCase().startsWith(actionsRoot.toLowerCase() + '/')
+            ? sourceDirectory : actionsRoot;
         return new Promise((resolve) => {
             window.showPicker(
                 'Save As Action (.action)',
-                actionsRoot,
+                startPath,
                 (selection) => resolve(resolveBakedActionPath(selection, defaultActionName)),
                 ['.action'],
                 {
@@ -3571,149 +3570,49 @@ export function createActionEditorPanelContent(panel) {
         });
     }
 
-    async function bakeAndSaveWidgetAction() {
-        const outputPath = await chooseBakedActionPath();
-        if (!outputPath) return false;
-        stopPlayback();
-        ensureBoundTargetPreviewSnapshot();
-        const baseValues = getBoundTargetBaseValues();
-        const bakedAction = bakeWidgetActionSource(model.sourceDocument, {
-            name: getFilename(outputPath).replace(/\.action$/i, ''),
-            fps: Number(fpsInput.value) || model.sourceDocument.fps,
-            channels: availableChannels,
-            baseValues
-        });
-        if (!bakedAction.tracks.length) {
-            window.showToast?.('The Action Source has no widget channels to bake.', 'warning');
-            return false;
-        }
-        try {
-            const response = await fetch('/api/save', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ path: outputPath, content: `${JSON.stringify(bakedAction, null, 2)}\n` })
-            });
-            if (!response.ok) throw new Error(await response.text() || `Save failed (${response.status})`);
-            const context = { descriptor: boundTarget, targetId: boundTarget.key };
-            if (!await setAssociatedAction(context, outputPath)) {
-                throw new Error('The Action was saved, but could not be assigned to the widget.');
-            }
-            const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
-            preloader?.invalidateAsset?.(outputPath, { clearPending: true });
-            await refreshActionAssets();
-            await loadAction(outputPath, { targetKey: boundTarget.key });
-            window.showToast?.(`${getFilename(outputPath)} saved for ${boundTarget.label}.`, 'success');
-            return true;
-        } catch (error) {
-            console.error('[ActionEditor] Failed to bake widget action:', error);
-            window.showToast?.(error.message || String(error), 'error');
-            return false;
-        }
-    }
-
     async function bakeAndSaveAction() {
         if (!isSourceMode() || !model.sourceDocument) return false;
-        if (boundTarget?.kind === 'widget') return bakeAndSaveWidgetAction();
-        const bones = collectBoundArmatureBones();
-        if (!bones.length) {
+        if (boundTarget?.kind !== 'widget' && !collectBoundArmatureBones().length) {
             window.showToast?.('Select or bind an armature before baking the Action Source.', 'warning');
             return false;
         }
-        const activeConstraintTypes = collectActiveActionConstraintTypes(boundTarget.object, bones);
-        const selectedConstraintTypes = activeConstraintTypes.length
-            ? await showActionConstraintBakeDialog(activeConstraintTypes, document, constraintBakeDialogAbort.signal)
-            : new Set();
-        if (selectedConstraintTypes === null) return false;
+        const sourcePath = currentPath;
         const outputPath = await chooseBakedActionPath();
-        if (!outputPath) return false;
-
+        if (!outputPath || currentPath !== sourcePath || !boundTarget) return false;
         stopPlayback();
-        const duration = model.duration;
-        const fps = Math.max(1, Number(fpsInput.value) || Number(model.sourceDocument.fps) || 60);
         ensureBoundTargetPreviewSnapshot();
-        const baseSnapshot = boundTargetPreviewSnapshot || captureActionTargetState(availableChannels);
-        const visiblePoseSnapshot = captureActionTargetState(availableChannels);
-        const bakeChannels = availableChannels.map((channel) => ({ ...channel, afterBatchWrite: null }));
-        const bakeBaseSnapshot = baseSnapshot.map((entry) => ({
-            ...entry, channel: { ...entry.channel, afterBatchWrite: null }
-        }));
-        const effectiveConstraintTypes = resolveActionConstraintBakeTypes(
-            boundTarget.object, selectedConstraintTypes
-        );
+        const context = { descriptor: boundTarget, snapshot: boundTargetPreviewSnapshot };
+        const source = JSON.parse(model.serialize());
+        const fps = Number(fpsInput.value) || source.fps;
+        const fetchRef = window.fetch.bind(window);
+        const projectRoot = window.projectRoot || getEditorEngine()?.projectRoot;
         bakeActionButton.disabled = true;
-        let bakedAction;
         try {
-            bakedAction = withActionConstraintBakeSelection(boundTarget.object, effectiveConstraintTypes, (mask) => {
-                const bake = () => bakeActionSourceBones({
-                    name: getFilename(outputPath).replace(/\.action$/i, ''),
-                    duration,
-                    fps,
-                    bones,
-                    // Constant channels make the exported pose self-contained.
-                    includeConstantTrack: () => true,
-                    createUuid: () => window.THREE?.MathUtils?.generateUUID?.(),
-                    sampleAtTime: (time) => {
-                        restoreActionTargetState(bakeBaseSnapshot);
-                        applyActionSourceTargetPreview(model.sourceDocument, bakeChannels, time, bakeBaseSnapshot);
-                        applyBakePropertyStrips(model.sourceDocument, time, boundTarget.object);
-                        mask();
-                        window.editorIKController?.update?.({
-                            skipBonePhysics: !effectiveConstraintTypes.has('bonePhysics'),
-                            bonePhysicsPlaying: effectiveConstraintTypes.has('bonePhysics'),
-                            bonePhysicsDeltaTime: 1 / fps
-                        });
-                        boundTarget.object?.mesh?.updateMatrixWorld?.(true);
-                    }
-                });
-                return effectiveConstraintTypes.has('bonePhysics')
-                    ? withFreshBonePhysicsBakeRuntimes(getEditorEngine(), window.THREE, bake)
-                    : bake();
-            });
-        } catch (error) {
-            console.error('[ActionEditor] Failed to evaluate baked action:', error);
-            window.showToast?.(error.message || String(error), 'error');
-            return false;
-        } finally {
-            restoreActionTargetState(visiblePoseSnapshot);
-            applySourcePropertyStrips(
-                model.sourceDocument,
-                Number(timelineView?.currentTime) || 0,
-                boundTarget?.object
-            );
-            window.editorIKController?.update?.({ skipBonePhysics: true });
-            scheduleObjectPreviewRender();
-            bakeActionButton.disabled = false;
-        }
-
-        if (!bakedAction?.tracks?.length) {
-            window.showToast?.('The Action Source produced no animated bone channels to bake.', 'warning');
-            return false;
-        }
-        try {
-            const response = await fetch('/api/save', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    path: outputPath,
-                    content: `${JSON.stringify(bakedAction, null, 2)}\n`
-                })
-            });
-            if (!response.ok) throw new Error(await response.text() || `Save failed (${response.status})`);
-            const preloader = window.engineRef?.preloader || window.logic?.engine?.preloader;
-            preloader?.invalidateAsset?.(outputPath, { clearPending: true });
+            const baked = await actionWorkingSet.queueSave(() => saveBakedAction({
+                windowRef: window, fetchRef, source, sourcePath, outputPath, context, fps, projectRoot
+            }));
+            if (context.descriptor.kind === 'widget') {
+                const target = { descriptor: context.descriptor, targetId: context.descriptor.key };
+                if (!await setAssociatedAction(target, outputPath)) {
+                    throw new Error('The Action was saved, but could not be assigned to the widget.');
+                }
+                await loadAction(outputPath, { targetKey: context.descriptor.key });
+            }
             const outputDirectory = outputPath.slice(0, outputPath.lastIndexOf('/'));
             const browserPath = normalizePath(document.getElementById('browser-content')?.dataset?.currentPath || '').replace(/\/$/, '');
             if (browserPath && browserPath.toLowerCase() === outputDirectory.toLowerCase()) {
                 await Promise.resolve(window.loadDirectory?.(outputDirectory));
             }
             await refreshActionAssets();
-            const keyCount = bakedAction.tracks.reduce((total, track) => total + track.times.length, 0);
-            window.showToast?.(`${getFilename(outputPath)} baked: ${bakedAction.tracks.length} bone tracks, ${keyCount} keys.`, 'success');
+            window.showToast?.(`${getFilename(outputPath)} baked: ${baked.tracks.length} tracks.`, 'success');
             return true;
         } catch (error) {
             console.error('[ActionEditor] Failed to bake action:', error);
             window.showToast?.(error.message || String(error), 'error');
             return false;
+        } finally {
+            if (currentPath === sourcePath) previewBoundTargetAtTime(timelineView?.currentTime || 0);
+            bakeActionButton.disabled = false;
         }
     }
 
@@ -4329,7 +4228,6 @@ export function createActionEditorPanelContent(panel) {
     }, 0);
 
     root._panelCleanup = () => {
-        constraintBakeDialogAbort.abort();
         finishPoseBreakdown(false);
         stopPlayback();
         if (objectPreviewRenderFrame !== null && typeof window.cancelAnimationFrame === 'function') {

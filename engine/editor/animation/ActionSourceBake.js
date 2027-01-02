@@ -72,7 +72,7 @@ function interpolateValues(type, start, end, alpha) {
     return start.map((value, index) => finiteNumber(value) + (finiteNumber(end[index]) - finiteNumber(value)) * alpha);
 }
 
-function makeSampleTimes(duration, fps) {
+export function makeActionBakeSampleTimes(duration, fps) {
     const safeDuration = Math.max(0, finiteNumber(duration));
     const safeFps = Math.max(1, Math.min(240, Math.round(finiteNumber(fps, 60))));
     const frameCount = Math.max(0, Math.floor((safeDuration * safeFps) + 1e-8));
@@ -213,7 +213,7 @@ export function bakeActionSourceBones(options = {}) {
         .filter((bone) => bone?.isBone === true && String(bone.name || '').trim());
     const fps = Math.max(1, Math.min(240, Math.round(finiteNumber(options.fps, 60))));
     const duration = Math.max(0, finiteNumber(options.duration));
-    const times = makeSampleTimes(duration, fps);
+    const times = makeActionBakeSampleTimes(duration, fps);
     const samplesByTrack = new Map();
     bones.forEach((bone) => {
         ['position', 'quaternion', 'scale'].forEach((property) => {
@@ -249,11 +249,13 @@ export function bakeActionSourceBones(options = {}) {
         : () => true;
     const tracks = [];
     samplesByTrack.forEach((entry, trackName) => {
+        if (options.includeTrack && !options.includeTrack(trackName, entry.bone, entry.property)) return;
+        const samples = options.prepareSamples?.(trackName, entry.property, times, entry.samples) || entry.samples;
         const track = createTrack(
             trackName,
             entry.property,
             times,
-            entry.samples,
+            samples,
             includeConstantTrack(trackName, entry.bone, entry.property) === true,
             options
         );

@@ -60,7 +60,7 @@ import { createGameControllerUIController } from '../project/GameControllerUICon
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=13';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=23';
-import { createProjectSaveController } from '../project/ProjectSaveController.js?v=10';
+import { createProjectSaveController } from '../project/ProjectSaveController.js?v=11';
 import { createProjectPlayController } from '../project/ProjectPlayController.js?v=10';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';

@@ -150,6 +150,7 @@ test('Project save writes every dirty Action kept in the editor working set', as
         currentScenePath: 'C:/project/scenes/main.scene',
         fetch: async (url, options = {}) => {
             if (String(url).startsWith('/fs/read')) return { ok: false, text: async () => '' };
+            if (String(url).startsWith('/fs/search')) return { ok: true, json: async () => ({ items: [] }) };
             if (url === '/api/save') savedPaths.push(JSON.parse(options.body).path);
             return { ok: true, text: async () => '' };
         },
@@ -169,8 +170,7 @@ test('Project save writes every dirty Action kept in the editor working set', as
         serialize: () => '{"version":1}',
         markSaved() { this.isDirty = false; }
     }, { sourceFile: true });
-    await controller.saveProject();
-
+    assert.equal(await controller.saveProject(), true);
     assert.equal(savedPaths.includes('C:/project/actions/Edited.actionsrc'), true);
     assert.equal(windowRef.__edgeActionEditorWorkingSet.getDirtyEntries().length, 0);
 });
