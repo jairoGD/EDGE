@@ -13,6 +13,8 @@ import { getEditorBoneChildOfSettings } from '../../shared/EditorBoneChildOf.js?
 import { getEditorBoneDampedTrackSettings } from '../../shared/EditorBoneDampedTrack.js?v=1';
 import { getOrderedBoneConstraints } from '../../shared/BoneConstraintOrder.js?v=4';
 import { getSelectedBonePhysicsBones } from './SelectedBonePhysicsStrip.js?v=2';
+import { renderVariableTypePicker } from '../ui/VariableTypePicker.js';
+import { renderVariableValue } from '../ui/VariableValueEditor.js';
 
 const BONE_CONSTRAINT_DEFINITIONS = Object.freeze([
     Object.freeze({
@@ -516,48 +518,6 @@ export function createLogicInspectorController(options = {}) {
                 const color = varTypeColor[variable.type] || 'var(--editor-text-muted)';
                 const saveEnabled = !!variable.saveEnabled;
                 const debugEnabled = !!variable.debugEnabled;
-                let valueWidget = '';
-
-                if (variable.type === 'Boolean') {
-                    valueWidget = `<input type="checkbox" class="go-var-val" data-vi="${index}" ${variable.value ? 'checked' : ''}>`;
-                } else if (variable.type === 'Object') {
-                    const display = (variable.value && typeof variable.value === 'object')
-                        ? (variable.value.name || '[Object]')
-                        : (variable.value || '');
-                    valueWidget = `<input type="text" class="go-var-val" data-vi="${index}" value="${display}" placeholder="Drag object here..." readonly style="cursor:pointer;">`;
-                } else if (variable.type === 'Prefab') {
-                    const display = variable.value == null ? '' : String(variable.value);
-                    valueWidget = `
-                        <div style="display:flex; gap:4px; min-width:0; flex:1;">
-                            <input type="text" class="go-var-val go-var-prefab-path" data-vi="${index}" value="${display}" placeholder="prefabs/MyPrefab.prefab" style="min-width:0; flex:1;">
-                            <button type="button" class="go-var-prefab-browse" data-vi="${index}" title="Browse prefab" style="width:24px; padding:0;">...</button>
-                        </div>`;
-                } else if (variable.type === 'Vector2') {
-                    const x = variable.value && typeof variable.value === 'object' ? (Number(variable.value.x) || 0) : 0;
-                    const y = variable.value && typeof variable.value === 'object' ? (Number(variable.value.y) || 0) : 0;
-                    valueWidget = `
-                        <div style="display:flex; gap:4px; min-width:0; flex:1;">
-                            <input type="number" class="go-var-val go-var-vec" data-vi="${index}" data-axis="x" value="${x}" step="0.01" placeholder="X" style="width:50%;">
-                            <input type="number" class="go-var-val go-var-vec" data-vi="${index}" data-axis="y" value="${y}" step="0.01" placeholder="Y" style="width:50%;">
-                        </div>`;
-                } else if (variable.type === 'Vector3') {
-                    const x = variable.value && typeof variable.value === 'object' ? (Number(variable.value.x) || 0) : 0;
-                    const y = variable.value && typeof variable.value === 'object' ? (Number(variable.value.y) || 0) : 0;
-                    const z = variable.value && typeof variable.value === 'object' ? (Number(variable.value.z) || 0) : 0;
-                    valueWidget = `
-                        <div style="display:flex; gap:4px; min-width:0; flex:1;">
-                            <input type="number" class="go-var-val go-var-vec" data-vi="${index}" data-axis="x" value="${x}" step="0.01" placeholder="X" style="width:33.33%;">
-                            <input type="number" class="go-var-val go-var-vec" data-vi="${index}" data-axis="y" value="${y}" step="0.01" placeholder="Y" style="width:33.33%;">
-                            <input type="number" class="go-var-val go-var-vec" data-vi="${index}" data-axis="z" value="${z}" step="0.01" placeholder="Z" style="width:33.33%;">
-                        </div>`;
-                } else if (variable.type === 'Array') {
-                    const display = Array.isArray(variable.value) ? `[${variable.value.length} items]` : '[]';
-                    valueWidget = `<input type="text" class="go-var-val" data-vi="${index}" value="${display}" placeholder="[ ]" readonly>`;
-                } else {
-                    const kind = (variable.type === 'Float' || variable.type === 'Int') ? 'number' : 'text';
-                    const step = variable.type === 'Float' ? 'step="0.01"' : variable.type === 'Int' ? 'step="1"' : '';
-                    valueWidget = `<input type="${kind}" class="go-var-val" data-vi="${index}" value="${variable.value ?? ''}" ${step}>`;
-                }
 
                 return `<div class="go-var-row" data-vi="${index}">
                     <span class="go-var-indicator" style="background:${color};"></span>
@@ -569,11 +529,11 @@ export function createLogicInspectorController(options = {}) {
                         <input type="checkbox" class="go-var-debug-enabled" data-vi="${index}" ${debugEnabled ? 'checked' : ''} style="display:none;">
                         <span aria-hidden="true" style="width:14px; height:14px; pointer-events:none; background:${debugEnabled ? 'var(--editor-success)' : 'var(--editor-accent-strong)'}; -webkit-mask-image:url('engine/editor/ui/icons/info.svg'); -webkit-mask-repeat:no-repeat; -webkit-mask-position:center; -webkit-mask-size:contain; mask-image:url('engine/editor/ui/icons/info.svg'); mask-repeat:no-repeat; mask-position:center; mask-size:contain;"></span>
                     </label>
-                    <input type="text" class="go-var-name" data-vi="${index}" value="${variable.name}" placeholder="name">
-                    <select class="go-var-type" data-vi="${index}" style="color:${color};">
-                        ${['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab'].map((type) => `<option value="${type}" ${variable.type === type ? 'selected' : ''}>${type}</option>`).join('')}
-                    </select>
-                    ${valueWidget}
+                    <input type="text" class="go-var-name" data-vi="${index}" value="${escapeHtml(variable.name)}" placeholder="name">
+                    ${renderVariableTypePicker(variable.type, 'go-var-type')}
+                    <div class="gc-global-var-value-wrap go-var-value-wrap">
+                        ${renderVariableValue(variable)}
+                    </div>
                     <button class="go-var-del" data-vi="${index}" title="Delete">&times;</button>
                 </div>`;
             };

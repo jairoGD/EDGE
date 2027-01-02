@@ -229,14 +229,42 @@ export function createGameControllerDataController(options = {}) {
         if (panel) populateSceneDropdown();
     }
 
-    async function saveGameControllerData(options = {}) {
+    let pendingSave = Promise.resolve();
+
+    function queueSave(save) {
+        const result = pendingSave.then(save);
+        pendingSave = result.catch(() => {});
+        return result;
+    }
+
+    async function writeGameControllerData(path, data) {
+        const response = await windowRef.fetch('/api/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path, content: JSON.stringify(data, null, 2) })
+        });
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            throw new Error(result.error || `Save failed (${response.status})`);
+        }
+    }
+
+    function saveGameControllerData(options = {}) {
         const projectRoot = getProjectRoot();
         if (!projectRoot) return;
+        return queueSave(() => saveSettings(projectRoot, options)).catch(error => {
+            console.error('Save error:', error);
+            alertUser('Error saving settings: ' + error);
+        });
+    }
 
+    async function saveSettings(projectRoot, options) {
+        if (getProjectRoot() !== projectRoot) return;
         const silentToast = options === true || !!options.silentToast;
 
         const baseData = ensureGCDataShape(windowRef.gcData || {});
-        const uiData = ensureGCDataShape(getGCDataFromUI());
+        const snapshot = getGCDataFromUI();
+        const uiData = ensureGCDataShape(snapshot);
         const mergedData = {
             ...baseData,
             ...uiData
@@ -248,25 +276,49 @@ export function createGameControllerDataController(options = {}) {
             mergedData.sceneAppearanceProfiles = normalizeSceneAppearanceProfiles(windowRef.gcData.sceneAppearanceProfiles);
         }
         const data = ensureGCDataShape(mergedData);
+        await writeGameControllerData(projectRoot + '/gameController.json', data);
+        if (getProjectRoot() !== projectRoot) return;
+        windowRef.__gameControllerUIController?.markGlobalRowsSaved(snapshot);
         setGCData(data);
         windowRef.projectTags = normalizeProjectTags(data.projectTags);
         syncInputConfigs();
         await applyGlobalLogicConfigToEngine(data, { forceReload: !!(getEngine() && getEngine().isPlaying) });
         await applyGlobalScriptsConfigToEngine(data, { forceReload: !!(getEngine() && getEngine().isPlaying) });
+        if (!silentToast) showToast('Settings Applied', 'success');
+    }
 
-        const path = projectRoot + '/gameController.json';
-        try {
-            await windowRef.fetch('/api/save', {
-                method: 'POST',
-                body: JSON.stringify({ path, content: JSON.stringify(data, null, 2) })
-            });
-            if (!silentToast) {
-                showToast('Settings Applied', 'success');
+    function saveGlobalVariable(getChange) {
+        const projectRoot = getProjectRoot();
+        return queueSave(async () => {
+            if (!projectRoot || getProjectRoot() !== projectRoot) {
+                throw new Error('Open the project before saving this variable.');
             }
-        } catch (error) {
-            console.error('Save error:', error);
-            alertUser('Error saving settings: ' + error);
-        }
+            const path = projectRoot + '/gameController.json';
+            const response = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(path), { cache: 'no-store' });
+            if (!response.ok && response.status !== 404) throw new Error(`Could not read project settings (${response.status}).`);
+            const data = response.ok ? await response.json() : buildDefaultGCData();
+            if (getProjectRoot() !== projectRoot) throw new Error('The active project changed.');
+
+            const { variable, slot, updatePreview } = getChange();
+            const vars = Array.isArray(data.globalVars) ? [...data.globalVars] : [];
+            const index = slot.index ?? vars.length;
+            if (slot.index !== undefined && (!vars[index] || vars[index].name !== slot.name)) {
+                throw new Error('The saved variable changed. Reopen Game Controller and try again.');
+            }
+            const previousCategories = Array.isArray(data.globalVariableCategories) ? data.globalVariableCategories : [];
+            const categories = normalizeGlobalVariableCategories([...previousCategories, variable.category]);
+            const category = findGlobalVariableCategory(categories, variable.category);
+            vars[index] = category ? { ...normalizeGlobalVariable(variable), category } : normalizeGlobalVariable(variable);
+            data.globalVars = vars;
+            data.globalVariableCategories = categories;
+            await writeGameControllerData(path, data);
+            if (getProjectRoot() !== projectRoot) return;
+            slot.index = index;
+            slot.name = vars[index].name;
+            updatePreview();
+            const updated = { ...windowRef.gcData, globalVars: vars, globalVariableCategories: categories };
+            setGCData(updated);
+        });
     }
 
     function applyRenderingConfigToEngine(data) {
@@ -340,6 +392,7 @@ export function createGameControllerDataController(options = {}) {
         ensureGCDataShape,
         setGCData,
         saveGameControllerData,
+        saveGlobalVariable,
         loadGameControllerData,
         installGlobals() {
             const merged = ensureGCDataShape(windowRef.gcData || {});

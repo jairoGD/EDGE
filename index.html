@@ -2539,10 +2539,74 @@
             color: var(--gc-var-color);
         }
 
+        .variable-type-picker {
+            display: inline-flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .variable-type-picker::after {
+            content: '';
+            width: 6px;
+            height: 6px;
+            margin: 0 3px 3px 0;
+            border: solid currentColor;
+            border-width: 0 1px 1px 0;
+            transform: rotate(45deg);
+        }
+
+        .variable-type-menu {
+            position: fixed;
+            inset: auto;
+            box-sizing: border-box;
+            margin: 0;
+            padding: 4px;
+            overflow: auto;
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 5px;
+            background: var(--editor-surface-2);
+            color: var(--editor-text);
+            box-shadow: 0 4px 16px #0007;
+            font-size: 12px;
+        }
+
+        .variable-type-menu summary {
+            padding: 6px;
+            color: var(--editor-text-muted);
+            cursor: pointer;
+        }
+
+        .variable-type-menu button {
+            display: block;
+            width: 100%;
+            padding: 4px 18px;
+            border: 0;
+            border-radius: 3px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .variable-type-menu button:hover,
+        .variable-type-menu button:focus-visible,
+        .variable-type-menu button[aria-pressed="true"] {
+            background: var(--editor-button-hover);
+            color: var(--editor-text);
+        }
+
         .gc-global-var-value-wrap {
             display: flex;
             align-items: center;
             gap: 4px;
+            min-width: 0;
+        }
+
+        .gc-global-var-value-wrap > .gc-input {
             min-width: 0;
         }
 
@@ -4532,7 +4596,6 @@
         }
 
         #panel-inspector-container .go-var-name,
-        #panel-inspector-container .go-var-val,
         #panel-inspector-container .go-var-type {
             width: 100%;
             min-width: 0;
@@ -4541,8 +4604,7 @@
             font-size: 10px;
         }
 
-        #panel-inspector-container .go-var-name,
-        #panel-inspector-container .go-var-val {
+        #panel-inspector-container .go-var-name {
             flex: 1 1 124px;
             padding: 4px 6px;
             background: var(--editor-input-bg);
@@ -4558,11 +4620,11 @@
             cursor: pointer;
         }
 
-        #panel-inspector-container input.go-var-val[readonly] {
-            color: var(--editor-text-muted);
+        #panel-inspector-container .go-var-value-wrap {
+            flex: 1 1 135px;
         }
 
-        #panel-inspector-container input.go-var-val[type="checkbox"] {
+        #panel-inspector-container .go-var-value-wrap input[type="checkbox"] {
             width: 16px;
             height: 16px;
             flex: 0 0 auto;

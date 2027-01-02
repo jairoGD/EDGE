@@ -73,19 +73,23 @@ test('Game Controller accepts dictionary global variables', async () => {
     assert.match(source, /cloneGlobalVariableValue/);
 });
 
-test('Game Controller previews structured values and edits them in Script Editor', async () => {
+test('Both variable inspectors use the Script Editor for structured values', async () => {
     const fs = require('node:fs/promises');
     const path = require('node:path');
     const source = await fs.readFile(
-        path.join(__dirname, '..', 'engine/editor/project/GameControllerUIController.js'),
+        path.join(__dirname, '..', 'engine/editor/ui/VariableValueEditor.js'),
         'utf8'
     );
 
-    assert.match(source, /GLOBAL_VAR_TYPES = GLOBAL_VARIABLE_TYPES/);
     assert.match(source, /<textarea readonly[^>]+gc-global-var-preview/);
     assert.match(source, /class="gc-btn-small gc-global-var-edit"/);
     assert.match(source, /openPanel\('scripteditor'\)/);
     assert.match(source, /JSON\.parse\(text\)/);
+    for (const controller of ['project/GameControllerUIController.js', 'inspector/LogicInspectorController.js']) {
+        const content = await fs.readFile(path.join(__dirname, '..', 'engine/editor', controller), 'utf8');
+        assert.match(content, /renderVariableTypePicker\(/);
+        assert.match(content, /renderVariableValue\(/);
+    }
 });
 
 test('Game Controller global variables include Database Editor field types and Color picker', async () => {
@@ -93,7 +97,7 @@ test('Game Controller global variables include Database Editor field types and C
     const path = require('node:path');
     const { DATABASE_FIELD_TYPES, GLOBAL_VARIABLE_TYPES } = await loadEsmModuleFromRepo('engine/shared/DatabaseFieldTypes.js');
     const source = await fs.readFile(
-        path.join(__dirname, '..', 'engine/editor/project/GameControllerUIController.js'),
+        path.join(__dirname, '..', 'engine/editor/ui/VariableValueEditor.js'),
         'utf8'
     );
 
@@ -102,7 +106,47 @@ test('Game Controller global variables include Database Editor field types and C
     });
     assert.equal(GLOBAL_VARIABLE_TYPES.includes('Color'), true);
     assert.equal(GLOBAL_VARIABLE_TYPES.includes('Dictionary'), true);
+    assert.equal(GLOBAL_VARIABLE_TYPES.length, new Set(GLOBAL_VARIABLE_TYPES).size);
+    assert.deepEqual(GLOBAL_VARIABLE_TYPES.slice(0, 4), ['Boolean', 'Int', 'Float', 'String']);
     assert.match(source, /type="color" class="gc-global-var-color-picker"/);
     assert.match(source, /GLOBAL_VAR_ASSET_CONFIGS/);
     assert.match(source, /type === 'Func'/);
+});
+
+test('Applying a global value persists only its variable and leaves failed edits unapplied', async () => {
+    const { createGameControllerDataController } = await loadEsmModuleFromRepo('engine/editor/project/GameControllerDataController.js');
+    const savedVariable = { name: 'controls', type: 'Dictionary', value: { slot: 'Q' } };
+    const otherVariable = { name: 'count', type: 'Int', value: 4 };
+    let disk = { windowWidth: 1280, globalVars: [savedVariable, otherVariable] };
+    let shouldFail = false;
+    const windowRef = {
+        projectRoot: '/project',
+        async fetch(url, options) {
+            if (url.startsWith('/fs/read?')) return { ok: true, json: async () => structuredClone(disk) };
+            assert.equal(url, '/api/save');
+            assert.equal(JSON.parse(options.body).path, '/project/gameController.json');
+            if (shouldFail) return { ok: false, status: 500, json: async () => ({ error: 'Disk error' }) };
+            disk = JSON.parse(JSON.parse(options.body).content);
+            return { ok: true };
+        }
+    };
+    const controller = createGameControllerDataController({ windowRef, documentRef: {} });
+    windowRef.gcData.windowWidth = 1920;
+    const slot = { index: 0, name: savedVariable.name };
+    let applied = 0;
+    const change = slotName => ({
+        variable: { ...savedVariable, name: 'input', value: { slot: slotName } },
+        slot,
+        updatePreview: () => applied++
+    });
+    await controller.saveGlobalVariable(() => change('E'));
+    assert.equal(disk.windowWidth, 1280);
+    assert.deepEqual(disk.globalVars[1], otherVariable);
+    assert.deepEqual(disk.globalVars[0].value, { slot: 'E' });
+    assert.equal(slot.name, 'input');
+    assert.equal(windowRef.gcData.windowWidth, 1920);
+    shouldFail = true;
+    await assert.rejects(controller.saveGlobalVariable(() => change('F')), /Disk error/);
+    assert.equal(applied, 1);
+    assert.deepEqual(windowRef.gcData.globalVars[0].value, { slot: 'E' });
 });

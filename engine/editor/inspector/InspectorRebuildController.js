@@ -206,7 +206,7 @@ export function createInspectorRebuildController(options = {}) {
 
             // NEW: Skip refresh if user is currently typing in a variable field to avoid wiping their input
             const active = document.activeElement;
-            if (active && (active.classList.contains('go-var-name') || active.classList.contains('go-var-val'))) {
+            if (active?.matches('.go-var-name, .go-var-value-wrap input, .variable-type-menu :focus')) {
                 return;
             }
 

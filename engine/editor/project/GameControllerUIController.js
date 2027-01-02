@@ -1,6 +1,8 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=4';
-import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
+import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=2';
+import { installVariableTypePicker, renderVariableTypePicker } from '../ui/VariableTypePicker.js';
+import { createVariableValueActions, getDefaultVariableValue, isPlainObject, normalizeVariableColor, readVariableValue, renderVariableValue, syncVariableColor } from '../ui/VariableValueEditor.js';
 import { createGlobalVariableCategoriesUI } from './GameControllerGlobalCategories.js?v=1';
 import {
     readGameControllerLoadingScreen,
@@ -38,26 +40,11 @@ export function createGameControllerUIController(options = {}) {
     };
     const GLOBAL_VAR_TYPES = GLOBAL_VARIABLE_TYPES;
     const variableCategories = createGlobalVariableCategoriesUI(documentRef, getGameControllerPanel);
-    const GLOBAL_VAR_ASSET_CONFIGS = Object.freeze({
-        Texture: Object.freeze({ folder: 'textures', extensions: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.ktx2'], placeholder: 'textures/image.png' }),
-        Sound: Object.freeze({ folder: 'sounds', extensions: ['.wav', '.mp3', '.ogg', '.m4a', '.flac', '.aac', '.opus'], placeholder: 'sounds/audio.mp3' }),
-        Prefab: Object.freeze({ folder: 'prefabs', extensions: ['.prefab'], placeholder: 'prefabs/item.prefab' }),
-        Model: Object.freeze({ folder: 'models', extensions: ['.model', '.glb', '.gltf', '.fbx', '.obj'], placeholder: 'models/item.model' }),
-        Material: Object.freeze({ folder: 'materials', extensions: ['.mat'], placeholder: 'materials/item.mat' }),
-        Scene: Object.freeze({ folder: 'scenes', extensions: ['.scene'], placeholder: 'scenes/main.scene' }),
-        Logic: Object.freeze({ folder: 'logics', extensions: ['.logic'], placeholder: 'logics/action.logic' }),
-        Action: Object.freeze({ folder: 'actions', extensions: ['.action'], placeholder: 'actions/animation.action' }),
-        Script: Object.freeze({ folder: 'scripts', extensions: ['.js', '.mjs', '.cjs', '.ts', '.py'], placeholder: 'scripts/main.js' }),
-        Database: Object.freeze({ folder: 'others', extensions: ['.db'], placeholder: 'others/data.db' }),
-        Font: Object.freeze({ folder: 'others', extensions: ['.ttf', '.otf', '.woff', '.woff2'], placeholder: 'others/font.ttf' }),
-        Video: Object.freeze({ folder: 'textures', extensions: ['.mp4', '.webm', '.mov', '.m4v'], placeholder: 'textures/video.mp4' }),
-        File: Object.freeze({ folder: '', extensions: null, placeholder: 'project/file.ext' })
+    const variableSlots = new WeakMap();
+    const savedRowSnapshots = new WeakMap();
+    const handleVariableValueClick = createVariableValueActions({
+        windowRef, getProjectRoot, normalizePath, relativizePath, showPicker, ensureAssetPickerHelper
     });
-
-    function isPlainObject(value) {
-        return !!value && typeof value === 'object' && !Array.isArray(value);
-    }
-
     function cloneSerializableValue(value, fallback = null) {
         if (value === null || value === undefined) return fallback;
         if (typeof value !== 'object') return value;
@@ -68,25 +55,12 @@ export function createGameControllerUIController(options = {}) {
         }
     }
 
-    function normalizeGlobalVarColor(value) {
-        const text = String(value || '').trim();
-        if (/^#[0-9a-f]{6}$/i.test(text)) return text.toLowerCase();
-        if (/^#[0-9a-f]{3}$/i.test(text)) {
-            return ('#' + text.slice(1).split('').map((part) => part + part).join('')).toLowerCase();
-        }
-        return '#ffffff';
-    }
-
     function isGlobalVarStringType(type) {
         return [
             'String', 'Text', 'Texture', 'Sound', 'Prefab', 'Model', 'Material', 'Scene',
             'Logic', 'Action', 'Script', 'URL', 'Date', 'Time', 'DateTime', 'Database',
             'Font', 'Video', 'File'
         ].includes(type);
-    }
-
-    function isGlobalVarJsonType(type) {
-        return ['Array', 'Dictionary', 'JSON', 'Any'].includes(type);
     }
 
     function getGlobalVarTypeClass(type) {
@@ -131,7 +105,7 @@ export function createGameControllerUIController(options = {}) {
             } else if (type === 'Boolean') {
                 value = !!value;
             } else if (type === 'Color') {
-                value = normalizeGlobalVarColor(value);
+                value = normalizeVariableColor(value);
             } else if (type === 'Object') {
                 value = value && typeof value === 'object' ? { uuid: value.uuid || '', name: value.name || '' } : null;
             } else if (type === 'Float' || type === 'Int') {
@@ -154,88 +128,6 @@ export function createGameControllerUIController(options = {}) {
         };
     }
 
-    function getGlobalVarDefaultValue(type) {
-        if (type === 'Boolean') return false;
-        if (type === 'Array') return [];
-        if (type === 'Dictionary') return {};
-        if (type === 'Object') return null;
-        if (type === 'JSON' || type === 'Any') return null;
-        if (type === 'Func') return { script: '', functionName: '' };
-        if (type === 'Color') return '#ffffff';
-        if (type === 'Vector2') return { x: 0, y: 0 };
-        if (type === 'Vector3') return { x: 0, y: 0, z: 0 };
-        if (type === 'Float' || type === 'Int') return 0;
-        return '';
-    }
-
-    function getGlobalVarRowWidget(variable) {
-        const type = String(variable.type || 'String');
-        if (type === 'Boolean') {
-            return `<input type="checkbox" class="gc-global-var-value" ${variable.value ? 'checked' : ''}>`;
-        }
-        if (type === 'Color') {
-            const color = normalizeGlobalVarColor(variable.value);
-            return `
-                <input type="color" class="gc-global-var-color-picker" value="${color}" title="Pick color">
-                <input type="text" class="gc-input gc-global-var-value gc-global-var-color-text gc-flex-fill" value="${color}" placeholder="#ffffff">`;
-        }
-        if (type === 'Text' || isGlobalVarJsonType(type)) {
-            const text = type === 'Text' ? variable.value : JSON.stringify(variable.value, null, 2);
-            const previewClass = type === 'Text' ? '' : 'gc-global-var-json';
-            return `<textarea readonly class="gc-input gc-global-var-preview ${previewClass} gc-flex-fill" aria-label="Value preview">
-${escapeHtml(text)}</textarea>
-                <button type="button" class="gc-btn-small gc-global-var-edit" title="Edit in Script Editor" aria-label="Edit in Script Editor">
-                    <span aria-hidden="true"></span>
-                </button>`;
-        }
-        if (type === 'Object') {
-            const display = variable.value && typeof variable.value === 'object'
-                ? (variable.value.name || '[Object]')
-                : '';
-            const uuid = variable.value && typeof variable.value === 'object' ? String(variable.value.uuid || '') : '';
-            const name = variable.value && typeof variable.value === 'object' ? String(variable.value.name || '') : '';
-            return `
-                <input type="text" class="gc-global-var-value gc-global-var-object-display gc-flex-fill" value="${escapeHtml(display)}" placeholder="Drag object here..." readonly>
-                <button type="button" class="gc-btn-small gc-global-var-object-pick" title="Select object">Pick</button>
-                <input type="hidden" class="gc-global-var-object-uuid" value="${escapeHtml(uuid)}">
-                <input type="hidden" class="gc-global-var-object-name" value="${escapeHtml(name)}">`;
-        }
-        const assetConfig = GLOBAL_VAR_ASSET_CONFIGS[type];
-        if (assetConfig) {
-            return `
-                <input type="text" class="gc-input gc-global-var-value gc-global-var-asset-path gc-flex-fill" data-asset-type="${escapeHtml(type)}" value="${escapeHtml(String(variable.value || ''))}" placeholder="${escapeHtml(assetConfig.placeholder)}">
-                <button type="button" class="gc-btn-small gc-global-var-asset-browse" data-asset-type="${escapeHtml(type)}" title="Browse ${escapeHtml(type)}">...</button>`;
-        }
-        if (type === 'Vector2') {
-            const value = variable.value && typeof variable.value === 'object' ? variable.value : { x: 0, y: 0 };
-            return `
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-half" data-axis="x" value="${Number(value.x) || 0}" step="0.01" placeholder="X">
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-half" data-axis="y" value="${Number(value.y) || 0}" step="0.01" placeholder="Y">`;
-        }
-        if (type === 'Vector3') {
-            const value = variable.value && typeof variable.value === 'object' ? variable.value : { x: 0, y: 0, z: 0 };
-            return `
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="x" value="${Number(value.x) || 0}" step="0.01" placeholder="X">
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="y" value="${Number(value.y) || 0}" step="0.01" placeholder="Y">
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="z" value="${Number(value.z) || 0}" step="0.01" placeholder="Z">`;
-        }
-        if (type === 'Func') {
-            const value = isPlainObject(variable.value) ? variable.value : {};
-            return `
-                <input type="text" class="gc-input gc-global-var-func-script gc-flex-fill" value="${escapeHtml(value.script || '')}" placeholder="scripts/main.js">
-                <button type="button" class="gc-btn-small gc-global-var-func-browse" title="Browse Script">...</button>
-                <input type="text" class="gc-input gc-global-var-func-name gc-flex-fill" value="${escapeHtml(value.functionName || '')}" placeholder="functionName">`;
-        }
-        const inputType = type === 'Float' || type === 'Int'
-            ? 'number'
-            : (type === 'URL'
-                ? 'url'
-                : (type === 'Date' ? 'date' : (type === 'Time' ? 'time' : (type === 'DateTime' ? 'datetime-local' : 'text'))));
-        const step = type === 'Float' ? '0.01' : (type === 'Int' ? '1' : null);
-        const stepAttr = step ? ` step="${step}"` : '';
-        return `<input type="${inputType}" class="gc-input gc-global-var-value gc-flex-fill" value="${escapeHtml(variable.value)}"${stepAttr}>`;
-    }
-
     function buildGlobalVarRow(variable) {
         const normalized = normalizeGlobalVariable(variable);
         const type = normalized.type;
@@ -254,11 +146,9 @@ ${escapeHtml(text)}</textarea>
                     <span aria-hidden="true" class="gc-global-var-debug-icon"></span>
                 </label>
                 <input type="text" class="gc-input gc-global-var-name gc-flex-fill" placeholder="Name" value="${escapeHtml(normalized.name)}">
-                <select class="gc-input gc-global-var-type">
-                    ${GLOBAL_VAR_TYPES.map((entry) => `<option value="${entry}" ${entry === type ? 'selected' : ''}>${entry}</option>`).join('')}
-                </select>
+                ${renderVariableTypePicker(type, 'gc-input gc-global-var-type')}
                 <div class="gc-global-var-value-wrap gc-flex-fill">
-                    ${getGlobalVarRowWidget(normalized)}
+                    ${renderVariableValue(normalized)}
                 </div>
                 <select class="gc-input gc-global-var-category" aria-label="Category" title="Category"></select>
                 <button type="button" class="gc-btn-small gc-global-var-del" title="Remove">&times;</button>
@@ -271,41 +161,7 @@ ${escapeHtml(text)}</textarea>
         const type = row.dataset.type || 'String';
         const saveEnabled = !!row.querySelector('.gc-global-var-save-enabled')?.checked;
         const debugEnabled = !!row.querySelector('.gc-global-var-debug-enabled')?.checked;
-        let value = '';
-        if (type === 'Boolean') {
-            value = !!row.querySelector('.gc-global-var-value')?.checked;
-        } else if (type === 'Color') {
-            value = normalizeGlobalVarColor(row.querySelector('.gc-global-var-color-text')?.value);
-        } else if (type === 'Object') {
-            const uuid = row.querySelector('.gc-global-var-object-uuid')?.value || '';
-            const objectName = row.querySelector('.gc-global-var-object-name')?.value || '';
-            value = uuid || objectName ? { uuid, name: objectName } : null;
-        } else if (GLOBAL_VAR_ASSET_CONFIGS[type]) {
-            value = String(row.querySelector('.gc-global-var-asset-path')?.value || '').trim();
-        } else if (type === 'Vector2') {
-            value = {
-                x: Number(row.querySelector('.gc-global-var-vec[data-axis="x"]')?.value) || 0,
-                y: Number(row.querySelector('.gc-global-var-vec[data-axis="y"]')?.value) || 0
-            };
-        } else if (type === 'Vector3') {
-            value = {
-                x: Number(row.querySelector('.gc-global-var-vec[data-axis="x"]')?.value) || 0,
-                y: Number(row.querySelector('.gc-global-var-vec[data-axis="y"]')?.value) || 0,
-                z: Number(row.querySelector('.gc-global-var-vec[data-axis="z"]')?.value) || 0
-            };
-        } else if (type === 'Text' || isGlobalVarJsonType(type)) {
-            const text = row.querySelector('.gc-global-var-preview').value;
-            value = type === 'Text' ? text : JSON.parse(text);
-        } else if (type === 'Func') {
-            value = {
-                script: String(row.querySelector('.gc-global-var-func-script')?.value || '').trim(),
-                functionName: String(row.querySelector('.gc-global-var-func-name')?.value || '').trim()
-            };
-        } else if (type === 'Float' || type === 'Int') {
-            value = Number(row.querySelector('.gc-global-var-value')?.value) || 0;
-        } else {
-            value = row.querySelector('.gc-global-var-value')?.value || '';
-        }
+        const value = readVariableValue(row, type);
         const variable = normalizeGlobalVariable({ name, type, value, saveEnabled, debugEnabled });
         const category = row.querySelector('.gc-global-var-category')?.value;
         return category ? { ...variable, category } : variable;
@@ -652,7 +508,7 @@ ${escapeHtml(text)}</textarea>
         }, ['.js', '.py'], { rootPath: scriptRoot });
     }
 
-    function uiGCAddVar(variable = null, legacyValue = '') {
+    function uiGCAddVar(variable = null, legacyValue = '', savedIndex) {
         const panel = getGameControllerPanel();
         const contentDiv = panel?.querySelector('#gc-vars-list');
         if (!contentDiv) return;
@@ -662,13 +518,18 @@ ${escapeHtml(text)}</textarea>
             ? normalizeGlobalVariable(variable)
             : normalizeGlobalVariable({ name: variable || '', val: legacyValue });
         div.innerHTML = buildGlobalVarRow(normalized);
-        variableCategories.addRow(div.firstElementChild, variable?.category, variable === null);
+        const row = div.firstElementChild;
+        variableSlots.set(row, { index: savedIndex, name: normalized.name });
+        variableCategories.addRow(row, variable?.category, variable === null);
     }
 
     function replaceGlobalVarRow(row, variable) {
         const wrapper = documentRef.createElement('div');
         wrapper.innerHTML = buildGlobalVarRow(variable);
-        variableCategories.replaceRow(row, wrapper.firstElementChild);
+        const next = wrapper.firstElementChild;
+        variableSlots.set(next, variableSlots.get(row));
+        variableCategories.replaceRow(row, next);
+        return next;
     }
 
     function getBindingDisplayValue(binding) {
@@ -1006,11 +867,15 @@ ${escapeHtml(text)}</textarea>
         const vsync = panel.querySelector('#gc-vsync')?.checked ?? true;
 
         const vars = [];
+        const slots = [];
         Array.from(panel.querySelectorAll('.gc-global-var-row'))
             .sort((a, b) => Number(a.dataset.varOrder) - Number(b.dataset.varOrder))
             .forEach((row) => {
                 const variable = readGlobalVarRow(row);
-                if (variable && String(variable.name || '').trim()) vars.push(variable);
+                if (variable?.name.trim()) {
+                    vars.push(variable);
+                    slots.push(variableSlots.get(row));
+                }
             });
 
         const actions = [];
@@ -1055,7 +920,7 @@ ${escapeHtml(text)}</textarea>
             if (name) axis2.push({ name, xAxis, yAxis });
         });
 
-        return {
+        const data = {
             initialScene,
             globalLogicPath,
             globalScripts,
@@ -1074,6 +939,15 @@ ${escapeHtml(text)}</textarea>
             axes,
             axis2
         };
+        savedRowSnapshots.set(data, slots);
+        return data;
+    }
+
+    function markGlobalRowsSaved(data) {
+        savedRowSnapshots.get(data)?.forEach((slot, index) => {
+            slot.index = index;
+            slot.name = data.globalVars[index].name;
+        });
     }
 
     function setGCDataToUI(data) {
@@ -1108,7 +982,7 @@ ${escapeHtml(text)}</textarea>
             const varsList = panel.querySelector('#gc-vars-list');
             if (varsList) {
                 variableCategories.load(data.globalVariableCategories);
-                (data.globalVars || []).forEach((v) => uiGCAddVar(v));
+                (data.globalVars || []).forEach((variable, index) => uiGCAddVar(variable, '', index));
             }
 
             const actionsList = panel.querySelector('#gc-actions-list');
@@ -1236,35 +1110,6 @@ ${escapeHtml(text)}</textarea>
         const panel = getGameControllerPanel();
         if (!panel || !panel.contains(event.target)) return;
 
-        const editButton = event.target.closest('.gc-global-var-edit');
-        if (editButton) {
-            const row = editButton.closest('.gc-global-var-row');
-            const preview = row.querySelector('.gc-global-var-preview');
-            const { name, type } = readGlobalVarRow(row);
-            const projectRoot = getProjectRoot();
-            const scriptPanel = windowRef.layoutMgr?.openPanel('scripteditor');
-            scriptPanel?.content.firstElementChild?.openValue({
-                key: preview,
-                label: `Global Variable: ${name || type}`,
-                language: type === 'Text' ? 'plaintext' : 'json',
-                content: preview.value,
-                apply(text) {
-                    if (!preview.isConnected || getProjectRoot() !== projectRoot) {
-                        throw new Error('This variable was changed or removed. Reopen it from Game Controller.');
-                    }
-                    if (type === 'Text') {
-                        preview.value = text;
-                        return;
-                    }
-                    const value = JSON.parse(text);
-                    if (type === 'Array' && !Array.isArray(value)) throw new Error('Enter a JSON array.');
-                    if (type === 'Dictionary' && !isPlainObject(value)) throw new Error('Enter a JSON object.');
-                    preview.value = JSON.stringify(value, null, 2);
-                }
-            });
-            return;
-        }
-
         const deleteButton = event.target.closest('.gc-global-var-del');
         if (deleteButton) {
             const row = deleteButton.closest('.gc-global-var-row');
@@ -1275,91 +1120,52 @@ ${escapeHtml(text)}</textarea>
         const saveToggle = event.target.closest('.gc-global-var-save-toggle');
         if (saveToggle) {
             const checkbox = saveToggle.querySelector('.gc-global-var-save-enabled');
-            if (checkbox) checkbox.checked = !checkbox.checked;
-            const row = saveToggle.closest('.gc-global-var-row');
-            if (row) replaceGlobalVarRow(row, readGlobalVarRow(row));
+            checkbox.checked = !checkbox.checked;
+            saveToggle.closest('.gc-global-var-row').dataset.saveEnabled = String(checkbox.checked);
             return;
         }
 
         const debugToggle = event.target.closest('.gc-global-var-debug-toggle');
         if (debugToggle) {
             const checkbox = debugToggle.querySelector('.gc-global-var-debug-enabled');
-            if (checkbox) checkbox.checked = !checkbox.checked;
-            const row = debugToggle.closest('.gc-global-var-row');
-            if (row) replaceGlobalVarRow(row, readGlobalVarRow(row));
+            checkbox.checked = !checkbox.checked;
+            debugToggle.closest('.gc-global-var-row').dataset.debugEnabled = String(checkbox.checked);
             return;
         }
 
-        const objectPickButton = event.target.closest('.gc-global-var-object-pick');
-        const objectDisplayInput = event.target.closest('.gc-global-var-object-display');
-        if (objectPickButton || objectDisplayInput) {
-            ensureAssetPickerHelper();
-            const row = (objectPickButton || objectDisplayInput).closest('.gc-global-var-row');
-            if (!row) return;
-            windowRef.uiShowAssetPicker((asset) => {
-                const display = row.querySelector('.gc-global-var-object-display');
-                const uuidInput = row.querySelector('.gc-global-var-object-uuid');
-                const nameInput = row.querySelector('.gc-global-var-object-name');
-                if (display) display.value = asset.name || '';
-                if (uuidInput) uuidInput.value = asset.uuid || '';
-                if (nameInput) nameInput.value = asset.name || '';
-            });
-            return;
-        }
-
-        const assetBrowseButton = event.target.closest('.gc-global-var-asset-browse');
-        const funcBrowseButton = event.target.closest('.gc-global-var-func-browse');
-        if (assetBrowseButton || funcBrowseButton) {
-            const browseButton = assetBrowseButton || funcBrowseButton;
-            const row = browseButton.closest('.gc-global-var-row');
-            if (!row) return;
-            const type = funcBrowseButton ? 'Script' : String(browseButton.dataset.assetType || row.dataset.type || 'File');
-            const config = GLOBAL_VAR_ASSET_CONFIGS[type] || GLOBAL_VAR_ASSET_CONFIGS.File;
-            const pathInput = funcBrowseButton
-                ? row.querySelector('.gc-global-var-func-script')
-                : row.querySelector('.gc-global-var-asset-path');
-            const projectRoot = normalizePath(windowRef.projectRoot || '');
-            const categoryRoot = projectRoot && config.folder
-                ? `${projectRoot.replace(/\/$/, '')}/${config.folder}`
-                : projectRoot;
-            showPicker(`Select ${type}`, categoryRoot || projectRoot || 'C:/', (selectedPath) => {
-                const normalized = normalizePath(selectedPath).trim();
-                if (!normalized || !pathInput) return;
-                pathInput.value = relativizePath(normalized).replace(/^\/+/, '');
-            }, config.extensions, {
-                rootPath: categoryRoot || projectRoot || null,
-                rootLabel: type,
-                confirmLabel: `Select ${type}`
-            });
-        }
+        const valueWrap = event.target.closest('.gc-global-var-value-wrap');
+        if (!valueWrap) return;
+        const row = valueWrap.closest('.gc-global-var-row');
+        const slot = variableSlots.get(row);
+        handleVariableValueClick(event.target, row, {
+            name: 'Global Variable: ' + (row.querySelector('.gc-global-var-name').value || row.dataset.type),
+            type: row.dataset.type,
+            successMessage: 'Variable saved to project.',
+            apply(value, updatePreview) {
+                return windowRef.__gameControllerDataController.saveGlobalVariable(() => {
+                    if (!row.isConnected) throw new Error('Reopen this variable before saving.');
+                    const variable = { ...readGlobalVarRow(row), value };
+                    if (!variable.name.trim()) throw new Error('Enter a name for this variable before saving.');
+                    return { variable, slot, updatePreview };
+                });
+            }
+        });
     }
 
     function handleGlobalVarPanelInput(event) {
         const panel = getGameControllerPanel();
         if (!panel || !panel.contains(event.target)) return;
 
-        const colorPicker = event.target.closest('.gc-global-var-color-picker');
-        if (colorPicker) {
-            const row = colorPicker.closest('.gc-global-var-row');
-            const text = row?.querySelector('.gc-global-var-color-text');
-            const color = normalizeGlobalVarColor(colorPicker.value);
-            if (text) text.value = color;
-        }
+        const row = event.target.closest('.gc-global-var-row');
+        if (row) syncVariableColor(row, event.target, false);
     }
 
     function handleGlobalVarPanelChange(event) {
         const panel = getGameControllerPanel();
         if (!panel || !panel.contains(event.target)) return;
 
-        const colorText = event.target.closest('.gc-global-var-color-text');
-        if (colorText) {
-            const row = colorText.closest('.gc-global-var-row');
-            const picker = row?.querySelector('.gc-global-var-color-picker');
-            const color = normalizeGlobalVarColor(colorText.value);
-            colorText.value = color;
-            if (picker) picker.value = color;
-            return;
-        }
+        const targetRow = event.target.closest('.gc-global-var-row');
+        if (targetRow) syncVariableColor(targetRow, event.target, true);
 
         const typeSelect = event.target.closest('.gc-global-var-type');
         if (!typeSelect) return;
@@ -1368,8 +1174,8 @@ ${escapeHtml(text)}</textarea>
         if (!row) return;
         const variable = readGlobalVarRow(row) || { name: '', type: 'String', value: '', saveEnabled: false, debugEnabled: false };
         variable.type = typeSelect.value;
-        variable.value = getGlobalVarDefaultValue(variable.type);
-        replaceGlobalVarRow(row, variable);
+        variable.value = getDefaultVariableValue(variable.type);
+        replaceGlobalVarRow(row, variable).querySelector('.gc-global-var-type').focus({ preventScroll: true });
     }
 
     function handleGlobalScriptPanelClick(event) {
@@ -1419,6 +1225,7 @@ ${escapeHtml(text)}</textarea>
 
     function installListeners() {
         if (windowRef.__gameControllerUIChangeListenerInstalled) return;
+        installVariableTypePicker(documentRef);
         documentRef.addEventListener('change', handleRenderingSettingChange);
         documentRef.addEventListener('input', handleRenderingSizeInput);
         documentRef.addEventListener('click', handleGameControllerTabClick);
@@ -1446,6 +1253,7 @@ ${escapeHtml(text)}</textarea>
         uiGCSetActiveTab: setActiveGameControllerTab,
         initializeGameControllerTabs,
         getGCDataFromUI,
+        markGlobalRowsSaved,
         setGCDataToUI,
         populateSceneDropdown,
         installGlobals,

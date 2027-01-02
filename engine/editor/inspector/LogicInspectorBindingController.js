@@ -4,6 +4,8 @@ import { moveBoneConstraint } from '../../shared/BoneConstraintOrder.js?v=4';
 import { applySelectedBoneConstraintPatch } from './SelectedBoneConstraintEnabled.js?v=3';
 import { removeDeletedIKConstraintTracks } from '../animation/ActionIKConstraintLifecycle.js?v=1';
 import { getSelectedBonePhysicsBones } from './SelectedBonePhysicsStrip.js?v=2';
+import { installVariableTypePicker } from '../ui/VariableTypePicker.js';
+import { createVariableValueActions, getDefaultVariableValue, readVariableValue, syncVariableColor } from '../ui/VariableValueEditor.js';
 import {
     createBonePhysicsPresetSettings,
     removeBonePhysicsSettings,
@@ -708,20 +710,12 @@ export function createLogicInspectorBindingController(options = {}) {
             return;
         }
         ensureAssetPickerHelper();
-        const ensureVectorValue = (variable, dims = 2) => {
-            if (!variable || typeof variable !== 'object') return;
-            if (!variable.value || typeof variable.value !== 'object' || Array.isArray(variable.value)) {
-                variable.value = dims === 2 ? { x: 0, y: 0 } : { x: 0, y: 0, z: 0 };
-                return;
-            }
-            variable.value.x = Number(variable.value.x) || 0;
-            variable.value.y = Number(variable.value.y) || 0;
-            if (dims >= 3) variable.value.z = Number(variable.value.z) || 0;
-        };
-
         const varPanel = document.getElementById('go-vars-panel');
         if (!varPanel) return;
-
+        installVariableTypePicker(document);
+        const handleVariableValueClick = createVariableValueActions({
+            windowRef, getProjectRoot: () => windowRef.projectRoot, normalizePath, relativizePath, showPicker, ensureAssetPickerHelper
+        });
         varPanel.addEventListener('click', (event) => {
             const deleteButton = event.target.closest('.go-var-del');
             if (deleteButton) {
@@ -767,63 +761,45 @@ export function createLogicInspectorBindingController(options = {}) {
                 return;
             }
 
-            const valueInput = event.target.closest('.go-var-val');
-            if (valueInput && obj.vars[valueInput.dataset.vi].type === 'Object') {
-                windowRef.uiShowAssetPicker((asset) => {
-                    const index = parseInt(valueInput.dataset.vi, 10);
-                    obj.vars[index].value = { uuid: asset.uuid, name: asset.name };
+            const row = event.target.closest('.go-var-value-wrap')?.closest('.go-var-row');
+            if (!row) return;
+            const variable = obj.vars[row.dataset.vi];
+            if (!variable) return;
+            const type = variable.type;
+            handleVariableValueClick(event.target, row, {
+                name: obj.name + ': ' + (variable.name || type),
+                type,
+                key: variable,
+                isCurrent: () => obj.vars.includes(variable) && variable.type === type
+                    && (row.isConnected || getEngine()?.getGameObjectByUUID?.(obj.uuid) === obj),
+                successMessage: 'Value updated. Save the scene to keep the change.',
+                commit(value) {
+                    variable.value = value;
                     markSceneDirty();
-                    refreshInspector();
-                });
-                return;
-            }
-
-            const prefabBrowseButton = event.target.closest('.go-var-prefab-browse');
-            if (prefabBrowseButton) {
-                const index = parseInt(prefabBrowseButton.dataset.vi, 10);
-                if (!obj.vars[index]) return;
-                const projectRoot = normalizePath(windowRef.projectRoot || '');
-                const prefabsRoot = projectRoot ? `${projectRoot.replace(/\/$/, '')}/prefabs` : '';
-                showPicker('Select Prefab', prefabsRoot || projectRoot || 'C:/', (selectedPath) => {
-                    const normalized = normalizePath(selectedPath).trim();
-                    if (!normalized) return;
-                    obj.vars[index].value = relativizePath(normalized).replace(/^\/+/, '');
-                    markSceneDirty();
-                    refreshInspector();
-                }, ['.prefab'], {
-                    rootPath: prefabsRoot || projectRoot || null,
-                    rootLabel: 'Prefabs',
-                    confirmLabel: 'Select Prefab'
-                });
-            }
+                    if (!row.isConnected && getSelectedObjects().includes(obj)) refreshInspector();
+                }
+            });
         });
+        function updateValueInput(target, commit) {
+            if (!target.matches('.go-var-value-wrap input:not([readonly]):not([type=hidden])')) return;
+            if (!commit && target.type === 'checkbox') return;
+            const row = target.closest('.go-var-row');
+            const variable = obj.vars[row.dataset.vi];
+            if (!variable) return;
+            syncVariableColor(row, target, commit);
+            variable.value = readVariableValue(row, variable.type);
+            if (commit) markSceneDirty();
+        }
 
         varPanel.addEventListener('input', (event) => {
             const nameInput = event.target.closest('.go-var-name');
             if (nameInput) {
-                const index = parseInt(nameInput.dataset.vi, 10);
-                if (obj.vars[index]) obj.vars[index].name = nameInput.value;
+                const variable = obj.vars[nameInput.dataset.vi];
+                if (variable) variable.name = nameInput.value;
                 return;
             }
-
-            const valueInput = event.target.closest('.go-var-val');
-            if (valueInput && !valueInput.readOnly && valueInput.type !== 'checkbox') {
-                const index = parseInt(valueInput.dataset.vi, 10);
-                const variable = obj.vars[index];
-                if (!variable) return;
-                if (variable.type === 'Float' || variable.type === 'Int') variable.value = parseFloat(valueInput.value) || 0;
-                else if (variable.type === 'String') variable.value = valueInput.value;
-                else if (variable.type === 'Prefab') variable.value = String(valueInput.value || '').trim();
-                else if (variable.type === 'Vector2') {
-                    ensureVectorValue(variable, 2);
-                    variable.value[valueInput.dataset.axis] = parseFloat(valueInput.value) || 0;
-                } else if (variable.type === 'Vector3') {
-                    ensureVectorValue(variable, 3);
-                    variable.value[valueInput.dataset.axis] = parseFloat(valueInput.value) || 0;
-                }
-            }
+            updateValueInput(event.target, false);
         });
-
         varPanel.addEventListener('change', (event) => {
             const nameInput = event.target.closest('.go-var-name');
             if (nameInput) {
@@ -835,20 +811,14 @@ export function createLogicInspectorBindingController(options = {}) {
 
             const typeSelect = event.target.closest('.go-var-type');
             if (typeSelect) {
-                const index = parseInt(typeSelect.dataset.vi, 10);
+                const index = Number(typeSelect.closest('.go-var-row').dataset.vi);
                 const nextType = typeSelect.value;
-                if (obj.vars[index].type !== nextType) {
-                    obj.vars[index].type = nextType;
-                    if (nextType === 'Boolean') obj.vars[index].value = false;
-                    else if (nextType === 'String') obj.vars[index].value = '';
-                    else if (nextType === 'Array') obj.vars[index].value = [];
-                    else if (nextType === 'Object') obj.vars[index].value = null;
-                    else if (nextType === 'Vector2') obj.vars[index].value = { x: 0, y: 0 };
-                    else if (nextType === 'Vector3') obj.vars[index].value = { x: 0, y: 0, z: 0 };
-                    else if (nextType === 'Prefab') obj.vars[index].value = '';
-                    else obj.vars[index].value = 0;
+                const variable = obj.vars[index];
+                if (variable && variable.type !== nextType) {
+                    obj.vars[index] = { ...variable, type: nextType, value: getDefaultVariableValue(nextType) };
                     markSceneDirty();
                     refreshInspector();
+                    document.querySelector(`.go-var-row[data-vi="${index}"] .go-var-type`)?.focus({ preventScroll: true });
                 }
                 return;
             }
@@ -869,23 +839,7 @@ export function createLogicInspectorBindingController(options = {}) {
                 return;
             }
 
-            const valueInput = event.target.closest('.go-var-val');
-            if (valueInput) {
-                const index = parseInt(valueInput.dataset.vi, 10);
-                const variable = obj.vars[index];
-                if (variable.type === 'Boolean') variable.value = valueInput.checked;
-                else if (variable.type === 'Float' || variable.type === 'Int') variable.value = parseFloat(valueInput.value);
-                else if (variable.type === 'String') variable.value = valueInput.value;
-                else if (variable.type === 'Prefab') variable.value = String(valueInput.value || '').trim();
-                else if (variable.type === 'Vector2') {
-                    ensureVectorValue(variable, 2);
-                    variable.value[valueInput.dataset.axis] = parseFloat(valueInput.value) || 0;
-                } else if (variable.type === 'Vector3') {
-                    ensureVectorValue(variable, 3);
-                    variable.value[valueInput.dataset.axis] = parseFloat(valueInput.value) || 0;
-                }
-                markSceneDirty();
-            }
+            updateValueInput(event.target, true);
         });
     }
 

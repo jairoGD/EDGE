@@ -42,7 +42,7 @@ import {
     getMaterialShaderColorRampStopSocket,
     isMaterialShaderColorRampStopSocket
 } from '../../shared/MaterialShaderColorRamp.js?v=1';
-import { mountScriptEditorPanel } from '../script/ScriptEditorPanel.js';
+import { mountScriptEditorPanel } from '../script/ScriptEditorPanel.js?v=2';
 import { createShaderGraphSearchSelect } from './ShaderGraphSearchSelect.js?v=1';
 
 const DISCLOSURE_RIGHT = '\u25B8';

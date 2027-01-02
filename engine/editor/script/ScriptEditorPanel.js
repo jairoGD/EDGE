@@ -90,12 +90,15 @@ export function mountScriptEditorPanel(container, panel) {
             if (document.focus) editor.focus();
             saveButton.disabled = false;
             saveButton.onclick = async () => {
+                saveButton.disabled = true;
                 try {
                     await document.save(editor.getValue());
                 } catch (error) {
                     if (currentDocument !== document) return;
                     showStatus(error.message, 'danger');
                     window.showToast?.(error.message, 'error');
+                } finally {
+                    if (currentDocument === document) saveButton.disabled = false;
                 }
             };
         } catch (error) {
@@ -179,7 +182,7 @@ export function mountScriptEditorPanel(container, panel) {
         if (isPython) updateCompilation('/api/python/status?path=' + encodeURIComponent(path), { cache: 'no-store' });
     }
 
-    container.openValue = ({ key, label, language, content, apply }) => {
+    container.openValue = ({ key, label, language, content, apply, successMessage = 'Value updated.' }) => {
         if (currentDocument?.key === key) {
             editor?.focus();
             return;
@@ -188,9 +191,9 @@ export function mountScriptEditorPanel(container, panel) {
             key, label, language, focus: true,
             saveLabel: 'Apply Value',
             read: () => content,
-            save(value) {
-                apply(value);
-                showStatus('Value updated in Game Controller. Use Apply Settings to save.', 'success');
+            async save(value) {
+                await apply(value);
+                if (currentDocument === document) showStatus(successMessage, 'success');
             },
             onChange: () => showStatus('')
         };

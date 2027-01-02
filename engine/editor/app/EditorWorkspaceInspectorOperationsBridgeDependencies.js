@@ -30,12 +30,12 @@ import { createSpeakerAudioInspectorBindingController } from '../inspector/Speak
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=10';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=3';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=3';
-import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=35';
-import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=36';
+import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=36';
+import { createLogicInspectorBindingController } from '../inspector/LogicInspectorBindingController.js?v=37';
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=2';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=8';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=41';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=42';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=4';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=4';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
@@ -56,8 +56,8 @@ import { createInspectorToolsBootstrapController } from '../inspector/InspectorT
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=5';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=13';
 import { createProjectImportController } from '../project/ProjectImportController.js?v=41';
-import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=13';
-import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=12';
+import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=14';
+import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=13';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=23';
 import { createProjectSaveController } from '../project/ProjectSaveController.js?v=10';
