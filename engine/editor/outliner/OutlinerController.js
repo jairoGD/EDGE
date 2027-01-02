@@ -8,6 +8,7 @@ import {
     outlinerModelSubtreeMatchesFilters
 } from './OutlinerModelFilter.js?v=3';
 import { notifyDirectTransformCommit } from '../animation/DirectTransformCommit.js?v=1';
+import { mirrorSelectedBonePoses } from '../animation/BonePoseClipboard.js?v=4';
 import { createOutlinerSelectedOnlyFilter } from './OutlinerSelectedOnlyFilter.js?v=1';
 import { removeDeletedIKConstraintTracks } from '../animation/ActionIKConstraintLifecycle.js?v=1';
 import {
@@ -291,6 +292,31 @@ export function createOutlinerController(options = {}) {
                 }, { separator: true });
             }
             const selectedObjects = windowRef.getSelectedObjects?.() || [];
+            const poseTargets = selectedObjects.some(object => object.uuid === go.uuid)
+                ? selectedObjects
+                : [{ ...go, isVirtual: true }];
+            transformItems.push({
+                label: 'Mirror Pose',
+                action: () => {
+                    const count = mirrorSelectedBonePoses({
+                        engine,
+                        history: windowRef.historyRef,
+                        selectedObjects: poseTargets,
+                        getEditorIKSelectionObjectsForOwner: windowRef.getEditorIKSelectionObjectsForOwner,
+                        captureTransform: windowRef.captureTransform,
+                        SetTransformCommand,
+                        CompositeCommand,
+                        onTransformCommit: (objects) => notifyDirectTransformCommit(windowRef, objects)
+                    });
+                    if (!count) {
+                        windowRef.showToast?.('No matching mirrored bone poses found.', 'info');
+                        return;
+                    }
+                    windowRef.markSceneDirty?.();
+                    windowRef.updateGizmoVisibility?.();
+                    refreshInspectorValues();
+                }
+            });
             const selected = selectedBoneTargets(selectedObjects);
             const source = selected.at(-1) || null;
             const copyTargets = selected.slice(0, -1);

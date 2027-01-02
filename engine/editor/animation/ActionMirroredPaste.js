@@ -1,33 +1,12 @@
-function oppositeSide(letter) {
-    return { L: 'R', R: 'L', l: 'r', r: 'l' }[letter] || letter;
-}
+const oppositeSides = { l: 'r', r: 'l', left: 'right', right: 'left' };
 
-/** Match the side-name forms handled by Blender's BLI_string_flip_side_name. */
 export function flipActionBoneName(name) {
-    const original = String(name || '');
-    if (original.length < 3) return original;
-    const numberMatch = original.match(/\.\d+$/);
-    const number = numberMatch?.[0] || '';
-    const base = number ? original.slice(0, -number.length) : original;
-    if (base.length < 3) return original;
-
-    const suffix = base.match(/^(.*[. _-])([lLrR])$/);
-    if (suffix) return `${suffix[1]}${oppositeSide(suffix[2])}${number}`;
-    const prefix = base.match(/^([lLrR])([. _-].*)$/);
-    if (prefix) return `${oppositeSide(prefix[1])}${prefix[2]}${number}`;
-
-    for (const [side, opposite] of [['right', 'left'], ['left', 'right']]) {
-        const index = base.toLowerCase().indexOf(side);
-        if (index < 0 || (index !== 0 && index !== base.length - side.length)) continue;
-        const originalSide = base.slice(index, index + side.length);
-        const replacement = originalSide === originalSide.toUpperCase()
-            ? opposite.toUpperCase()
-            : originalSide[0] === originalSide[0].toUpperCase()
-                ? `${opposite[0].toUpperCase()}${opposite.slice(1)}`
-                : opposite;
-        return `${base.slice(0, index)}${replacement}${base.slice(index + side.length)}${number}`;
-    }
-    return original;
+    return String(name || '').replace(/left|right|(?<![\p{L}\p{N}])[lr](?![\p{L}\p{N}])/giu, (side) => {
+        const opposite = oppositeSides[side.toLowerCase()];
+        if (side === side.toUpperCase()) return opposite.toUpperCase();
+        if (side[0] === side[0].toUpperCase()) return opposite[0].toUpperCase() + opposite.slice(1);
+        return opposite;
+    });
 }
 
 export function getMirroredActionTrackName(trackName, isBone = false) {

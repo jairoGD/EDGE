@@ -5,7 +5,7 @@ import {
     sampleActionComponent,
     stabilizeActionQuaternionTrack
 } from '../../shared/ActionCurveHandles.js?v=6';
-import { mirrorActionClipboardEntry } from './ActionMirroredPaste.js?v=1';
+import { mirrorActionClipboardEntry } from './ActionMirroredPaste.js?v=2';
 import { currentHistoryGeneration, recordHistoryEdit } from '../history/HistoryOrder.js?v=1';
 
 const INTERPOLATION_DISCRETE = 2300;

@@ -85,12 +85,78 @@ class CompositeCommand {
     undo() { [...this.commands].reverse().forEach((command) => command.undo()); }
 }
 
+test('Ctrl+Shift+V mirrors selected bones before the global texture shortcut', async () => {
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const left = createBone('hand.L');
+    const right = createBone('hand.R');
+    left.position.set(2, 3, 4);
+    const owner = createOwner('rig', [left, right]);
+    const otherLeft = createBone('hand.L');
+    const incompleteOwner = createOwner('other', [otherLeft]);
+    const engine = { gameObjects: [owner, incompleteOwner] };
+    const history = { commands: [], execute(command) { command.execute(); this.commands.push(command); } };
+    const layoutMgr = { hoveredPanel: { type: 'viewport' } };
+    let selection = [wrapper(owner, left)];
+    let texturePastes = 0;
+    let capture;
+    const controller = createEditorHotkeysController({
+        windowRef: {
+            __assetDirectoryController: { pasteClipboardTexture() { texturePastes++; } },
+            addEventListener(type, listener, useCapture) {
+                if (type === 'keydown' && useCapture) capture = listener;
+            }
+        },
+        documentRef: { activeElement: null, getElementById: () => null },
+        THREE: {},
+        getEngine: () => engine,
+        getHistory: () => history,
+        getLayoutManager: () => layoutMgr,
+        getSelectedObjects: () => selection,
+        captureTransform,
+        SetTransformCommand
+    });
+    const shortcut = (key, shiftKey = false, repeat = false) => ({
+        key, code: 'Key' + key.toUpperCase(), ctrlKey: true, shiftKey, repeat,
+        preventDefault() { this.defaultPrevented = true; },
+        stopPropagation() {},
+        stopImmediatePropagation() { this.stopped = true; }
+    });
+
+    controller.handleKeyDown(shortcut('c'));
+    selection = [wrapper(owner, right)];
+    const mirror = shortcut('V', true);
+    capture(mirror);
+    assert.deepEqual(right.position, new Vector3(-2, 3, 4));
+    assert.equal(mirror.stopped, true);
+    assert.equal(history.commands.length, 1);
+
+    capture(shortcut('V', true, true));
+    assert.equal(history.commands.length, 1);
+
+    layoutMgr.hoveredPanel.type = 'outliner';
+    selection = [wrapper(incompleteOwner, otherLeft)];
+    const noCounterpart = shortcut('V', true);
+    capture(noCounterpart);
+    assert.equal(noCounterpart.stopped, true);
+    assert.equal(texturePastes, 0);
+
+    layoutMgr.hoveredPanel.type = 'files';
+    capture(shortcut('V', true));
+    assert.equal(texturePastes, 1);
+    assert.equal(history.commands.length, 1);
+});
+
 test('bone pose clipboard matches names and mirrors common left/right suffixes', async () => {
     const clipboard = await loadEsmModuleFromRepo('engine/editor/animation/BonePoseClipboard.js');
     clipboard.clearBonePoseClipboard();
     assert.equal(clipboard.getMirroredBoneName('hand.L'), 'hand.R');
     assert.equal(clipboard.getMirroredBoneName('hand_R'), 'hand_L');
     assert.equal(clipboard.getMirroredBoneName('hand-l'), 'hand-r');
+    assert.equal(clipboard.getMirroredBoneName('R_hand'), 'L_hand');
+    assert.equal(clipboard.getMirroredBoneName('_l_arm'), '_r_arm');
+    assert.equal(clipboard.getMirroredBoneName('LeftHand'), 'RightHand');
+    assert.equal(clipboard.getMirroredBoneName('armRIGHTTwist.001'), 'armLEFTTwist.001');
+    assert.equal(clipboard.getMirroredBoneName('arm_right_twist'), 'arm_left_twist');
     assert.equal(clipboard.getMirroredBoneName('spine'), 'spine');
 
     const source = createBone('hand.L');
@@ -120,6 +186,51 @@ test('bone pose clipboard matches names and mirrors common left/right suffixes',
     assert.equal(history.commands[0].label, undefined);
     history.commands[0].undo();
     assert.deepEqual([right.position.x, right.position.y, right.position.z], [0, 0, 0]);
+});
+
+test('bone context menu mirrors both sides from a snapshot and keeps each rig and clipboard separate', async () => {
+    const { createOutlinerController } = await loadEsmModuleFromRepo('engine/editor/outliner/OutlinerController.js');
+    const clipboard = await loadEsmModuleFromRepo('engine/editor/animation/BonePoseClipboard.js');
+    const left = createBone('armLEFTTwist');
+    const right = createBone('armrightTwist');
+    const otherLeft = createBone('armLEFTTwist');
+    const otherRight = createBone('armrightTwist');
+    left.position.set(2, 3, 4);
+    right.position.set(-5, 6, 7);
+    otherLeft.position.set(8, 9, 10);
+    const owner = createOwner('rig', [left, right]);
+    const other = createOwner('other-rig', [otherLeft, otherRight]);
+    const selection = [wrapper(owner, left), wrapper(owner, right), wrapper(other, otherLeft)];
+    clipboard.copySelectedBonePoses([selection[2]]);
+    const copiedBefore = clipboard.getBonePoseClipboardSnapshot();
+    const history = { commands: [], execute(command) { command.execute(); this.commands.push(command); } };
+    let menu;
+    const controller = createOutlinerController({
+        windowRef: {
+            engineRef: { gameObjects: [owner, other] },
+            historyRef: history,
+            getSelectedObjects: () => selection,
+            captureTransform,
+            showContextMenu(_event, items) { menu = items; }
+        },
+        documentRef: {},
+        SetTransformCommand,
+        CompositeCommand
+    });
+    controller.showGameObjectContextMenu({ preventDefault() {} }, selection[0]);
+    menu.find(item => item.label === 'Mirror Pose').action();
+
+    assert.deepEqual(left.position, new Vector3(5, 6, 7));
+    assert.deepEqual(right.position, new Vector3(-2, 3, 4));
+    assert.deepEqual(otherLeft.position, new Vector3(8, 9, 10));
+    assert.deepEqual(otherRight.position, new Vector3(-8, 9, 10));
+    assert.deepEqual(clipboard.getBonePoseClipboardSnapshot(), copiedBefore);
+    assert.equal(history.commands.length, 1);
+    assert.equal(history.commands[0].label, 'Mirror Bone Pose');
+    history.commands[0].undo();
+    assert.deepEqual(left.position, new Vector3(2, 3, 4));
+    assert.deepEqual(right.position, new Vector3(-5, 6, 7));
+    assert.deepEqual(otherRight.position, new Vector3());
 });
 
 test('pasted bones reach the transform commit handler before history is recorded', async () => {

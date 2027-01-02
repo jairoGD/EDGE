@@ -9,7 +9,7 @@ import {
 import {
     copySelectedBonePoses,
     pasteBonePoses
-} from '../animation/BonePoseClipboard.js?v=3';
+} from '../animation/BonePoseClipboard.js?v=4';
 import { notifyDirectTransformCommit } from '../animation/DirectTransformCommit.js?v=1';
 import { DeleteBoneCommand } from '../history/DeleteBoneCommand.js?v=4';
 
@@ -1238,10 +1238,14 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleBonePoseClipboard(event) {
-        if (!(event.ctrlKey || event.metaKey) || event.altKey || !isViewportPanelHovered()) return false;
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
         const key = String(event.key || '').toLowerCase();
         if (key !== 'c' && key !== 'v') return false;
-        if (key === 'v' && hasCutGameObjectsInClipboard()) return false;
+        const mirrored = key === 'v' && event.shiftKey === true;
+        const hoveredType = String(getLayoutManager()?.hoveredPanel?.type || '').toLowerCase();
+        const outlinerPoseShortcut = hoveredType === 'outliner' && (key === 'c' || mirrored);
+        if (hoveredType !== 'viewport' && !outlinerPoseShortcut) return false;
+        if (key === 'v' && !mirrored && hasCutGameObjectsInClipboard()) return false;
         const selectedObjects = getSelectedObjects();
         const selectedPoseControls = selectedObjects.filter((object) => (
             object?.isVirtual === true
@@ -1249,30 +1253,31 @@ export function createEditorHotkeysController(options = {}) {
         ));
         if (selectedPoseControls.length === 0) return false;
 
-        if (key === 'c') {
-            const count = copySelectedBonePoses(selectedPoseControls);
-            if (count <= 0) return false;
+        const consume = () => {
             event.preventDefault();
             event.stopPropagation();
-            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+            event.stopImmediatePropagation?.();
             return true;
+        };
+
+        if (key === 'c') {
+            return copySelectedBonePoses(selectedPoseControls) > 0 && consume();
         }
+        if (mirrored && (event.repeat || windowRef.isViewportModalTransformActive?.())) return consume();
 
         const count = pasteBonePoses({
             engine: getEngine(),
             history: getHistory(),
             selectedObjects,
-            mirrored: event.shiftKey === true,
+            mirrored,
             getEditorIKSelectionObjectsForOwner: windowRef.getEditorIKSelectionObjectsForOwner,
             captureTransform,
             SetTransformCommand,
             CompositeCommand,
             onTransformCommit: (objects) => notifyDirectTransformCommit(windowRef, objects)
         });
-        if (count <= 0) return false;
-        event.preventDefault();
-        event.stopPropagation();
-        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+        if (count <= 0) return mirrored && consume();
+        consume();
         const activeGizmo = getActiveGizmo();
         activeGizmo?.updatePosition?.(getIsLocal());
         updateInspectorValues();
@@ -1589,10 +1594,10 @@ export function createEditorHotkeysController(options = {}) {
 
     function handleKeyDownCapture(event) {
         if (!event) return;
-        if (event.code === 'KeyV' && event.ctrlKey && event.shiftKey
-            && !event.altKey && !event.metaKey && !event.repeat) {
+        if (event.code === 'KeyV' && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
+            if (!isTypingInInput() && handleBonePoseClipboard(event)) return;
             const pasteClipboardTexture = windowRef.__assetDirectoryController?.pasteClipboardTexture;
-            if (typeof pasteClipboardTexture === 'function') {
+            if (event.ctrlKey && !event.metaKey && !event.repeat && typeof pasteClipboardTexture === 'function') {
                 event.preventDefault();
                 event.stopImmediatePropagation?.();
                 event.stopPropagation();

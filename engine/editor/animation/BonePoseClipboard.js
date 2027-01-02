@@ -1,3 +1,7 @@
+import { flipActionBoneName as getMirroredBoneName } from './ActionMirroredPaste.js?v=2';
+
+export { getMirroredBoneName };
+
 let poseClipboard = null;
 
 function cloneComponents(value, includeW = false) {
@@ -34,15 +38,6 @@ function isPoseSelection(object) {
     return isBoneSelection(object) || isIKHandleSelection(object);
 }
 
-export function getMirroredBoneName(name) {
-    const value = String(name || '');
-    const match = value.match(/^(.*)([._-])([lLrR])$/);
-    if (!match) return value;
-    const side = match[3];
-    const opposite = side === 'L' ? 'R' : side === 'l' ? 'r' : side === 'R' ? 'L' : 'l';
-    return `${match[1]}${match[2]}${opposite}`;
-}
-
 export function mirrorBonePoseTransform(transform) {
     if (!transform) return null;
     const mirrored = clonePoseTransform(transform);
@@ -58,8 +53,8 @@ export function mirrorBonePoseTransform(transform) {
     return mirrored;
 }
 
-export function copySelectedBonePoses(selectedObjects) {
-    const entries = (Array.isArray(selectedObjects) ? selectedObjects : [])
+function capturePoseEntries(selectedObjects) {
+    return (Array.isArray(selectedObjects) ? selectedObjects : [])
         .filter(isPoseSelection)
         .map((object) => {
             const isHandle = isIKHandleSelection(object);
@@ -80,6 +75,10 @@ export function copySelectedBonePoses(selectedObjects) {
             };
         })
         .filter((entry) => entry?.name);
+}
+
+export function copySelectedBonePoses(selectedObjects) {
+    const entries = capturePoseEntries(selectedObjects);
     if (entries.length === 0) return 0;
     poseClipboard = { entries };
     return entries.length;
@@ -131,18 +130,27 @@ function applyPoseTransform(target, transform) {
     target.updateMatrixWorld?.(true);
 }
 
-export function pasteBonePoses(options = {}) {
-    if (!poseClipboard || poseClipboard.entries.length === 0) return 0;
-    const owners = collectTargetOwners(options.selectedObjects);
+function resolvePoseTarget(targets, name, mirrored) {
+    if (!mirrored || targets.has(name)) return targets.get(name);
+    const lowerName = name.toLowerCase();
+    let match;
+    for (const [candidate, target] of targets) {
+        if (candidate.toLowerCase() !== lowerName) continue;
+        if (match) return null;
+        match = target;
+    }
+    return match;
+}
+
+function applyBonePoses(ownerPoses, options, mirrored, label) {
     const captureTransform = options.captureTransform;
     const SetTransformCommand = options.SetTransformCommand;
     const history = options.history;
-    if (owners.length === 0 || typeof captureTransform !== 'function' || !SetTransformCommand || !history) return 0;
+    if (ownerPoses.length === 0 || typeof captureTransform !== 'function' || !SetTransformCommand || !history) return 0;
 
-    const mirrored = options.mirrored === true;
     const commands = [];
     const pastedObjects = [];
-    owners.forEach((owner) => {
+    ownerPoses.forEach(({ owner, entries }) => {
         const bonesByName = new Map();
         owner.mesh?.traverse?.((node) => {
             if (node?.isBone === true && node.name) bonesByName.set(node.name, node);
@@ -150,16 +158,18 @@ export function pasteBonePoses(options = {}) {
         const handles = typeof options.getEditorIKSelectionObjectsForOwner === 'function'
             ? options.getEditorIKSelectionObjectsForOwner(owner)
             : [];
-        poseClipboard.entries.forEach((entry) => {
+        const handlesByName = new Map();
+        for (const handle of Array.isArray(handles) ? handles : []) {
+            if (!handle?.editorIKBoneName) continue;
+            handlesByName.set(`${handle.editorIKHandleType}:${handle.editorIKBoneName}`, handle);
+        }
+        entries.forEach((entry) => {
             const targetName = mirrored ? getMirroredBoneName(entry.name) : entry.name;
             let object = null;
             if (entry.kind === 'ikHandle') {
-                object = (Array.isArray(handles) ? handles : []).find((handle) => (
-                    handle?.editorIKBoneName === targetName
-                    && handle.editorIKHandleType === entry.handleType
-                )) || null;
+                object = resolvePoseTarget(handlesByName, `${entry.handleType}:${targetName}`, mirrored);
             } else {
-                const bone = bonesByName.get(targetName);
+                const bone = resolvePoseTarget(bonesByName, targetName, mirrored);
                 if (!bone) return;
                 object = {
                     uuid: `${owner.uuid}_node_${bone.name}`,
@@ -195,10 +205,23 @@ export function pasteBonePoses(options = {}) {
     if (commands.length === 1 || !options.CompositeCommand) {
         commands.forEach((command) => history.execute(command));
     } else {
-        history.execute(new options.CompositeCommand(
-            mirrored ? 'Paste Mirrored Bone Pose' : 'Paste Bone Pose',
-            commands
-        ));
+        history.execute(new options.CompositeCommand(label, commands));
     }
     return commands.length;
+}
+
+export function pasteBonePoses(options = {}) {
+    if (!poseClipboard?.entries.length) return 0;
+    const mirrored = options.mirrored === true;
+    const ownerPoses = collectTargetOwners(options.selectedObjects).map(owner => ({ owner, entries: poseClipboard.entries }));
+    return applyBonePoses(ownerPoses, options, mirrored, mirrored ? 'Paste Mirrored Bone Pose' : 'Paste Bone Pose');
+}
+
+export function mirrorSelectedBonePoses(options = {}) {
+    const selectedObjects = options.selectedObjects || [];
+    const ownerPoses = collectTargetOwners(selectedObjects).map(owner => ({
+        owner,
+        entries: capturePoseEntries(selectedObjects.filter(object => object?.parent?.uuid === owner.uuid))
+    }));
+    return applyBonePoses(ownerPoses, options, true, 'Mirror Bone Pose');
 }
