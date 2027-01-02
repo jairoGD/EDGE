@@ -12,6 +12,7 @@ import {
     isRequiredProjectRootFolder
 } from './AssetProtectedFolders.js?v=4';
 import { isExternallyOpenableAsset, openAssetWithConfiguredProgram } from './AssetOpenService.js?v=1';
+import { dataTransferHasExternalFiles, installWorkspaceAssetDrop } from './WorkspaceAssetDrop.js';
 
 export function createAssetDirectoryController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -1703,15 +1704,6 @@ export function createAssetDirectoryController(options = {}) {
         return '';
     }
 
-    function dataTransferHasExternalFiles(dataTransfer) {
-        if (!dataTransfer) return false;
-        if (dataTransfer.files && dataTransfer.files.length > 0) return true;
-        const items = Array.from(dataTransfer.items || []);
-        if (items.some((item) => String(item?.kind || '').toLowerCase() === 'file')) return true;
-        const types = Array.from(dataTransfer.types || []).map((type) => String(type || '').toLowerCase());
-        return types.includes('files');
-    }
-
     function decodeFileUriToPath(uriValue) {
         const raw = String(uriValue || '').trim();
         if (!raw || !raw.toLowerCase().startsWith('file://')) return '';
@@ -2256,6 +2248,21 @@ export function createAssetDirectoryController(options = {}) {
         return { handled: true };
     }
 
+    async function importWorkspaceDrop(event) {
+        if (!getProjectRoot()) {
+            showToast('Open a project before importing files.', 'warning');
+            return;
+        }
+        const currentPath = documentRef.getElementById('browser-content')?.dataset.currentPath;
+        try {
+            const result = await handleExternalAssetDrop(event, clampAssetBrowserPath(currentPath));
+            if (!result.handled) showToast('Could not read dropped files from the system. Try dropping again.', 'warning');
+        } catch (error) {
+            console.error('Workspace asset import failed:', error);
+            showToast(`Failed to import dropped files: ${error.message || error}`, 'error');
+        }
+    }
+
     function clampAssetBrowserPath(pathValue, projectRoot = getProjectRoot()) {
         const normalizedProjectRoot = resolveAssetPathSegments(projectRoot || '');
         const fallbackPath = normalizePath(getDefaultAssetCategoryPath(normalizedProjectRoot) || normalizedProjectRoot || pathValue || '');
@@ -2783,6 +2790,9 @@ export function createAssetDirectoryController(options = {}) {
     };
 
     controller.installGlobals();
+    if (typeof windowRef.addEventListener === 'function') {
+        installWorkspaceAssetDrop(windowRef, documentRef, importWorkspaceDrop);
+    }
     windowRef.__assetDirectoryController = controller;
     setEditorContextValue('assetDirectoryController', controller);
     return controller;
