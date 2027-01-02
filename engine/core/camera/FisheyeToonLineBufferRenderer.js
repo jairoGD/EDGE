@@ -167,6 +167,7 @@ const GEOMETRY_FRAGMENT_SHADER_TEMPLATE = `
     #ifdef EDGE_USE_ALPHA_MAP
         uniform sampler2D uAlphaMap;
         uniform mat3 uAlphaMapTransform;
+        uniform bool uAlphaMapUsesAlpha;
     #endif
 
     #if defined( FLAT_SHADED )
@@ -202,10 +203,11 @@ const GEOMETRY_FRAGMENT_SHADER_TEMPLATE = `
         #endif
         #ifdef EDGE_USE_ALPHA_MAP
             vec2 alphaUv = (uAlphaMapTransform * vec3(vEdgeUv, 1.0)).xy;
-            coverage *= texture2D(uAlphaMap, alphaUv).g;
+            vec4 alphaSample = texture2D(uAlphaMap, alphaUv);
+            coverage *= uAlphaMapUsesAlpha ? alphaSample.a : alphaSample.g;
         #endif
         /*__EDGE_SHADER_GRAPH_ALPHA_COVERAGE__*/
-        if (coverage <= uAlphaThreshold) discard;
+        if (coverage <= 0.0 || coverage < uAlphaThreshold) discard;
 
         #include <normal_fragment_begin>
         vec3 worldNormal = inverseTransformDirection(normalize(normal), viewMatrix);
@@ -372,12 +374,13 @@ export class FisheyeToonLineBufferRenderer {
         // Shader Graph assigns diffuseColor.a after Three's native map/alphaMap
         // chunks. When it owns Alpha, mirror that replacement instead of
         // multiplying the native textures a second time.
-        const useMapAlpha = !shaderGraphAlpha && transparentDetail && !!original.map && (
+        const useAlphaMap = !shaderGraphAlpha && transparentDetail && !!original.alphaMap;
+        const alphaMapUsesAlpha = useAlphaMap && original.userData?._edgeAlphaMapUsesAlpha === true;
+        const useMapAlpha = !shaderGraphAlpha && !alphaMapUsesAlpha && transparentDetail && !!original.map && (
             original.transparent === true || Number(original.alphaTest) > 0
         );
-        const useAlphaMap = !shaderGraphAlpha && transparentDetail && !!original.alphaMap;
         const alphaThreshold = transparentDetail
-            ? THREE.MathUtils.clamp(Number(original.alphaTest) || 0.5, 0.001, 0.999)
+            ? THREE.MathUtils.clamp(Number(original.alphaTest) || 0.5, 0, 1)
             : 0;
         const signature = [
             selectionCode,
@@ -386,6 +389,7 @@ export class FisheyeToonLineBufferRenderer {
             original.flatShading ? 1 : 0,
             useMapAlpha ? original.map.uuid : '',
             useAlphaMap ? original.alphaMap.uuid : '',
+            alphaMapUsesAlpha,
             shaderGraphAlpha ? shaderGraphAlpha.signature : '',
             alphaThreshold
         ].join(':');
@@ -409,6 +413,7 @@ export class FisheyeToonLineBufferRenderer {
                 uMap: { value: useMapAlpha ? original.map : null },
                 uMapTransform: { value: new THREE.Matrix3() },
                 uAlphaMap: { value: useAlphaMap ? original.alphaMap : null },
+                uAlphaMapUsesAlpha: { value: alphaMapUsesAlpha },
                 uAlphaMapTransform: { value: new THREE.Matrix3() }
             };
             if (shaderGraphAlpha) {

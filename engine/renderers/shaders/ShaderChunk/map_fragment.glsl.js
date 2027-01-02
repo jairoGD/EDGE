@@ -11,6 +11,11 @@ export default /* glsl */`
 
 	#endif
 
+	#ifdef USE_ALPHAMAP
+		// The explicit Shader Graph Alpha input owns texture opacity.
+		if ( edgeAlphaMapUsesAlpha ) sampledDiffuseColor.a = 1.0;
+	#endif
+
 	diffuseColor *= sampledDiffuseColor;
 
 #endif

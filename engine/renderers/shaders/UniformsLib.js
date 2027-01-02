@@ -16,6 +16,7 @@ const UniformsLib = {
 		alphaMap: { value: null },
 		alphaMapTransform: { value: /*@__PURE__*/ new Matrix3() },
 
+		edgeAlphaMapUsesAlpha: { value: false },
 		alphaTest: { value: 0 }
 
 	},
@@ -245,6 +246,7 @@ const UniformsLib = {
 		mapTransform: { value: /*@__PURE__*/ new Matrix3() },
 		alphaMap: { value: null },
 		alphaMapTransform: { value: /*@__PURE__*/ new Matrix3() },
+		edgeAlphaMapUsesAlpha: { value: false },
 		alphaTest: { value: 0 }
 
 	}

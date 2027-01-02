@@ -4,7 +4,7 @@ import {
     clearMaterialShaderGraphRuntimeUserData,
     ensureMaterialShaderGraph,
     getMaterialShaderGraphNativeTexturePaths
-} from '../../shared/MaterialShaderGraph.js?v=82';
+} from '../../shared/MaterialShaderGraph.js?v=83';
 
 export function createMaterialPersistenceController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

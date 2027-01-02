@@ -12,7 +12,7 @@ import { hasGroundUnderCollider } from '../physics/GroundRayProbe.js';
 import {
     addMaterialShaderGraphWaterRipple,
     clearMaterialShaderGraphWaterRipples
-} from '../../shared/MaterialShaderGraph.js?v=82';
+} from '../../shared/MaterialShaderGraph.js?v=83';
 
 function resolvePhysicsContactArguments(target, tag) {
     const targetIsPythonKeywords = (

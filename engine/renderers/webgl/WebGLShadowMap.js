@@ -478,6 +478,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 		}
 
 		result.alphaMap = material.alphaMap;
+		result.userData._edgeAlphaMapUsesAlpha = material.userData?._edgeAlphaMapUsesAlpha === true;
 		result.alphaTest = ( material.alphaToCoverage === true ) ? 0.5 : material.alphaTest; // approximate alphaToCoverage by using a fixed alphaTest value
 		result.map = material.map;
 

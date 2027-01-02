@@ -48,8 +48,8 @@ import { applyBlendShapeOverrides } from './BlendShapes.js?v=2';
 import { Camera } from './Camera.js?v=126';
 import { FisheyeCameraRenderer } from './camera/FisheyeCameraRenderer.js?v=5';
 import { beginGameplayCameraFrame } from './camera/GameplayCameraFrame.js?v=3';
-import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=4';
-import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=7';
+import { FisheyeMaterialMaskRenderer } from './camera/FisheyeMaterialMaskRenderer.js?v=5';
+import { FisheyeToonLineBufferRenderer } from './camera/FisheyeToonLineBufferRenderer.js?v=8';
 import { prepareShaderGraphOutline } from './material/ShaderGraphOutlineRenderer.js?v=14';
 import { DirectionalLight } from './DirectionalLight.js?v=126';
 import { probeCharacterGroundSupport } from './character/CharacterGroundSupport.js';
@@ -126,7 +126,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=82';
+} from '../shared/MaterialShaderGraph.js?v=83';
 
 const GIZMO_LAYER = 1;
 const EDITOR_GRID_LAYER = 2;
@@ -7655,10 +7655,11 @@ export class Engine {
 
             depthMaterial.map = shouldDiscardAll ? fallbackBlack : (hasMap ? sourceMaterial.map : fallbackWhite);
             depthMaterial.alphaMap = shouldDiscardAll ? fallbackBlack : (hasAlphaMap ? sourceMaterial.alphaMap : fallbackWhite);
+            depthMaterial.userData._edgeAlphaMapUsesAlpha = sourceMaterial.userData?._edgeAlphaMapUsesAlpha === true;
 
             if (shouldDiscardAll) {
                 depthMaterial.alphaTest = 0.5;
-            } else if (Number.isFinite(srcAlphaTest) && srcAlphaTest > 0.0001) {
+            } else if (Number.isFinite(srcAlphaTest) && srcAlphaTest > 0) {
                 depthMaterial.alphaTest = srcAlphaTest;
             } else if (srcTransparent && hasMap) {
                 depthMaterial.alphaTest = 0.15;

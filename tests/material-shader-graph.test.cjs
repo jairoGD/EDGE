@@ -2281,6 +2281,28 @@ test('MaterialShaderGraph coerces RGB connected to Principled Alpha into an alph
     assert.equal(material.transparent, true);
 });
 
+test('MaterialShaderGraph Cutout uses the explicit image Alpha channel on native texture paths', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = mod.createMaterialShaderGraphFromTexturePaths({ alphaMap: 'textures/face.png' }, {
+        transparencyMode: 'cutout', alphaThreshold: 0
+    });
+    const texture = {};
+    const material = {
+        userData: { shaderGraph: graph },
+        opacity: 1, alphaTest: 0, transparent: false, alphaMap: null, depthWrite: true
+    };
+    mod.applyMaterialShaderGraphToMaterial(material, { loadTexture: () => texture });
+    assert.equal(material.alphaMap, texture);
+    assert.equal(material.userData._edgeAlphaMapUsesAlpha, true);
+    assert.equal(material.alphaTest, 0.000001);
+    assert.equal(material.transparent, false);
+
+    material.userData.shaderGraph = mod.createDefaultMaterialShaderGraph();
+    mod.applyMaterialShaderGraphToMaterial(material);
+    assert.equal(material.alphaMap, null);
+    assert.equal(material.userData._edgeAlphaMapUsesAlpha, undefined);
+});
+
 test('MaterialShaderGraph Cutout discards zero-valued Geometry Backfacing masks at threshold zero', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {

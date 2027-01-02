@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyMaterialShaderGraphToMaterial, updateMaterialShaderGraphObjectTransformUniforms } from '../../shared/MaterialShaderGraph.js?v=82';
+import { applyMaterialShaderGraphToMaterial, updateMaterialShaderGraphObjectTransformUniforms } from '../../shared/MaterialShaderGraph.js?v=83';
 import { createShaderGraphOutlinePassGraph } from '../../shared/MaterialShaderOutlineGraph.js?v=8';
 import { buildSmoothOutlineNormals } from './OutlineSmoothNormals.js?v=1';
 

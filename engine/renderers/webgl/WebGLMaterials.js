@@ -148,6 +148,7 @@ function WebGLMaterials( renderer, properties ) {
 			uniforms.alphaMap.value = material.alphaMap;
 
 			refreshTransformUniform( material.alphaMap, uniforms.alphaMapTransform );
+			uniforms.edgeAlphaMapUsesAlpha.value = material.userData?._edgeAlphaMapUsesAlpha === true;
 
 		}
 
@@ -341,6 +342,7 @@ function WebGLMaterials( renderer, properties ) {
 			uniforms.alphaMap.value = material.alphaMap;
 
 			refreshTransformUniform( material.alphaMap, uniforms.alphaMapTransform );
+			uniforms.edgeAlphaMapUsesAlpha.value = material.userData?._edgeAlphaMapUsesAlpha === true;
 
 		}
 

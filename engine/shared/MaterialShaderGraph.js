@@ -60,6 +60,7 @@ const MATERIAL_SHADER_GRAPH_OBJECT_RADIUS_CACHE = new WeakMap();
 const MATERIAL_SHADER_GRAPH_SHADOW_SOURCE_MATERIALS = new WeakMap();
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
+    '_edgeAlphaMapUsesAlpha',
     '_shaderGraphGpuBackend',
     '_shaderGraphGpuProgram',
     '_compiledShaderGraphGpuShader',
@@ -11337,6 +11338,12 @@ function applyMaterialShaderGraphAlphaState(material, materialPatch, outputValue
     const renderState = materialPatch && materialPatch.renderState ? materialPatch.renderState : {};
     const forceTransparent = !!(renderState && renderState.blendMode === 'additive');
     const alphaValue = outputValues && outputValues.alpha ? outputValues.alpha : null;
+    // The Shader Graph Alpha socket supplies image opacity, while ordinary alpha maps use green.
+    if (material.alphaMap && alphaValue?.kind === 'texture' && alphaValue.channel === 'Alpha') {
+        material.userData._edgeAlphaMapUsesAlpha = true;
+    } else {
+        delete material.userData._edgeAlphaMapUsesAlpha;
+    }
     const transparencyMode = normalizeMaterialShaderTransparencyMode(renderState.transparencyMode);
     const alphaThreshold = clamp01(renderState.alphaThreshold, 0.5);
     material.transparencyOverlap = !(transparencyMode === 'blended' && renderState.transparencyOverlap === false);

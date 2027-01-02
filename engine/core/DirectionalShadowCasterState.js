@@ -20,7 +20,7 @@ export function collectDirectionalShadowCasters(scene, camera, optimizer) {
             let state = materialStates.get(material);
             if (!state) {
                 const values = [material.id, material.version, material.side, material.shadowSide,
-                    material.userData?.materialCastShadow,
+                    material.userData?.materialCastShadow, material.userData?._edgeAlphaMapUsesAlpha,
                     material.alphaTest, material.opacity, material.displacementScale, material.displacementBias,
                     material.customDepthMaterial?.id, material.customDepthMaterial?.version];
                 let animated = !!(material.isShaderMaterial || material.userData?._hasAnimatedTextureLayers);

@@ -149,12 +149,14 @@ export class FisheyeMaterialMaskRenderer {
             Number(original.alphaTest) || 0,
             transparentDetail && original.transparent === true ? 0.5 : 0
         );
+        const alphaMapUsesAlpha = original.userData?._edgeAlphaMapUsesAlpha === true;
         const signature = [
             maskValue,
             transparentDetail ? 1 : 0,
             visible ? 1 : 0,
             original.map && original.map.uuid || '',
             original.alphaMap && original.alphaMap.uuid || '',
+            alphaMapUsesAlpha,
             original.side,
             alphaTest,
             Number(original.opacity) || 0
@@ -186,6 +188,7 @@ export class FisheyeMaterialMaskRenderer {
             polygonOffsetFactor: Number(original.polygonOffsetFactor) || 0,
             polygonOffsetUnits: Number(original.polygonOffsetUnits) || 0
         });
+        material.userData._edgeAlphaMapUsesAlpha = alphaMapUsesAlpha;
         material.clippingPlanes = original.clippingPlanes || null;
         material.clipIntersection = original.clipIntersection === true;
         material.name = `FisheyeMask:${original.name || original.uuid}`;
