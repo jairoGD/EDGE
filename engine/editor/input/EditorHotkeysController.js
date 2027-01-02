@@ -1469,7 +1469,12 @@ export function createEditorHotkeysController(options = {}) {
 
         event.preventDefault();
 
-        const entries = selectedObjects
+        const rotationOnly = resetRotation && !resetPosition && !resetScale;
+        const resetTargets = new Set(selectedObjects.map((object) => {
+            if (!rotationOnly || object.type !== 'Bone' || object.isVirtual !== true) return object;
+            return windowRef.editorIKController?.getRotationResetHandle?.(object.parent, object.mesh?.name) || object;
+        }));
+        const entries = Array.from(resetTargets)
             .map((object) => ({ object, before: captureTransform(object) }))
             .filter((entry) => entry.before);
         if (entries.length === 0) return false;
@@ -1479,6 +1484,19 @@ export function createEditorHotkeysController(options = {}) {
         const changedObjects = [];
         const boneOwners = new Set();
         entries.forEach(({ object, before }) => {
+            const restIKRotation = rotationOnly ? object.getEditorRestRotation?.() : null;
+            if (restIKRotation) {
+                // Reset only the authored quaternion. The visible handle also includes a display correction.
+                const authoredBefore = object.captureEditorPoseTransform?.();
+                if (!authoredBefore?.quaternion) return;
+                const rotation = new THREERef.Quaternion().copy(authoredBefore.quaternion);
+                if (rotation.angleTo(new THREERef.Quaternion().copy(restIKRotation)) <= 1e-6) return;
+                const after = { ...authoredBefore, quaternion: restIKRotation };
+                if (!object.applyEditorPoseTransform?.(after)) return;
+                commands.push(new SetTransformCommand(engine, object.uuid, authoredBefore, after, { editorPose: true }));
+                changedObjects.push(object);
+                return;
+            }
             const target = object.mesh || object;
             const rest = restTransforms.get(object) || object.getEditorResetTransform?.() || null;
             if (resetPosition) {

@@ -104,6 +104,82 @@ test('IK pose paste restores target and pole relative to the reference bone in t
     }
 });
 
+test('Alt+R restores bind rotation on a scaled IK rig without moving the target or pole', async () => {
+    const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
+    const { createEditorIKController, captureEditorIKRestTargetTransform } = await import(pathToFileURL(path.join(REPO_ROOT,
+        'engine/editor/constraints/EditorIKController.js')).href);
+    const { createEditorHotkeysController } = await loadEsmModuleFromRepo('engine/editor/input/EditorHotkeysController.js');
+    const { ActionHistory } = await loadEsmModuleFromRepo('engine/editor/history/ActionHistory.js');
+    const rig = new THREE.Group();
+    rig.scale.setScalar(0.01);
+    const root = new THREE.Bone();
+    root.name = 'Root';
+    root.rotation.z = 0.4;
+    const leg = new THREE.Bone();
+    const foot = new THREE.Bone();
+    foot.name = 'Foot';
+    foot.position.y = 2;
+    foot.rotation.x = 0.75;
+    const toe = new THREE.Bone();
+    toe.position.x = 1;
+    const skin = new THREE.SkinnedMesh();
+    rig.add(root, skin);
+    root.add(leg);
+    leg.add(foot);
+    foot.add(toe);
+    rig.updateMatrixWorld(true);
+    skin.bind(new THREE.Skeleton([root, leg, foot, toe]));
+    const targetPosition = { x: 0.6, y: 1.4, z: 0.2 };
+    const polePosition = { x: 0, y: 1, z: 1 };
+    const initialRotation = { x: 0, y: 0, z: 0, w: 1 };
+    const owner = { uuid: 'scaled-ik', mesh: rig, editorShowBones: true, editorBoneIK: [{
+        boneName: 'Foot', referenceBoneName: 'Root', enabled: true, parentDepth: 1,
+        targetPosition, polePosition, targetRotation: initialRotation
+    }] };
+    const engine = { gameObjects: [owner], isEditorMode: true, isPlaying: false, gizmoScene: new THREE.Group() };
+    const windowRef = { isDynamicTransformMode: true, addEventListener() {}, removeEventListener() {},
+        __edgeActionEditorGlobalTimeline: { activePanels: 1 } };
+    const historySource = await fs.readFile(path.join(REPO_ROOT, 'engine/editor/history/Commands.js'), 'utf8');
+    const { SetTransformCommand } = new Function('window', historySource.replace(/^import .*;\r?$/gm, '')
+        .replace(/^export /gm, '') + '\nreturn { SetTransformCommand };')(windowRef);
+    const history = new ActionHistory();
+    const ik = createEditorIKController({ windowRef, documentRef: {}, THREE, getEngine: () => engine });
+    try {
+        const rest = captureEditorIKRestTargetTransform(THREE, owner, foot, root);
+        ik.update();
+        const target = windowRef.getEditorIKSelectionObjectsForOwner(owner).find(handle => handle.editorIKHandleType === 'target');
+        let selection = target;
+        const hotkeys = createEditorHotkeysController({
+            windowRef, documentRef: {}, THREE, SetTransformCommand,
+            getEngine: () => engine, getHistory: () => history, getSelectedObjects: () => [selection],
+            captureTransform: ({ mesh }) => ({
+                position: mesh.position.clone(), rotation: mesh.rotation.clone(), scale: mesh.scale.clone()
+            })
+        });
+        const resetRotation = () => hotkeys.handleKeyDown({ code: 'KeyR', key: 'r', altKey: true, preventDefault() {} });
+        const expectRotation = (expected) => {
+            const settings = owner.editorBoneIK[0];
+            assert.ok(new THREE.Quaternion().copy(settings.targetRotation).angleTo(new THREE.Quaternion().copy(expected)) < 1e-6);
+            assert.deepEqual(settings.targetPosition, targetPosition);
+            assert.deepEqual(settings.polePosition, polePosition);
+        };
+        resetRotation();
+        expectRotation(rest.rotation);
+        history.undo();
+        expectRotation(initialRotation);
+
+        selection = { uuid: 'scaled-ik_node_Foot', type: 'Bone', isVirtual: true, parent: owner, mesh: foot };
+        resetRotation();
+        expectRotation(rest.rotation);
+        history.undo();
+        expectRotation(initialRotation);
+        history.redo();
+        expectRotation(rest.rotation);
+    } finally {
+        ik.dispose();
+    }
+});
+
 test('multiple selected IK handles all use the selected highlight', async () => {
     const THREE = await import(pathToFileURL(path.join(REPO_ROOT, 'engine/Runtime.js')).href);
     const { createEditorIKController } = await import(`${pathToFileURL(path.join(REPO_ROOT,

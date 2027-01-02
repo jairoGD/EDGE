@@ -598,6 +598,9 @@ export function createEditorIKController(options = {}) {
                 getEditorResetTransform() {
                     return getHelperEntryResetTransform(entry, type);
                 },
+                getEditorRestRotation() {
+                    return type === 'target' ? entry.context?.state.defaultTargetRotation || null : null;
+                },
                 captureEditorPoseTransform() {
                     return captureHelperEntryPoseTransform(entry, type);
                 },
@@ -1646,11 +1649,13 @@ export function createEditorIKController(options = {}) {
         const worldPosition = displayedWorld
             ? new THREE.Vector3().setFromMatrixPosition(displayedWorld)
             : effector.getWorldPosition(new THREE.Vector3());
-        const worldQuaternion = displayedWorld && handleType === 'target'
-            ? new THREE.Quaternion().setFromRotationMatrix(displayedWorld)
-                .multiply(context.state.targetVisualCorrection || new THREE.Quaternion())
-                .normalize()
-            : effector.getWorldQuaternion(new THREE.Quaternion());
+        const worldQuaternion = new THREE.Quaternion();
+        if (displayedWorld && handleType === 'target') {
+            displayedWorld.decompose(worldPosition, worldQuaternion, new THREE.Vector3());
+            worldQuaternion.multiply(context.state.targetVisualCorrection || new THREE.Quaternion()).normalize();
+        } else {
+            effector.getWorldQuaternion(worldQuaternion);
+        }
         const localPosition = worldPosition.clone();
         const localQuaternion = worldQuaternion.clone();
         if (handle.parent?.worldToLocal) {
@@ -2487,6 +2492,10 @@ export function createEditorIKController(options = {}) {
 
     const controller = {
         update,
+        getRotationResetHandle(owner, boneName) {
+            const entry = helperEntries.get(stateKey(owner, boneName));
+            return entry?.group.visible && entry.context ? entry.targetSelection : null;
+        },
         notifySettingsChanged,
         setConstraintEnabled,
         setChildOfInverse,
