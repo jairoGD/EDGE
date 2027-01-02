@@ -1,3 +1,4 @@
+import io
 import json
 import tempfile
 import unittest
@@ -107,6 +108,71 @@ class PrefabPackageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as root:
             self.assertIsNone(project_relative_path(root, '../outside.prefab'))
             self.assertIsNone(project_relative_path(root, '/../../outside.prefab'))
+
+    def test_hierarchy_delete_prunes_only_empty_category_subfolders(self):
+        from server import ProjectRequestHandler
+
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temp:
+            root = (Path(temp) / 'project').resolve()
+
+            def write(relative):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('{}', encoding='utf-8')
+                return path
+
+            def handle(body, method):
+                request = json.dumps(body).encode('utf-8')
+                handler = object.__new__(ProjectRequestHandler)
+                handler.headers = {'Content-Length': str(len(request))}
+                handler.rfile = io.BytesIO(request)
+                responses = []
+                handler.send_json = lambda result, status=200: responses.append((status, result))
+                getattr(handler, method)()
+                return responses[0]
+
+            def delete(*paths):
+                status, result = handle({'projectRoot': str(root), 'selectedPaths': list(paths)},
+                                        'handle_asset_hierarchy_delete')
+                self.assertEqual(status, 200)
+                self.assertEqual(result['failedFolders'], [])
+                return result
+
+            write('projectData.vv')
+            write('models/Player/Geometry/player.model')
+            write('materials/Player/body.mat')
+            write('materials/Player/clothes.mat')
+            write('materials/Shared/default.mat')
+            keep = write('materials/Shared/.keep')
+            write('actions/direct.action')
+            sound = write('sounds/Spare/step.wav')
+            custom = write('custom/Unused/file.json')
+            (root / 'models/EmptySibling').mkdir()
+
+            chosen = ['materials/Player/body.mat', 'materials/Player/clothes.mat',
+                      'materials/Shared/default.mat', 'models/Player/Geometry/player.model']
+            result = delete(*chosen)
+            self.assertEqual(result['deleted'], chosen)
+            self.assertEqual(result['removedFolders'], ['models/Player/Geometry', 'materials/Player', 'models/Player'])
+            self.assertFalse((root / 'models/Player').exists())
+            self.assertFalse((root / 'materials/Player').exists())
+            self.assertTrue((root / 'models/EmptySibling').is_dir())
+            self.assertEqual(delete('actions/direct.action')['removedFolders'], [])
+            self.assertEqual(list((root / 'actions').iterdir()), [])
+
+            self.assertTrue(keep.is_file())
+            self.assertTrue((root / 'materials').is_dir())
+            self.assertEqual(handle({'path': str(sound)}, 'handle_delete')[0], 200)
+            self.assertTrue(sound.parent.is_dir())
+            self.assertEqual(delete('custom/Unused/file.json')['removedFolders'], [])
+            self.assertTrue(custom.parent.is_dir())
+
+            outside = Path(temp) / 'outside.action'
+            outside.write_text('{}', encoding='utf-8')
+            self.assertEqual(delete('../outside.action')['failed'], ['../outside.action'])
+            self.assertTrue(outside.is_file())
+            self.assertEqual(delete('materials/Shared')['failed'], ['materials/Shared'])
+            self.assertTrue(keep.is_file())
 
 
 if __name__ == '__main__':

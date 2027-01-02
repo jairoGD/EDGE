@@ -133,7 +133,7 @@ const PACKAGED_RUNTIME_ITEMS = [
     path.join('Documentation', 'types'),
     path.join('Documentation', 'site', 'docs', '.vitepress', 'dist')
 ];
-const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1-embedded-python-v1-windows-electron-repair-v2-scene-profiles-v1-script-monaco-pyright-v1-external-windows-template';
+const PACKAGED_RUNTIME_REVISION = 'android-kotlin-v1-embedded-python-v1-windows-electron-repair-v2-scene-profiles-v1-script-monaco-pyright-v1-external-windows-template-asset-hierarchy-delete';
 
 function copyDirectoryRecursive(sourceDir, targetDir) {
     fs.mkdirSync(targetDir, { recursive: true });

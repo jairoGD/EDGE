@@ -5,6 +5,7 @@ refresh and other editor features can reuse it.
 """
 
 import ast
+import errno
 import io
 import json
 import os
@@ -50,6 +51,62 @@ def project_relative_path(project_root, asset_path):
     if not relative or relative == '.' or relative.startswith('../'):
         return None
     return relative
+
+
+def delete_asset_hierarchy_files(project_root, selected_paths, required_folders, clean_python_asset):
+    """Delete the chosen files, then prune empty folders below their asset category roots."""
+    if not isinstance(selected_paths, list) or not selected_paths or not all(
+        isinstance(path, str) and path for path in selected_paths
+    ):
+        raise ValueError('Choose at least one asset to delete.')
+
+    deleted, failed = [], []
+    affected_folders = set()
+    for relative in dict.fromkeys(selected_paths):
+        relative_path = Path(relative)
+        if relative_path.anchor or '..' in relative_path.parts:
+            failed.append(relative)
+            continue
+        asset = project_root / relative_path
+        try:
+            if not asset.is_relative_to(project_root) or asset.resolve() != asset or not asset.is_file():
+                failed.append(relative)
+                continue
+            if asset.suffix.lower() == '.py':
+                clean_python_asset(str(asset))
+            asset.unlink()
+        except (OSError, ValueError, RuntimeError):
+            failed.append(relative)
+            continue
+        deleted.append(relative)
+        parts = asset.relative_to(project_root).parts
+        if parts[0].casefold() in required_folders:
+            category = project_root / parts[0]
+            affected_folders.update(parent for parent in asset.parents if category in parent.parents)
+
+    removed_folders, failed_folders = [], []
+    for folder in sorted(affected_folders, key=lambda path: (-len(path.parts), path.as_posix())):
+        relative = folder.relative_to(project_root).as_posix()
+        try:
+            if folder.resolve() != folder:
+                continue
+            folder.rmdir()
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                failed_folders.append(relative)
+        except RuntimeError:
+            failed_folders.append(relative)
+        else:
+            removed_folders.append(relative)
+
+    return {
+        'deleted': deleted,
+        'failed': failed,
+        'removedFolders': removed_folders,
+        'failedFolders': failed_folders,
+    }
 
 
 def _candidate_paths(value, source_path):

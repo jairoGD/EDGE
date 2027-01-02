@@ -44,6 +44,7 @@ from engine.editor.electron_runtime import (
 )
 from engine.editor.asset_package import (
     collect_asset_dependencies,
+    delete_asset_hierarchy_files,
     build_prefab_package,
     read_project_input_mappings,
     write_prefab_package,
@@ -1398,6 +1399,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_prefab_package_import()
         elif parsed_path == '/api/asset_hierarchy/preview':
             self.handle_asset_hierarchy_preview()
+        elif parsed_path == '/api/asset_hierarchy/delete':
+            self.handle_asset_hierarchy_delete()
         elif parsed_path == '/api/save_base64':
             self.handle_save_base64()
         elif parsed_path == '/api/save_binary':
@@ -1960,6 +1963,17 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
         except (KeyError, ValueError, OSError) as error:
             self.send_json({'error': str(error)}, 400)
 
+    def handle_asset_hierarchy_delete(self):
+        try:
+            data = self.read_json_body()
+            root = Path(data['projectRoot']).resolve()
+            if not is_edge_project_root(root):
+                raise ValueError('Choose an EDGE project before deleting assets.')
+            self.send_json(delete_asset_hierarchy_files(
+                root, data['selectedPaths'], REQUIRED_PROJECT_ROOT_FOLDERS, delete_python_asset))
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            self.send_json({'error': str(error)}, 400)
+
     def handle_prefab_package_preview(self):
         try:
             data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
@@ -2357,7 +2371,6 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return
 
             full_path = os.path.abspath(path)
-
             if is_protected_project_root_folder(full_path):
                 self.send_response(403)
                 self.end_headers()
@@ -2375,11 +2388,7 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_error(404, "File/Folder not found")
                 return
 
-            self.send_response(200)
-            self.send_header('Content-type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.end_headers()
-            self.wfile.write(json.dumps({'status': 'success', 'path': full_path}).encode())
+            self.send_json({'status': 'success', 'path': full_path})
             print(f"Deleted: {full_path}")
 
         except Exception as e:

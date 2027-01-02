@@ -5,7 +5,7 @@ import {
     isRequiredProjectRootFolder
 } from './AssetProtectedFolders.js?v=4';
 import { createPrefabPackageController } from './PrefabPackageController.js?v=7';
-import { createAssetHierarchyDeleteController } from './AssetHierarchyDeleteController.js?v=2';
+import { createAssetHierarchyDeleteController } from './AssetHierarchyDeleteController.js?v=4';
 
 export function createAssetContextMenuController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
