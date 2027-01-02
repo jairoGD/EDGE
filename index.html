@@ -2556,15 +2556,29 @@
             background: var(--editor-bg-elevated);
         }
 
-        .gc-global-var-text,
-        .gc-global-var-json {
-            min-height: 42px;
-            resize: vertical;
+        .gc-global-var-preview {
+            height: 42px;
+            min-width: 0;
+            resize: none;
             font-family: inherit;
         }
 
         .gc-global-var-json {
             font-family: Consolas, Monaco, monospace;
+        }
+
+        .gc-global-var-edit {
+            display: grid;
+            place-items: center;
+            flex: 0 0 26px;
+            height: 26px;
+        }
+
+        .gc-global-var-edit > span {
+            width: 14px;
+            height: 14px;
+            background: currentColor;
+            mask: url('engine/editor/ui/icons/pencil.svg') center / contain no-repeat;
         }
 
         .gc-global-var-object-display {

@@ -73,6 +73,8 @@ function normalizeGlobalVariable(variable) {
         } else if (type === 'Float' || type === 'Int') {
             const numeric = Number(value);
             value = Number.isFinite(numeric) ? (type === 'Int' ? Math.trunc(numeric) : numeric) : 0;
+        } else if (type === 'Text') {
+            value = value == null ? '' : String(value);
         } else {
             value = (value == null ? '' : String(value)).replace(/\\/g, '/');
         }

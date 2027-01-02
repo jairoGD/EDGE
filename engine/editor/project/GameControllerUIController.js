@@ -85,6 +85,10 @@ export function createGameControllerUIController(options = {}) {
         ].includes(type);
     }
 
+    function isGlobalVarJsonType(type) {
+        return ['Array', 'Dictionary', 'JSON', 'Any'].includes(type);
+    }
+
     function getGlobalVarTypeClass(type) {
         const normalized = String(type || 'String').toLowerCase().replace(/[^a-z0-9]+/g, '-');
         return `gc-global-var-row-type-${normalized || 'string'}`;
@@ -134,7 +138,8 @@ export function createGameControllerUIController(options = {}) {
                 const numeric = Number(value);
                 value = Number.isFinite(numeric) ? (type === 'Int' ? Math.trunc(numeric) : numeric) : 0;
             } else if (isGlobalVarStringType(type)) {
-                value = (value == null ? '' : String(value)).replace(/\\/g, '/');
+                value = value == null ? '' : String(value);
+                if (type !== 'Text') value = value.replace(/\\/g, '/');
             } else {
                 value = value == null ? '' : value;
             }
@@ -174,8 +179,14 @@ export function createGameControllerUIController(options = {}) {
                 <input type="color" class="gc-global-var-color-picker" value="${color}" title="Pick color">
                 <input type="text" class="gc-input gc-global-var-value gc-global-var-color-text gc-flex-fill" value="${color}" placeholder="#ffffff">`;
         }
-        if (type === 'Text') {
-            return `<textarea class="gc-input gc-global-var-value gc-global-var-text gc-flex-fill" placeholder="Text">${escapeHtml(variable.value)}</textarea>`;
+        if (type === 'Text' || isGlobalVarJsonType(type)) {
+            const text = type === 'Text' ? variable.value : JSON.stringify(variable.value, null, 2);
+            const previewClass = type === 'Text' ? '' : 'gc-global-var-json';
+            return `<textarea readonly class="gc-input gc-global-var-preview ${previewClass} gc-flex-fill" aria-label="Value preview">
+${escapeHtml(text)}</textarea>
+                <button type="button" class="gc-btn-small gc-global-var-edit" title="Edit in Script Editor" aria-label="Edit in Script Editor">
+                    <span aria-hidden="true"></span>
+                </button>`;
         }
         if (type === 'Object') {
             const display = variable.value && typeof variable.value === 'object'
@@ -207,15 +218,6 @@ export function createGameControllerUIController(options = {}) {
                 <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="x" value="${Number(value.x) || 0}" step="0.01" placeholder="X">
                 <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="y" value="${Number(value.y) || 0}" step="0.01" placeholder="Y">
                 <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="z" value="${Number(value.z) || 0}" step="0.01" placeholder="Z">`;
-        }
-        if (type === 'Array' || type === 'Dictionary' || type === 'JSON' || type === 'Any') {
-            const fallback = type === 'Array' ? [] : (type === 'Dictionary' ? {} : null);
-            const structuredValue = type === 'Array'
-                ? (Array.isArray(variable.value) ? variable.value : fallback)
-                : (type === 'Dictionary'
-                    ? (isPlainObject(variable.value) ? variable.value : fallback)
-                    : variable.value);
-            return `<textarea class="gc-input gc-global-var-value gc-global-var-json gc-flex-fill" data-json-type="${escapeHtml(type)}" placeholder="${type === 'Array' ? '[]' : '{}'}">${escapeHtml(JSON.stringify(structuredValue, null, 2))}</textarea>`;
         }
         if (type === 'Func') {
             const value = isPlainObject(variable.value) ? variable.value : {};
@@ -266,7 +268,7 @@ export function createGameControllerUIController(options = {}) {
     function readGlobalVarRow(row) {
         if (!row) return null;
         const name = row.querySelector('.gc-global-var-name')?.value || '';
-        const type = row.querySelector('.gc-global-var-type')?.value || row.dataset.type || 'String';
+        const type = row.dataset.type || 'String';
         const saveEnabled = !!row.querySelector('.gc-global-var-save-enabled')?.checked;
         const debugEnabled = !!row.querySelector('.gc-global-var-debug-enabled')?.checked;
         let value = '';
@@ -291,16 +293,9 @@ export function createGameControllerUIController(options = {}) {
                 y: Number(row.querySelector('.gc-global-var-vec[data-axis="y"]')?.value) || 0,
                 z: Number(row.querySelector('.gc-global-var-vec[data-axis="z"]')?.value) || 0
             };
-        } else if (type === 'Array' || type === 'Dictionary' || type === 'JSON' || type === 'Any') {
-            const rawValue = String(row.querySelector('.gc-global-var-json')?.value || '').trim();
-            try {
-                const parsedValue = rawValue ? JSON.parse(rawValue) : (type === 'Array' ? [] : (type === 'Dictionary' ? {} : null));
-                if (type === 'Array') value = Array.isArray(parsedValue) ? parsedValue : [];
-                else if (type === 'Dictionary') value = isPlainObject(parsedValue) ? parsedValue : {};
-                else value = parsedValue;
-            } catch (_error) {
-                value = type === 'Array' ? [] : (type === 'Dictionary' ? {} : null);
-            }
+        } else if (type === 'Text' || isGlobalVarJsonType(type)) {
+            const text = row.querySelector('.gc-global-var-preview').value;
+            value = type === 'Text' ? text : JSON.parse(text);
         } else if (type === 'Func') {
             value = {
                 script: String(row.querySelector('.gc-global-var-func-script')?.value || '').trim(),
@@ -1241,6 +1236,35 @@ export function createGameControllerUIController(options = {}) {
         const panel = getGameControllerPanel();
         if (!panel || !panel.contains(event.target)) return;
 
+        const editButton = event.target.closest('.gc-global-var-edit');
+        if (editButton) {
+            const row = editButton.closest('.gc-global-var-row');
+            const preview = row.querySelector('.gc-global-var-preview');
+            const { name, type } = readGlobalVarRow(row);
+            const projectRoot = getProjectRoot();
+            const scriptPanel = windowRef.layoutMgr?.openPanel('scripteditor');
+            scriptPanel?.content.firstElementChild?.openValue({
+                key: preview,
+                label: `Global Variable: ${name || type}`,
+                language: type === 'Text' ? 'plaintext' : 'json',
+                content: preview.value,
+                apply(text) {
+                    if (!preview.isConnected || getProjectRoot() !== projectRoot) {
+                        throw new Error('This variable was changed or removed. Reopen it from Game Controller.');
+                    }
+                    if (type === 'Text') {
+                        preview.value = text;
+                        return;
+                    }
+                    const value = JSON.parse(text);
+                    if (type === 'Array' && !Array.isArray(value)) throw new Error('Enter a JSON array.');
+                    if (type === 'Dictionary' && !isPlainObject(value)) throw new Error('Enter a JSON object.');
+                    preview.value = JSON.stringify(value, null, 2);
+                }
+            });
+            return;
+        }
+
         const deleteButton = event.target.closest('.gc-global-var-del');
         if (deleteButton) {
             const row = deleteButton.closest('.gc-global-var-row');
@@ -1320,18 +1344,6 @@ export function createGameControllerUIController(options = {}) {
             const text = row?.querySelector('.gc-global-var-color-text');
             const color = normalizeGlobalVarColor(colorPicker.value);
             if (text) text.value = color;
-            return;
-        }
-
-        const jsonInput = event.target.closest('.gc-global-var-json');
-        if (!jsonInput) return;
-        try {
-            const parsed = JSON.parse(jsonInput.value || (jsonInput.dataset.jsonType === 'Array' ? '[]' : 'null'));
-            const validArray = jsonInput.dataset.jsonType !== 'Array' || Array.isArray(parsed);
-            const validDictionary = jsonInput.dataset.jsonType !== 'Dictionary' || isPlainObject(parsed);
-            jsonInput.style.borderColor = validArray && validDictionary ? '' : 'var(--editor-danger)';
-        } catch (_error) {
-            jsonInput.style.borderColor = 'var(--editor-danger)';
         }
     }
 

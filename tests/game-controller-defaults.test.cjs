@@ -73,7 +73,7 @@ test('Game Controller accepts dictionary global variables', async () => {
     assert.match(source, /cloneGlobalVariableValue/);
 });
 
-test('Game Controller UI exposes dictionary JSON values', async () => {
+test('Game Controller previews structured values and edits them in Script Editor', async () => {
     const fs = require('node:fs/promises');
     const path = require('node:path');
     const source = await fs.readFile(
@@ -82,8 +82,10 @@ test('Game Controller UI exposes dictionary JSON values', async () => {
     );
 
     assert.match(source, /GLOBAL_VAR_TYPES = GLOBAL_VARIABLE_TYPES/);
-    assert.match(source, /gc-global-var-json/);
-    assert.match(source, /JSON\.parse\(rawValue\)/);
+    assert.match(source, /<textarea readonly[^>]+gc-global-var-preview/);
+    assert.match(source, /class="gc-btn-small gc-global-var-edit"/);
+    assert.match(source, /openPanel\('scripteditor'\)/);
+    assert.match(source, /JSON\.parse\(text\)/);
 });
 
 test('Game Controller global variables include Database Editor field types and Color picker', async () => {
